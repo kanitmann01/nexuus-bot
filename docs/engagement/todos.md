@@ -60,5 +60,8 @@
 - [x] #106 B1 RED tests: commit 0b75d0f (parity golden + tokens/face CSS fixtures); satisfiability proven green with the verbatim source modules, no type narrowing needed; 7 mutation controls caught
 - [x] #108 merged as b996b5f, issue #36 closed; #107 rebasing onto it
 - [x] #106 A RED tests: ae39727 (icon-config.test.ts 9/9 RED, packaged-icons.spec.ts 1 RED/1 vacuous on darwin/1 linux-skip); generator proven; no toolset fetched
+- [x] #106 B1 builder done: PR #110 bebad5b, 646 tests, 100% coverage on the three modules, all five CI jobs green
+- [x] verifier-110-review PASS (no relapse of the source quirk, 10 negative controls caught, golden re-derived from source)
+- [ ] before slice C: one `pnpm dev` eyeball for native scrollbar/form changes from `color-scheme: dark` (D37)
 - [ ] #106 A: builder implementing (svg + title, generator, committed binaries, yml, window icon, favicon)
 - [ ] fresh verifier recheck of the rebased #107 (must cover the post-review fix b245ff2)
