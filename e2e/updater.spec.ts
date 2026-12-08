@@ -30,13 +30,21 @@ test('packaged app does not contact the update feed until an explicit check', as
         { ok: true, data: { status: 'idle', version: null } },
         { ok: true, data: { channel: 'alpha' } },
       ])
+      await window.getByLabel('AI key').fill('sk-e2e-update')
+      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
+      await window.getByRole('button', { name: 'Settings' }).click()
+      const panel = window.getByRole('region', { name: 'Updates' })
+      await expect(panel).toHaveAttribute('data-update-state', 'idle')
+      const version = await app.evaluate(({ app }) => app.getVersion())
+      await expect(panel.getByText(`Version ${version}`)).toBeVisible()
+      await expect(
+        panel.getByText(`Checks 127.0.0.1:${address.port} when you press Check`),
+      ).toBeVisible()
       await new Promise((resolveWait) => setTimeout(resolveWait, 3000))
       expect(connections).toBe(0)
-      const result = await window.evaluate(async () => {
-        const desk = (globalThis as typeof globalThis & { desk: DeskApi }).desk
-        return desk.checkForUpdate()
-      })
-      expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } })
+      await panel.getByRole('button', { name: 'Check for updates' }).click()
+      await expect(panel.locator('[data-error-code="UPDATE_CHECK_FAILED"]')).toBeVisible()
       expect(connections).toBeGreaterThan(0)
     } finally {
       await app.close()

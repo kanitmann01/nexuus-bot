@@ -12,6 +12,7 @@ import type {
   SecretSetResult,
   UpdateChannel,
   UpdateChannelResult,
+  UpdateFeedResult,
   UpdateStateResult,
   WorkbookDeltaIpcResult,
 } from './ipc-contract'
@@ -40,4 +41,5 @@ export interface DeskApi {
   installUpdate(): Promise<UpdateStateResult>
   getUpdateChannel(): Promise<UpdateChannelResult>
   setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelResult>
+  getUpdateFeed(): Promise<UpdateFeedResult>
 }

@@ -21,6 +21,7 @@ export const IPC_CHANNELS = {
   updateInstall: 'update:install',
   updateGetChannel: 'update:get-channel',
   updateSetChannel: 'update:set-channel',
+  updateGetFeed: 'update:get-feed',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
