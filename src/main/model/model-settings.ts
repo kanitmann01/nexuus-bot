@@ -2,6 +2,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type { DatabaseHandle } from '../database/database'
 import { getSetting } from '../database/settings-repository'
 import { getSecret, type SecretCipher } from '../secrets/secrets'
+import { createModelCallLedger } from './model-call-ledger'
 import {
   createModelClient,
   DEFAULT_MODEL_TIMEOUT_MS,
@@ -53,7 +54,7 @@ export interface ModelClientOptions {
  * the local database on every call, so saving a connection applies at once.
  */
 export const createSettingsModelClient = (
-  database: ModelDatabase,
+  database: DatabaseHandle,
   cipher: SecretCipher,
   options: ModelClientOptions = {},
 ): ModelClient =>
@@ -65,4 +66,5 @@ export const createSettingsModelClient = (
       }),
     fetch: options.fetch ?? fetch,
     timeoutMs: options.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
+    ledger: createModelCallLedger(database),
   })

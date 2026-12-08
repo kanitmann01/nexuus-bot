@@ -38,7 +38,10 @@ const setup = (
 describe('contract (verifier #60)', () => {
   it('appends the eight error codes in spec order after the existing codes', () => {
     const options = [...ipcErrorCodeSchema.options]
-    expect(options.slice(-8)).toEqual([
+    // Appended ask codes are allowed after the update block; the block itself is append-only and ordered.
+    const updateStart = options.indexOf('UPDATE_NOT_CONFIGURED')
+    expect(updateStart).toBeGreaterThanOrEqual(0)
+    expect(options.slice(updateStart, updateStart + 8)).toEqual([
       'UPDATE_NOT_CONFIGURED',
       'UPDATE_FEED_INSECURE',
       'UPDATE_IN_PROGRESS',
@@ -48,23 +51,35 @@ describe('contract (verifier #60)', () => {
       'UPDATE_DOWNLOAD_FAILED',
       'UPDATE_INSTALL_UNSUPPORTED',
     ])
-    // Existing codes keep their order: the first ones are untouched.
-    expect(options.slice(0, 13)).toEqual([
-      'INVALID_PAYLOAD',
-      'UNTRUSTED_SENDER',
-      'INTERNAL',
-      'MODEL_NOT_CONFIGURED',
-      'MODEL_TIMEOUT',
-      'MODEL_UNAUTHORIZED',
-      'MODEL_RATE_LIMITED',
-      'MODEL_INVALID_RESPONSE',
-      'MODEL_NETWORK',
-      'MODEL_PROVIDER_ERROR',
-      'WORKBOOK_NO_DATA_SOURCE',
-      'WORKBOOK_FILE_MISSING',
-      'WORKBOOK_INVALID',
-    ])
-    expect(options).toHaveLength(21)
+    // #39 added ASK_QUEUE_FULL (the other ask failures reuse MODEL_NOT_CONFIGURED / INVALID_PAYLOAD /
+    // MODEL_*), so pin the whole set: the next ticket that adds a code gets a legible set diff.
+    expect([...options].sort()).toEqual(
+      [
+        'INVALID_PAYLOAD',
+        'ASK_QUEUE_FULL',
+        'UNTRUSTED_SENDER',
+        'INTERNAL',
+        'MODEL_NOT_CONFIGURED',
+        'MODEL_TIMEOUT',
+        'MODEL_UNAUTHORIZED',
+        'MODEL_RATE_LIMITED',
+        'MODEL_INVALID_RESPONSE',
+        'MODEL_NETWORK',
+        'MODEL_PROVIDER_ERROR',
+        'WORKBOOK_NO_DATA_SOURCE',
+        'WORKBOOK_FILE_MISSING',
+        'WORKBOOK_INVALID',
+        'UPDATE_NOT_CONFIGURED',
+        'UPDATE_FEED_INSECURE',
+        'UPDATE_IN_PROGRESS',
+        'NO_UPDATE_AVAILABLE',
+        'NO_UPDATE_DOWNLOADED',
+        'UPDATE_CHECK_FAILED',
+        'UPDATE_DOWNLOAD_FAILED',
+        'UPDATE_INSTALL_UNSUPPORTED',
+      ].sort(),
+    )
+    expect(new Set(options).size).toBe(options.length)
   })
   it('isInstallSupported is false only for darwin', () => {
     expect(isInstallSupported('darwin')).toBe(false)

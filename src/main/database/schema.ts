@@ -44,6 +44,17 @@ export const workbookSnapshots = sqliteTable(
   (table) => [primaryKey({ columns: [table.sourcePath, table.capturedAt] })],
 )
 
+export const modelCalls = sqliteTable('model_calls', {
+  id: text('id').primaryKey(),
+  endpoint: text('endpoint').notNull(),
+  startedAt: integer('started_at').notNull(),
+  purpose: text('purpose').notNull(),
+  durationMs: integer('duration_ms'),
+  outcome: text('outcome').notNull(),
+  requestBytes: integer('request_bytes'),
+  responseBytes: integer('response_bytes'),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect

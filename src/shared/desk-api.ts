@@ -1,3 +1,4 @@
+import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 import type {
   AppGetVersionResult,
   BriefIpcResult,
@@ -23,6 +24,9 @@ import type { ModelChatRequest } from './model'
  * Named functions only - the renderer never sees `ipcRenderer`.
  */
 export interface DeskApi {
+  startAsk(request: AskRequest): Promise<AskStartResult>
+  cancelAsk(request: AskCancelRequest): Promise<AskCancelResult>
+  onAskEvent(listener: (event: AskEvent) => void): () => void
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
   getDataSource(): Promise<DataSourceGetResult>
