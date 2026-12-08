@@ -1,47 +1,17 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
 import {
-  type ElectronApplication,
-  _electron as electron,
-  expect,
-  type Page,
-  test,
-} from '@playwright/test'
-import type { DeskApi } from '../src/shared/desk-api'
-import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
-
-type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
-
-const CSV_HEADER = 'id,text,amount_cents,updated_at'
-
-/** v1: three rows. */
-const WORKBOOK_V1 = [
+  briefRoot,
   CSV_HEADER,
-  'inv-a,Keep row,1000,2026-03-01T00:00:00Z',
-  'inv-b,Edit row,100,2026-03-01T00:00:00Z',
-  'inv-c,Gone row,-4550,2026-03-01T00:00:00Z',
-  '',
-].join('\n')
-
-/** v2: inv-b changed (+1.50), inv-c removed, inv-d added. */
-const WORKBOOK_V2 = [
-  CSV_HEADER,
-  'inv-a,Keep row,1000,2026-03-01T00:00:00Z',
-  'inv-b,Edit row,250,2026-03-02T00:00:00Z',
-  'inv-d,New row,1250,2026-03-02T00:00:00Z',
-  '',
-].join('\n')
-
-/** Launches the packaged app against one profile, so a relaunch reuses its data. */
-const launch = (userDataDir: string): Promise<ElectronApplication> =>
-  electron.launch({
-    executablePath: packagedExecutablePath(),
-    args: [`--user-data-dir=${userDataDir}`],
-  })
-
-const briefRoot = (window: Page) => window.locator('[data-brief-state]')
-
-const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
+  collapse,
+  launch,
+  type RendererGlobal,
+  unreadLine,
+  WORKBOOK_V1,
+  WORKBOOK_V2,
+} from './brief-fixtures'
+import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
 test('the opening brief greets the desk unasked: first look, no baseline, then what changed', async ({}, testInfo) => {
@@ -77,7 +47,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root).toContainText(join(dataSourcePath, 'workbook.csv'))
       await expect(root).toContainText(CSV_HEADER)
       // The seeded inbox still renders next to the first-look card.
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
       await expect(root).toContainText('Welcome to Nexuus')
       // The first look offers no way to change the data source.
       await expect(
@@ -99,7 +69,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       const root = briefRoot(window)
       await expect(root).toHaveAttribute('data-brief-state', 'no-baseline')
       await expect(root).toContainText('First look')
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
     } finally {
       await second.close()
     }
@@ -118,7 +88,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root).toContainText('1 added')
       await expect(root).toContainText('1 changed')
       await expect(root).toContainText('1 removed')
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
 
       // Highlights keep the composer's order: changed, then added, then removed.
       const text = collapse((await root.textContent()) ?? '')
