@@ -96,3 +96,15 @@
 - [ ] #119 fix round: latch the UpdatePanel label, let FirstRunGate opt out of the claim (D55)
 - [x] #119 Fix 2 withdrawn (D56): reviewer tests require the gate claim; rare done pulse accepted and documented. Fix 1 (label latch) still to do
 - [x] #119 Fix 1 landed 560c2a6, CI on new head; #123 (#112) green on all five jobs, quiet re-measurement + review dispatched (D57, D58)
+
+## Rev 6 - manager brief (2026-12-08, supersedes the wave plan)
+
+- [x] Land #118, #119 and docs #116 (f6c6c01, 5623446, c7103c0)
+- [x] Stop #115: close PR #124, close the issue, keep `brain.ts` at 802 lines (D60)
+- [x] Record the brief's decisions (D59-D65)
+- [ ] Rework #112/#123 to a synchronous read: keep the 20 MiB cap and parse-once, drop async and the worker (D61)
+- [ ] Triage #104 early (data-integrity: snapshots keyed per data-source path)
+- [ ] Paused: #109, #113, #115, #120, #122
+- [ ] Then North Star statements in order: #37 first, acceptance criteria written before building
+- [ ] Before #76: check overlap with #112/#120
+- [ ] Delete `harness/python`, `harness/shadow`, `brain-trace.json`, `face-parity.json` once #79 is in sight; no new goldens (D59b)
