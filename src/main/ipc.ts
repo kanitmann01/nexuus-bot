@@ -1,8 +1,11 @@
 import type { IpcMain } from 'electron'
+import { type Brief, briefSchema } from '../shared/brief'
 import {
   type AppGetVersionResult,
   type AppInfo,
   appGetVersionRequestSchema,
+  type BriefIpcResult,
+  briefGetRequestSchema,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
@@ -102,6 +105,7 @@ export interface IpcHandlerOptions {
   readonly secrets: SecretStore
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
+  readonly readBrief: () => Brief
   readonly updater: Updater
 }
 
@@ -363,6 +367,21 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
   }
 }
 
+export const handleBriefRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly readBrief: () => Brief
+}): BriefIpcResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!briefGetRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return { ok: true, data: briefSchema.parse(input.readBrief()) }
+}
+
 type UpdateAction = 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel'
 
 export const handleUpdaterRequest = async (input: {
@@ -406,6 +425,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readWorkbookDelta: options.readWorkbookDelta,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleBriefRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        readBrief: options.readBrief,
       }),
     ),
   )
