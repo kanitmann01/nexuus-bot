@@ -1,0 +1,148 @@
+# Spec 60 - Update panel interfaces and semantics
+
+Refines plan rev 4 (Task D) for issue #60 ("Update UI: version, changes,
+rollback offer"). Owner decisions: D21 (explicit update check ships before the
+#55 ledger and names the feed host first), D22 (install disabled on unsigned
+macOS). Advisor review `advisor-plan2-review` (CHANGES) is folded in.
+
+## Scope
+
+Contract + main + renderer. **No** new dependency, migration or settings key
+(the channel stays in the existing `update_channel` key), **no** ledger (#55),
+**no** rollback (#61), **no** change to where the feed URL comes from (the
+`NEXUUS_UPDATE_FEED_URL` env var stays; its move and `!app.isPackaged` gate land
+at #62/#67 per D18). Any `package.json` or lockfile change goes back to the
+gate.
+
+## Contract - `src/shared/ipc-contract.ts`, `ipc-channels.ts`, `desk-api.ts`
+
+1. **Error codes** - append only to `ipcErrorCodeSchema`:
+   `UPDATE_NOT_CONFIGURED`, `UPDATE_FEED_INSECURE`, `UPDATE_IN_PROGRESS`,
+   `NO_UPDATE_AVAILABLE`, `NO_UPDATE_DOWNLOADED`, `UPDATE_CHECK_FAILED`,
+   `UPDATE_DOWNLOAD_FAILED`, `UPDATE_INSTALL_UNSUPPORTED`.
+   `guardIpcHandler` and `guardIpcHandlerAsync` are not changed.
+2. **State** - `available`, `downloading` and `downloaded` gain
+   `releaseNotes: z.string().max(4000).nullable()` and
+   `releaseDate: z.string().nullable()` (ISO-8601 or null). `idle`, `checking`
+   and `not-available` are unchanged.
+3. **Feed info** - new channel `update:get-feed`
+   (`IPC_CHANNELS.updateGetFeed`, request `updateRequestSchema`, desk API
+   `getUpdateFeed()`), result `{ configured: boolean, host: string | null }`:
+   `configured` is true when a feed URL is set and parses as a URL; `host` is
+   `new URL(feed).host` (no userinfo, path or query), else null. It never
+   touches the network.
+4. **Platform helper** - shared pure `isInstallSupported(platform: string)`
+   returning false for `'darwin'` (every alpha build is unsigned and the macOS
+   install path needs a signed app and a temporary localhost server; revisit at
+   #64-#66). Main and renderer both use it; the renderer reads the platform from
+   `getVersion()`.
+
+Insertion anchors, to keep rebase conflicts with #36 trivial: add the new
+channel directly after `updateSetChannel` in `ipc-channels.ts`, the desk API
+method directly after `setUpdateChannel`, and the preload entry directly after
+`setUpdateChannel`. Edit the updater block of `ipc-contract.ts` in place.
+
+## Main - `src/main/updater/updater.ts`, `src/main/ipc.ts`, `src/main/index.ts`
+
+- `class UpdaterError extends Error` with a typed `code`. The updater throws it
+  for every expected failure:
+  - `check()`: feed unset -> `UPDATE_NOT_CONFIGURED`; unparseable, non-HTTPS,
+    credentials, query or hash -> `UPDATE_FEED_INSECURE`; checking or
+    downloading -> `UPDATE_IN_PROGRESS`; engine rejection or an inactive engine
+    -> `UPDATE_CHECK_FAILED` (state returns to `idle`).
+  - `download()`: state is not `available` -> `NO_UPDATE_AVAILABLE`; in flight
+    -> `UPDATE_IN_PROGRESS`; engine rejection -> `UPDATE_DOWNLOAD_FAILED` (state
+    returns to `available`, as today).
+  - `install()`: state is not `downloaded` -> `NO_UPDATE_DOWNLOADED`;
+    `installSupported` false -> `UPDATE_INSTALL_UNSUPPORTED` with the state
+    unchanged and the engine not called; otherwise keep today's order
+    (`quitAndInstall` first, then reset state, so a throw keeps `downloaded`).
+  - `setChannel()`: checking or downloading -> `UPDATE_IN_PROGRESS`.
+- **D17 fix:** `check()` while the state is `downloaded` returns that state
+  unchanged without calling the engine. A check never discards a downloaded
+  update.
+- `UpdaterOptions` gains `installSupported: boolean` (injected so tests do not
+  depend on `process.platform`) and the feed info is derived from `feedUrl`.
+  `index.ts` passes `isInstallSupported(process.platform)`.
+- `UpdateEngine.checkForUpdates` is widened to
+  `updateInfo: { version: string; releaseNotes?: unknown; releaseDate?: unknown }`.
+- **Normalization** in main, pure, exported and unit tested:
+  - `releaseNotes`: a string is kept; an array of `{ version?, note? }` becomes
+    the notes joined by a blank line, each prefixed `<version>:` when a version
+    is present; anything else is null. Whitespace-only becomes null. Truncate to
+    4000 characters ending in an ellipsis. It stays plain text end to end: no
+    HTML interpretation, no sanitizer dependency.
+  - `releaseDate`: a `Date` (js-yaml turns an unquoted ISO timestamp into one) is
+    serialized with `toISOString()` when valid; a string is accepted when
+    `Date.parse` is finite and re-serialized to ISO; anything else is null.
+  - Both fields are carried through `available` -> `downloading` -> `downloaded`.
+- `handleUpdaterRequest` catches only `UpdaterError` and maps it to the fixed
+  messages below. It never forwards an electron-updater, fs or network message.
+  Anything else is rethrown and becomes `INTERNAL` through the guard. Outgoing
+  data is parsed with `updateStateSchema` (and the feed schema) before return.
+
+| code | message |
+| --- | --- |
+| `UPDATE_NOT_CONFIGURED` | Updates are not configured in this build. |
+| `UPDATE_FEED_INSECURE` | The update feed must use HTTPS. |
+| `UPDATE_IN_PROGRESS` | An update operation is already in progress. |
+| `NO_UPDATE_AVAILABLE` | There is no update to download. |
+| `NO_UPDATE_DOWNLOADED` | There is no downloaded update to install. |
+| `UPDATE_CHECK_FAILED` | The update check failed. |
+| `UPDATE_DOWNLOAD_FAILED` | The update download failed. |
+| `UPDATE_INSTALL_UNSUPPORTED` | Installing updates is not supported on this build yet. |
+
+## Renderer - `src/renderer/src/update-panel.tsx` (new)
+
+Mounted in the `settings` branch of `App.tsx`, inserted **after** the inbox
+branch (the #36 brief branch goes before it). Plain text only; never
+`dangerouslySetInnerHTML`.
+
+- **On mount, read-only:** `getVersion()`, `getUpdateChannel()`,
+  `getUpdateState()`, `getUpdateFeed()`. No check, no download, no timer, no
+  interval. This is asserted.
+- Shows the current version, a channel selector (alpha, stable), and the feed
+  host ("Checks `{host}` when you press Check"). When `configured` is false it
+  shows "Updates are not configured in this build" and disables Check.
+- **Check for updates** is an explicit button only. A check while `downloaded` is
+  never offered.
+- `available`: new version, release date when present, the release notes as
+  plain text, **Download** and **Not now**.
+- `downloading`: progress-free "Downloading..." state, no actions.
+- `downloaded`: **Install and restart** plus the unsigned-build warning. Disabled
+  with a one-line explanation when `isInstallSupported(platform)` is false. After
+  pressing it the panel does not show a success state (failures arrive after the
+  app has started quitting); an immediate error envelope is shown with its code.
+- `not-available`: "You are up to date."
+- Errors: the fixed message plus `data-error-code`, never raw text.
+- **Not now** is renderer-only, held in App-level state
+  (`dismissedUpdateVersion`) so re-opening Settings in the same session does not
+  re-offer the same version. No new IPC, no settings key. Nothing is persisted
+  and rollback stays in #61.
+- Root carries `data-update-state` (`idle`, `checking`, `available`,
+  `downloading`, `downloaded`, `not-available`, `error`, `not-configured`).
+
+## Tests required (integrator writes them with the code)
+
+1. `updater.test.ts` additions: every error code above from the updater; D17
+   (state stays `downloaded`, engine not called); `install()` unsupported;
+   install-throws-keeps-`downloaded` (existing regression stays green).
+2. Normalization unit tests: string, array, null, undefined, `Date`, invalid
+   date, over-long notes, whitespace-only.
+3. `updater-feed.test.ts`: add `releaseNotes` and an **unquoted** `releaseDate` to
+   the feed yml and assert both end to end through `check()`.
+4. `ipc` tests: fixed messages per code; unexpected throw -> `INTERNAL`; strict
+   empty payload for `update:get-feed`; sender validation.
+5. `update-panel.test.tsx` with a fake `window.desk`: every `data-update-state`;
+   no desk call besides the four reads after mount even after fake timers
+   advance a long time; Not now hides the offer and survives a Settings remount;
+   Install disabled on darwin; notes rendered as text (an HTML string appears
+   escaped, not as elements).
+6. `e2e/updater.spec.ts`: the failed-check assertion changes from `INTERNAL` to
+   `UPDATE_CHECK_FAILED`. New packaged spec (or an extension of it): Arrival ->
+   Settings -> assert the panel and version, wait 3 s and assert zero feed
+   connections, then press Check and assert connections > 0 and
+   `data-error-code="UPDATE_CHECK_FAILED"`.
+
+Release notes and date cannot be proven in the packaged E2E (a self-signed HTTPS
+feed is rejected), so items 2-3 carry that proof.

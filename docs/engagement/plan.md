@@ -61,3 +61,59 @@ Acceptance (all runnable):
 
 ## Unlock after wave 1
 #35 -> #36 -> #37 -> #38. #59 -> #60 -> #61 -> #62. Re-plan then; recon not repeated.
+
+---
+
+# Plan rev 4 - Wave 2 (2026-12-08)
+
+Supersedes rev 3. Wave 1 is closed: #35 merged (`ce4f73a`), #59 merged (`afa71d8`).
+`advisor-plan2-review` returned CHANGES; every major is folded in below. Owner
+answered the four gates (D20-D23).
+
+## Tasks
+
+### Task C - #36 Unasked opening brief (builder, tests first)
+Deterministic **main-side** `brief:get` composing the workbook delta (top 3 by
+absolute change, BigInt math) with the unread inbox (up to 3 newest). No model
+call, no network, no migration, no settings key, no clock or path from the
+renderer. Renderer: `desk-view.tsx` on the `desk` branch of `App.tsx`. The state
+copy keys on two independent fields (empty vs non-empty, window covered vs not),
+because every later open returns `ok`, empty, uncovered. Interface contract:
+`spec-36-interfaces.md`.
+Estimate 90 min, kill at 4.5 h.
+
+### Task D - #60 Update panel: version, changes, refuse (integrator)
+Contract (typed error codes, release notes and date), main (`UpdaterError`, D17
+fix, normalization, feed info, unsigned-darwin install guard), renderer
+(`update-panel.tsx` in Settings). Interface contract: `spec-60-interfaces.md`.
+Estimate 90 min, kill at 4.5 h; if it passes 2x, split the panel into its own PR.
+
+## Workflow
+- **C:** `verifier-36-tests` (fresh Claude) writes RED tests from the spec and
+  commits locally -> `builder-36` (OpenAI) implements without editing them ->
+  `verifier-36-review` (fresh Claude) -> PR `Closes #36`.
+- **D:** `integrator-60` (OpenAI) implements with its own tests -> `verifier-60`
+  (fresh Claude) -> PR `Closes #60`.
+- Claude sessions are never resumed (D15); OpenAI sessions are.
+- Branches: `ticket/36-opening-brief`, `ticket/60-update-panel`, one worktree each.
+- Agents never merge. Owner merges **#36 first**, then #60 rebases on main (no
+  lockfile change expected), reruns `check`, `dist:dir` and the full `test:e2e`,
+  and a fresh verifier reviews the rebased diff.
+- Engagement docs go through a PR, never straight to `main` (D19 slip, see
+  decisions.md).
+
+## Overlap and anchors
+Both touch `ipc-channels.ts`, `ipc-contract.ts`, `desk-api.ts`, `preload/index.ts`,
+`main/ipc.ts`, `main/index.ts`, `App.tsx`. Mitigation, in the briefs: #36 puts its
+types in the new `src/shared/brief.ts` and inserts next to `workbookDelta` /
+`getWorkbookDelta` / `readWorkbookDelta`, and its App branch goes **before** the
+inbox branch; #60 inserts next to `updateSetChannel` / `setUpdateChannel` and its
+App branch goes **after** the inbox branch. `ipcErrorCodeSchema` is #60 only.
+
+## Assumptions flagged to the owner
+- "Not now" is session-only and rollback stays in #61 (rev 3 already said so).
+- Packaged builds show "Updates are not configured in this build" until the feed
+  moves to `app-update.yml`/settings and is gated on `!app.isPackaged` (#62/#67,
+  consistent with D18).
+- A user-initiated check logs to the #55 ledger as an `updater` destination when
+  that ledger exists (D18/D21).
