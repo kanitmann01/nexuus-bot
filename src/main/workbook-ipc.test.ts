@@ -76,6 +76,14 @@ const registerWorkbookHandler = (
     } as SecretStore,
     model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
     readWorkbookDelta: readDelta,
+    updater: {
+      getState: () => ({ status: 'idle', version: null }),
+      check: async () => ({ status: 'idle', version: null }),
+      download: async () => ({ status: 'idle', version: null }),
+      install: () => undefined,
+      getChannel: () => 'alpha',
+      setChannel: (channel) => channel,
+    },
   } as Parameters<typeof registerIpcHandlers>[1])
 
   const listener = listeners.get(IPC_CHANNELS.workbookDelta)

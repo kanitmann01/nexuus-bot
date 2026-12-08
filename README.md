@@ -18,6 +18,10 @@ pnpm build    # main, preload and renderer bundles in out/
 
 Entry points: `src/main` (backend), `src/preload` (the narrow `window.desk` API), `src/renderer` (React 19 desk shell), with shared contract types in `src/shared`.
 
+## Updates
+
+Set `NEXUUS_UPDATE_FEED_URL` to an HTTPS generic electron-builder feed base URL before launching the app. With no configured feed, an explicit check returns an error. No check or download runs at startup. The updater channel is stored locally in `meta` and defaults to `alpha`; `stable` uses the `latest` feed channel. The preload exposes named check, download, install, state and channel methods; no update UI is included yet. Install requires an explicitly downloaded update. Actual unsigned installer behavior remains to be verified on each platform.
+
 ## Packaging
 
 The desk shell is packaged with electron-builder (`electron-builder.yml`). Builds are unsigned alpha builds: no code signing and no notarization.

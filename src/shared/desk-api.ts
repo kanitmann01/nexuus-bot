@@ -9,6 +9,9 @@ import type {
   SecretGetResult,
   SecretHasResult,
   SecretSetResult,
+  UpdateChannel,
+  UpdateChannelResult,
+  UpdateStateResult,
   WorkbookDeltaIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
@@ -29,4 +32,10 @@ export interface DeskApi {
   deleteSecret(name: string): Promise<SecretDeleteResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
+  getUpdateState(): Promise<UpdateStateResult>
+  checkForUpdate(): Promise<UpdateStateResult>
+  downloadUpdate(): Promise<UpdateStateResult>
+  installUpdate(): Promise<UpdateStateResult>
+  getUpdateChannel(): Promise<UpdateChannelResult>
+  setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelResult>
 }

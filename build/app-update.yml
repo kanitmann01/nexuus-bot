@@ -1,0 +1,2 @@
+# The feed is supplied at runtime; electron-updater reads this for its cache name.
+updaterCacheDirName: nexuus-bot-updater

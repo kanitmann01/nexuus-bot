@@ -17,7 +17,7 @@
     "dist:win": "pnpm build && electron-builder --win --publish never",
     "dist:mac": "pnpm build && electron-builder --mac --publish never",
     "dist:linux": "pnpm build && electron-builder --linux --publish never",
-    "dist:dir": "pnpm build && electron-builder --dir",
+    "dist:dir": "pnpm build && electron-builder --dir --publish never",
     "check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && biome check . && vitest run",
     "harness:diff": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/ts/run.ts",
     "db:generate": "drizzle-kit generate",
@@ -55,6 +55,7 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "csv-parse": "7.0.3",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "electron-updater": "6.8.11"
   }
 }

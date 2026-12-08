@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm'
+import type { UpdateChannel } from '../../shared/ipc-contract'
 import type { DatabaseHandle } from './database'
 import { meta } from './schema'
 
@@ -26,4 +27,13 @@ export const setSetting = (
     .values({ key, value, updatedAt: now })
     .onConflictDoUpdate({ target: meta.key, set: { value, updatedAt: now } })
     .run()
+}
+
+export const UPDATE_CHANNEL_SETTING_KEY = 'update_channel'
+
+export const getUpdateChannel = (database: SettingsDatabase): UpdateChannel =>
+  getSetting(database, UPDATE_CHANNEL_SETTING_KEY) === 'stable' ? 'stable' : 'alpha'
+
+export const setUpdateChannel = (database: SettingsDatabase, channel: UpdateChannel): void => {
+  setSetting(database, UPDATE_CHANNEL_SETTING_KEY, channel)
 }

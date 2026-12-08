@@ -1,0 +1,2 @@
+# Runtime feed URL is supplied via NEXUUS_UPDATE_FEED_URL.
+updaterCacheDirName: nexuus-bot-updater

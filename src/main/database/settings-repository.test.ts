@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database'
 import { meta } from './schema'
-import { getSetting, setSetting } from './settings-repository'
+import { getSetting, getUpdateChannel, setSetting, setUpdateChannel } from './settings-repository'
 
 const temporaryDirectories: string[] = []
 const openHandles: DatabaseHandle[] = []
@@ -28,6 +28,15 @@ afterEach(() => {
 })
 
 describe('settings repository', () => {
+  it('defaults update channel to alpha and persists stable', () => {
+    const database = freshDatabase()
+    expect(getUpdateChannel(database)).toBe('alpha')
+    setUpdateChannel(database, 'stable')
+    expect(getUpdateChannel(database)).toBe('stable')
+    expect(getSetting(database, 'update_channel')).toBe('stable')
+    setSetting(database, 'update_channel', 'invalid')
+    expect(getUpdateChannel(database)).toBe('alpha')
+  })
   it('returns null for a setting that was never written', () => {
     expect(getSetting(freshDatabase(), 'data_source_path')).toBeNull()
   })
