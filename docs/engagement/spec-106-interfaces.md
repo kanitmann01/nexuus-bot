@@ -131,18 +131,22 @@ Dispatched after #36 (PR #108) and #60 (PR #107) merge; all three edit `App.tsx`
 renders `AGENT_NAME` (`Nexuus Bot`, DEFAULT per the advisor's recommendation and matching
 `productName`). No test asserts the old text.
 
-**C2.** `use-ipc-result.ts` registers one `useFaceWait` claim per call: `active = loading`,
-`delayMs = 100`, mood `working`, `failed` when the result is an error, label from a new optional
-second argument `{ label?: string }` defaulting to `Working`. Existing call sites keep working.
+**C2.** `use-ipc-result.ts` registers one `useFaceWait` claim per call: `active = state.status ===
+'loading'`, `delayMs = 100`, mood `working`, `failed` when the result is an error, and the claim id
+is a `useId()` value so two hooks never collide. The hook gains an optional second argument
+`{ label?: string }` defaulting to `Working`; existing call sites (one argument) keep working
+unchanged. No new channel, no new state, no timer in main.
 
 **C3.** Blocked at rest is out of scope by owner decision D34 (`face-port-exceptions.md`); the desk
 has no health signal yet and #113 adds one. Do not fake it from a failed IPC call.
 
-**C4.** Tests: the ported rail tests rewritten against the target `App` (brand row order, face
-decorative and out of the tab order, collapsed rail hides the wordmark but keeps the face), the
-wait-lighting tests (slow call lights the face after 100 ms with its label, fast call never lights
-it, rejected call holds blocked until the next call), and one packaged e2e asserting the rail
-renders `[data-face-slot="rail"]` with `aria-hidden="true"` and two eyes.
+**C4.** Tests: the rail tests rewritten against the target `App` (face renders before the wordmark
+in the brand row, the face is `aria-hidden` and holds nothing focusable, the wordmark shows
+`AGENT_NAME`, the gradient mark is gone), the wait-lighting tests (a call slower than 100 ms lights
+the face with its label, a faster call never lights it, a rejected call holds `blocked` until the
+next call, two concurrent calls release independently), and one packaged e2e asserting the rail
+renders `[data-face-slot="rail"]` with `aria-hidden="true"` and two eyes. The target rail has no
+collapsed state, so the source's collapsed-rail rules are not carried (exceptions file).
 
 ## Order, estimates, kill rule
 
