@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useState } from 'react'
+import { type JSX, useEffect, useId, useRef, useState } from 'react'
 import type {
   AppInfo,
   IpcError,
@@ -26,14 +26,20 @@ export function UpdatePanel({
   const [state, setState] = useState<State>({ status: 'idle', version: null })
   const [error, setError] = useState<IpcError | null>(null)
   const [busy, setBusy] = useState(false)
-  useFaceWait(useId(), {
-    active: busy,
-    label:
+  const waitLabel = useRef('Working')
+  const wasBusy = useRef(false)
+  if (busy && !wasBusy.current) {
+    waitLabel.current =
       state.status === 'downloading'
         ? 'Downloading the update'
         : state.status === 'checking'
           ? 'Checking for updates'
-          : 'Working',
+          : 'Working'
+  }
+  wasBusy.current = busy
+  useFaceWait(useId(), {
+    active: busy,
+    label: waitLabel.current,
     quiet: error !== null,
     mood: 'working',
   })
