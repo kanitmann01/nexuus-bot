@@ -117,3 +117,22 @@ App branch goes **after** the inbox branch. `ipcErrorCodeSchema` is #60 only.
   consistent with D18).
 - A user-initiated check logs to the #55 ledger as an `updater` destination when
   that ledger exists (D18/D21).
+
+## Rev 5 - wave 3 (2026-12-08): the agent face, #106
+
+Owner: full parity, next wave, before the North Star recordings (D28). Spec:
+`spec-106-interfaces.md`. Map: `system-map-106.md`.
+
+| Task | Owner agent | Branch | Estimate | Kill at |
+|---|---|---|---|---|
+| A icon | verifier writes RED, then builder | `ticket/106a-icon` | 45 min | 2h15 |
+| B face module + tokens | verifier writes RED, then builder | `ticket/106b-face` | 90 min | 4h30 |
+| C rail face + wait lighting | verifier writes RED, then builder, after #36/#60 | `ticket/106c-rail` | 60 min | 3h |
+
+A and B run in parallel in separate worktrees (~/fde-dev/nexuus-bot-worktrees/106a, `106b`).
+C is dispatched only after `#107` (#60) and `#103`-follow-up (#36) are merged, because all three
+edit `App.tsx`. Merge order: A, B, then C (C rebases). Every slice gets a fresh Claude verifier
+review before the owner merge gate. No new dependency, migration or settings key in any slice.
+The visible change the owner should expect: the rail's warm radial-gradient mark becomes the
+near-white rounded square with two dark eyes, and the accent becomes `#E1F56A`. Open owner
+answers (icon variant, wordmark, accent) are defaulted in the spec and change nothing structural.
