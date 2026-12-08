@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** Executables Electron ships next to the app binary that are not the app itself. */
@@ -22,23 +23,47 @@ const readProductName = (root: string): string => {
   return productName
 }
 
+const firstEntry = (dir: string, matches: (name: string) => boolean): string | undefined =>
+  readdirSync(dir).find(matches)
+
+const macExecutablePath = (unpackedDir: string, productName: string): string => {
+  const bundleName = firstEntry(unpackedDir, (name) => name.endsWith('.app'))
+  if (!bundleName) {
+    throw new Error(`No .app bundle in ${unpackedDir}`)
+  }
+  const macosDir = join(unpackedDir, bundleName, 'Contents', 'MacOS')
+  const executable =
+    readdirSync(macosDir).find((name) => name === productName) ?? readdirSync(macosDir)[0]
+  if (!executable) {
+    throw new Error(`No executable in ${macosDir}`)
+  }
+  return join(macosDir, executable)
+}
+
 /**
- * Locate the executable electron-builder wrote for `pnpm dist:dir`, e.g.
- * `dist/win-unpacked/Nexuus Bot.exe` on Windows or `dist/linux-unpacked/<name>`.
+ * Locate the executable electron-builder wrote for `pnpm dist:dir`:
+ * `dist/win-unpacked/Nexuus Bot.exe` on Windows,
+ * `dist/linux-unpacked/<name>` on Linux, and
+ * `dist/mac-<arch>/Nexuus Bot.app/Contents/MacOS/Nexuus Bot` on macOS.
  */
 export const packagedExecutablePath = (root = process.cwd()): string => {
   const distDir = join(root, 'dist')
-  const unpackedName = readdirSync(distDir).find((name) => name.endsWith('-unpacked'))
+  const unpackedName = firstEntry(distDir, (name) =>
+    process.platform === 'darwin' ? name.startsWith('mac') : name.endsWith('-unpacked'),
+  )
   if (!unpackedName) {
     throw new Error(`No unpacked build in ${distDir}. Run "pnpm dist:dir" first.`)
   }
 
   const unpackedDir = join(distDir, unpackedName)
+  const productName = readProductName(root)
+  if (process.platform === 'darwin') {
+    return macExecutablePath(unpackedDir, productName)
+  }
+
   const executables = readdirSync(unpackedDir).filter(
     (name) => !RUNTIME_HELPERS.has(name) && isExecutableFile(join(unpackedDir, name)),
   )
-
-  const productName = readProductName(root)
   const preferredName =
     process.platform === 'win32'
       ? `${productName}.exe`
@@ -48,4 +73,11 @@ export const packagedExecutablePath = (root = process.cwd()): string => {
     throw new Error(`No app executable in ${unpackedDir}`)
   }
   return join(unpackedDir, executable)
+}
+
+/** A throwaway Chromium profile so the smoke never reads or writes real app data. */
+export const makeUserDataDir = (): string => mkdtempSync(join(tmpdir(), 'nexuus-smoke-'))
+
+export const removeUserDataDir = (dir: string): void => {
+  rmSync(dir, { recursive: true, force: true })
 }
