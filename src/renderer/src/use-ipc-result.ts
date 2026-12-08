@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { IpcError, IpcResult } from '../../shared/ipc-contract'
+import { useFaceWait } from './face/useFaceWait'
 
 /**
  * The renderer-side view of an IPC call. The error branch carries the typed
@@ -20,8 +21,17 @@ const bridgeFailure: IpcError = {
  * Unwraps an IPC envelope into render state. `call` must be stable (wrap it in
  * `useCallback`) because the request runs once per identity change.
  */
-export const useIpcResult = <T>(call: () => Promise<IpcResult<T>>): IpcCallState<T> => {
+export const useIpcResult = <T>(
+  call: () => Promise<IpcResult<T>>,
+  options?: { label?: string },
+): IpcCallState<T> => {
   const [state, setState] = useState<IpcCallState<T>>({ status: 'loading' })
+  useFaceWait(useId(), {
+    active: state.status === 'loading',
+    label: options?.label ?? 'Working',
+    quiet: state.status === 'error',
+    mood: 'working',
+  })
 
   useEffect(() => {
     let active = true
