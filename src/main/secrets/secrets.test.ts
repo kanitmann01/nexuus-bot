@@ -98,6 +98,26 @@ describe('secret store', () => {
     expect(getSecret(database, cipher, 'openai')).toBeNull()
   })
 
+  it('keeps a secret readable after the database is closed and reopened', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'nexuus-secrets-'))
+    temporaryDirectories.push(directory)
+    const cipher = xorCipher()
+    const plaintext = 'sk-survives-restart-42'
+
+    const first = openDatabase(directory)
+    setSecret(first, cipher, 'openai', plaintext)
+    first.close()
+
+    const second = openDatabase(directory)
+    try {
+      expect(hasSecret(second, 'openai')).toBe(true)
+      expect(getSecret(second, cipher, 'openai')).toBe(plaintext)
+      expect(directoryBytes(directory).toString('utf8')).not.toContain(plaintext)
+    } finally {
+      second.close()
+    }
+  })
+
   it('stores only ciphertext: the raw database files never contain the plaintext', () => {
     const database = freshDatabase()
     const cipher = xorCipher()
