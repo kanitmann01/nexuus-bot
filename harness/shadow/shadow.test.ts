@@ -101,7 +101,7 @@ describe.skipIf(!enabled)('shadow run against a copied data folder', () => {
       try {
         const raw = legacyInbox
           .prepare(
-            'SELECT id, title, body, origin, status, created_ts FROM cards ORDER BY created_ts ASC, id ASC LIMIT ?',
+            'SELECT id, title, body, origin, status, created_ts FROM cards ORDER BY created_ts DESC, id DESC LIMIT ?',
           )
           .all(limit)
         cards = raw.map(toCardRow)
@@ -163,6 +163,15 @@ describe.skipIf(!enabled)('shadow run against a copied data folder', () => {
 
       expect(report.problems).toEqual([])
       expect(report.counts.fail).toBe(0)
+      // Not vacuous: the two wired ports must actually have answered a case.
+      expect(report.counts.pass).toBe(1 + settings.length)
+      const statusById = new Map(report.cases.map((item) => [item.id, item.status]))
+      expect(statusById.get('shadow-inbox-list')).toBe('pass')
+      expect(
+        [...statusById]
+          .filter(([id]) => id.startsWith('shadow-meta-'))
+          .every(([, status]) => status === 'pass'),
+      ).toBe(true)
     } finally {
       handle.close()
     }

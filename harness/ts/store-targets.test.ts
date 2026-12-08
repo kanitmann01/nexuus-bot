@@ -71,6 +71,17 @@ describe('createStoreTargets', () => {
         read: false,
       },
     ])
+
+    expect(createStoreTargets(database)['inbox.list']?.({ limit: 1 }, context)).toEqual([
+      {
+        id: 'newer',
+        title: 'Newer',
+        body: '',
+        source: 'agent',
+        receivedAt: Date.parse('2026-01-02T00:00:00.000Z'),
+        read: true,
+      },
+    ])
   })
 
   it('reads a meta value and answers null for a missing key', () => {

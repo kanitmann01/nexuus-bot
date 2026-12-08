@@ -29,7 +29,8 @@ originals are opened read-only), generates bounded corpus cases from the copied
 rows, runs the oracle to write goldens, then runs the TypeScript side through
 Vitest against the same corpus and snapshot. It writes
 `harness/shadow-report.md` and a sanitized fixture under
-`harness/shadow/fixtures/`; neither contains real values.
+`harness/shadow/fixtures/`; neither contains real values, and the fixture is a
+shape reference rather than a replayable input.
 
 ```bash
 python harness/shadow/run_shadow.py \

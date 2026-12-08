@@ -3,19 +3,19 @@
 
 The legacy app's data folder is the source. This script:
 
-1. copies every ``*.sqlite3`` store through SQLite's backup API into a
+1. copies the stores it reads through SQLite's backup API into a
    temporary snapshot, opening the originals read-only, so nothing can write
-   to the real data;
+   to the real data, and marks the copy so the oracle refuses any other path;
 2. reads a bounded number of rows per store from the snapshot and generates
    corpus cases (cards, key hints, settings) plus the store-level cases;
 3. runs the Python oracle to write the goldens;
 4. runs the TypeScript runner (through Vitest, which resolves the app's
    extensionless imports) against the same corpus, goldens and snapshot;
 5. writes a report with counts and redacted diffs, and a sanitized corpus
-   fixture for reproducibility.
+   fixture that is a shape reference, not a replayable input.
 
 Nothing from the real data is committed: the report redacts values, and the
-fixture replaces every string and number with a placeholder. The work
+fixture replaces every string, key and number with a placeholder. The work
 directory is temporary and removed unless ``--keep`` is given.
 
 Usage (from the repository root)::
@@ -30,7 +30,6 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -61,8 +60,51 @@ CARD_KINDS = {
     "memory_reflection",
 }
 
-# The stores the shadow run reads. Every other copied store is left untouched.
+# The stores the shadow run reads. Nothing else is copied out of the folder.
 READ_STORES = ("inbox.sqlite3", "keys.sqlite3", "settings.sqlite3")
+
+# Written into the snapshot: the oracle runner refuses a data folder without
+# it, so it can never be pointed at the real (read-write) data by mistake.
+SNAPSHOT_MARKER = ".shadow-snapshot"
+
+# Keys that are structure, not content. Anything else in a row object is
+# treated as an opaque key and replaced, because agent and plugin metadata can
+# put a personal string in a key as easily as in a value.
+SAFE_KEYS = frozenset(
+    {
+        "id",
+        "kind",
+        "origin",
+        "title",
+        "body",
+        "action_label",
+        "status",
+        "created_ts",
+        "window_hours",
+        "notified_ts",
+        "dismissed_ts",
+        "accepted_ts",
+        "draft",
+        "snoozed_until",
+        "meta",
+        "limit",
+        "key",
+        "value",
+        "threads",
+        "messageCount",
+        "recommendation",
+        "rule",
+        "cites",
+        "href",
+        "dueTs",
+        "sample",
+        "score",
+        "whySource",
+        "ask",
+        "ids",
+        "count",
+    }
+)
 
 
 # -- small helpers ----------------------------------------------------------
@@ -84,7 +126,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help=f"the legacy Python checkout (or set {ORACLE_ENV})",
     )
-    parser.add_argument("--limit", type=int, default=5, help="rows read per store (default 5)")
+    parser.add_argument(
+        "--limit", type=int, default=5, help="newest rows read per store (default 5)"
+    )
     parser.add_argument(
         "--report",
         type=Path,
@@ -138,26 +182,32 @@ def copy_store(source: Path, target: Path) -> None:
         source_connection.close()
 
 
-def take_snapshot(data_dir: Path, work: Path) -> tuple[Path, list[dict[str, Any]]]:
-    """Copy every top-level store into ``work/snapshot`` and describe them."""
+def take_snapshot(data_dir: Path, work: Path) -> tuple[Path, list[dict[str, Any]], int]:
+    """Copy the stores the run reads into ``work/snapshot`` and describe them.
+
+    Only ``READ_STORES`` are copied: the shadow run has no reason to touch a
+    mailbox or a memory store. The originals are opened read-only, and the
+    snapshot gets a marker the oracle runner requires.
+    """
     if not data_dir.is_dir():
         raise SystemExit(f"data folder not found: {data_dir}")
+    available = sorted(path.name for path in data_dir.glob("*.sqlite3"))
     snapshot = work / "snapshot"
     snapshot.mkdir()
     stores: list[dict[str, Any]] = []
-    for source in sorted(data_dir.glob("*.sqlite3")):
-        target = snapshot / source.name
+    for name in READ_STORES:
+        source = data_dir / name
+        if not source.is_file():
+            continue
+        target = snapshot / name
         copy_store(source, target)
-        stores.append(
-            {
-                "name": source.name,
-                "bytes": target.stat().st_size,
-                "sha256": hashlib.sha256(target.read_bytes()).hexdigest()[:16],
-            }
-        )
+        stores.append({"name": name, "bytes": target.stat().st_size})
     if not stores:
-        raise SystemExit(f"no *.sqlite3 stores under {data_dir}")
-    return snapshot, stores
+        raise SystemExit(f"none of {', '.join(READ_STORES)} under {data_dir}")
+    (snapshot / SNAPSHOT_MARKER).write_text(
+        json.dumps({"created": utc_now()}), encoding="utf-8", newline="\n"
+    )
+    return snapshot, stores, len(available)
 
 
 # -- reading rows -----------------------------------------------------------
@@ -176,7 +226,7 @@ def fetch(connection: sqlite3.Connection, sql: str, params: tuple[Any, ...] = ()
 def read_bounded(
     snapshot: Path, name: str, order: str, limit: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """The first ``limit`` rows in a stable order, plus the store's row count."""
+    """The newest ``limit`` rows in a stable order, plus the store's row count."""
     path = snapshot / name
     if not path.is_file():
         return [], 0
@@ -271,7 +321,12 @@ def write_corpus(corpus: Path, groups: dict[str, list[dict[str, Any]]]) -> None:
 
 
 def sanitize(value: Any) -> Any:
-    """Keep the shape, drop the content: no string or number survives."""
+    """Keep the shape, drop the content: no string, key or number survives.
+
+    Values become ``<redacted:length>``; a dictionary key that is not a known
+    structural name becomes ``<redacted-key:length>``. Length is kept so the
+    reference still shows how much was there.
+    """
     if isinstance(value, str):
         return f"<redacted:{len(value)}>"
     if isinstance(value, bool) or value is None:
@@ -281,7 +336,11 @@ def sanitize(value: Any) -> Any:
     if isinstance(value, list):
         return [sanitize(item) for item in value]
     if isinstance(value, dict):
-        return {key: sanitize(item) for key, item in value.items()}
+        sanitized: dict[str, Any] = {}
+        for key, item in value.items():
+            safe_key = key if key in SAFE_KEYS else f"<redacted-key:{len(key)}>"
+            sanitized[safe_key] = sanitize(item)
+        return sanitized
     return "<redacted>"
 
 
@@ -366,7 +425,7 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     work = Path(tempfile.mkdtemp(prefix="nexuus-shadow-"))
     try:
-        snapshot, stores = take_snapshot(args.data_dir, work)
+        snapshot, stores, available = take_snapshot(args.data_dir, work)
         corpus = work / "corpus"
         golden = work / "golden"
         known_diffs = work / "known-diffs.jsonl"
@@ -375,10 +434,10 @@ def main(argv: list[str]) -> int:
         ts_result = work / "ts-report.json"
 
         inbox_rows, inbox_total = read_bounded(
-            snapshot, "inbox.sqlite3", "created_ts ASC, id ASC", args.limit
+            snapshot, "inbox.sqlite3", "created_ts DESC, id DESC", args.limit
         )
         keys_rows, keys_total = read_bounded(
-            snapshot, "keys.sqlite3", "created_at ASC, id ASC", args.limit
+            snapshot, "keys.sqlite3", "created_at DESC, id DESC", args.limit
         )
         settings_rows, settings_total = read_bounded(
             snapshot, "settings.sqlite3", "key ASC", args.limit
@@ -442,18 +501,18 @@ def main(argv: list[str]) -> int:
             f"- Date: {utc_now()}",
             f"- Machine: {sys.platform}, Python {sys.version.split()[0]}, Node {node_version()}",
             f"- Source data: `{display_path(args.data_dir)}` (copied; originals opened read-only)",
-            f"- Oracle: `{display_path(args.oracle_repo)}` (legacy Python app)",
-            f"- Bounded read: first {args.limit} row(s) per store, in a stable order",
+            f"- Oracle: `{args.oracle_repo.name}` (legacy Python app)",
+            f"- Bounded read: newest {args.limit} row(s) per store, in a stable order",
             f"- Cases: {len(all_cases)} "
             + ", ".join(f"{target} {count}" for target, count in sorted(by_target.items())),
             "",
             "## Data snapshot",
             "",
-            "Every top-level `*.sqlite3` store was copied with SQLite's backup API.",
-            "Only the three stores below were read.",
+            "The read stores were copied with SQLite's backup API, sources opened read-only.",
+            "The copy carries a marker, so the oracle refuses to open anything else.",
             "",
-            "| Store | Bytes | Rows | Bounded | SHA-256 (16) |",
-            "|---|---:|---:|---:|---|",
+            "| Store | Bytes | Rows | Bounded |",
+            "|---|---:|---:|---:|",
         ]
         bounded = {
             "inbox.sqlite3": (inbox_total, len(inbox_rows)),
@@ -461,15 +520,12 @@ def main(argv: list[str]) -> int:
             "settings.sqlite3": (settings_total, len(settings_rows)),
         }
         for store in stores:
-            if store["name"] not in READ_STORES:
-                continue
             rows, read = bounded.get(store["name"], (0, 0))
             report_lines.append(
-                f"| `{store['name']}` | {store['bytes']} | {rows} | {read} | `{store['sha256']}` |"
+                f"| `{store['name']}` | {store['bytes']} | {rows} | {read} |"
             )
         report_lines.append(
-            f"\n{len(stores)} store(s) copied; the other "
-            f"{len(stores) - len(READ_STORES)} were not read by this run."
+            f"\n{len(stores)} of {available} top-level store(s) copied and read; the rest were never opened."
         )
 
         report_lines += [
@@ -550,21 +606,22 @@ def main(argv: list[str]) -> int:
             "- `inbox.list` and `meta.get` are the shared shadow contract: the oracle "
             "reads the copied legacy stores, the TS runner reads the same rows "
             "imported into `inbox_items` and `meta`.",
-            "- The committed fixture is sanitized (shape only); the real rows stayed "
-            "in the temporary work folder.",
+            "- The committed fixture is a sanitized shape reference; the real rows "
+            "stayed in the temporary work folder.",
             "",
         ]
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        # The work folder is random per run; a placeholder keeps the report stable.
         args.report.write_text(
-            "\n".join(report_lines).replace(str(work), "$WORK"),
+            compact("\n".join(report_lines), work, snapshot, args.oracle_repo),
             encoding="utf-8",
             newline="\n",
         )
 
         manifest = {
             "generated": utc_now(),
+            "fixture_kind": "shape-reference",
             "limit": args.limit,
+            "stores_found": available,
             "stores_copied": len(stores),
             "stores": {
                 store["name"]: {
@@ -573,7 +630,6 @@ def main(argv: list[str]) -> int:
                     "bounded": bounded.get(store["name"], (0, 0))[1],
                 }
                 for store in stores
-                if store["name"] in READ_STORES
             },
             "cases": {"total": len(all_cases), "by_target": dict(sorted(by_target.items()))},
             "sanitized": True,
@@ -591,7 +647,7 @@ def main(argv: list[str]) -> int:
         return 0 if oracle_run.returncode == 0 and ts_run.returncode == 0 and not problems else 1
     finally:
         if args.keep:
-            print(f"work folder kept: {work}")
+            print(f"warning: {work} holds a copy of real data; delete it when done")
         else:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -609,6 +665,26 @@ def display_path(path: Path) -> str:
         return "~/" + relative.as_posix()
     except ValueError:
         return resolved.as_posix()
+
+
+def compact(text: str, work: Path, snapshot: Path, oracle_repo: Path) -> str:
+    """Replace machine-specific paths with placeholders the report can keep."""
+    replacements = [
+        (str(snapshot), "$SNAPSHOT"),
+        (str(work), "$WORK"),
+        (str(oracle_repo), "$ORACLE"),
+        (oracle_repo.resolve().as_posix(), "$ORACLE"),
+        (sys.executable, "python"),
+        (
+            str(REPO_ROOT / "node_modules" / "vitest" / "vitest.mjs"),
+            "node_modules/vitest/vitest.mjs",
+        ),
+        (str(REPO_ROOT) + "\\", ""),
+        (str(REPO_ROOT) + "/", ""),
+    ]
+    for old, new in replacements:
+        text = text.replace(old, new)
+    return text
 
 
 def quote(text: str) -> str:

@@ -125,14 +125,24 @@ def _memory_connection() -> sqlite3.Connection:
     return sqlite3.connect(":memory:")
 
 
+# The marker the shadow runner writes into a snapshot copy. Requiring it means
+# --data-dir can never point the legacy store at the real, writable data folder.
+SNAPSHOT_MARKER = ".shadow-snapshot"
+
+
 def _snapshot_connection(data_dir: Path | None, name: str) -> sqlite3.Connection:
     """Open one store from the copied data folder, never the real one.
 
-    The caller (the shadow runner) copies the data folder first; this only
-    ever sees that copy, which is why the legacy store may migrate it.
+    The caller (the shadow runner) copies the data folder first and writes a
+    marker; this refuses any folder without it, which is why the legacy store
+    may migrate the copy.
     """
     if data_dir is None:
         raise CanonicalError("missing-data-dir", "this target needs --data-dir")
+    if not (data_dir / SNAPSHOT_MARKER).is_file():
+        raise CanonicalError(
+            "not-a-snapshot", "--data-dir must be a copy made by the shadow runner"
+        )
     path = data_dir / name
     if not path.is_file():
         raise CanonicalError("missing-store", f"no {name} in the data folder")
@@ -184,12 +194,12 @@ def run_target(oracle: Oracle, target: str, case: dict[str, Any], data_dir: Path
         connection = _snapshot_connection(data_dir, "inbox.sqlite3")
         try:
             store = oracle.inbox_store(connection, lambda: clock)
-            cards = store.all_cards()
-            # The same bound the shadow import applied to the TS store.
+            items = _inbox_items(store.all_cards())
+            # The same newest-N bound the TS store applies after its sort.
             limit = payload.get("limit") if isinstance(payload, dict) else None
             if isinstance(limit, int) and limit >= 0:
-                cards = cards[:limit]
-            return _inbox_items(cards)
+                items = items[:limit]
+            return items
         finally:
             connection.close()
 

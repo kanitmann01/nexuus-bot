@@ -8,7 +8,8 @@
     },
     "total": 12
   },
-  "generated": "2026-12-08T12:28:34+00:00",
+  "fixture_kind": "shape-reference",
+  "generated": "2026-12-08T12:48:04+00:00",
   "limit": 5,
   "sanitized": true,
   "stores": {
@@ -28,5 +29,6 @@
       "rows": 6
     }
   },
-  "stores_copied": 16
+  "stores_copied": 3,
+  "stores_found": 16
 }

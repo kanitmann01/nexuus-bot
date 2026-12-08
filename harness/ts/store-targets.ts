@@ -26,7 +26,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** The registry entries added when a shadow database is present. */
 export const createStoreTargets = (database: StoreDatabase): TargetRegistry => ({
-  'inbox.list': () => listInboxItems(database),
+  'inbox.list': (input) => {
+    const items = listInboxItems(database)
+    if (isRecord(input) && typeof input.limit === 'number') {
+      const limit = input.limit
+      if (Number.isInteger(limit) && limit >= 0) {
+        // listInboxItems is newest first, so this is the same newest-N bound
+        // the oracle applies after its own projection.
+        return items.slice(0, limit)
+      }
+    }
+    return items
+  },
   'meta.get': (input) => {
     if (!isRecord(input) || typeof input.key !== 'string') {
       throw new HarnessError('meta.get needs {"key": string}')
