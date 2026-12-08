@@ -5,7 +5,13 @@ const { ElectronHttpExecutor } = require('electron-updater/out/electronHttpExecu
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
-const [feed, directory, servicePath] = process.argv.slice(2)
+// Electron leaves Chromium switches in argv, even when they precede the script.
+const scriptIndex = process.argv.indexOf(__filename)
+const [feed, directory, servicePath] = process.argv.slice(scriptIndex + 1)
+if (scriptIndex < 0 || !feed || !directory || !servicePath) {
+  process.stderr.write('updater-runner requires feed URL, directory, and service path arguments\n')
+  process.exit(1)
+}
 const adapter = {
   version: '0.2.0-alpha.1',
   name: 'test-updater',
