@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import {
@@ -28,8 +28,8 @@ export class WorkbookDeltaError extends Error {
   }
 }
 
-/** Reads the local workbook asynchronously; snapshots live only in the app DB. */
-export const readWorkbookDelta = async ({
+/** Reads the local workbook synchronously; snapshots live only in the app DB. */
+export const readWorkbookDelta = ({
   db,
   dataSourcePath,
   now,
@@ -37,15 +37,15 @@ export const readWorkbookDelta = async ({
   db: WorkbookDatabase
   dataSourcePath: string | null
   now: number
-}): Promise<WorkbookDeltaResult> => {
+}): WorkbookDeltaResult => {
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   let content: string
   try {
     const path = join(dataSourcePath, 'workbook.csv')
-    if ((await stat(path)).size > MAX_WORKBOOK_CSV_BYTES)
+    if (statSync(path).size > MAX_WORKBOOK_CSV_BYTES)
       throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
-    content = await readFile(path, 'utf8')
+    content = readFileSync(path, 'utf8')
   } catch (error) {
     if (
       error instanceof Error &&

@@ -11,11 +11,9 @@ export interface ComposeBriefInput {
   now: number
 }
 
-export const captureWorkbook = async (
-  read: () => Promise<WorkbookDeltaResult>,
-): Promise<ComposeBriefInput['workbook']> => {
+export const captureWorkbook = (read: () => WorkbookDeltaResult): ComposeBriefInput['workbook'] => {
   try {
-    return { ok: true, result: await read() }
+    return { ok: true, result: read() }
   } catch (error) {
     if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
     throw error
