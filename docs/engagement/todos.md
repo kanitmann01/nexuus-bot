@@ -80,3 +80,5 @@
 - [x] B2 builder: PR #114 c4a44c0, 1,070 tests, brain 90.5% / store 97.3% / AgentFace 96.6%, CI green
 - [ ] verifier-114-review, then owner gate (#114 + docs #105)
 - [ ] C spec corrected: no collapsed rail in the target; useIpcResult claimId = useId(), optional {label}
+- [x] verifier-114-review PASS with minors; review commit 33d1ffa pushed to #114; D41/D42 recorded; follow-up #115 (split brain.ts)
+- [ ] owner gate: #114 (B2) and docs #105, then slice C RED tests
