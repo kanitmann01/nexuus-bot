@@ -1,7 +1,9 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppInfo } from '../shared/ipc-contract'
+import { type DatabaseHandle, openDatabase } from './database/database'
+import { resolveDataDirectory } from './database/paths'
 import { registerIpcHandlers } from './ipc'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
 
@@ -60,7 +62,20 @@ const createWindow = (): void => {
   }
 }
 
+let database: DatabaseHandle | null = null
+
 void app.whenReady().then(() => {
+  try {
+    database = openDatabase(resolveDataDirectory())
+  } catch (error) {
+    dialog.showErrorBox(
+      'Nexuus Bot could not start',
+      error instanceof Error ? error.message : 'The local database could not be opened.',
+    )
+    app.quit()
+    return
+  }
+
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
@@ -72,6 +87,11 @@ void app.whenReady().then(() => {
       createWindow()
     }
   })
+})
+
+app.on('will-quit', () => {
+  database?.close()
+  database = null
 })
 
 app.on('window-all-closed', () => {
