@@ -60,8 +60,9 @@ to the target's look** (canvas `#060609`, accent `#E1F56A`, heading/text `#FBFBF
 currently paints a near-black `#101114` canvas with `#101114`/`#0b0c0e` panels and a warm `#d9c8a9` mark.
 
 Minimal token set the face plus the brand row need: `canvas`, `surface`, `surface-2`, `surface-3`,
-`rule`, `rule-strong`, `text`, `heading`, `accent`, `focus`, plus the radii `--r-card`, `--r-control`
-and the display font. The target uses Tailwind v4 (`@import "tailwindcss"` + `@theme` in
+`rule`, `rule-strong`, `text`, `heading`, `accent`, `focus`, plus the geometry the source fixes at
+`--r-card:8px`, `--r-control:6px`, `--r-inner:4px`, `--r-pill:6px`, `--dur:120ms`,
+`--heading-weight:560`, `--font-display:var(--font-heading)` (`frontend/src/index.css:109-116`). The target uses Tailwind v4 (`@import "tailwindcss"` + `@theme` in
 `src/renderer/src/index.css`), so a plain `:root { --canvas: ...; }` block or `@theme` entries expose
 the same names with no new dependency.
 
@@ -115,52 +116,64 @@ compare Python behaviour and needs a runner, which this check does not.
 and under `prefers-color-scheme: dark` it inverts to a light square with dark eyes. The rect radius
 is 11/32.
 
-`app-builder-lib@26.18.0` resolves an icon from `directories.buildResources` (target: `build/`) and
-accepts **`.svg` as a source for every format**: `iconConverter.js:93` lists `png`, `ico`, `svg`,
-`icns` as valid inputs; `:242-245` rasterizes an SVG at 1024 px; `:250-252` requires 512 px minimum
-for `icns` and 256 px for `ico` (PNG sources only); discovery order includes `icon.png`, `icon.svg`,
-`icon.icns`/`icon.ico` per platform (`:106-124`). So one `build/icon.svg` produces the macOS `.icns`
-and the Windows `.ico` through electron-builder's own bundled tool - **no new dependency, no
-converter step, no committed PNG needed**. The media query in the favicon is not a reliable input
-(the rasterizer does not emulate a colour scheme), so the icon asset must hard-code the chosen
-variant.
+`app-builder-lib@26.18.0` resolves an icon from `directories.buildResources` (target: `build/`),
+searching `[buildResourcesDir, projectDir]` (`platformPackager.js:676`). Accepted inputs and their
+consequences:
 
-Target today: `electron-builder.yml` sets `directories.buildResources: build` and no `icon`;
+- A source that **already has the target extension** is returned without conversion
+  (`iconConverter.js:183-201`): `.icns` for `icns` directly, `.ico` size-checked in JS (>=256 px),
+  `.png` for the Linux `set` with its own dimensions.
+- Anything else (an `.svg`, a smaller `.png`, a directory) goes through `runIconsTool`, which
+  downloads and executes the `icons@1.2.3` bundle (`toolsets/icons.js:10-25`, sha256
+  `4e5bb546c9d3ab0c2bbacc22857467bf415f742a34c2be9dd138779d2fc066f9`). The bundle (fetched and
+  inspected on 2026-12-08) contains `icon-tool.js`, **`resvg.wasm` (MPL-2.0)** and
+  **`vips.wasm` (libvips, LGPL-2.1)** - non-MIT build tooling that the repo licence rule does not
+  allow without owner approval. An SVG source is therefore **not** free of charge, contrary to the
+  first draft of this map.
+- Consequence for #106: commit `build/icon.icns`, `build/icon.ico` and `build/icon.png` (512 px)
+  produced once by a dev-only script (Playwright Chromium + macOS `sips`/`iconutil` + a pure-JS ICO
+  writer, no dependency). The build then never calls the toolset. `linux` `set` finds `icon.png`
+  before `icon.svg` (`iconConverter.js:120-124`), so Linux gets the PNG.
+
+Target today: `electron-builder.yml` sets `directories.buildResources: build` and no icon;
 `build/` contains only `app-update.yml`; `src/main/index.ts:43` creates the BrowserWindow with no
-`icon`; `src/renderer/index.html` has no favicon link and no CSP meta; `src/main` sets no
-`Content-Security-Policy` header. Linux/Windows dev/exe icons come from the `BrowserWindow` option;
-macOS packaged uses the `.icns` in the bundle.
+`icon`; `src/renderer/index.html` has no favicon link. `extraResources` already exists
+(`electron-builder.yml:19`), so the window icon can ship as `icon.png`. Linux/Windows window icons
+come from the `BrowserWindow` option; macOS packaged uses the bundle `.icns`.
 
 ## 7. Risks
 
-- `AgentFace` writes CSS custom properties through React inline `style`; with no CSP today that is
-  free, but a future CSP would need `style-src-attr 'unsafe-inline'`.
+- `AgentFace` writes CSS custom properties through React inline `style`. The CSP is injected at
+  build time by `electron.vite.config.ts:11-30` and already allows it (`style-src 'self' 'unsafe-inline'`),
+  so no CSP change is needed; a future `style-src-attr` tightening would break the face.
 - `brain.ts` runs rAF and timers and tracks the pointer; the source claims it sleeps when settled or
   hidden (**NOT AUDITED** in the port). Power regressions are the risk to watch in the packaged app.
 - The store is a module-level singleton; React 19 StrictMode double effects must not double-claim
   waits (the source handles it with `claimId` merging; assert it in the ported tests).
-- The target has one theme; porting the face does not port Coforge/Momentuum. Green accent
-  `#E1F56A` against the target's current warm mark is a visible identity change - confirm with the owner.
+- The target has one theme; porting the face does not port Coforge/Momentuum (D29, Unkey values).
+  The default `visor` preset fills with `heading` (`#FBFBFB`) and paints `canvas` (`#060609`) eyes
+  (`config.ts:152-159`), so the visible change is a near-white rounded square with two dark eyes in
+  the rail; `--accent: #E1F56A` is defined but only the dev-only `instrument` preset reads it.
 - `AGENT_NAME` is `Nexuus Bot` while the target rail says `Nexuus` and the window title is `Nexuus`.
 
-## 8. Proposed slices (PR-sized)
+## 8. Slices (revised after the advisor review; see `spec-106-interfaces.md`)
 
-1. **Tokens + face module + golden parity** (no UI change shipped yet): `src/renderer/src/face/*`
-   ported from source minus `sheet.*`; the Unkey-derived token block in `src/renderer/src/index.css`;
-   the parity JSON + deep-equality test; unit tests for presets, moods, brain, store, wait.
-   Files: new `src/renderer/src/face/**`, `src/renderer/src/index.css`. ~90 min.
-2. **Rail face + wait lighting**: replace the gradient mark in `App.tsx` with `FaceSlot` and wire
-   `use-ipc-result` loading into `useFaceWait`; port the rail/takeover/wait tests.
-   Files: `App.tsx`, `use-ipc-result.ts`, tests. ~60 min. **Overlaps #36 (`App.tsx` desk branch) and
-   #60 (`App.tsx` settings branch)** - must rebase after both merge.
-3. **Icon**: `build/icon.svg` (chosen variant), `electron-builder.yml` `icon`, `BrowserWindow` icon
-   for Linux/Windows, favicon link in `index.html`, and a test that fails if the icon config is
-   removed; one packaged e2e assertion that the bundle carries the icon.
-   Files: `build/icon.svg`, `electron-builder.yml`, `src/main/index.ts`, `src/renderer/index.html`,
-   tests. ~45 min. Disjoint from 1 and 2 except `package` output; can run first.
+1. **A icon** (75 min, `ticket/106a-icon`): `src/renderer/public/icon.svg`, committed
+   `build/icon.{icns,ico,png}` generated once by `scripts/generate-icons.mjs`, per-platform icon
+   keys, `extraResources` PNG plus the `BrowserWindow` icon on linux/win32, favicon link,
+   unit test and packaged e2e.
+2. **B1 tables, tokens, golden** (45 min, `ticket/106b1-face`): `name`, `moods`, `config`, the exact
+   token blocks, the parity JSON (tables, labels, tooltip, priority matrix, `resolveFaceConfig`).
+3. **B2 behaviour** (150 min, `ticket/106b2-face`): `brain`, `store`, `FaceProvider`, `FaceSlot`,
+   `AgentFace`, the two hooks, the brain trace added to the golden, `face.test.ts` ported, new
+   focused wait and modal-slot tests.
+4. **C rail and waits** (60 min, `ticket/106c-rail`): after #36/#60; the rail face, `use-ipc-result`
+   wait claims, the rail tests rewritten, one packaged e2e.
 
-Order: 3 (disjoint, immediately useful) then 1 then 2 after #36/#60 merge. Slice 1 can run in
-parallel with slice 3; slice 2 waits for the `App.tsx` conflicts to clear.
+A and B1 start now (disjoint files: A touches `build/`, `resources` paths, `electron-builder.yml`,
+`src/main/index.ts`, `index.html`, a new e2e spec; B1 touches `src/renderer/src/face/*.ts` and
+`index.css`). B2 follows B1. C waits for `App.tsx` to be free. Neither A nor B collides with PR
+#108/#107, which touch only `App.tsx`, shared contracts and their own tests.
 
 ## 9. Owner questions
 
