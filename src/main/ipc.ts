@@ -10,7 +10,13 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type SecretDeleteResult,
+  type SecretGetResult,
+  type SecretSetResult,
+  secretNameRequestSchema,
+  secretSetRequestSchema,
 } from '../shared/ipc-contract'
+import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 
 const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({
@@ -62,6 +68,7 @@ export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
   readonly listInbox: () => InboxItem[]
+  readonly secrets: SecretStore
 }
 
 export interface ListInboxInput {
@@ -87,6 +94,92 @@ export const handleListInbox = (input: ListInboxInput): InboxListResult => {
   return { ok: true, data: listInbox() }
 }
 
+const SECRET_STORAGE_UNAVAILABLE_MESSAGE = 'Secret storage is unavailable on this machine.'
+
+/**
+ * Runs a secret operation and keeps the unavailable-encryption case a typed
+ * envelope with a truthful message. Other failures fall through to
+ * `guardIpcHandler`, which hides implementation details.
+ */
+const runSecretOperation = <T>(run: () => T): IpcResult<T> => {
+  try {
+    return { ok: true, data: run() }
+  } catch (error) {
+    if (error instanceof SecretStorageUnavailableError) {
+      return failure('INTERNAL', SECRET_STORAGE_UNAVAILABLE_MESSAGE)
+    }
+    throw error
+  }
+}
+
+export interface SetSecretInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly secrets: SecretStore
+}
+
+/** Pure handler for `secret:set`: trust the sender, validate, then encrypt and store. */
+export const handleSetSecret = (input: SetSecretInput): SecretSetResult => {
+  const { senderUrl, payload, navigationTargets, secrets } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = secretSetRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const { name, value } = request.data
+  return runSecretOperation(() => {
+    secrets.set(name, value)
+    return { name }
+  })
+}
+
+export interface SecretNameInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly secrets: SecretStore
+}
+
+/** Pure handler for `secret:get`. Returns a null value when the name is unknown. */
+export const handleGetSecret = (input: SecretNameInput): SecretGetResult => {
+  const { senderUrl, payload, navigationTargets, secrets } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = secretNameRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const { name } = request.data
+  return runSecretOperation(() => ({ name, value: secrets.get(name) }))
+}
+
+/** Pure handler for `secret:delete`. Deleting needs no encryption key. */
+export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult => {
+  const { senderUrl, payload, navigationTargets, secrets } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = secretNameRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const { name } = request.data
+  return { ok: true, data: { name, deleted: secrets.delete(name) } }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
@@ -106,6 +199,39 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         listInbox: options.listInbox,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.secretSet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleSetSecret({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.secretGet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleGetSecret({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.secretDelete, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleDeleteSecret({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        secrets: options.secrets,
       }),
     ),
   )

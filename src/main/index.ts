@@ -6,6 +6,8 @@ import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import { registerIpcHandlers } from './ipc'
+import { electronSecretCipher } from './secrets/electron-cipher'
+import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
@@ -66,9 +68,11 @@ const createWindow = (): void => {
 let database: DatabaseHandle | null = null
 
 void app.whenReady().then(() => {
+  let opened: DatabaseHandle
   try {
-    database = openDatabase(resolveDataDirectory())
-    seedInboxIfEmpty(database)
+    opened = openDatabase(resolveDataDirectory())
+    database = opened
+    seedInboxIfEmpty(opened)
   } catch (error) {
     dialog.showErrorBox(
       'Nexuus Bot could not start',
@@ -81,7 +85,8 @@ void app.whenReady().then(() => {
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
-    listInbox: () => (database ? listInboxItems(database) : []),
+    listInbox: () => listInboxItems(opened),
+    secrets: createSecretStore(opened, electronSecretCipher),
   })
   createWindow()
 

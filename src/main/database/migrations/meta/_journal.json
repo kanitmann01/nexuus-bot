@@ -15,6 +15,13 @@
       "when": 1796725006494,
       "tag": "0001_tan_ben_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796725683993,
+      "tag": "0002_wet_toad_men",
+      "breakpoints": true
     }
   ]
 }
