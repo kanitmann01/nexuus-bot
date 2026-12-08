@@ -1,6 +1,7 @@
-import { type JSX, useEffect, useState } from 'react'
+import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
+import { useFaceWait } from './face/useFaceWait'
 
 type State =
   | { status: 'loading' }
@@ -78,6 +79,12 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
 export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  useFaceWait(useId(), {
+    active: state.status === 'loading',
+    label: 'Reading your desk',
+    quiet: state.status === 'error',
+    mood: 'working',
+  })
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.
   useEffect(() => {

@@ -1,5 +1,7 @@
 import { type JSX, useCallback, useState } from 'react'
 import { DeskView } from './desk-view'
+import FaceSlot from './face/FaceSlot'
+import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
@@ -31,11 +33,8 @@ export function App(): JSX.Element {
     <div className="grid h-full grid-cols-[232px_1fr]">
       <aside className="flex flex-col gap-6 border-r border-[#23252a] bg-[#0b0c0e] px-3.5 py-5">
         <div className="flex items-center gap-2.5 px-2.5 py-1">
-          <span
-            className="size-[22px] rounded-[7px] bg-[radial-gradient(circle_at_30%_30%,#d9c8a9,#7c6a4f_70%)]"
-            aria-hidden="true"
-          />
-          <span className="text-[15px] font-semibold tracking-[0.02em]">Nexuus</span>
+          <FaceSlot slot="rail" />
+          <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
         </div>
 
         <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
