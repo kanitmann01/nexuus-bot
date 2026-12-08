@@ -1,0 +1,7 @@
+{"id":"keys-mask-key-long","target":"keys.mask-key","input":"sk-1234567890abcdef"}
+{"id":"keys-mask-key-short","target":"keys.mask-key","input":"short"}
+{"id":"keys-mask-key-empty","target":"keys.mask-key","input":""}
+{"id":"keys-mask-key-unicode","target":"keys.mask-key","input":"🔑abcdefghij"}
+{"id":"keys-add-basic","target":"keys.add","clock":1735689600.0,"input":{"label":"Local","provider":"openai","base_url":"http://localhost:1234/v1","masked_key":"sk-...abcd","headers":{"X-Title":"Héllo","X-Count":2},"is_default":true,"model":"gpt-test","connection_id":"conn-1"}}
+{"id":"keys-set-default","target":"keys.set-default","clock":1735689600.0,"input":{"connections":[{"label":"First","provider":"openai","base_url":"http://a","connection_id":"conn-a"},{"label":"Second","provider":"openai","base_url":"http://b","connection_id":"conn-b","is_default":true}],"default":"conn-a"}}
+{"id":"keys-update","target":"keys.update","clock":1735689600.0,"input":{"add":{"label":"Before","provider":"openai","base_url":"http://a","connection_id":"conn-u"},"update":{"connection_id":"conn-u","label":"After","model":"gpt-x","headers":{"X-N":1}}}}

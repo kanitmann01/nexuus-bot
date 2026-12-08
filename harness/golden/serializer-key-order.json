@@ -1,0 +1,9 @@
+{
+  "case": "serializer-key-order",
+  "status": "ok",
+  "value": {
+    "a": 2,
+    "m": 3,
+    "z": 1
+  }
+}

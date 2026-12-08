@@ -1,0 +1,22 @@
+{"id":"serializer-empty-object","target":"canonicalize","input":{}}
+{"id":"serializer-key-order","target":"canonicalize","input":{"z":1,"a":2,"m":3}}
+{"id":"serializer-nested","target":"canonicalize","input":{"b":{"y":[1,2,{"x":null}]},"a":[]}}
+{"id":"serializer-unicode","target":"canonicalize","input":{"greeting":"héllo 🌍","emoji":"👍","cjk":"日本語"}}
+{"id":"serializer-key-order-unicode","target":"canonicalize","input":{"😀":"grin","é":"accent","Z":"upper","中":"cjk","a":"lower"}}
+{"id":"serializer-big-int","target":"canonicalize","input":{"$type":"int","value":"9007199254740993"}}
+{"id":"serializer-big-int-negative","target":"canonicalize","input":{"$type":"int","value":"-9007199254740993"}}
+{"id":"serializer-safe-int","target":"canonicalize","input":42}
+{"id":"serializer-float-tenths","target":"canonicalize","input":0.1}
+{"id":"serializer-float-large","target":"canonicalize","input":1e20}
+{"id":"serializer-float-exponent","target":"canonicalize","input":1e21}
+{"id":"serializer-float-small","target":"canonicalize","input":1e-7}
+{"id":"serializer-float-negative-zero","target":"canonicalize","input":-0.0}
+{"id":"serializer-null-vs-undefined","target":"canonicalize","input":{"a":null,"b":{"$type":"undefined"},"c":1}}
+{"id":"serializer-undefined-array","target":"canonicalize","input":[1,{"$type":"undefined"},3]}
+{"id":"serializer-date","target":"canonicalize","input":{"$type":"date","value":"2026-01-02T03:04:05.678Z"}}
+{"id":"serializer-empty-string","target":"canonicalize","input":{"empty":"","space":" "}}
+{"id":"serializer-string-escapes","target":"canonicalize","input":{"quote":"\"","backslash":"\\","slash":"a/b","controls":"\u0000\u0001\t\n"}}
+{"id":"serializer-lone-surrogate","target":"canonicalize","input":"\ud800"}
+{"id":"serializer-booleans","target":"canonicalize","input":[true,false,null]}
+{"id":"serializer-non-finite-nan","target":"canonicalize","input":{"$type":"float","value":"nan"}}
+{"id":"serializer-non-finite-infinity","target":"canonicalize","input":{"$type":"float","value":"inf"}}
