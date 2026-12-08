@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { AppInfo } from '../shared/ipc-contract'
-import { handleGetVersion } from './ipc'
+import { guardIpcHandler, handleGetVersion } from './ipc'
 import type { NavigationTargets } from './security'
 
 const appFileUrl = pathToFileURL('C:/app/out/renderer/index.html').toString()
@@ -60,9 +60,31 @@ describe('handleGetVersion', () => {
   it('rejects a payload that does not match the zod schema', () => {
     const result = request({ payload: { unexpected: true } })
 
-    expect(result.ok).toBe(false)
-    if (!result.ok) {
-      expect(result.error.code).toBe('INVALID_PAYLOAD')
-    }
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+  })
+
+  it('keeps the typed code and message through the guarded handler', () => {
+    const result = guardIpcHandler(() => request({ payload: { unexpected: true } }))
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+  })
+
+  it('turns an unexpected exception into an INTERNAL envelope without leaking it', () => {
+    const secret = 'C:/private/path.ts:42 at handleGetVersion'
+    const result = guardIpcHandler<AppInfo>(() => {
+      throw new Error(secret)
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    expect(JSON.stringify(result)).not.toContain(secret)
   })
 })
