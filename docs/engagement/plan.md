@@ -137,3 +137,8 @@ A and B1 start in parallel; disjoint files, no collision with #108/#107 (they to
 shared contracts and their own tests). B2 follows B1. C waits for both wave-2 PRs. Each slice: fresh
 verifier writes RED tests, builder implements, fresh verifier reviews, owner merge gate. Kill at 3x.
 No new dependency, migration or settings key.
+
+
+## Rev 6 (2026-12-08) - manager brief supersedes this plan
+
+The wave plan above is historical from this point. Current order: the #118/#119/docs batch (merged), then #112 reworked to a synchronous read (cap and parse-once kept, async and worker dropped), then #104 triage, then the North Star statements in order from #37. Face work is closed for the alpha beyond what merged; #109, #113, #115, #120 and #122 are paused. See D59-D65.

@@ -23,3 +23,7 @@ exception file"). Approve or reject each line; nothing here is silently omitted.
 ### Accepted: a rare done pulse from the first-run key check (D56)
 
 `FirstRunGate`'s `secret:has` goes through `useIpcResult`, so a key check lasting over the 100 ms gate registers a face claim while the arrival screen (which has no rail) is mounted. When it resolves, the desk mounts and the just-released claim can show the `done` mood for 1.6 s. Normal checks take a few milliseconds, so this is rare in practice; the claim is provably released with no `done` flash on error, no `blocked`, and no leftover timers (`first-run-gate.face.review.test.tsx`, plain and StrictMode). Removing the claim would mean amending those tests, so it stays and is recorded here instead.
+
+### Accepted: `brain.ts` stays at 802 lines (D60)
+
+`src/renderer/src/face/brain.ts` is the verbatim v0.1.2 port and is 802 lines, above the repo's general file-length guidance. The split into seven modules was built and independently verified as behaviour-preserving (differential fuzz of 240,000 seeded operations against the pre-split brain, no divergence in state, DOM styles or clock calls; byte-identical golden trace) and was then **discarded by manager direction on 2026-12-08**: the alpha takes no further face work beyond what is merged. The file therefore stays as it is, and this row is the exception rather than a deferral. PR #124 (closed) holds the evidence if the question is ever reopened.
