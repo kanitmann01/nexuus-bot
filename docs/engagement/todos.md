@@ -82,3 +82,6 @@
 - [ ] C spec corrected: no collapsed rail in the target; useIpcResult claimId = useId(), optional {label}
 - [x] verifier-114-review PASS with minors; review commit 33d1ffa pushed to #114; D41/D42 recorded; follow-up #115 (split brain.ts)
 - [ ] owner gate: #114 (B2) and docs #105, then slice C RED tests
+- [x] #114 (B2) and #105 (docs) merged; main 6f9bedb; #115 (split brain.ts) filed
+- [x] C spec rewritten: waits wired where they live (D44), failures end quietly (D43), real-browser e2e added
+- [ ] C RED tests (fresh verifier) -> builder -> review -> owner gate; then close #106 with a criteria-to-evidence table
