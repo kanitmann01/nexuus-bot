@@ -94,3 +94,4 @@
 - [x] #118 Linux e2e gate: 9 passed / 3 platform-named skips, red-before-green proven; two test-side edits disclosed on the PR (D52)
 - [x] #119 reviewed PASS (no blockers, 27 review tests); locked-test gap on claim-id stability closed by review tests (D54); no coverage gate exists - corrected in D53, follow-up #122
 - [ ] #119 fix round: latch the UpdatePanel label, let FirstRunGate opt out of the claim (D55)
+- [x] #119 Fix 2 withdrawn (D56): reviewer tests require the gate claim; rare done pulse accepted and documented. Fix 1 (label latch) still to do
