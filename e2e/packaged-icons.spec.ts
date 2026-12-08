@@ -76,8 +76,12 @@ test.describe('packaged app icon', () => {
   test(
     comparesWithStockElectron
       ? 'the packaged executable has its own file icon, not the Electron default'
-      : 'the packaged executable returns a non-empty PNG file icon (not compared with the Electron default off Windows: getFileIcon does not read the bundle or binary icon there)',
+      : '[skipped: Windows only] Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
     async () => {
+      test.skip(
+        process.platform !== 'win32',
+        'Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
+      )
       const { packaged, stock } = await readPackagedIcons()
 
       expect(packaged.length).toBeGreaterThan(0)
