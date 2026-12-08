@@ -50,7 +50,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, payload?: unkno
 
 /** Registers the real handlers against a fake ipcMain and returns the `workbook:delta` one. */
 const registerWorkbookHandler = (
-  readDelta: () => WorkbookDeltaResult,
+  readDelta: () => Promise<WorkbookDeltaResult> | WorkbookDeltaResult,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
@@ -126,8 +126,8 @@ describe('workbook:delta through the registered IPC handler', () => {
     const db = freshDatabase()
     const dataSource = createDataSourceApi(db, sampleFolder, async () => null)
     let now = T0
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now }),
+    const invoke = registerWorkbookHandler(
+      async () => await readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now }),
     )
 
     // Day 1: the data source points at the "before" state; nothing to compare with yet.
@@ -144,8 +144,8 @@ describe('workbook:delta through the registered IPC handler', () => {
 
   it('answers the same way for the dev server origin', async () => {
     const db = freshDatabase()
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: sampleFolder, now: T0 }),
+    const invoke = registerWorkbookHandler(
+      async () => await readWorkbookDelta({ db, dataSourcePath: sampleFolder, now: T0 }),
     )
 
     expect(await invoke('http://localhost:5173/index.html', {})).toEqual(
@@ -200,8 +200,8 @@ describe('workbook:delta through the registered IPC handler', () => {
 
   it('returns a typed error envelope when no data source is set', async () => {
     const db = freshDatabase()
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: null, now: T0 }),
+    const invoke = registerWorkbookHandler(
+      async () => await readWorkbookDelta({ db, dataSourcePath: null, now: T0 }),
     )
 
     expect(await invoke(appFileUrl, {})).toEqual({
@@ -214,8 +214,8 @@ describe('workbook:delta through the registered IPC handler', () => {
     const db = freshDatabase()
     const emptyFolder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-ipc-empty-'))
     temporaryDirectories.push(emptyFolder)
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: emptyFolder, now: T0 }),
+    const invoke = registerWorkbookHandler(
+      async () => await readWorkbookDelta({ db, dataSourcePath: emptyFolder, now: T0 }),
     )
 
     expect(await invoke(appFileUrl, {})).toEqual({
@@ -229,8 +229,8 @@ describe('workbook:delta through the registered IPC handler', () => {
     temporaryDirectories.push(folder)
     writeFileSync(join(folder, 'workbook.csv'), 'id,text\na,b\n')
     const db = freshDatabase()
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }),
+    const invoke = registerWorkbookHandler(
+      async () => await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }),
     )
 
     const result = await invoke(appFileUrl, {})

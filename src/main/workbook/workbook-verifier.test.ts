@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
-import { guardIpcHandler, handleWorkbookDelta } from '../ipc'
+import { guardIpcHandlerAsync, handleWorkbookDelta } from '../ipc'
 import { parseWorkbookCsv, WorkbookParseError } from './csv-workbook'
 import { computeDelta, selectBaseline } from './delta'
 import { readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
@@ -125,7 +125,7 @@ const oracleDelta = (baseline: WorkbookRow[], current: WorkbookRow[]) => {
 }
 
 describe('verifier: computeDelta vs brute-force oracle (seeded)', () => {
-  it('matches the oracle on 2000 random baseline/current pairs', () => {
+  it('matches the oracle on 2000 random baseline/current pairs', async () => {
     const next = rng(35)
     for (let i = 0; i < 2000; i++) {
       const baseline = randomRows(next)
@@ -134,7 +134,7 @@ describe('verifier: computeDelta vs brute-force oracle (seeded)', () => {
     }
   })
 
-  it('delta(x, x) is empty and delta is antisymmetric in added/removed', () => {
+  it('delta(x, x) is empty and delta is antisymmetric in added/removed', async () => {
     const next = rng(7)
     for (let i = 0; i < 300; i++) {
       const a = randomRows(next)
@@ -150,7 +150,7 @@ describe('verifier: computeDelta vs brute-force oracle (seeded)', () => {
 })
 
 describe('verifier: selectBaseline vs oracle (seeded)', () => {
-  it('matches the oracle for random snapshot sets and nows, including exact edges', () => {
+  it('matches the oracle for random snapshot sets and nows, including exact edges', async () => {
     const next = rng(99)
     for (let i = 0; i < 1500; i++) {
       const n = Math.floor(next() * 6)
@@ -200,7 +200,7 @@ describe('verifier: CSV edge cases', () => {
     ['hour 25', '1,a,1,2026-01-01T25:00:00Z'],
     ['space separator', '1,a,1,2026-01-01 00:00:00Z'],
     ['empty timestamp', '1,a,1,'],
-  ])('rejects bad timestamp: %s', (_n, line) => {
+  ])('rejects bad timestamp: %s', async (_n, line) => {
     expect(() => parseWorkbookCsv(doc(line))).toThrow(WorkbookParseError)
   })
 
@@ -215,7 +215,7 @@ describe('verifier: CSV edge cases', () => {
     ['fullwidth digit', '1,a,５,2026-01-01T00:00:00Z'],
     ['trailing newline in amount', '1,a,"5\n",2026-01-01T00:00:00Z'],
     ['thousands sep', '1,a,"1,000",2026-01-01T00:00:00Z'],
-  ])('rejects bad amount: %s', (_n, line) => {
+  ])('rejects bad amount: %s', async (_n, line) => {
     expect(() => parseWorkbookCsv(doc(line))).toThrow(WorkbookParseError)
   })
 
@@ -236,18 +236,18 @@ describe('verifier: CSV edge cases', () => {
       `${HEADER}\n1,a,1,2026-01-01T00:00:00Z\n"1",b,2,2026-01-01T00:00:00Z\n`,
     ],
     ['empty quoted id', `${HEADER}\n"",a,1,2026-01-01T00:00:00Z\n`],
-  ])('rejects: %s', (_n, text) => {
+  ])('rejects: %s', async (_n, text) => {
     expect(() => parseWorkbookCsv(text)).toThrow(WorkbookParseError)
   })
 
-  it('does not trim ids, so " 1" and "1" are distinct rows', () => {
+  it('does not trim ids, so " 1" and "1" are distinct rows', async () => {
     const rows = parseWorkbookCsv(
       `${HEADER}\n 1,a,1,2026-01-01T00:00:00Z\n1,b,1,2026-01-01T00:00:00Z\n`,
     )
     expect(rows.map((r) => r.id)).toEqual([' 1', '1'])
   })
 
-  it('never produces an object with extra keys or non-string amounts (injection-ish ids)', () => {
+  it('never produces an object with extra keys or non-string amounts (injection-ish ids)', async () => {
     const rows = parseWorkbookCsv(
       `${HEADER}\n__proto__,"=cmd|' /C calc'!A0",1,2026-01-01T00:00:00Z\nconstructor,x,2,2026-01-01T00:00:00Z\n`,
     )
@@ -260,7 +260,7 @@ describe('verifier: CSV edge cases', () => {
     expect(computeDelta(rows, rows)).toEqual({ added: [], removed: [], changed: [] })
   })
 
-  it('handles a lone-CR (old Mac) file deterministically: parses or throws typed, never a raw error', () => {
+  it('handles a lone-CR (old Mac) file deterministically: parses or throws typed, never a raw error', async () => {
     try {
       const rows = parseWorkbookCsv(`${HEADER}\r1,a,1,2026-01-01T00:00:00Z\r`)
       expect(rows).toHaveLength(1)
@@ -269,7 +269,7 @@ describe('verifier: CSV edge cases', () => {
     }
   })
 
-  it('parses a 20k-row workbook promptly and exactly', () => {
+  it('parses a 20k-row workbook promptly and exactly', async () => {
     const lines = [HEADER]
     for (let i = 0; i < 20_000; i++)
       lines.push(`id-${i},"t, ${i}",${9007199254740993n + BigInt(i)},2026-01-01T00:00:00Z`)
@@ -282,7 +282,7 @@ describe('verifier: CSV edge cases', () => {
 })
 
 describe('verifier: upgrade of an existing database created by migrations 0000-0002', () => {
-  it('applies only 0003 on top of existing data, keeps it, and is idempotent', () => {
+  it('applies only 0003 on top of existing data, keeps it, and is idempotent', async () => {
     const dir = tmp('verifier-upgrade-')
     const migrations = join(__dirname, '..', 'database', 'migrations')
     const journal = JSON.parse(readFileSync(join(migrations, 'meta', '_journal.json'), 'utf8')) as {
@@ -336,9 +336,9 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     // usable after upgrade
     const src = tmp('verifier-src-')
     writeFileSync(join(src, 'workbook.csv'), `${HEADER}\n1,a,1,2026-01-01T00:00:00Z\n`)
-    expect(readWorkbookDelta({ db: upgraded, dataSourcePath: src, now: 5 * DAY }).status).toBe(
-      'no-baseline',
-    )
+    expect(
+      (await readWorkbookDelta({ db: upgraded, dataSourcePath: src, now: 5 * DAY })).status,
+    ).toBe('no-baseline')
     upgraded.close()
     handles.pop()
     // reopen: no re-apply, data intact
@@ -352,7 +352,7 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
 })
 
 describe('verifier: service retention invariant under repeated reads with changing data', () => {
-  it('keeps exactly the snapshots at/after the baseline, never grows past the changes inside the window + 1', () => {
+  it('keeps exactly the snapshots at/after the baseline, never grows past the changes inside the window + 1', async () => {
     const db = freshDb()
     const src = tmp('verifier-src-')
     const next = rng(2026)
@@ -365,7 +365,7 @@ describe('verifier: service retention invariant under repeated reads with changi
       if (next() < 0.5) version++
       const text = `v${version}`
       writeFileSync(join(src, 'workbook.csv'), `${HEADER}\n1,${text},1,2026-01-01T00:00:00Z\n`)
-      const result = readWorkbookDelta({ db, dataSourcePath: src, now })
+      const result = await readWorkbookDelta({ db, dataSourcePath: src, now })
       if (model.length === 0 || text !== lastText) model.push({ capturedAt: now, text })
       lastText = text
       // oracle prune
@@ -395,62 +395,68 @@ describe('verifier: path handling and error leakage', () => {
   const targets = { appFileUrl: trusted, devServerUrl: 'http://localhost:5173' }
   // the registered handler wraps handleWorkbookDelta in guardIpcHandler
   const run = (db: DatabaseHandle, dataSourcePath: string | null) =>
-    guardIpcHandler(() =>
-      handleWorkbookDelta({
-        senderUrl: trusted,
-        payload: {},
-        navigationTargets: targets,
-        readWorkbookDelta: () => readWorkbookDelta({ db, dataSourcePath, now: 5 * DAY }),
-      }),
+    guardIpcHandlerAsync(
+      async () =>
+        await handleWorkbookDelta({
+          senderUrl: trusted,
+          payload: {},
+          navigationTargets: targets,
+          readWorkbookDelta: async () =>
+            await readWorkbookDelta({ db, dataSourcePath, now: 5 * DAY }),
+        }),
     )
 
-  it('a path with ".." segments or a trailing slash still resolves only <dir>/workbook.csv', () => {
+  it('a path with ".." segments or a trailing slash still resolves only <dir>/workbook.csv', async () => {
     const db = freshDb()
     const base = tmp('verifier-trav-')
     mkdirSync(join(base, 'inner'))
     writeFileSync(join(base, 'workbook.csv'), `${HEADER}\n1,a,1,2026-01-01T00:00:00Z\n`)
-    const r = readWorkbookDelta({ db, dataSourcePath: `${join(base, 'inner')}/../`, now: 5 * DAY })
+    const r = await readWorkbookDelta({
+      db,
+      dataSourcePath: `${join(base, 'inner')}/../`,
+      now: 5 * DAY,
+    })
     expect(r.status).toBe('no-baseline')
   })
 
-  it('a null-byte path surfaces as a generic envelope, not a raw error with the path', () => {
+  it('a null-byte path surfaces as a generic envelope, not a raw error with the path', async () => {
     const db = freshDb()
-    const res = run(db, `/tmp/evil\0dir`)
+    const res = await run(db, `/tmp/evil\0dir`)
     expect(res.ok).toBe(false)
     expect(JSON.stringify(res)).not.toContain('evil')
   })
 
-  it('an unreadable (chmod 000) workbook gives a generic envelope without the absolute path', () => {
+  it('an unreadable (chmod 000) workbook gives a generic envelope without the absolute path', async () => {
     if (process.getuid?.() === 0) return
     const db = freshDb()
     const src = tmp('verifier-perm-')
     const file = join(src, 'workbook.csv')
     writeFileSync(file, `${HEADER}\n1,a,1,2026-01-01T00:00:00Z\n`)
     chmodSync(file, 0)
-    const res = run(db, src)
+    const res = await run(db, src)
     expect(res.ok).toBe(false)
     expect(JSON.stringify(res)).not.toContain(src)
     expect(listSnapshots(db)).toEqual([])
   })
 
-  it('a symlinked workbook.csv is followed only to a regular CSV; a symlink to a non-CSV yields invalid, not content leakage', () => {
+  it('a symlinked workbook.csv is followed only to a regular CSV; a symlink to a non-CSV yields invalid, not content leakage', async () => {
     const db = freshDb()
     const src = tmp('verifier-sym-')
     const secret = join(tmp('verifier-secret-'), 'passwd.txt')
     writeFileSync(secret, 'root:x:0:0:SECRETCONTENT\n')
     symlinkSync(secret, join(src, 'workbook.csv'))
-    const res = run(db, src)
+    const res = await run(db, src)
     expect(res.ok).toBe(false)
     expect(JSON.stringify(res)).not.toContain('SECRETCONTENT')
     expect(JSON.stringify(res)).not.toContain(src)
   })
 
-  it('a dangling symlink is file_missing', () => {
+  it('a dangling symlink is file_missing', async () => {
     const db = freshDb()
     const src = tmp('verifier-dangle-')
     symlinkSync(join(src, 'nope'), join(src, 'workbook.csv'))
     try {
-      readWorkbookDelta({ db, dataSourcePath: src, now: 1 })
+      await readWorkbookDelta({ db, dataSourcePath: src, now: 1 })
       expect.unreachable()
     } catch (e) {
       expect(e).toBeInstanceOf(WorkbookDeltaError)
@@ -459,20 +465,20 @@ describe('verifier: path handling and error leakage', () => {
     }
   })
 
-  it('error messages of typed errors never contain the data-source path', () => {
+  it('error messages of typed errors never contain the data-source path', async () => {
     const db = freshDb()
     const src = tmp('verifier-msg-')
     writeFileSync(join(src, 'workbook.csv'), 'garbage')
     for (const p of [src, join(src, 'missing'), null]) {
       try {
-        readWorkbookDelta({ db, dataSourcePath: p, now: 1 })
+        await readWorkbookDelta({ db, dataSourcePath: p, now: 1 })
       } catch (e) {
         expect((e as Error).message).not.toContain(src)
       }
     }
   })
 
-  it('reads a ~5MB workbook (60k rows) correctly in reasonable time (sync main-thread cost recorded)', () => {
+  it('reads a ~5MB workbook (60k rows) correctly in reasonable time (sync main-thread cost recorded)', async () => {
     const db = freshDb()
     const src = tmp('verifier-big-')
     const lines = [HEADER]
@@ -480,11 +486,11 @@ describe('verifier: path handling and error leakage', () => {
       lines.push(`row-${i},"some longer text, with comma ${i}",${i * 100},2026-01-01T00:00:00Z`)
     writeFileSync(join(src, 'workbook.csv'), lines.join('\n'))
     const t = Date.now()
-    const first = readWorkbookDelta({ db, dataSourcePath: src, now: 5 * DAY })
+    const first = await readWorkbookDelta({ db, dataSourcePath: src, now: 5 * DAY })
     const ms = Date.now() - t
     expect(first.status).toBe('no-baseline')
     expect(ms).toBeLessThan(10_000)
-    const second = readWorkbookDelta({ db, dataSourcePath: src, now: 5 * DAY + 1000 })
+    const second = await readWorkbookDelta({ db, dataSourcePath: src, now: 5 * DAY + 1000 })
     expect(second.delta).toEqual({ added: [], removed: [], changed: [] })
   })
 })
@@ -493,7 +499,7 @@ describe('verifier: IPC payload and sender strictness', () => {
   const trusted = pathToFileURL('/app/out/renderer/index.html').toString()
   const targets = { appFileUrl: trusted, devServerUrl: 'http://localhost:5173' }
   let called = 0
-  const dep = () => {
+  const dep = async () => {
     called++
     return {
       status: 'no-baseline' as const,
@@ -510,9 +516,9 @@ describe('verifier: IPC payload and sender strictness', () => {
     [undefined],
     ['{}'],
     [{ __proto__: { now: 1 }, extra: 1 }],
-  ])('rejects payload %j without reading', (payload) => {
+  ])('rejects payload %j without reading', async (payload) => {
     called = 0
-    const res = handleWorkbookDelta({
+    const res = await handleWorkbookDelta({
       senderUrl: trusted,
       payload,
       navigationTargets: targets,
@@ -528,9 +534,9 @@ describe('verifier: IPC payload and sender strictness', () => {
     ['file:///tmp/other.html'],
     ['http://localhost:5173.evil.example/'],
     ['http://localhost:5174/'],
-  ])('rejects sender %j without reading', (senderUrl) => {
+  ])('rejects sender %j without reading', async (senderUrl) => {
     called = 0
-    const res = handleWorkbookDelta({
+    const res = await handleWorkbookDelta({
       senderUrl,
       payload: {},
       navigationTargets: targets,
