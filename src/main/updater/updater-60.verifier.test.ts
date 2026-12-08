@@ -38,7 +38,10 @@ const setup = (
 describe('contract (verifier #60)', () => {
   it('appends the eight error codes in spec order after the existing codes', () => {
     const options = [...ipcErrorCodeSchema.options]
-    expect(options.slice(-8)).toEqual([
+    // Appended ask codes are allowed after the update block; the block itself is append-only and ordered.
+    const updateStart = options.indexOf('UPDATE_NOT_CONFIGURED')
+    expect(updateStart).toBeGreaterThanOrEqual(0)
+    expect(options.slice(updateStart, updateStart + 8)).toEqual([
       'UPDATE_NOT_CONFIGURED',
       'UPDATE_FEED_INSECURE',
       'UPDATE_IN_PROGRESS',
