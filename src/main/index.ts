@@ -11,6 +11,7 @@ import { createSettingsModelClient } from './model/model-settings'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+import { readWorkbookDelta } from './workbook/workbook-delta-service'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
   devServerUrl: process.env.ELECTRON_RENDERER_URL,
@@ -92,11 +93,14 @@ void app.whenReady().then(() => {
     return
   }
 
+  const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
     listInbox: () => listInboxItems(opened),
-    dataSource: createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder),
+    dataSource,
+    readWorkbookDelta: () =>
+      readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
     model: createSettingsModelClient(opened, electronSecretCipher),
   })

@@ -9,6 +9,7 @@ import type {
   SecretGetResult,
   SecretHasResult,
   SecretSetResult,
+  WorkbookDeltaIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
 
@@ -27,4 +28,5 @@ export interface DeskApi {
   hasSecret(name: string): Promise<SecretHasResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
+  getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
 }

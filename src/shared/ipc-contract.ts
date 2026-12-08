@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { modelReplySchema } from './model'
+import { workbookDeltaResultSchema } from './workbook'
 
 /**
  * The typed IPC contract shared by the main process, the preload script and the
@@ -21,6 +22,9 @@ export const ipcErrorCodeSchema = z.enum([
   'MODEL_INVALID_RESPONSE',
   'MODEL_NETWORK',
   'MODEL_PROVIDER_ERROR',
+  'WORKBOOK_NO_DATA_SOURCE',
+  'WORKBOOK_FILE_MISSING',
+  'WORKBOOK_INVALID',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -168,3 +172,8 @@ export type SecretDeleteResult = z.infer<typeof secretDeleteResultSchema>
 export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
 
 export type ModelChatResult = z.infer<typeof modelChatResultSchema>
+
+/** The renderer cannot supply a clock or a path. */
+export const workbookDeltaRequestSchema = z.strictObject({})
+export const workbookDeltaIpcResultSchema = ipcResultSchema(workbookDeltaResultSchema)
+export type WorkbookDeltaIpcResult = z.infer<typeof workbookDeltaIpcResultSchema>

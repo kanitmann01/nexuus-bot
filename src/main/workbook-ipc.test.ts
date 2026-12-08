@@ -1,0 +1,258 @@
+// @vitest-environment node
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { IpcMain } from 'electron'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AppInfo } from '../shared/ipc-contract'
+import { IPC_CHANNELS } from '../shared/ipc-contract'
+import type { WorkbookDeltaResult } from '../shared/workbook'
+import { createDataSourceApi } from './data-source'
+import { type DatabaseHandle, openDatabase } from './database/database'
+import { listSnapshots } from './database/workbook-snapshot-repository'
+import { registerIpcHandlers } from './ipc'
+import type { ModelClient } from './model/model-client'
+import type { SecretStore } from './secrets/secrets'
+import type { NavigationTargets } from './security'
+import { readWorkbookDelta, WorkbookDeltaError } from './workbook/workbook-delta-service'
+
+/*
+ * Assumptions beyond the interface spec (pinned here):
+ *  - `IpcHandlerOptions` gains `readWorkbookDelta: () => WorkbookDeltaResult`. It takes no
+ *    arguments (so the renderer can never supply `now`) and may throw a `WorkbookDeltaError`.
+ *  - The handler maps WorkbookDeltaError codes to IPC error codes:
+ *      no_data_source -> WORKBOOK_NO_DATA_SOURCE
+ *      file_missing   -> WORKBOOK_FILE_MISSING
+ *      invalid_csv    -> WORKBOOK_INVALID
+ *    Any other exception -> INTERNAL with the generic message (nothing leaks).
+ *  - The request payload is `{}` (strict); extra keys and non-objects are INVALID_PAYLOAD.
+ */
+
+const fixtures = join(__dirname, 'workbook', '__fixtures__')
+const baselineFolder = join(fixtures, 'sample-baseline')
+const sampleFolder = join(fixtures, 'sample')
+
+const T0 = Date.UTC(2026, 2, 3, 8, 0, 0)
+const HOUR_MS = 3_600_000
+
+const appFileUrl = pathToFileURL('C:/app/out/renderer/index.html').toString()
+const navigationTargets: NavigationTargets = { appFileUrl, devServerUrl: 'http://localhost:5173' }
+const appInfo: AppInfo = {
+  version: '1.2.3',
+  electron: '45.6.1',
+  chrome: '140.0.0.0',
+  node: '24.0.0',
+  platform: 'win32',
+}
+
+type Listener = (event: { senderFrame: { url: string } | null }, payload?: unknown) => unknown
+
+/** Registers the real handlers against a fake ipcMain and returns the `workbook:delta` one. */
+const registerWorkbookHandler = (
+  readDelta: () => WorkbookDeltaResult,
+): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
+  const listeners = new Map<string, Listener>()
+  const ipcMain = {
+    handle: (channel: string, listener: Listener) => {
+      listeners.set(channel, listener)
+    },
+  } as unknown as IpcMain
+
+  registerIpcHandlers(ipcMain, {
+    appInfo,
+    navigationTargets,
+    listInbox: () => [],
+    dataSource: {
+      get: () => ({ path: 'x', isDefault: true }),
+      set: () => ({ path: 'x' }),
+      pick: async () => null,
+    },
+    secrets: {
+      set: () => undefined,
+      get: () => null,
+      has: () => false,
+      delete: () => false,
+    } as SecretStore,
+    model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
+    readWorkbookDelta: readDelta,
+  } as Parameters<typeof registerIpcHandlers>[1])
+
+  const listener = listeners.get(IPC_CHANNELS.workbookDelta)
+  if (!listener) {
+    throw new Error('no handler registered for workbook:delta')
+  }
+  return async (senderUrl, payload) =>
+    listener({ senderFrame: senderUrl === null ? null : { url: senderUrl } }, payload)
+}
+
+const temporaryDirectories: string[] = []
+const openHandles: DatabaseHandle[] = []
+
+const freshDatabase = (): DatabaseHandle => {
+  const directory = mkdtempSync(join(tmpdir(), 'nexuus-workbook-ipc-'))
+  temporaryDirectories.push(directory)
+  const handle = openDatabase(directory)
+  openHandles.push(handle)
+  return handle
+}
+
+afterEach(() => {
+  for (const handle of openHandles.splice(0)) {
+    handle.close()
+  }
+  for (const directory of temporaryDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+const readJson = (name: string): unknown =>
+  JSON.parse(readFileSync(join(fixtures, name), 'utf8')) as unknown
+
+describe('workbook:delta through the registered IPC handler', () => {
+  it('returns the committed expected delta for the fixture folder', async () => {
+    const db = freshDatabase()
+    const dataSource = createDataSourceApi(db, sampleFolder, async () => null)
+    let now = T0
+    const invoke = registerWorkbookHandler(() =>
+      readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now }),
+    )
+
+    // Day 1: the data source points at the "before" state; nothing to compare with yet.
+    dataSource.set(baselineFolder)
+    expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-no-baseline.json'))
+
+    // 25 hours later the folder holds the "after" state.
+    dataSource.set(sampleFolder)
+    now = T0 + 25 * HOUR_MS
+    expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-delta.json'))
+
+    expect(listSnapshots(db).map((snapshot) => snapshot.capturedAt)).toEqual([T0, now])
+  })
+
+  it('answers the same way for the dev server origin', async () => {
+    const db = freshDatabase()
+    const invoke = registerWorkbookHandler(() =>
+      readWorkbookDelta({ db, dataSourcePath: sampleFolder, now: T0 }),
+    )
+
+    expect(await invoke('http://localhost:5173/index.html', {})).toEqual(
+      readJson('expected-no-baseline.json'),
+    )
+  })
+
+  it('never lets the payload decide now: the dependency is called without arguments', async () => {
+    const readDelta = vi.fn(
+      (): WorkbookDeltaResult => ({
+        status: 'no-baseline',
+        baselineCapturedAt: null,
+        windowCovered: false,
+        delta: { added: [], removed: [], changed: [] },
+      }),
+    )
+    const invoke = registerWorkbookHandler(readDelta)
+
+    await invoke(appFileUrl, {})
+
+    expect(readDelta).toHaveBeenCalledTimes(1)
+    expect(readDelta.mock.calls[0]).toEqual([])
+  })
+
+  it('rejects a foreign sender before reading anything', async () => {
+    const readDelta = vi.fn()
+    const invoke = registerWorkbookHandler(readDelta as never)
+    const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
+
+    expect(await invoke('https://evil.example/', {})).toEqual(expected)
+    expect(await invoke('https://evil.example/', { injected: true })).toEqual(expected)
+    expect(await invoke(null, {})).toEqual(expected)
+    expect(readDelta).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an extra key', { now: 1 }],
+    ['a string', 'now'],
+    ['a number', 42],
+    ['an array', []],
+    ['null', null],
+  ])('rejects a non-empty request (%s) before reading anything', async (_name, payload) => {
+    const readDelta = vi.fn()
+    const invoke = registerWorkbookHandler(readDelta as never)
+
+    expect(await invoke(appFileUrl, payload)).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(readDelta).not.toHaveBeenCalled()
+  })
+
+  it('returns a typed error envelope when no data source is set', async () => {
+    const db = freshDatabase()
+    const invoke = registerWorkbookHandler(() =>
+      readWorkbookDelta({ db, dataSourcePath: null, now: T0 }),
+    )
+
+    expect(await invoke(appFileUrl, {})).toEqual({
+      ok: false,
+      error: { code: 'WORKBOOK_NO_DATA_SOURCE', message: expect.any(String) },
+    })
+  })
+
+  it('returns a typed error envelope when workbook.csv is missing', async () => {
+    const db = freshDatabase()
+    const emptyFolder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-ipc-empty-'))
+    temporaryDirectories.push(emptyFolder)
+    const invoke = registerWorkbookHandler(() =>
+      readWorkbookDelta({ db, dataSourcePath: emptyFolder, now: T0 }),
+    )
+
+    expect(await invoke(appFileUrl, {})).toEqual({
+      ok: false,
+      error: { code: 'WORKBOOK_FILE_MISSING', message: expect.any(String) },
+    })
+  })
+
+  it('returns a typed error envelope for an invalid workbook without leaking its path', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-ipc-bad-'))
+    temporaryDirectories.push(folder)
+    writeFileSync(join(folder, 'workbook.csv'), 'id,text\na,b\n')
+    const db = freshDatabase()
+    const invoke = registerWorkbookHandler(() =>
+      readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }),
+    )
+
+    const result = await invoke(appFileUrl, {})
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'WORKBOOK_INVALID', message: expect.any(String) },
+    })
+    expect(JSON.stringify(result)).not.toContain(folder)
+  })
+
+  it('maps a WorkbookDeltaError thrown by the dependency to its IPC code', async () => {
+    const invoke = registerWorkbookHandler(() => {
+      throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
+    })
+
+    expect(await invoke(appFileUrl, {})).toEqual({
+      ok: false,
+      error: { code: 'WORKBOOK_NO_DATA_SOURCE', message: expect.any(String) },
+    })
+  })
+
+  it('turns an unexpected failure into an INTERNAL envelope without leaking it', async () => {
+    const leak = 'C:/private/nexuus.db: disk I/O error'
+    const invoke = registerWorkbookHandler(() => {
+      throw new Error(leak)
+    })
+
+    const result = await invoke(appFileUrl, {})
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    expect(JSON.stringify(result)).not.toContain(leak)
+  })
+})

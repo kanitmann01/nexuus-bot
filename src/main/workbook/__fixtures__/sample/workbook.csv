@@ -1,0 +1,7 @@
+id,text,amount_cents,updated_at
+inv-001,"Office chairs, ergonomic",125000,2026-03-01T09:00:00Z
+inv-002,Café ☕ order,9007199254740995,2026-03-03T06:20:00Z
+inv-004,"Line one
+Line two",0,2026-03-02T12:00:00Z
+inv-005,Standing desks (refurbished),89900,2026-03-02T14:45:00Z
+inv-006,Whiteboard markers 🖊️,1250,2026-03-03T07:00:00Z
