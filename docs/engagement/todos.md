@@ -89,3 +89,4 @@
 - [ ] C builder implements 5 files; then a fresh review verifier must add a store-level `releaseWait` quiet test
 - [ ] parallel wave: #112 RED tests (retry), #115 brain split, #117 Linux e2e
 - [x] #117 Ubuntu e2e: first run 2 passed/2 skipped/8 failed, all environment; D48 allows CI-only keyring/icon-theme packages with a 2-attempt time-box
+- [x] #112 RED tests d05f5ed (34 tests, 16 red); scope split to #120 (parse off-thread); async ripple needs a verifier amend pass (D49, D50)
