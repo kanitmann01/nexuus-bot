@@ -282,7 +282,7 @@ describe('verifier: CSV edge cases', () => {
 })
 
 describe('verifier: upgrade of an existing database created by migrations 0000-0002', () => {
-  it('applies only 0003 on top of existing data, keeps it, and is idempotent', () => {
+  it('applies 0003 and 0004 on top of existing data, keeps it, and is idempotent', () => {
     const dir = tmp('verifier-upgrade-')
     const migrations = join(__dirname, '..', 'database', 'migrations')
     const journal = JSON.parse(readFileSync(join(migrations, 'meta', '_journal.json'), 'utf8')) as {
