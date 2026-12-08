@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["src/**", "*.ts", "*.mts", "*.json"]
+    "includes": ["src/**", "e2e/**", "*.ts", "*.mts", "*.json"]
   },
   "formatter": {
     "enabled": true,
