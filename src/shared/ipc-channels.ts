@@ -5,6 +5,9 @@
 export const IPC_CHANNELS = {
   appGetVersion: 'app:get-version',
   inboxList: 'inbox:list',
+  secretSet: 'secret:set',
+  secretGet: 'secret:get',
+  secretDelete: 'secret:delete',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

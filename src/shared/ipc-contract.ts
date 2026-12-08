@@ -69,3 +69,40 @@ export type InboxListResult = z.infer<typeof inboxListResultSchema>
 
 /** `inbox:list` takes no arguments. */
 export const inboxListRequestSchema = z.void()
+
+/** A secret's name: a short, non-empty identifier chosen by the caller. */
+export const secretNameSchema = z.string().trim().min(1).max(128)
+
+/** Bounds a secret so one payload can never bloat the local database. */
+export const secretValueSchema = z
+  .string()
+  .min(1)
+  .max(64 * 1024)
+
+export const secretSetRequestSchema = z.object({
+  name: secretNameSchema,
+  value: secretValueSchema,
+})
+
+export type SecretSetRequest = z.infer<typeof secretSetRequestSchema>
+
+/** `secret:get` and `secret:delete` both address a secret by name. */
+export const secretNameRequestSchema = z.object({ name: secretNameSchema })
+
+export type SecretNameRequest = z.infer<typeof secretNameRequestSchema>
+
+export const secretSetResultSchema = ipcResultSchema(z.object({ name: secretNameSchema }))
+
+export type SecretSetResult = z.infer<typeof secretSetResultSchema>
+
+export const secretGetResultSchema = ipcResultSchema(
+  z.object({ name: secretNameSchema, value: z.string().nullable() }),
+)
+
+export type SecretGetResult = z.infer<typeof secretGetResultSchema>
+
+export const secretDeleteResultSchema = ipcResultSchema(
+  z.object({ name: secretNameSchema, deleted: z.boolean() }),
+)
+
+export type SecretDeleteResult = z.infer<typeof secretDeleteResultSchema>
