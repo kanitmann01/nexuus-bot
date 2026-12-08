@@ -1,4 +1,4 @@
-import { desc, lt } from 'drizzle-orm'
+import { lt } from 'drizzle-orm'
 import { z } from 'zod'
 import { type Snapshot, type WorkbookRow, workbookRowSchema } from '../../shared/workbook'
 import { computeDelta, selectBaseline } from '../workbook/delta'
@@ -23,19 +23,9 @@ export const saveSnapshotIfChanged = (
   db: WorkbookDatabase,
   capturedAt: number,
   rows: WorkbookRow[],
-  snapshots?: Snapshot[],
+  snapshots: Snapshot[] = listSnapshots(db),
 ): boolean => {
-  const latest = snapshots
-    ? undefined
-    : db.orm
-        .select()
-        .from(workbookSnapshots)
-        .orderBy(desc(workbookSnapshots.capturedAt))
-        .limit(1)
-        .get()
-  const previous = snapshots
-    ? snapshots.at(-1)?.rows
-    : latest && z.array(workbookRowSchema).parse(JSON.parse(latest.rows) as unknown)
+  const previous = snapshots.at(-1)?.rows
   if (previous) {
     const delta = computeDelta(previous, rows)
     if (!delta.added.length && !delta.removed.length && !delta.changed.length) return false
