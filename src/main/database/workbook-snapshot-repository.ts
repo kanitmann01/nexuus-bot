@@ -1,4 +1,4 @@
-import { lt } from 'drizzle-orm'
+import { and, eq, lt } from 'drizzle-orm'
 import { z } from 'zod'
 import { type Snapshot, type WorkbookRow, workbookRowSchema } from '../../shared/workbook'
 import { computeDelta, selectBaseline } from '../workbook/delta'
@@ -7,10 +7,11 @@ import { workbookSnapshots } from './schema'
 
 export type WorkbookDatabase = Pick<DatabaseHandle, 'orm'>
 
-export const listSnapshots = (db: WorkbookDatabase): Snapshot[] =>
+export const listSnapshots = (db: WorkbookDatabase, sourcePath: string): Snapshot[] =>
   db.orm
     .select()
     .from(workbookSnapshots)
+    .where(eq(workbookSnapshots.sourcePath, sourcePath))
     .orderBy(workbookSnapshots.capturedAt)
     .all()
     .map((entry) => ({
@@ -23,7 +24,8 @@ export const saveSnapshotIfChanged = (
   db: WorkbookDatabase,
   capturedAt: number,
   rows: WorkbookRow[],
-  snapshots: Snapshot[] = listSnapshots(db),
+  sourcePath: string,
+  snapshots: Snapshot[] = listSnapshots(db, sourcePath),
 ): boolean => {
   const previous = snapshots.at(-1)?.rows
   if (previous) {
@@ -33,7 +35,7 @@ export const saveSnapshotIfChanged = (
   return (
     db.orm
       .insert(workbookSnapshots)
-      .values({ capturedAt, rows: JSON.stringify(rows) })
+      .values({ sourcePath, capturedAt, rows: JSON.stringify(rows) })
       .onConflictDoNothing()
       .run().changes > 0
   )
@@ -43,12 +45,18 @@ export const saveSnapshotIfChanged = (
 export const pruneSnapshots = (
   db: WorkbookDatabase,
   now: number,
-  snapshots: Snapshot[] = listSnapshots(db),
+  sourcePath: string,
+  snapshots: Snapshot[] = listSnapshots(db, sourcePath),
 ): number => {
   const { snapshot } = selectBaseline(snapshots, now)
   if (!snapshot) return 0
   return db.orm
     .delete(workbookSnapshots)
-    .where(lt(workbookSnapshots.capturedAt, snapshot.capturedAt))
+    .where(
+      and(
+        eq(workbookSnapshots.sourcePath, sourcePath),
+        lt(workbookSnapshots.capturedAt, snapshot.capturedAt),
+      ),
+    )
     .run().changes
 }
