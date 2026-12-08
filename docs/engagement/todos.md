@@ -82,3 +82,17 @@
 - [ ] C spec corrected: no collapsed rail in the target; useIpcResult claimId = useId(), optional {label}
 - [x] verifier-114-review PASS with minors; review commit 33d1ffa pushed to #114; D41/D42 recorded; follow-up #115 (split brain.ts)
 - [ ] owner gate: #114 (B2) and docs #105, then slice C RED tests
+- [x] #114 (B2) and #105 (docs) merged; main 6f9bedb; #115 (split brain.ts) filed
+- [x] C spec rewritten: waits wired where they live (D44), failures end quietly (D43), real-browser e2e added
+- [ ] C RED tests (fresh verifier) -> builder -> review -> owner gate; then close #106 with a criteria-to-evidence table
+- [x] C RED tests 18de452 (63 unit + 3 e2e), satisfiability proven (D47); the store `releaseWait` quiet fix is D46
+- [ ] C builder implements 5 files; then a fresh review verifier must add a store-level `releaseWait` quiet test
+- [ ] parallel wave: #112 RED tests (retry), #115 brain split, #117 Linux e2e
+- [x] #117 Ubuntu e2e: first run 2 passed/2 skipped/8 failed, all environment; D48 allows CI-only keyring/icon-theme packages with a 2-attempt time-box
+- [x] #112 RED tests d05f5ed (34 tests, 16 red); scope split to #120 (parse off-thread); async ripple needs a verifier amend pass (D49, D50)
+- [x] #117 Linux e2e: keyring+icon-theme provisioning works (9 passed/2 skipped); only `getFileIcon` on an extensionless binary fails, win32-only gate approved (D51, #121 follow-up)
+- [x] #118 Linux e2e gate: 9 passed / 3 platform-named skips, red-before-green proven; two test-side edits disclosed on the PR (D52)
+- [x] #119 reviewed PASS (no blockers, 27 review tests); locked-test gap on claim-id stability closed by review tests (D54); no coverage gate exists - corrected in D53, follow-up #122
+- [ ] #119 fix round: latch the UpdatePanel label, let FirstRunGate opt out of the claim (D55)
+- [x] #119 Fix 2 withdrawn (D56): reviewer tests require the gate claim; rare done pulse accepted and documented. Fix 1 (label latch) still to do
+- [x] #119 Fix 1 landed 560c2a6, CI on new head; #123 (#112) green on all five jobs, quiet re-measurement + review dispatched (D57, D58)
