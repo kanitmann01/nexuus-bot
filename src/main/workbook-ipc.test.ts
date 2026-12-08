@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -124,22 +124,31 @@ const readJson = (name: string): unknown =>
 describe('workbook:delta through the registered IPC handler', () => {
   it('returns the committed expected delta for the fixture folder', async () => {
     const db = freshDatabase()
-    const dataSource = createDataSourceApi(db, sampleFolder, async () => null)
+    // One folder that changes over time: snapshots are keyed by data source path (#104, spec: per-source history).
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-ipc-source-'))
+    temporaryDirectories.push(folder)
+    const workbookPath = join(folder, 'workbook.csv')
+    const dataSource = createDataSourceApi(db, folder, async () => null)
     let now = T0
     const invoke = registerWorkbookHandler(() =>
       readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now }),
     )
 
-    // Day 1: the data source points at the "before" state; nothing to compare with yet.
-    dataSource.set(baselineFolder)
+    // Day 1: the folder holds the "before" state; nothing to compare with yet.
+    copyFileSync(join(baselineFolder, 'workbook.csv'), workbookPath)
+    dataSource.set(folder)
     expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-no-baseline.json'))
 
-    // 25 hours later the folder holds the "after" state.
-    dataSource.set(sampleFolder)
+    // 25 hours later the same folder holds the "after" state.
+    copyFileSync(join(sampleFolder, 'workbook.csv'), workbookPath)
+    dataSource.set(folder)
     now = T0 + 25 * HOUR_MS
     expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-delta.json'))
 
-    expect(listSnapshots(db).map((snapshot) => snapshot.capturedAt)).toEqual([T0, now])
+    expect(listSnapshots(db, resolve(folder)).map((snapshot) => snapshot.capturedAt)).toEqual([
+      T0,
+      now,
+    ])
   })
 
   it('answers the same way for the dev server origin', async () => {
