@@ -115,12 +115,12 @@ describe('model_calls ledger (D66)', () => {
   })
 
   it('abandoned in_progress rows become interrupted at startup, finished rows untouched', () => {
-    db.sqlite
-      .prepare("INSERT INTO model_calls VALUES ('a','https://x/',1000,'ask',NULL,'in_progress')")
-      .run()
-    db.sqlite
-      .prepare("INSERT INTO model_calls VALUES ('b','https://x/',1000,'ask',5,'complete')")
-      .run()
+    // Explicit column list: D66 adds nullable request_bytes/response_bytes, left NULL here (a legacy row has no byte data).
+    const insert = db.sqlite.prepare(
+      'INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    insert.run('a', 'https://x', 1000, 'ask', null, 'in_progress')
+    insert.run('b', 'https://x', 1000, 'ask', 5, 'complete')
     createModelCallLedger(db)
     const r = rows()
     expect(r.find((x) => x.id === 'a')).toMatchObject({ outcome: 'interrupted' })
@@ -143,13 +143,28 @@ describe('model_calls ledger (D66)', () => {
     expect(String(rows()[0]?.endpoint)).not.toMatch(bad)
   })
 
-  // REPORTING PROBE: documents what is stored for a secret-bearing path (see report).
-  it('records the path verbatim (secret-bearing path segment is NOT stripped)', () => {
-    createModelCallLedger(db).begin(
-      'https://llm.example/t/SECRETPATH123/v1/chat/completions',
+  // Contract changed (was: path stored verbatim): the ledger stores url.origin only, since gateways can carry a token/tenant in the path and #55 displays these rows.
+  it('stores the origin only: no path, query, fragment or userinfo reach the ledger row', () => {
+    const finish = createModelCallLedger(db).begin(
+      'https://user:pw@llm.example/t/SECRETPATH123/v1/chat/completions?key=SECRETQ#SECRETF',
       'ask',
     )
-    expect(String(rows()[0]?.endpoint)).toContain('SECRETPATH123')
+    finish('complete')
+    const endpoint = String(rows()[0]?.endpoint)
+    expect(endpoint).toBe('https://llm.example')
+    for (const leaked of [
+      'SECRETPATH123',
+      '/v1',
+      '/t/',
+      'SECRETQ',
+      'SECRETF',
+      'user',
+      'pw',
+      '?',
+      '#',
+      '@',
+    ])
+      expect(endpoint).not.toContain(leaked)
   })
 
   it('never writes key/prompt/answer anywhere in the database files', () => {
