@@ -49,3 +49,23 @@ export type AppGetVersionResult = z.infer<typeof appInfoResultSchema>
 
 /** `app:get-version` takes no arguments. */
 export const appGetVersionRequestSchema = z.void()
+
+/** One item from the local inbox store, serialized for the bridge. */
+export const inboxItemSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  source: z.string(),
+  /** Epoch milliseconds. */
+  receivedAt: z.number(),
+  read: z.boolean(),
+})
+
+export type InboxItem = z.infer<typeof inboxItemSchema>
+
+export const inboxListResultSchema = ipcResultSchema(z.array(inboxItemSchema))
+
+export type InboxListResult = z.infer<typeof inboxListResultSchema>
+
+/** `inbox:list` takes no arguments. */
+export const inboxListRequestSchema = z.void()

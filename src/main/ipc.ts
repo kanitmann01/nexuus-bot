@@ -3,10 +3,13 @@ import {
   type AppGetVersionResult,
   type AppInfo,
   appGetVersionRequestSchema,
+  type InboxItem,
+  type InboxListResult,
   IPC_CHANNELS,
   type IpcError,
   type IpcErrorCode,
   type IpcResult,
+  inboxListRequestSchema,
 } from '../shared/ipc-contract'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 
@@ -58,6 +61,30 @@ export const handleGetVersion = (input: GetVersionInput): AppGetVersionResult =>
 export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
+  readonly listInbox: () => InboxItem[]
+}
+
+export interface ListInboxInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly listInbox: () => InboxItem[]
+}
+
+/** Pure handler for `inbox:list`: same trust-then-validate order as the version call. */
+export const handleListInbox = (input: ListInboxInput): InboxListResult => {
+  const { senderUrl, payload, navigationTargets, listInbox } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = inboxListRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  return { ok: true, data: listInbox() }
 }
 
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
@@ -68,6 +95,17 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         appInfo: options.appInfo,
         navigationTargets: options.navigationTargets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.inboxList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleListInbox({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        listInbox: options.listInbox,
       }),
     ),
   )
