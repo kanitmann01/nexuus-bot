@@ -55,6 +55,12 @@ const chatCompletionsUrl = (baseUrl: string): string | null => {
 }
 
 const statusError = (status: number): ModelError => {
+  if (status >= 300 && status < 400) {
+    return {
+      kind: 'invalid-response',
+      message: `The AI provider answered a redirect (HTTP ${status}, possibly a login page), not the API; check the base URL.`,
+    }
+  }
   if (status === 401 || status === 403) {
     return {
       kind: 'unauthorized',
@@ -134,7 +140,7 @@ export const createModelClient = (dependencies: ModelClientDependencies): ModelC
         }),
         signal,
         // A 3xx is an answer to report, not a login page to chase.
-        redirect: 'error',
+        redirect: 'manual',
       })
     } catch (error) {
       return { ok: false, error: transportError(error, signal, dependencies.timeoutMs) }

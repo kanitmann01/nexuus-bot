@@ -83,6 +83,7 @@ describe('model client', () => {
     [429, 'rate-limited'],
     [404, 'invalid-response'],
     [400, 'invalid-response'],
+    [302, 'invalid-response'],
     [500, 'provider-error'],
     [503, 'provider-error'],
   ]
