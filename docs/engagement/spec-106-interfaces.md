@@ -123,30 +123,85 @@ a StrictMode double mount does not double-claim a wait. Rail and brand-row tests
 
 **B2.4 No UI change.** `App.tsx` is untouched, so the rail keeps the gradient mark until C.
 
-## Slice C: rail face, wait lighting, rail tests (branch `ticket/106c-rail`, 60 min)
+## Slice C: rail face, wait lighting, rail tests (branch `ticket/106c-rail`, 90 min)
 
-Dispatched after #36 (PR #108) and #60 (PR #107) merge; all three edit `App.tsx`.
+Dispatched after B2 (PR #114) merged; base is main `6f9bedb`. Edits `App.tsx`, `use-ipc-result.ts`,
+`desk-view.tsx` and `update-panel.tsx` (hook calls only, no DOM change), plus tests and, if the
+tests need it, a face-store reset in `test-setup.ts` (put that change in the RED commit).
+
+**Why C2 was rewritten (2026-12-08).** The first draft wired only `use-ipc-result`. Reading the call
+sites showed the two waits in this app that really exceed 100 ms never go through it: `DeskView`
+keeps its own `loading` state for the opening brief, and `UpdatePanel` tracks `busy` around the
+update check and download. `useIpcResult` itself serves only fast local reads (version footer, inbox,
+the arrival gate and view). Wiring only the hook would have left the face dark for the very waits
+the ticket's criterion ("a pending IPC call that lasts more than 100 ms lights the face") is about.
 
 **C1.** Replace the gradient `<span>` in `App.tsx` with `<FaceSlot slot="rail" />`; the wordmark
-renders `AGENT_NAME` (`Nexuus Bot`, DEFAULT per the advisor's recommendation and matching
-`productName`). No test asserts the old text.
+renders `AGENT_NAME` (`Nexuus Bot`, the advisor's recommendation, matching `productName`). The
+wrapper `div` keeps its classes. No test asserts the old gradient or the word `Nexuus` in the rail.
 
-**C2.** `use-ipc-result.ts` registers one `useFaceWait` claim per call: `active = state.status ===
-'loading'`, `delayMs = 100`, mood `working`, `failed` when the result is an error, and the claim id
-is a `useId()` value so two hooks never collide. The hook gains an optional second argument
-`{ label?: string }` defaulting to `Working`; existing call sites (one argument) keep working
-unchanged. No new channel, no new state, no timer in main.
+**C2.** One `useFaceWait` claim per wait, placed where the wait lives, delay 100 ms, mood `working`:
 
-**C3.** Blocked at rest is out of scope by owner decision D34 (`face-port-exceptions.md`); the desk
-has no health signal yet and #113 adds one. Do not fake it from a failed IPC call.
+- `useIpcResult(call, options?: { label?: string })`: claim id from `useId()`,
+  `active = status === 'loading'`, label defaults to `Working`, `quiet = status === 'error'`.
+  Existing one-argument callers keep working unchanged.
+- `DeskView`: claim while `state.status === 'loading'` (including after Retry), label
+  `Reading your desk`, `quiet` while the state is `error`.
+- `UpdatePanel`: claim while `busy`, label `Downloading the update` when
+  `state.status === 'downloading'`, `Checking for updates` when `'checking'`, otherwise `Working`;
+  `quiet` when the action ended in an error.
 
-**C4.** Tests: the rail tests rewritten against the target `App` (face renders before the wordmark
-in the brand row, the face is `aria-hidden` and holds nothing focusable, the wordmark shows
-`AGENT_NAME`, the gradient mark is gone), the wait-lighting tests (a call slower than 100 ms lights
-the face with its label, a faster call never lights it, a rejected call holds `blocked` until the
-next call, two concurrent calls release independently), and one packaged e2e asserting the rail
-renders `[data-face-slot="rail"]` with `aria-hidden="true"` and two eyes. The target rail has no
-collapsed state, so the source's collapsed-rail rules are not carried (exceptions file).
+**C2b (D46, required).** `useFaceWait`'s store does not honour `quiet` at release time: `releaseWait`
+marks `ended` and `failedSeen` from the info it is given but reads `entry.quiet`, which `claimWait`
+fixed at claim time. In the oracle that was safe because its callers knew their quiet-ness up front;
+here quiet-ness is only known when the request fails, so a failed request flashed `done` for 1.6 s
+(12 of the slice's RED tests). One line in `src/renderer/src/face/store.ts` `releaseWait`, next to the
+`failedSeen` line: `if (info.quiet) entry.quiet = true`. This is a recorded deviation from the
+verbatim port and belongs in `face-port-exceptions.md`; `face.test.ts`, the brain trace and the store
+tests stay green with it. Do not "fix" it at the call sites by passing `failed` instead: `failed`
+means blocked (D34) and would show a state the owner deferred.
+
+**C3 (D34, D43).** No `failed` is ever passed from an IPC result. A failed request ends its wait
+quietly: no `done` flash, no `blocked`, the face returns to idle. Blocked arrives with the desk
+health signal (#113). Watch one trap: `quiet` flips in the same render in which `active` goes false,
+so the claim effect re-runs once before the gate state catches up; the end-to-end test below must
+prove the face still ends idle with no leftover timers.
+
+**C4 tests.**
+
+- `use-ipc-result.test.tsx` (the hook has no tests today): the unchanged contract (loading, success,
+  envelope error, bridge rejection, stale-result guard after unmount) plus the lighting: a call that
+  settles after 100 ms lights the face with its label, one that settles sooner never does, a success
+  after lighting flashes `done` then returns to idle, a failure ends silently with no `done` and no
+  `blocked`, two concurrent hooks release independently.
+- `desk-view.face.test.tsx`, `update-panel.face.test.tsx`: the same lighting contract at each wait,
+  with the exact labels above; Retry re-lights; Settings remount does not leak a claim.
+- `app-rail.test.tsx` against the real `App`: the face renders first in the brand row (before the
+  wordmark), `aria-hidden`, nothing focusable inside it, the order is asserted two ways (the jsdom
+  test computes the tab order itself because jsdom cannot press Tab and `user-event` is not
+  installed; the e2e presses the real Tab key), Tab from the document reaches the first
+  rail button, the wordmark is `Nexuus Bot`, no element carries the old gradient class, the footer
+  and nav are untouched, and `FaceSlot slot="modal"` inside the app hides the rail face.
+- `e2e/face-rail.spec.ts` (packaged app, real Chromium): the first real-browser check of B1 and B2.
+  `[data-face-slot="rail"]` exists with `aria-hidden="true"`, holds two `.face-eye` elements and a
+  `.face-box` of 32 by 32 CSS px, sits before the wordmark, and the **computed** colours match the
+  tokens (`.face-box` background `rgb(251, 251, 251)`, eyes `rgb(6, 6, 9)`), which proves the Tailwind
+  build did not drop or reorder the face CSS. With `emulateMedia({ reducedMotion: 'reduce' })` the
+  computed `transition-duration` of `.face-box` is `0s` (vacuous on its own - `index.css` sets no
+  transition on the face - so the test also checks the built CSS carries the `prefers-reduced-motion`
+  rule and that the eyes do not move toward a real pointer under reduced motion, while they do move
+  without it: measured 0 -> 1.91 px right, -0.32 px left, left threshold < -0.1 with a 0.2 px margin,
+  stable over 3 runs). The eyes follow the pointer: record the eye
+  offset at rest, move the real mouse well to one side of the face, poll up to 3 s for the offset to
+  move toward the pointer, then back for the opposite side. Attach a screenshot of the rail to the
+  test result so a human can look at it.
+
+**C4b.** `useIpcResult` also serves `FirstRunGate`'s `secret:has`, so a slow key check would claim on the Arrival screen where no rail is mounted (a store claim with no visible face, released normally). Accepted, not tested.
+
+**C5 closing.** The PR says `Part of #106 (slice C, final)`, not `Closes`: one ticket criterion
+("a broken desk shows blocked at rest") is waived by D34 and followed up in #113, so the owner
+confirms the exception rows before the orchestrator closes the issue with a criteria-to-evidence
+table.
 
 ## Order, estimates, kill rule
 
