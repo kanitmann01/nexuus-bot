@@ -95,3 +95,4 @@
 - [x] #119 reviewed PASS (no blockers, 27 review tests); locked-test gap on claim-id stability closed by review tests (D54); no coverage gate exists - corrected in D53, follow-up #122
 - [ ] #119 fix round: latch the UpdatePanel label, let FirstRunGate opt out of the claim (D55)
 - [x] #119 Fix 2 withdrawn (D56): reviewer tests require the gate claim; rare done pulse accepted and documented. Fix 1 (label latch) still to do
+- [x] #119 Fix 1 landed 560c2a6, CI on new head; #123 (#112) green on all five jobs, quiet re-measurement + review dispatched (D57, D58)
