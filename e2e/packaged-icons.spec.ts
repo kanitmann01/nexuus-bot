@@ -76,8 +76,12 @@ test.describe('packaged app icon', () => {
   test(
     comparesWithStockElectron
       ? 'the packaged executable has its own file icon, not the Electron default'
-      : 'the packaged executable returns a non-empty PNG file icon (not compared with the Electron default off Windows: getFileIcon does not read the bundle or binary icon there)',
+      : '[skipped: Windows only] Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
     async () => {
+      test.skip(
+        process.platform !== 'win32',
+        'Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
+      )
       const { packaged, stock } = await readPackagedIcons()
 
       expect(packaged.length).toBeGreaterThan(0)
@@ -125,11 +129,24 @@ test.describe('packaged app icon', () => {
     async () => {
       test.skip(process.platform !== 'linux', 'resources/icon.png is asserted on linux only')
 
-      const { resourcesPath } = await readPackagedIcons()
-      const windowIcon = join(resourcesPath, 'icon.png')
+      const userDataDir = makeUserDataDir()
+      try {
+        const app = await electron.launch({
+          executablePath: packagedExecutablePath(),
+          args: [`--user-data-dir=${userDataDir}`],
+        })
+        try {
+          const resourcesPath = await app.evaluate(() => process.resourcesPath)
+          const windowIcon = join(resourcesPath, 'icon.png')
 
-      expect(existsSync(windowIcon), `${windowIcon} must exist`).toBe(true)
-      expect(readFileSync(windowIcon).subarray(0, 8)).toEqual(PNG_SIGNATURE)
+          expect(existsSync(windowIcon), `${windowIcon} must exist`).toBe(true)
+          expect(readFileSync(windowIcon).subarray(0, 8)).toEqual(PNG_SIGNATURE)
+        } finally {
+          await app.close()
+        }
+      } finally {
+        removeUserDataDir(userDataDir)
+      }
     },
   )
 })
