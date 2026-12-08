@@ -123,6 +123,14 @@ Rules:
 - `handleBriefRequest` validates `briefGetRequestSchema` (strict: `{}` only),
   checks the sender with the existing helper, returns
   `{ ok: true, data: readBrief() }`, and is wrapped by `guardIpcHandler`.
+- `compose-brief.ts` also exports the glue that turns the service's typed error
+  into a section state, so it is testable without Electron:
+
+```ts
+/** Runs the read; WorkbookDeltaError becomes { ok: false, code }, anything else rethrows. */
+export const captureWorkbook = (read: () => WorkbookDeltaResult): ComposeBriefInput['workbook']
+```
+
 - `src/main/index.ts` wires it with one `Date.now()` per request:
 
 ```ts
@@ -130,7 +138,7 @@ readBrief: () => {
   const now = Date.now()
   const dataSourcePath = dataSource.get().path
   return composeBrief({
-    workbook: readWorkbookOrError({ db: opened, dataSourcePath, now }),
+    workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
     inbox: listInboxItems(opened),
     dataSourcePath,
     now,
@@ -146,9 +154,11 @@ packaged app.
 
 - `src/preload/index.ts`: `getBrief: () => ipcRenderer.invoke(IPC_CHANNELS.briefGet, {})`.
 - `src/shared/desk-api.ts`: `getBrief(): Promise<BriefIpcResult>`.
-- `src/renderer/src/desk-view.tsx` (new) consumes `window.desk.getBrief()` in one
-  effect, renders inside the `active === 'desk'` branch of `App.tsx` (inserted
-  before the inbox branch).
+- `src/renderer/src/desk-view.tsx` (new) exports `DeskView(): JSX.Element` with
+  no props. It calls `window.desk.getBrief()` once on mount (an effect that is
+  safe under `<StrictMode>`'s double invocation) and again on Retry. `App.tsx`
+  renders `<DeskView />` for `active === 'desk'`, in a branch inserted **before**
+  the inbox branch. The root is `<section aria-label="Opening brief">`.
 
 `data-brief-state` on the root element, one value per rendered state:
 
@@ -166,28 +176,34 @@ packaged app.
 
 Copy rules (empty and covered are independent - the first read of every later
 open returns `ok`, empty, uncovered, so "nothing changed in 24 hours" would be
-false):
+false). **Pinned strings** (tests assert these substrings; the rest of the
+wording is the builder's):
 
-- `first-look-missing`: informational first-look card. Shows the resolved
-  `expectedPath` and the expected header. **No folder picker** - Arrival and
-  Settings own the data source, and switching folders while snapshots exist
-  produces the all-removed/all-added artifact tracked in D23.
-- `invalid`: "The workbook could not be read" plus the expected header
-  `id,text,amount_cents,updated_at`.
-- `no-baseline`: "First look - the first snapshot is recorded. Changes appear
-  after 24 hours."
-- `ok-empty-covered`: "Nothing changed in the last 24 hours."
-- `ok-empty-uncovered`: "Nothing changed since {baselineCapturedAt}."
-- `ok-changes-covered`: "Since yesterday" + counts + highlights.
-- `ok-changes-uncovered`: "Since {baselineCapturedAt} (less than 24 hours)" +
-  counts + highlights.
+| state | must contain |
+| --- | --- |
+| `first-look-missing` | the `expectedPath` text (ends in `workbook.csv`) and the header `id,text,amount_cents,updated_at`; **no** folder picker or `<button>` that changes the data source |
+| `invalid` | `could not be read` and the header `id,text,amount_cents,updated_at` |
+| `no-baseline` | `First look` |
+| `ok-empty-covered` | `Nothing changed in the last 24 hours` |
+| `ok-empty-uncovered` | `Nothing changed since {timestamp}` |
+| `ok-changes-covered` | `In the last 24 hours`, then `{n} added`, `{n} changed`, `{n} removed` |
+| `ok-changes-uncovered` | `Since {timestamp}`, `less than 24 hours`, then the same three count phrases |
+| every non-loading, non-error state | `{unreadCount} unread` and each inbox item's title and source |
+| `error` | `data-error-code` on the root, a button named `Retry` |
 
-Timestamps render as date + time with `Intl.DateTimeFormat` (`dateStyle:
-'short'`, `timeStyle: 'short'`). Money renders from the string with manual
-digit grouping: no `Number`, no `parseFloat`, no `toLocaleString` on a number.
-A test asserts `-12345678901234567890` renders without precision loss.
+`{timestamp}` is `new Intl.DateTimeFormat(undefined, { dateStyle: 'short',
+timeStyle: 'short' }).format(baselineCapturedAt)`; tests compute the expectation
+with the same call (it is locale-dependent).
 
-Inbox section renders `unreadCount` and up to 3 items (title, source, time).
+**Money** is rendered from the decimal string with manual digit grouping: no
+`Number`, no `parseFloat`, no `toLocaleString` on a number. Format: optional
+leading `-`, comma thousands groups, a dot, exactly two fraction digits, no
+currency symbol (the workbook carries none). `"-12345678901234567890"` renders
+as `-123,456,789,012,345,678.90`; `"5"` as `0.05`; `"-5"` as `-0.05`; `"100"` as
+`1.00`; `"0"` as `0.00`. A `changed` highlight also shows its signed
+`deltaCents` with an explicit `+` for positive values (`+1.50`, `-0.25`).
+
+Highlights render in the order received (the composer already ranked them).
 
 ## Tests the verifier writes first (RED)
 
@@ -196,7 +212,9 @@ Inbox section renders `unreadCount` and up to 3 items (title, source, time).
 2. `src/main/brief/compose-brief.test.ts`: every state; BigInt ranking with
    deltas beyond `Number.MAX_SAFE_INTEGER`; stable tie-break; top-3 cap spanning
    changed/added/removed; inbox newest-3 and `unreadCount`; workbook error still
-   yields the inbox section.
+   yields the inbox section; `captureWorkbook` maps each `WorkbookDeltaError`
+   code to `{ ok: false, code }`, passes a result through, and rethrows any
+   other error.
 3. `src/main/brief-ipc.test.ts`: strict `{}` payload, sender validation,
    `INTERNAL` on unexpected throw.
 4. `src/renderer/src/desk-view.test.tsx`: all nine `data-brief-state` values from
@@ -208,7 +226,8 @@ Inbox section renders `unreadCount` and up to 3 items (title, source, time).
    - write `<userData>/data/workbook.csv` (v1), relaunch: the desk is reached
      with no input and shows `no-baseline`.
    - write v2 (one added, one changed, one removed), relaunch: assert
-     `ok-changes-uncovered`, counts 1/1/1, and that the top highlight is the
-     largest `|deltaCents|`.
+     `ok-changes-uncovered`, the phrases `1 added`, `1 changed`, `1 removed`, and
+     the highlight order (changed, added, removed). Ranking by magnitude is a
+     unit-test concern.
 
 `windowCovered: true` stays a unit-test concern.
