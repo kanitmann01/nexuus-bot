@@ -125,13 +125,86 @@ def _memory_connection() -> sqlite3.Connection:
     return sqlite3.connect(":memory:")
 
 
-def run_target(oracle: Oracle, target: str, case: dict[str, Any]) -> Any:
+# The marker the shadow runner writes into a snapshot copy. Requiring it means
+# --data-dir can never point the legacy store at the real, writable data folder.
+SNAPSHOT_MARKER = ".shadow-snapshot"
+
+
+def _snapshot_connection(data_dir: Path | None, name: str) -> sqlite3.Connection:
+    """Open one store from the copied data folder, never the real one.
+
+    The caller (the shadow runner) copies the data folder first and writes a
+    marker; this refuses any folder without it, which is why the legacy store
+    may migrate the copy.
+    """
+    if data_dir is None:
+        raise CanonicalError("missing-data-dir", "this target needs --data-dir")
+    if not (data_dir / SNAPSHOT_MARKER).is_file():
+        raise CanonicalError(
+            "not-a-snapshot", "--data-dir must be a copy made by the shadow runner"
+        )
+    path = data_dir / name
+    if not path.is_file():
+        raise CanonicalError("missing-store", f"no {name} in the data folder")
+    return sqlite3.connect(path)
+
+
+def _inbox_items(cards: list[Any]) -> list[dict[str, Any]]:
+    """The port's inbox view of legacy cards, as ``InboxItem`` dicts.
+
+    The mapping is the shadow run's shared contract: the TypeScript port
+    reads ``inbox_items`` rows imported with exactly these rules, and this
+    projection applies them to the legacy cards the oracle reads.
+    """
+    items = [
+        {
+            "id": card.id,
+            "title": card.title,
+            "body": card.body,
+            "source": card.origin,
+            # Truncated milliseconds, the same rule the TS import uses.
+            "receivedAt": int(card.created_ts * 1000),
+            "read": card.status != "waiting",
+        }
+        for card in cards
+    ]
+    items.sort(key=lambda item: (item["receivedAt"], item["id"]), reverse=True)
+    return items
+
+
+def _meta_get(data_dir: Path | None, key: str) -> str | None:
+    """The raw stored setting, the legacy side of the TS ``meta`` store."""
+    connection = _snapshot_connection(data_dir, "settings.sqlite3")
+    try:
+        row = connection.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return None if row is None else row[0]
+    finally:
+        connection.close()
+
+
+def run_target(oracle: Oracle, target: str, case: dict[str, Any], data_dir: Path | None = None) -> Any:
     """Execute one corpus case and return its raw (pre-canonicalization) result."""
     clock = float(case.get("clock", DEFAULT_CLOCK))
     payload = decode_value(case.get("input"))
 
     if target == "canonicalize":
         return payload
+
+    if target == "inbox.list":
+        connection = _snapshot_connection(data_dir, "inbox.sqlite3")
+        try:
+            store = oracle.inbox_store(connection, lambda: clock)
+            items = _inbox_items(store.all_cards())
+            # The same newest-N bound the TS store applies after its sort.
+            limit = payload.get("limit") if isinstance(payload, dict) else None
+            if isinstance(limit, int) and limit >= 0:
+                items = items[:limit]
+            return items
+        finally:
+            connection.close()
+
+    if target == "meta.get":
+        return _meta_get(data_dir, payload["key"])
 
     if target == "inbox.card-to-json":
         card = oracle.card(**payload)
@@ -239,10 +312,10 @@ def load_corpus(folder: Path) -> list[dict[str, Any]]:
     return cases
 
 
-def run_case(oracle: Oracle, case: dict[str, Any]) -> dict[str, Any]:
+def run_case(oracle: Oracle, case: dict[str, Any], data_dir: Path | None = None) -> dict[str, Any]:
     """One case as a canonicalizable outcome: a value or a stable error."""
     try:
-        value = run_target(oracle, case["target"], case)
+        value = run_target(oracle, case["target"], case, data_dir)
         # A value the serializer rejects (NaN, a cycle, ...) is the case's result
         # too, so it is reported as a stable error rather than crashing the run.
         canonical_json(value)
@@ -260,7 +333,13 @@ def golden_text(outcome: dict[str, Any]) -> str:
     return canonical_json(outcome) + "\n"
 
 
-def write_goldens(cases: list[dict[str, Any]], oracle: Oracle, out: Path, check: bool) -> int:
+def write_goldens(
+    cases: list[dict[str, Any]],
+    oracle: Oracle,
+    out: Path,
+    check: bool,
+    data_dir: Path | None = None,
+) -> int:
     """Write (or with ``check``, verify) every golden. Returns a failure count."""
     if not check:
         out.mkdir(parents=True, exist_ok=True)
@@ -269,7 +348,7 @@ def write_goldens(cases: list[dict[str, Any]], oracle: Oracle, out: Path, check:
     written = 0
 
     for case in cases:
-        text = golden_text(run_case(oracle, case))
+        text = golden_text(run_case(oracle, case, data_dir))
         name = f"{case['id']}.json"
         expected.add(name)
         path = out / name
@@ -311,6 +390,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="corpus folder")
     parser.add_argument("--out", type=Path, default=DEFAULT_GOLDEN, help="golden output folder")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="a COPY of a legacy data folder, for targets that read real stores",
+    )
     parser.add_argument("--check", action="store_true", help="verify goldens instead of writing")
     args = parser.parse_args(argv)
     if args.oracle_repo is None:
@@ -331,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     use_utc()
     cases = load_corpus(args.corpus)
     oracle = load_oracle(args.oracle_repo)
-    failures = write_goldens(cases, oracle, args.out, args.check)
+    failures = write_goldens(cases, oracle, args.out, args.check, args.data_dir)
     return 1 if failures else 0
 
 
