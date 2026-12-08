@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "data": {
+    "status": "ok",
+    "baselineCapturedAt": 1772524800000,
+    "windowCovered": true,
+    "delta": {
+      "added": [
+        {
+          "id": "inv-006",
+          "text": "Whiteboard markers 🖊️",
+          "amountCents": "1250",
+          "updatedAt": "2026-03-03T07:00:00Z"
+        }
+      ],
+      "removed": [
+        {
+          "id": "inv-003",
+          "text": "Refund \"partial\"",
+          "amountCents": "-4550",
+          "updatedAt": "2026-03-02T08:15:00Z"
+        }
+      ],
+      "changed": [
+        {
+          "before": {
+            "id": "inv-002",
+            "text": "Café ☕ order",
+            "amountCents": "9007199254740993",
+            "updatedAt": "2026-03-01T10:30:00Z"
+          },
+          "after": {
+            "id": "inv-002",
+            "text": "Café ☕ order",
+            "amountCents": "9007199254740995",
+            "updatedAt": "2026-03-03T06:20:00Z"
+          }
+        },
+        {
+          "before": {
+            "id": "inv-005",
+            "text": "Standing desks",
+            "amountCents": "89900",
+            "updatedAt": "2026-03-02T14:45:00Z"
+          },
+          "after": {
+            "id": "inv-005",
+            "text": "Standing desks (refurbished)",
+            "amountCents": "89900",
+            "updatedAt": "2026-03-02T14:45:00Z"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "data": {
+    "status": "no-baseline",
+    "baselineCapturedAt": null,
+    "windowCovered": false,
+    "delta": { "added": [], "removed": [], "changed": [] }
+  }
+}

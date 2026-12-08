@@ -1,0 +1,304 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { WorkbookRow } from '../../shared/workbook'
+import { type DatabaseHandle, openDatabase } from './database'
+import {
+  listSnapshots,
+  pruneSnapshots,
+  saveSnapshotIfChanged,
+} from './workbook-snapshot-repository'
+
+/*
+ * Pinned decisions beyond the interface spec:
+ *  - `saveSnapshotIfChanged` with a `capturedAt` that already exists is IGNORED:
+ *    it returns false and the stored snapshot keeps its original rows.
+ *  - `listSnapshots` is ordered by `capturedAt` ascending (oldest first).
+ *  - The very first snapshot is stored even when it has zero rows.
+ */
+
+const DAY_MS = 86_400_000
+const NOW = Date.UTC(2026, 2, 10, 12, 0, 0)
+
+const temporaryDirectories: string[] = []
+const openHandles: DatabaseHandle[] = []
+
+const freshDirectory = (): string => {
+  const directory = mkdtempSync(join(tmpdir(), 'nexuus-workbook-snapshots-'))
+  temporaryDirectories.push(directory)
+  return directory
+}
+
+const open = (directory: string): DatabaseHandle => {
+  const handle = openDatabase(directory)
+  openHandles.push(handle)
+  return handle
+}
+
+const freshDatabase = (): DatabaseHandle => open(freshDirectory())
+
+afterEach(() => {
+  for (const handle of openHandles.splice(0)) {
+    handle.close()
+  }
+  for (const directory of temporaryDirectories.splice(0)) {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+const row = (id: string, overrides: Partial<Omit<WorkbookRow, 'id'>> = {}): WorkbookRow => ({
+  id,
+  text: 'text',
+  amountCents: '100',
+  updatedAt: '2026-03-01T09:00:00Z',
+  ...overrides,
+})
+
+/** Distinct rows per tag so save-if-changed never skips a snapshot by accident. */
+const rowsFor = (tag: string): WorkbookRow[] => [row('a', { text: tag })]
+
+const capturedAts = (database: DatabaseHandle): number[] =>
+  listSnapshots(database).map((snapshot) => snapshot.capturedAt)
+
+describe('workbook snapshot repository: save and list', () => {
+  it('lists nothing for a fresh store', () => {
+    expect(listSnapshots(freshDatabase())).toEqual([])
+  })
+
+  it('stores the first snapshot and returns true', () => {
+    const database = freshDatabase()
+    const rows = [row('a'), row('b', { text: 'Café ☕' })]
+
+    expect(saveSnapshotIfChanged(database, 1000, rows)).toBe(true)
+    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows }])
+  })
+
+  it('stores a first snapshot with zero rows', () => {
+    const database = freshDatabase()
+
+    expect(saveSnapshotIfChanged(database, 1000, [])).toBe(true)
+    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows: [] }])
+    expect(saveSnapshotIfChanged(database, 2000, [])).toBe(false)
+  })
+
+  it('returns false and stores nothing for rows identical to the newest snapshot', () => {
+    const database = freshDatabase()
+    const rows = [row('a'), row('b')]
+
+    expect(saveSnapshotIfChanged(database, 1000, rows)).toBe(true)
+    expect(
+      saveSnapshotIfChanged(
+        database,
+        2000,
+        rows.map((r) => ({ ...r })),
+      ),
+    ).toBe(false)
+    expect(capturedAts(database)).toEqual([1000])
+  })
+
+  it.each([
+    ['text', { text: 'changed' }],
+    ['amount', { amountCents: '101' }],
+    ['updatedAt', { updatedAt: '2026-03-01T09:00:01Z' }],
+  ])('returns true when a row %s changed', (_name, overrides) => {
+    const database = freshDatabase()
+
+    expect(saveSnapshotIfChanged(database, 1000, [row('a')])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, [row('a', overrides)])).toBe(true)
+    expect(capturedAts(database)).toEqual([1000, 2000])
+  })
+
+  it('returns true when a row is added or removed', () => {
+    const database = freshDatabase()
+
+    expect(saveSnapshotIfChanged(database, 1000, [row('a')])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, [row('a'), row('b')])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 3000, [row('b')])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 4000, [])).toBe(true)
+    expect(capturedAts(database)).toEqual([1000, 2000, 3000, 4000])
+  })
+
+  it('compares against the newest snapshot only, so a revert is stored again', () => {
+    const database = freshDatabase()
+
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('one'))).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, rowsFor('two'))).toBe(true)
+    expect(saveSnapshotIfChanged(database, 3000, rowsFor('one'))).toBe(true)
+    expect(capturedAts(database)).toEqual([1000, 2000, 3000])
+  })
+
+  it('lists snapshots ordered by capturedAt regardless of insertion order', () => {
+    const database = freshDatabase()
+
+    saveSnapshotIfChanged(database, 3000, rowsFor('three'))
+    saveSnapshotIfChanged(database, 1000, rowsFor('one'))
+    saveSnapshotIfChanged(database, 2000, rowsFor('two'))
+
+    expect(listSnapshots(database)).toEqual([
+      { capturedAt: 1000, rows: rowsFor('one') },
+      { capturedAt: 2000, rows: rowsFor('two') },
+      { capturedAt: 3000, rows: rowsFor('three') },
+    ])
+  })
+
+  it('ignores a second snapshot with an existing capturedAt and keeps the first rows', () => {
+    const database = freshDatabase()
+
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('first'))).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('second'))).toBe(false)
+    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows: rowsFor('first') }])
+  })
+
+  it('round-trips amounts beyond 2^53, negatives and unicode exactly', () => {
+    const database = freshDatabase()
+    const rows = [
+      row('big', { amountCents: '9007199254740993' }),
+      row('huge', { amountCents: '123456789012345678901234567890' }),
+      row('neg', { amountCents: '-9007199254740993' }),
+      row('uni', { text: 'Café ☕ 注文 🖊️ "quoted", with\nnewline' }),
+    ]
+
+    saveSnapshotIfChanged(database, 1000, rows)
+
+    const [snapshot] = listSnapshots(database)
+    expect(snapshot?.rows).toEqual(rows)
+    expect(snapshot?.rows.map((r) => typeof r.amountCents)).toEqual([
+      'string',
+      'string',
+      'string',
+      'string',
+    ])
+  })
+
+  it('preserves row order inside a snapshot', () => {
+    const database = freshDatabase()
+    const rows = [row('z'), row('a'), row('m')]
+
+    saveSnapshotIfChanged(database, 1000, rows)
+
+    expect(listSnapshots(database)[0]?.rows.map((r) => r.id)).toEqual(['z', 'a', 'm'])
+  })
+
+  it('does not mutate the rows it is given', () => {
+    const database = freshDatabase()
+    const rows = Object.freeze([Object.freeze(row('a')), Object.freeze(row('b'))]) as WorkbookRow[]
+
+    expect(() => saveSnapshotIfChanged(database, 1000, rows)).not.toThrow()
+  })
+
+  it('persists snapshots across closing and reopening the database', () => {
+    const directory = freshDirectory()
+    const first = open(directory)
+    saveSnapshotIfChanged(first, 1000, [row('a', { amountCents: '9007199254740993' })])
+    first.close()
+    openHandles.splice(openHandles.indexOf(first), 1)
+
+    const reopened = open(directory)
+
+    expect(listSnapshots(reopened)).toEqual([
+      { capturedAt: 1000, rows: [row('a', { amountCents: '9007199254740993' })] },
+    ])
+  })
+})
+
+describe('workbook snapshot repository: pruneSnapshots', () => {
+  const seed = (database: DatabaseHandle, ...times: number[]): void => {
+    for (const time of times) {
+      expect(saveSnapshotIfChanged(database, time, rowsFor(`at-${time}`))).toBe(true)
+    }
+  }
+
+  it('deletes nothing and returns 0 for an empty store', () => {
+    const database = freshDatabase()
+
+    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(listSnapshots(database)).toEqual([])
+  })
+
+  it('never deletes the only snapshot, however old', () => {
+    const database = freshDatabase()
+    seed(database, NOW - 400 * DAY_MS)
+
+    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(capturedAts(database)).toEqual([NOW - 400 * DAY_MS])
+  })
+
+  it('keeps the only snapshot when it is recent too', () => {
+    const database = freshDatabase()
+    seed(database, NOW - 1000)
+
+    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(capturedAts(database)).toEqual([NOW - 1000])
+  })
+
+  it('keeps the baseline for now and everything newer, deleting older snapshots', () => {
+    const database = freshDatabase()
+    const times = [
+      NOW - 72 * 3_600_000,
+      NOW - 48 * 3_600_000,
+      NOW - 25 * 3_600_000,
+      NOW - 10 * 3_600_000,
+      NOW - 3_600_000,
+    ]
+    seed(database, ...times)
+
+    expect(pruneSnapshots(database, NOW)).toBe(2)
+    expect(capturedAts(database)).toEqual([times[2], times[3], times[4]])
+  })
+
+  it('treats a snapshot exactly at now minus 24h as the baseline (kept) and deletes older ones', () => {
+    const database = freshDatabase()
+    const edge = NOW - DAY_MS
+    seed(database, edge - 1, edge, edge + 1)
+
+    expect(pruneSnapshots(database, NOW)).toBe(1)
+    expect(capturedAts(database)).toEqual([edge, edge + 1])
+  })
+
+  it('does not treat a snapshot one ms inside the window as the baseline', () => {
+    const database = freshDatabase()
+    const edge = NOW - DAY_MS
+    seed(database, edge - 2 * DAY_MS, edge - 5000, edge + 1)
+
+    expect(pruneSnapshots(database, NOW)).toBe(1)
+    expect(capturedAts(database)).toEqual([edge - 5000, edge + 1])
+  })
+
+  it('keeps everything when every snapshot is newer than the window (oldest is the baseline)', () => {
+    const database = freshDatabase()
+    seed(database, NOW - 3 * 3_600_000, NOW - 2 * 3_600_000, NOW - 3_600_000)
+
+    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(capturedAts(database)).toHaveLength(3)
+  })
+
+  it('keeps only the baseline when it is the newest snapshot', () => {
+    const database = freshDatabase()
+    seed(database, NOW - 10 * DAY_MS, NOW - 5 * DAY_MS, NOW - 2 * DAY_MS)
+
+    expect(pruneSnapshots(database, NOW)).toBe(2)
+    expect(capturedAts(database)).toEqual([NOW - 2 * DAY_MS])
+  })
+
+  it('is idempotent', () => {
+    const database = freshDatabase()
+    seed(database, NOW - 5 * DAY_MS, NOW - 3 * DAY_MS, NOW - 1000)
+
+    expect(pruneSnapshots(database, NOW)).toBe(1)
+    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(capturedAts(database)).toEqual([NOW - 3 * DAY_MS, NOW - 1000])
+  })
+
+  it('preserves the surviving snapshots rows untouched', () => {
+    const database = freshDatabase()
+    const rows = [row('big', { amountCents: '9007199254740993' })]
+    saveSnapshotIfChanged(database, NOW - 5 * DAY_MS, rowsFor('old'))
+    saveSnapshotIfChanged(database, NOW - 2 * DAY_MS, rows)
+
+    pruneSnapshots(database, NOW)
+
+    expect(listSnapshots(database)).toEqual([{ capturedAt: NOW - 2 * DAY_MS, rows }])
+  })
+})
