@@ -288,7 +288,8 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     const journal = JSON.parse(readFileSync(join(migrations, 'meta', '_journal.json'), 'utf8')) as {
       entries: { idx: number; when: number; tag: string }[]
     }
-    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4])
+    // #39 added migration 0005 (model_calls), so the journal idx list ends at 5.
+    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5])
     // strictly increasing "when" (the runner skips by timestamp)
     for (let i = 1; i < journal.entries.length; i++) {
       expect(journal.entries[i]?.when).toBeGreaterThan(journal.entries[i - 1]?.when ?? 0)
@@ -318,9 +319,10 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     expect(
       upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
     ).toEqual({ value: '/x' })
+    // #39 added migration 0005, so six migrations are recorded after the upgrade.
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
       {
-        n: 5,
+        n: 6,
       },
     )
     const cols = upgraded.sqlite.prepare("PRAGMA table_info('workbook_snapshots')").all() as {
@@ -345,8 +347,9 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     // reopen: no re-apply, data intact
     const again = openDatabase(dir)
     handles.push(again)
+    // #39 added migration 0005: still six rows after reopening (idempotent).
     expect(again.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 5,
+      n: 6,
     })
     expect(listSnapshots(again, resolve(src))).toHaveLength(1)
   })
