@@ -16,6 +16,7 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type ModelChatResult,
   type SecretDeleteResult,
   type SecretGetResult,
   type SecretHasResult,
@@ -23,7 +24,9 @@ import {
   secretNameRequestSchema,
   secretSetRequestSchema,
 } from '../shared/ipc-contract'
+import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { DataSourceApi } from './data-source'
+import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 
@@ -89,6 +92,7 @@ export interface IpcHandlerOptions {
   readonly listInbox: () => InboxItem[]
   readonly dataSource: DataSourceApi
   readonly secrets: SecretStore
+  readonly model: ModelClient
 }
 
 export interface ListInboxInput {
@@ -279,6 +283,43 @@ export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult =
   return { ok: true, data: { name, deleted: secrets.delete(name) } }
 }
 
+const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
+  'not-configured': 'MODEL_NOT_CONFIGURED',
+  timeout: 'MODEL_TIMEOUT',
+  unauthorized: 'MODEL_UNAUTHORIZED',
+  'rate-limited': 'MODEL_RATE_LIMITED',
+  'invalid-response': 'MODEL_INVALID_RESPONSE',
+  network: 'MODEL_NETWORK',
+  'provider-error': 'MODEL_PROVIDER_ERROR',
+}
+
+export interface ModelChatInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly model: ModelClient
+}
+
+/** Pure handler for `model:chat`: trust the sender, validate, then call the model. */
+export const handleModelChat = async (input: ModelChatInput): Promise<ModelChatResult> => {
+  const { senderUrl, payload, navigationTargets, model } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = modelChatRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const outcome = await model.chat(request.data)
+  if (!outcome.ok) {
+    return failure(MODEL_ERROR_CODES[outcome.error.kind], outcome.error.message)
+  }
+  return { ok: true, data: outcome.data }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
@@ -375,6 +416,17 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.modelChat, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleModelChat({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        model: options.model,
       }),
     ),
   )

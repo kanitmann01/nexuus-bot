@@ -4,11 +4,13 @@ import type {
   DataSourcePickResult,
   DataSourceSetResult,
   InboxListResult,
+  ModelChatResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
   SecretSetResult,
 } from './ipc-contract'
+import type { ModelChatRequest } from './model'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -24,4 +26,5 @@ export interface DeskApi {
   getSecret(name: string): Promise<SecretGetResult>
   hasSecret(name: string): Promise<SecretHasResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>
+  chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
 }

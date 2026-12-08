@@ -2,6 +2,7 @@
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { AppInfo, InboxItem } from '../shared/ipc-contract'
+import type { ModelErrorKind } from '../shared/model'
 import type { DataSourceApi } from './data-source'
 import {
   guardIpcHandler,
@@ -12,10 +13,12 @@ import {
   handleGetVersion,
   handleHasSecret,
   handleListInbox,
+  handleModelChat,
   handlePickDataSource,
   handleSetDataSource,
   handleSetSecret,
 } from './ipc'
+import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
 
@@ -497,6 +500,121 @@ describe('data source IPC handlers', () => {
         dataSourceInput({
           dataSource: makeDataSource({
             pick: async () => {
+              throw new Error(leak)
+            },
+          }),
+        }),
+      ),
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    expect(JSON.stringify(result)).not.toContain(leak)
+  })
+})
+
+const makeModel = (overrides: Partial<ModelClient> = {}): ModelClient => ({
+  chat: async () => ({ ok: true, data: { text: 'hello', model: 'gpt-4o-mini' } }),
+  ...overrides,
+})
+
+const modelInput = (overrides: {
+  senderUrl?: string | null
+  payload?: unknown
+  model?: ModelClient
+}): Parameters<typeof handleModelChat>[0] => ({
+  senderUrl: overrides.senderUrl === undefined ? appFileUrl : overrides.senderUrl,
+  payload: overrides.payload,
+  navigationTargets,
+  model: overrides.model ?? makeModel(),
+})
+
+describe('handleModelChat', () => {
+  it('returns the reply for the trusted sender', async () => {
+    const prompts: string[] = []
+    const model = makeModel({
+      chat: async (request) => {
+        prompts.push(request.prompt)
+        return { ok: true, data: { text: 'hi', model: 'corp-large' } }
+      },
+    })
+
+    expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
+      ok: true,
+      data: { text: 'hi', model: 'corp-large' },
+    })
+    expect(prompts).toEqual(['Hello'])
+  })
+
+  it('rejects a foreign sender without calling the model', async () => {
+    let calls = 0
+    const model = makeModel({
+      chat: async () => {
+        calls += 1
+        return { ok: true, data: { text: 'hi', model: 'm' } }
+      },
+    })
+
+    expect(
+      await handleModelChat(
+        modelInput({ senderUrl: 'https://evil.example/', payload: { prompt: 'x' }, model }),
+      ),
+    ).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+    expect(calls).toBe(0)
+  })
+
+  it('rejects an invalid payload before calling the model', async () => {
+    let calls = 0
+    const model = makeModel({
+      chat: async () => {
+        calls += 1
+        return { ok: true, data: { text: 'hi', model: 'm' } }
+      },
+    })
+
+    expect(await handleModelChat(modelInput({ payload: { prompt: '   ' }, model }))).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(calls).toBe(0)
+  })
+
+  const errorCases: readonly [ModelErrorKind, string][] = [
+    ['not-configured', 'MODEL_NOT_CONFIGURED'],
+    ['timeout', 'MODEL_TIMEOUT'],
+    ['unauthorized', 'MODEL_UNAUTHORIZED'],
+    ['rate-limited', 'MODEL_RATE_LIMITED'],
+    ['invalid-response', 'MODEL_INVALID_RESPONSE'],
+    ['network', 'MODEL_NETWORK'],
+    ['provider-error', 'MODEL_PROVIDER_ERROR'],
+  ]
+
+  for (const [kind, code] of errorCases) {
+    it(`maps a model ${kind} error to ${code}`, async () => {
+      const model = makeModel({
+        chat: async () => ({ ok: false, error: { kind, message: 'The call failed.' } }),
+      })
+
+      expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
+        ok: false,
+        error: { code, message: 'The call failed.' },
+      })
+    })
+  }
+
+  it('turns an unexpected model failure into an INTERNAL envelope without leaking it', async () => {
+    const leak = 'C:/private/model.ts:42 at chat'
+    const result = await guardIpcHandlerAsync(() =>
+      handleModelChat(
+        modelInput({
+          payload: { prompt: 'Hello' },
+          model: makeModel({
+            chat: async () => {
               throw new Error(leak)
             },
           }),
