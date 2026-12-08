@@ -1,6 +1,14 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, shell } from 'electron'
 
+const isHttpUrl = (url: string): boolean => {
+  if (!URL.canParse(url)) {
+    return false
+  }
+  const { protocol } = new URL(url)
+  return protocol === 'https:' || protocol === 'http:'
+}
+
 const createWindow = (): void => {
   const window = new BrowserWindow({
     width: 1280,
@@ -22,7 +30,9 @@ const createWindow = (): void => {
   })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
+    if (isHttpUrl(url)) {
+      void shell.openExternal(url)
+    }
     return { action: 'deny' }
   })
 
