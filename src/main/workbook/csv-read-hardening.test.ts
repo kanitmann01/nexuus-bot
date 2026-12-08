@@ -261,6 +261,7 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     const db = freshDatabase()
     const target = targetWith((p) => writeSparseFile(p, ceilingBytes() + 1))
 
+    expect(() => read(db, sourceLinkedTo(target))).toThrow(WorkbookDeltaError)
     expect(() => read(db, sourceLinkedTo(target))).toThrow(tooLarge)
     expect(listSnapshots(db)).toEqual([])
   })
