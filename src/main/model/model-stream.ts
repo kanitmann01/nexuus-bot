@@ -1,5 +1,10 @@
 import type { ModelError } from '../../shared/model'
-import { chatCompletionsUrl, type ModelClientDependencies, statusError } from './model-client'
+import {
+  chatCompletionsUrl,
+  chatRequestBody,
+  type ModelClientDependencies,
+  statusError,
+} from './model-client'
 
 export type ModelStreamPart =
   | { type: 'text'; text: string }
@@ -22,6 +27,7 @@ export async function* createModelStream(
   deps: ModelClientDependencies,
   question: string,
   external: AbortSignal,
+  onActivity?: () => void,
 ): AsyncGenerator<ModelStreamPart> {
   let config: ReturnType<typeof deps.readConfig>
   try {
@@ -46,31 +52,38 @@ export async function* createModelStream(
     }
     return
   }
+  const body = chatRequestBody(config, question, true)
   const finish = deps.ledger?.begin(endpoint, 'ask')
+  const requestBytes = Buffer.byteLength(body)
+  let responseBytes = 0
   let finalized = false
   const finalize = (outcome: 'complete' | 'error' | 'cancelled'): void => {
     if (!finalized) {
-      finish?.(outcome)
+      finish?.(outcome, { requestBytes, responseBytes })
       finalized = true
     }
   }
   const controller = new AbortController()
-  let timedOut = false
+  let timedOut: 'idle' | 'overall' | undefined
   let idle: ReturnType<typeof setTimeout> | undefined
-  const timeout = (): void => {
-    timedOut = true
+  const timeout = (kind: 'idle' | 'overall'): void => {
+    timedOut = kind
     controller.abort()
   }
   const resetIdle = (): void => {
     clearTimeout(idle)
-    idle = setTimeout(timeout, 15_000)
+    idle = setTimeout(() => timeout('idle'), 15_000)
   }
   resetIdle()
-  const overall = setTimeout(timeout, 120_000)
+  const overall = setTimeout(() => timeout('overall'), 120_000)
   const cancel = (): void => {
     controller.abort()
     try {
-      finalize(external.reason === 'invalid-response' ? 'error' : 'cancelled')
+      finalize(
+        external.reason === 'invalid-response' || external.reason === 'timeout'
+          ? 'error'
+          : 'cancelled',
+      )
     } catch {
       /* service reports a failure if possible */
     }
@@ -94,12 +107,7 @@ export async function* createModelStream(
           'Content-Type': 'application/json',
           Authorization: `Bearer ${config.apiKey.trim()}`,
         },
-        body: JSON.stringify({
-          model: config.model,
-          temperature: 0,
-          messages: [{ role: 'user', content: question }],
-          stream: true,
-        }),
+        body,
         signal: controller.signal,
         redirect: 'manual',
       }),
@@ -128,6 +136,7 @@ export async function* createModelStream(
         return
       }
       resetIdle()
+      onActivity?.()
       buffer += decoder.decode(item.value, { stream: true })
       while (buffer.includes('\n')) {
         const newline = buffer.indexOf('\n')
@@ -185,7 +194,10 @@ export async function* createModelStream(
               yield invalid()
               return
             }
-            if (typeof content === 'string' && content) yield { type: 'text', text: content }
+            if (typeof content === 'string' && content) {
+              responseBytes += Buffer.byteLength(content)
+              yield { type: 'text', text: content }
+            }
             if (choice.finish_reason != null) {
               if (choice.finish_reason !== 'stop') {
                 finalize('error')
@@ -215,7 +227,10 @@ export async function* createModelStream(
       error: timedOut
         ? {
             kind: 'timeout',
-            message: 'The AI provider did not answer within 15 seconds (timeout).',
+            message:
+              timedOut === 'overall'
+                ? 'The AI provider exceeded the 120-second overall limit (timeout).'
+                : 'The AI provider did not answer within 15 seconds (timeout).',
           }
         : { kind: 'network', message: 'The AI provider did not answer: connection failed.' },
     }

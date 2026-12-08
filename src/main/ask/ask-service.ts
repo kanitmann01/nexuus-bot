@@ -33,6 +33,8 @@ interface Job {
   bufferBytes: number
   bytes: number
   timer?: ReturnType<typeof setTimeout> | undefined
+  idleTimer?: ReturnType<typeof setTimeout> | undefined
+  overallTimer?: ReturnType<typeof setTimeout> | undefined
   resolve: (result: AskStartResult) => void
 }
 interface DocumentState {
@@ -113,7 +115,10 @@ export const createAskService = ({
   ): boolean => {
     if (job.terminal) return false
     job.terminal = true
+    clearTimeout(job.idleTimer)
+    clearTimeout(job.overallTimer)
     if (reason === 'cancelled') job.controller.abort()
+    else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
     try {
       flush(doc, job)
       if (reason === 'complete') emit(doc, job, { type: 'end', reason, sources: [] })
@@ -145,6 +150,21 @@ export const createAskService = ({
     return true
   }
   const run = async (doc: DocumentState, job: Job): Promise<void> => {
+    const timeout = (overall: boolean): void => {
+      end(doc, job, 'error', {
+        code: 'MODEL_TIMEOUT',
+        message: overall
+          ? 'The AI provider exceeded the 120-second overall limit (timeout).'
+          : 'The AI provider did not answer within 15 seconds (timeout).',
+      })
+    }
+    const activity = (): void => {
+      if (job.terminal) return
+      clearTimeout(job.idleTimer)
+      job.idleTimer = setTimeout(() => timeout(false), 15_000)
+    }
+    activity()
+    job.overallTimer = setTimeout(() => timeout(true), 120_000)
     try {
       if (!provider.stream) {
         end(doc, job, 'error', {
@@ -153,8 +173,9 @@ export const createAskService = ({
         })
         return
       }
-      for await (const raw of provider.stream(job.question, job.controller.signal)) {
+      for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
         if (job.terminal) return
+        activity()
         const parsed = partSchema.safeParse(raw)
         if (!parsed.success) {
           end(doc, job, 'error', invalid)

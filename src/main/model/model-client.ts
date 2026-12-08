@@ -20,7 +20,11 @@ export interface ModelClientDependencies {
 
 export interface ModelClient {
   chat(request: ModelChatRequest): Promise<ModelChatOutcome>
-  stream?(question: string, signal: AbortSignal): AsyncIterable<ModelStreamPart>
+  stream?(
+    question: string,
+    signal: AbortSignal,
+    onActivity?: () => void,
+  ): AsyncIterable<ModelStreamPart>
 }
 
 /** Mirrors the legacy Python adapter's 30 second request cap. */
@@ -58,6 +62,14 @@ export const chatCompletionsUrl = (baseUrl: string): string | null => {
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`
   return url.toString()
 }
+
+export const chatRequestBody = (config: ModelConfig, prompt: string, stream = false): string =>
+  JSON.stringify({
+    model: config.model,
+    temperature: 0,
+    messages: [{ role: 'user', content: prompt }],
+    ...(stream ? { stream: true } : {}),
+  })
 
 export const statusError = (status: number): ModelError => {
   if (status >= 300 && status < 400) {
@@ -138,11 +150,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model: config.model,
-          temperature: 0,
-          messages: [{ role: 'user', content: request.prompt }],
-        }),
+        body: chatRequestBody(config, request.prompt),
         signal,
         // A 3xx is an answer to report, not a login page to chase.
         redirect: 'manual',
@@ -185,7 +193,11 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
 export const createModelClient = (
   dependencies: ModelClientDependencies,
 ): ModelClient & {
-  stream(question: string, signal: AbortSignal): AsyncIterable<ModelStreamPart>
+  stream(
+    question: string,
+    signal: AbortSignal,
+    onActivity?: () => void,
+  ): AsyncIterable<ModelStreamPart>
 } => ({
   async chat(request) {
     let config: ModelConfig
@@ -198,16 +210,21 @@ export const createModelClient = (
     if (!endpoint || !config.apiKey?.trim())
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
     const finish = dependencies.ledger?.begin(endpoint, 'model_chat')
+    const requestBytes = Buffer.byteLength(chatRequestBody(config, request.prompt))
     try {
       const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(
         request,
       )
-      finish?.(result.ok ? 'complete' : 'error')
+      finish?.(result.ok ? 'complete' : 'error', {
+        requestBytes,
+        responseBytes: result.ok ? Buffer.byteLength(result.data.text) : 0,
+      })
       return result
     } catch (error) {
-      finish?.('error')
+      finish?.('error', { requestBytes, responseBytes: null })
       throw error
     }
   },
-  stream: (question, signal) => createModelStream(dependencies, question, signal),
+  stream: (question, signal, onActivity) =>
+    createModelStream(dependencies, question, signal, onActivity),
 })
