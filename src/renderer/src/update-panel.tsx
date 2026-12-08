@@ -17,7 +17,7 @@ export function UpdatePanel({
   onDismiss,
 }: {
   dismissedUpdateVersion: string | null
-  onDismiss: (version: string) => void
+  onDismiss: (version: string | null) => void
 }): JSX.Element {
   const [version, setVersion] = useState<AppInfo | null>(null)
   const [channel, setChannel] = useState<UpdateChannel>('alpha')
@@ -155,6 +155,7 @@ export function UpdatePanel({
       {state.status === 'downloaded' && (
         <div>
           <p>Update {state.version} downloaded.</p>
+          <p>This is an unsigned build; use caution when installing updates.</p>
           {!version || !isInstallSupported(version.platform) ? (
             <p>Installing updates is not supported on this build yet.</p>
           ) : null}
@@ -178,6 +179,7 @@ export function UpdatePanel({
           disabled={busy || !feed?.configured}
           onClick={() => {
             const previous = state
+            onDismiss(null)
             setState({ status: 'checking', version: null })
             void run(
               () => window.desk.checkForUpdate(),
