@@ -88,7 +88,9 @@ describe('readWorkbookDelta: errors', () => {
     expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: null, now: T0 })).code).toBe(
       'no_data_source',
     )
-    expect(listSnapshots(db, resolve(freshDirectory('nexuus-workbook-unset-')))).toEqual([])
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM workbook_snapshots').get()).toEqual({
+      n: 0,
+    })
   })
 
   it('throws file_missing when the folder has no workbook.csv', () => {
