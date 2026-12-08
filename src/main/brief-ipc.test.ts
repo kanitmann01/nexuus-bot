@@ -180,6 +180,7 @@ const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
     },
     readBrief,
     updater: {
+      getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),
       check: async () => ({ status: 'idle', version: null }),
       download: async () => ({ status: 'idle', version: null }),
