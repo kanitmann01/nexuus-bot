@@ -6,6 +6,7 @@ import {
   IPC_CHANNELS,
   type IpcError,
   type IpcErrorCode,
+  type IpcResult,
 } from '../shared/ipc-contract'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 
@@ -13,6 +14,19 @@ const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcEr
   ok: false,
   error: { code, message },
 })
+
+/**
+ * Runs a handler and converts an unexpected exception into the typed INTERNAL
+ * envelope. The exception itself never crosses the bridge, so no stack trace or
+ * implementation detail can leak into the renderer.
+ */
+export const guardIpcHandler = <T>(run: () => IpcResult<T>): IpcResult<T> => {
+  try {
+    return run()
+  } catch {
+    return failure('INTERNAL', 'The app could not complete the request.')
+  }
+}
 
 export interface GetVersionInput {
   readonly senderUrl: string | null
@@ -48,11 +62,13 @@ export interface IpcHandlerOptions {
 
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
-    handleGetVersion({
-      senderUrl: event.senderFrame?.url ?? null,
-      payload,
-      appInfo: options.appInfo,
-      navigationTargets: options.navigationTargets,
-    }),
+    guardIpcHandler(() =>
+      handleGetVersion({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        appInfo: options.appInfo,
+        navigationTargets: options.navigationTargets,
+      }),
+    ),
   )
 }
