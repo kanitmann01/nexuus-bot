@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   secretGet: 'secret:get',
   secretHas: 'secret:has',
   secretDelete: 'secret:delete',
+  modelChat: 'model:chat',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

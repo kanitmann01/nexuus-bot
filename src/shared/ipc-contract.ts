@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelReplySchema } from './model'
 
 /**
  * The typed IPC contract shared by the main process, the preload script and the
@@ -9,7 +10,18 @@ import { z } from 'zod'
 
 export { IPC_CHANNELS, type IpcChannel } from './ipc-channels'
 
-export const ipcErrorCodeSchema = z.enum(['INVALID_PAYLOAD', 'UNTRUSTED_SENDER', 'INTERNAL'])
+export const ipcErrorCodeSchema = z.enum([
+  'INVALID_PAYLOAD',
+  'UNTRUSTED_SENDER',
+  'INTERNAL',
+  'MODEL_NOT_CONFIGURED',
+  'MODEL_TIMEOUT',
+  'MODEL_UNAUTHORIZED',
+  'MODEL_RATE_LIMITED',
+  'MODEL_INVALID_RESPONSE',
+  'MODEL_NETWORK',
+  'MODEL_PROVIDER_ERROR',
+])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
 
@@ -151,3 +163,8 @@ export const secretDeleteResultSchema = ipcResultSchema(
 )
 
 export type SecretDeleteResult = z.infer<typeof secretDeleteResultSchema>
+
+/** The envelope of one model call; failures carry a MODEL_* error code. */
+export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
+
+export type ModelChatResult = z.infer<typeof modelChatResultSchema>

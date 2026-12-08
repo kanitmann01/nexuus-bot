@@ -1,0 +1,184 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest'
+import type { ModelErrorKind } from '../../shared/model'
+import { createModelClient, type ModelConfig } from './model-client'
+
+const config = (overrides: Partial<ModelConfig> = {}): ModelConfig => ({
+  baseUrl: 'https://llm.example/v1',
+  model: 'gpt-4o-mini',
+  apiKey: 'sk-test',
+  ...overrides,
+})
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+
+const chatReply = { choices: [{ message: { content: 'Hello back' } }] }
+
+const clientWith = (
+  fetchImpl: typeof fetch,
+  overrides: Partial<ModelConfig> = {},
+  timeoutMs = 1000,
+) => createModelClient({ readConfig: () => config(overrides), fetch: fetchImpl, timeoutMs })
+
+describe('model client', () => {
+  it('posts to the configured endpoint with the configured key and model', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: true,
+      data: { text: 'Hello back', model: 'gpt-4o-mini' },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe('https://llm.example/v1/chat/completions')
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-test')
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      model: 'gpt-4o-mini',
+      temperature: 0,
+      messages: [{ role: 'user', content: 'Hello' }],
+    })
+    expect(init?.signal).toBeInstanceOf(AbortSignal)
+    expect(init?.redirect).toBe('manual')
+  })
+
+  it('aborts a call that exceeds the timeout and returns the typed timeout error', async () => {
+    let seenSignal: AbortSignal | undefined
+    const hangingFetch: typeof fetch = (_input, init) => {
+      seenSignal = init?.signal ?? undefined
+      return new Promise<Response>((_resolve, reject) => {
+        seenSignal?.addEventListener('abort', () => reject(seenSignal?.reason))
+      })
+    }
+
+    const outcome = await clientWith(hangingFetch, {}, 10).chat({ prompt: 'Wait' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'timeout', message: expect.stringContaining('timeout') },
+    })
+    expect(seenSignal?.aborted).toBe(true)
+  })
+
+  it('maps a transport failure to the network error', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed'))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'network', message: expect.stringContaining('fetch failed') },
+    })
+  })
+
+  const statusCases: readonly [number, ModelErrorKind][] = [
+    [401, 'unauthorized'],
+    [403, 'unauthorized'],
+    [429, 'rate-limited'],
+    [404, 'invalid-response'],
+    [400, 'invalid-response'],
+    [302, 'invalid-response'],
+    [500, 'provider-error'],
+    [503, 'provider-error'],
+  ]
+
+  for (const [status, kind] of statusCases) {
+    it(`maps HTTP ${status} to ${kind}`, async () => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status }))
+
+      const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+      expect(outcome.ok).toBe(false)
+      if (!outcome.ok) {
+        expect(outcome.error.kind).toBe(kind)
+        expect(outcome.error.message).toContain(String(status))
+      }
+    })
+  }
+
+  it('maps a non-JSON answer to invalid-response', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('<html>login</html>', { status: 200 }))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'invalid-response', message: expect.any(String) },
+    })
+  })
+
+  it('maps JSON without a chat reply to invalid-response', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ choices: [] }))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'invalid-response', message: expect.any(String) },
+    })
+  })
+
+  it('refuses to call when no endpoint is saved', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+
+    const outcome = await clientWith(fetchMock, { baseUrl: '' }).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a base URL that is not http(s)', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+
+    const outcome = await clientWith(fetchMock, { baseUrl: 'file:///tmp/model' }).chat({
+      prompt: 'Hello',
+    })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses to call when no key is saved', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+
+    const outcome = await clientWith(fetchMock, { apiKey: null }).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reports a settings read failure as not-configured', async () => {
+    const client = createModelClient({
+      readConfig: () => {
+        throw new Error('the secret store is locked')
+      },
+      fetch: vi.fn<typeof fetch>(),
+      timeoutMs: 1000,
+    })
+
+    const outcome = await client.chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+  })
+})
