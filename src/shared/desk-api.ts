@@ -1,8 +1,12 @@
 import type {
   AppGetVersionResult,
+  DataSourceGetResult,
+  DataSourcePickResult,
+  DataSourceSetResult,
   InboxListResult,
   SecretDeleteResult,
   SecretGetResult,
+  SecretHasResult,
   SecretSetResult,
 } from './ipc-contract'
 
@@ -13,7 +17,11 @@ import type {
 export interface DeskApi {
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
+  getDataSource(): Promise<DataSourceGetResult>
+  setDataSource(path: string | null): Promise<DataSourceSetResult>
+  pickDataSource(): Promise<DataSourcePickResult>
   setSecret(name: string, value: string): Promise<SecretSetResult>
   getSecret(name: string): Promise<SecretGetResult>
+  hasSecret(name: string): Promise<SecretHasResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>
 }

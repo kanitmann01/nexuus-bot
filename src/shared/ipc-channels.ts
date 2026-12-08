@@ -5,8 +5,12 @@
 export const IPC_CHANNELS = {
   appGetVersion: 'app:get-version',
   inboxList: 'inbox:list',
+  dataSourceGet: 'data-source:get',
+  dataSourceSet: 'data-source:set',
+  dataSourcePick: 'data-source:pick',
   secretSet: 'secret:set',
   secretGet: 'secret:get',
+  secretHas: 'secret:has',
   secretDelete: 'secret:delete',
 } as const
 

@@ -1,0 +1,200 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
+import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import type {
+  DataSourceGetResult,
+  DataSourcePickResult,
+  DataSourceSetResult,
+  SecretSetResult,
+} from '../../shared/ipc-contract'
+import { ArrivalView } from './arrival-view'
+
+const defaultPath = 'C:/nexuus-data'
+const storedPath = 'D:/stored/data'
+const pickedPath = 'D:/work/notes'
+
+const setSecret = vi.fn(
+  async (): Promise<SecretSetResult> => ({ ok: true, data: { name: AI_KEY_SECRET_NAME } }),
+)
+const getDataSource = vi.fn(
+  async (): Promise<DataSourceGetResult> => ({
+    ok: true,
+    data: { path: defaultPath, isDefault: true },
+  }),
+)
+const setDataSource = vi.fn(
+  async (): Promise<DataSourceSetResult> => ({ ok: true, data: { path: defaultPath } }),
+)
+const pickDataSource = vi.fn(
+  async (): Promise<DataSourcePickResult> => ({ ok: true, data: { path: null } }),
+)
+
+beforeEach(() => {
+  localStorage.clear()
+  setSecret.mockReset()
+  setSecret.mockResolvedValue({ ok: true, data: { name: AI_KEY_SECRET_NAME } })
+  getDataSource.mockReset()
+  getDataSource.mockResolvedValue({ ok: true, data: { path: defaultPath, isDefault: true } })
+  setDataSource.mockReset()
+  setDataSource.mockResolvedValue({ ok: true, data: { path: defaultPath } })
+  pickDataSource.mockReset()
+  pickDataSource.mockResolvedValue({ ok: true, data: { path: null } })
+  Object.defineProperty(window, 'desk', {
+    configurable: true,
+    value: { setSecret, getDataSource, setDataSource, pickDataSource },
+  })
+})
+
+const renderArrival = (): Mock<() => void> => {
+  const onComplete = vi.fn()
+  render(<ArrivalView onComplete={onComplete} />)
+  return onComplete
+}
+
+const submitWithKey = (key = 'sk-first-run'): void => {
+  fireEvent.change(screen.getByLabelText('AI key'), { target: { value: key } })
+  fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
+}
+
+describe('ArrivalView', () => {
+  it('asks for the AI key and shows the data source', async () => {
+    renderArrival()
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Arrival' })).toBeInTheDocument()
+    expect(screen.getByLabelText('AI key')).toHaveAttribute('type', 'password')
+    expect(await screen.findByText(defaultPath)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+  })
+
+  it('refuses an empty key without touching the secret channel', async () => {
+    renderArrival()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your AI key to continue.')
+
+    fireEvent.change(screen.getByLabelText('AI key'), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your AI key to continue.')
+    expect(setSecret).not.toHaveBeenCalled()
+    expect(setDataSource).not.toHaveBeenCalled()
+  })
+
+  it('stores the key through the secret channel and enters the desk', async () => {
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    submitWithKey(' sk-first-run ')
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+    expect(setSecret).toHaveBeenCalledWith(AI_KEY_SECRET_NAME, 'sk-first-run')
+    expect(setDataSource).toHaveBeenCalledWith(defaultPath)
+    // The key never lands in web storage - only the encrypted secret store gets it.
+    expect(localStorage.length).toBe(0)
+    expect(JSON.stringify(localStorage)).not.toContain('sk-first-run')
+  })
+
+  it('stores a chosen folder as the data source', async () => {
+    pickDataSource.mockResolvedValueOnce({ ok: true, data: { path: pickedPath } })
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    expect(await screen.findByText(pickedPath)).toBeInTheDocument()
+
+    submitWithKey()
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+    expect(setDataSource).toHaveBeenCalledWith(pickedPath)
+  })
+
+  it('forgets a chosen folder when the default is restored', async () => {
+    pickDataSource.mockResolvedValueOnce({ ok: true, data: { path: pickedPath } })
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    await screen.findByText(pickedPath)
+    fireEvent.click(screen.getByRole('button', { name: 'Use the default folder' }))
+    expect(await screen.findByText('Default app data folder')).toBeInTheDocument()
+
+    submitWithKey()
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+    expect(setDataSource).toHaveBeenCalledWith(null)
+  })
+
+  it('keeps an already stored folder when the source is left untouched', async () => {
+    getDataSource.mockResolvedValue({
+      ok: true,
+      data: { path: storedPath, isDefault: false },
+    })
+    const onComplete = renderArrival()
+    await screen.findByText(storedPath)
+
+    submitWithKey()
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+    expect(setDataSource).toHaveBeenCalledWith(storedPath)
+    expect(setDataSource).not.toHaveBeenCalledWith(null)
+  })
+
+  it('disables submit while the data source is still loading', () => {
+    getDataSource.mockReturnValueOnce(new Promise<DataSourceGetResult>(() => {}))
+    renderArrival()
+
+    expect(screen.getByRole('status')).toHaveTextContent('Reading the data source…')
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeDisabled()
+  })
+
+  it('shows a failed data source read with a retry and keeps submit disabled', async () => {
+    getDataSource.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    renderArrival()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The app could not complete the request.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText(defaultPath)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeEnabled()
+  })
+
+  it('shows the typed error and stays when the key cannot be stored', async () => {
+    setSecret.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'Secret storage is unavailable on this machine.' },
+    })
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    submitWithKey()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Secret storage is unavailable on this machine.',
+    )
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  it('shows the typed error and stays when the data source cannot be stored', async () => {
+    setDataSource.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    submitWithKey()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The app could not complete the request.',
+    )
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+})

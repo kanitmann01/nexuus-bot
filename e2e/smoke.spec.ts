@@ -18,6 +18,12 @@ test('the packaged desk shell opens and switches views', async () => {
       const heading = window.getByRole('heading', { level: 1 })
       const rail = window.getByRole('navigation', { name: 'Desk navigation' })
 
+      // A fresh profile has no AI key yet, so the first run is Arrival: the key
+      // and the data source are the only asks before the desk appears.
+      await expect(heading).toHaveText('Arrival')
+      await window.getByLabel('AI key').fill('sk-e2e-smoke')
+      await window.getByRole('button', { name: 'Enter the desk' }).click()
+
       await expect(heading).toHaveText('Desk')
       await expect(rail.getByRole('button')).toHaveCount(5)
 

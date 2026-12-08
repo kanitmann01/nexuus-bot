@@ -77,6 +77,14 @@ export const getSecret = (
   return row ? decrypt(cipher, row.encryptedValue) : null
 }
 
+/**
+ * Reports whether a secret exists without decrypting it. Needs no cipher, so a
+ * machine without usable encryption can still tell the gate what is stored.
+ */
+export const hasSecret = (database: SecretDatabase, name: string): boolean =>
+  database.orm.select({ name: secrets.name }).from(secrets).where(eq(secrets.name, name)).get() !==
+  undefined
+
 /** Removes a secret. Returns whether a row was actually deleted. */
 export const deleteSecret = (database: SecretDatabase, name: string): boolean =>
   database.orm.delete(secrets).where(eq(secrets.name, name)).run().changes > 0
@@ -85,11 +93,13 @@ export const deleteSecret = (database: SecretDatabase, name: string): boolean =>
 export interface SecretStore {
   set(name: string, value: string): void
   get(name: string): string | null
+  has(name: string): boolean
   delete(name: string): boolean
 }
 
 export const createSecretStore = (database: SecretDatabase, cipher: SecretCipher): SecretStore => ({
   set: (name, value) => setSecret(database, cipher, name, value),
   get: (name) => getSecret(database, cipher, name),
+  has: (name) => hasSecret(database, name),
   delete: (name) => deleteSecret(database, name),
 })
