@@ -1,7 +1,15 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
-    "includes": ["src/**", "!src/main/database/migrations", "e2e/**", "*.ts", "*.mts", "*.json"]
+    "includes": [
+      "src/**",
+      "!src/main/database/migrations",
+      "e2e/**",
+      "harness/**/*.ts",
+      "*.ts",
+      "*.mts",
+      "*.json"
+    ]
   },
   "formatter": {
     "enabled": true,

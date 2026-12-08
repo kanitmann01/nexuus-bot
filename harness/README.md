@@ -13,12 +13,13 @@ never the oracle repository.
 harness/
   corpus/*.jsonl        the cases, one JSON object per line
   golden/<case-id>.json one canonical outcome per case, committed
+  known-diffs.jsonl     accepted divergences, each with an owner and expiry
   python/canonical.py   the Python serializer (stdlib only)
   python/run_oracle.py  the oracle runner that writes the goldens
+  ts/                   the TypeScript runner, diff report and their tests
 ```
 
 The TypeScript serializer lives in `src/shared/canonical-json.ts`.
-
 ## Canonical JSON, version 1
 
 The same input must produce the same bytes from both languages. The rules:
@@ -148,3 +149,32 @@ a mismatch is exactly what the diff is for.
 
 The runner needs only the Python standard library plus the legacy source on
 `PYTHONPATH` (it inserts `<oracle-repo>/src` itself).
+
+## Running the TypeScript side
+
+CI has no oracle checkout, so the TypeScript runner replays the corpus against
+the TypeScript port and diffs each outcome with the committed goldens:
+
+```bash
+pnpm harness:diff
+```
+
+The runner canonicalizes with `src/shared/canonical-json.ts`, compares the exact
+text, and on a difference prints the smallest differing paths with their
+expected and actual values. A case is only executed when its target is wired in
+`harness/ts/runner.ts`; until a store is ported its cases are reported as
+`SKIP`, never as a pass. The summary always states the counts, and the command
+exits non-zero on an unexpected diff, an expired known-diff entry, a missing or
+orphan golden, or a malformed corpus line.
+
+`known-diffs.jsonl` is the escape hatch for a divergence the team accepts on
+purpose. One object per line, keyed by case id:
+
+```json
+{"case":"inbox-add-basic","owner":"@kanit","expires":"2026-03-01","reason":"port pending"}
+```
+
+An entry is accepted through its `expires` date and is an error the day after.
+A diff that is not listed is an error, and an entry that no longer differs is a
+warning so it gets removed. The CI `check` job runs `pnpm harness:diff`, so the
+gate blocks a merge.
