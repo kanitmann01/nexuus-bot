@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useState } from 'react'
+import { InboxView } from './inbox-view'
 import { useIpcResult } from './use-ipc-result'
 
 const VIEWS = {
@@ -72,16 +73,22 @@ export function App(): JSX.Element {
           </span>
         </header>
 
-        <section
-          className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]"
-          aria-live="polite"
-        >
-          <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is yours to shape</h2>
-          <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">
-            This is the desk shell: a rail for the places you work and a content area for each one.
-            Every feature lands here as its own view.
-          </p>
-        </section>
+        {active === 'inbox' ? (
+          <div aria-live="polite">
+            <InboxView />
+          </div>
+        ) : (
+          <section
+            className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]"
+            aria-live="polite"
+          >
+            <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is yours to shape</h2>
+            <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">
+              This is the desk shell: a rail for the places you work and a content area for each
+              one. Every feature lands here as its own view.
+            </p>
+          </section>
+        )}
       </main>
     </div>
   )

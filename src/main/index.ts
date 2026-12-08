@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppInfo } from '../shared/ipc-contract'
 import { type DatabaseHandle, openDatabase } from './database/database'
+import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import { registerIpcHandlers } from './ipc'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
@@ -67,6 +68,7 @@ let database: DatabaseHandle | null = null
 void app.whenReady().then(() => {
   try {
     database = openDatabase(resolveDataDirectory())
+    seedInboxIfEmpty(database)
   } catch (error) {
     dialog.showErrorBox(
       'Nexuus Bot could not start',
@@ -79,6 +81,7 @@ void app.whenReady().then(() => {
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
+    listInbox: () => (database ? listInboxItems(database) : []),
   })
   createWindow()
 

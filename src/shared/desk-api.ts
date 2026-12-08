@@ -1,4 +1,4 @@
-import type { AppGetVersionResult } from './ipc-contract'
+import type { AppGetVersionResult, InboxListResult } from './ipc-contract'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -6,4 +6,5 @@ import type { AppGetVersionResult } from './ipc-contract'
  */
 export interface DeskApi {
   getVersion(): Promise<AppGetVersionResult>
+  listInbox(): Promise<InboxListResult>
 }
