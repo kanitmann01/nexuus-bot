@@ -6,12 +6,19 @@ directories:
   output: dist
   buildResources: build
 
-# Ship the electron-vite output and externalized runtime dependencies: the
-# native SQLite driver and the CSV parser.
+# Ship app output and externalized SQLite/CSV dependencies; electron-builder
+# also includes production dependencies such as the updater automatically.
 files:
   - out/**
   - node_modules/better-sqlite3/**
   - node_modules/csv-parse/**
+  # js-yaml's CLI alone needs argparse; neither is used by the updater library.
+  - '!node_modules/argparse/**'
+  - '!node_modules/js-yaml/bin/**'
+
+extraResources:
+  - from: build/app-update.yml
+    to: app-update.yml
 
 # The native addon must live outside the asar archive to be loadable.
 asarUnpack:

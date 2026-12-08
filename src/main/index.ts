@@ -1,16 +1,19 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
+import { getUpdateChannel, setUpdateChannel } from './database/settings-repository'
 import { registerIpcHandlers } from './ipc'
 import { createSettingsModelClient } from './model/model-settings'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+import { createUpdater } from './updater/updater'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
@@ -94,6 +97,13 @@ void app.whenReady().then(() => {
   }
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
+  autoUpdater.forceDevUpdateConfig = !app.isPackaged
+  // The updater has a dedicated Electron network session. Enforce HTTPS for
+  // metadata, artifact URLs and redirects, not just the configured feed URL.
+  autoUpdater.netSession.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: !details.url.startsWith('https://') })
+  })
+
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
@@ -103,6 +113,11 @@ void app.whenReady().then(() => {
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
     model: createSettingsModelClient(opened, electronSecretCipher),
+    updater: createUpdater(autoUpdater, {
+      feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
+      getChannel: () => getUpdateChannel(opened),
+      setChannel: (channel) => setUpdateChannel(opened, channel),
+    }),
   })
   createWindow()
 
