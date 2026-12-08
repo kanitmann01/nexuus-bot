@@ -1,5 +1,4 @@
 import { type JSX, useState } from 'react'
-import './styles.css'
 
 const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
@@ -13,24 +12,31 @@ type ViewId = keyof typeof VIEWS
 
 const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'settings']
 
+const RAIL_ITEM =
+  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
+const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
+
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const view = VIEWS[active]
 
   return (
-    <div className="shell">
-      <aside className="rail">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-name">Nexuus</span>
+    <div className="grid h-full grid-cols-[232px_1fr]">
+      <aside className="flex flex-col gap-6 border-r border-[#23252a] bg-[#0b0c0e] px-3.5 py-5">
+        <div className="flex items-center gap-2.5 px-2.5 py-1">
+          <span
+            className="size-[22px] rounded-[7px] bg-[radial-gradient(circle_at_30%_30%,#d9c8a9,#7c6a4f_70%)]"
+            aria-hidden="true"
+          />
+          <span className="text-[15px] font-semibold tracking-[0.02em]">Nexuus</span>
         </div>
 
-        <nav className="rail-nav" aria-label="Desk navigation">
+        <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
           {VIEW_ORDER.map((id) => (
             <button
               key={id}
               type="button"
-              className={id === active ? 'rail-item rail-item-active' : 'rail-item'}
+              className={id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM}
               aria-current={id === active ? 'page' : undefined}
               onClick={() => setActive(id)}
             >
@@ -39,21 +45,28 @@ export function App(): JSX.Element {
           ))}
         </nav>
 
-        <p className="rail-foot">Local only. Nothing leaves this machine.</p>
+        <p className="mx-2.5 mt-auto mb-0 text-xs leading-relaxed text-[#6c6a65]">
+          Local only. Nothing leaves this machine.
+        </p>
       </aside>
 
-      <main className="content">
-        <header className="content-head">
+      <main className="flex flex-col gap-7 overflow-y-auto px-11 py-9">
+        <header className="flex items-start justify-between gap-4">
           <div>
-            <h1>{view.label}</h1>
-            <p>{view.hint}</p>
+            <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
+            <p className="mt-1.5 mb-0 text-sm text-[#8f8c86]">{view.hint}</p>
           </div>
-          <span className="status">Ready</span>
+          <span className="rounded-full border border-[#2c2f35] px-2.5 py-1 text-xs text-[#9aa38f]">
+            Ready
+          </span>
         </header>
 
-        <section className="panel" aria-live="polite">
-          <h2>{view.label} is yours to shape</h2>
-          <p>
+        <section
+          className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]"
+          aria-live="polite"
+        >
+          <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is yours to shape</h2>
+          <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">
             This is the desk shell: a rail for the places you work and a content area for each one.
             Every feature lands here as its own view.
           </p>
