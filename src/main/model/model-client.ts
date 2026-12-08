@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
+import type { ModelCallLedger } from './model-call-ledger'
+import { createModelStream, type ModelStreamPart } from './model-stream'
 
 /** The endpoint details one call resolves from settings and the secret store. */
 export interface ModelConfig {
@@ -13,10 +15,12 @@ export interface ModelClientDependencies {
   readonly readConfig: () => ModelConfig
   readonly fetch: typeof fetch
   readonly timeoutMs: number
+  readonly ledger?: ModelCallLedger
 }
 
 export interface ModelClient {
   chat(request: ModelChatRequest): Promise<ModelChatOutcome>
+  stream?(question: string, signal: AbortSignal): AsyncIterable<ModelStreamPart>
 }
 
 /** Mirrors the legacy Python adapter's 30 second request cap. */
@@ -42,19 +46,20 @@ const timeoutError = (timeoutMs: number): ModelError => ({
  * not a usable http(s) address. The path is never rewritten beyond the trailing
  * slash: the caller supplies the API base (usually ending in `/v1`).
  */
-const chatCompletionsUrl = (baseUrl: string): string | null => {
+export const chatCompletionsUrl = (baseUrl: string): string | null => {
   const trimmed = baseUrl.trim()
   if (!trimmed || !URL.canParse(trimmed)) {
     return null
   }
-  const { protocol } = new URL(trimmed)
-  if (protocol !== 'http:' && protocol !== 'https:') {
+  const url = new URL(trimmed)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return null
   }
-  return `${trimmed.replace(/\/+$/, '')}/chat/completions`
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/chat/completions`
+  return url.toString()
 }
 
-const statusError = (status: number): ModelError => {
+export const statusError = (status: number): ModelError => {
   if (status >= 300 && status < 400) {
     return {
       kind: 'invalid-response',
@@ -105,7 +110,7 @@ const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number):
  * call. Endpoint, model and key are read from settings on each call, and every
  * expected failure resolves as a typed `ModelError` instead of throwing.
  */
-export const createModelClient = (dependencies: ModelClientDependencies): ModelClient => ({
+const createRawModelClient = (dependencies: ModelClientDependencies): ModelClient => ({
   chat: async (request) => {
     let config: ModelConfig
     try {
@@ -174,4 +179,35 @@ export const createModelClient = (dependencies: ModelClientDependencies): ModelC
 
     return { ok: true, data: { text: choice.message.content, model: config.model } }
   },
+})
+
+/** The ledger is inserted before egress and finalized before returning a result. */
+export const createModelClient = (
+  dependencies: ModelClientDependencies,
+): ModelClient & {
+  stream(question: string, signal: AbortSignal): AsyncIterable<ModelStreamPart>
+} => ({
+  async chat(request) {
+    let config: ModelConfig
+    try {
+      config = dependencies.readConfig()
+    } catch {
+      return failure('not-configured', 'The AI connection could not be read.')
+    }
+    const endpoint = chatCompletionsUrl(config.baseUrl)
+    if (!endpoint || !config.apiKey?.trim())
+      return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
+    const finish = dependencies.ledger?.begin(endpoint, 'model_chat')
+    try {
+      const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(
+        request,
+      )
+      finish?.(result.ok ? 'complete' : 'error')
+      return result
+    } catch (error) {
+      finish?.('error')
+      throw error
+    }
+  },
+  stream: (question, signal) => createModelStream(dependencies, question, signal),
 })

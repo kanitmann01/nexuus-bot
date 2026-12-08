@@ -1,0 +1,218 @@
+import {
+  type FormEvent,
+  type JSX,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { askEventSchema } from '../../shared/ask'
+import type { IpcError } from '../../shared/ipc-contract'
+import { useFaceWait } from './face/useFaceWait'
+
+type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
+interface Answer {
+  id: string
+  question: string
+  text: string
+  state: AnswerState
+  error?: IpcError
+}
+interface Request {
+  seq: number
+  off: () => void
+  terminal: boolean
+  watchdog?: ReturnType<typeof setTimeout>
+  grace?: ReturnType<typeof setTimeout>
+  cancelTimer?: ReturnType<typeof setTimeout>
+}
+const transportError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
+
+/** Renderer-lifetime conversation. Requests are disposed when the view leaves. */
+export function createConversationStore() {
+  let answers: Answer[] = []
+  const requests = new Map<string, Request>()
+  const subscribers = new Set<() => void>()
+  const notify = (): void => {
+    for (const listener of subscribers) listener()
+  }
+  const update = (id: string, change: Partial<Answer>): void => {
+    answers = answers.map((a) => (a.id === id ? { ...a, ...change } : a))
+    notify()
+  }
+  const bestCancel = (id: string): void => {
+    void window.desk.cancelAsk({ requestId: id }).catch(() => {})
+  }
+  const arm = (id: string): void => {
+    const request = requests.get(id)
+    if (!request || request.terminal) return
+    clearTimeout(request.watchdog)
+    request.watchdog = setTimeout(() => {
+      finish(id, 'failed', transportError)
+      bestCancel(id)
+    }, 30_000)
+  }
+  const advance = (): void => {
+    const next = answers.find((a) => a.state === 'streaming')
+    if (next) arm(next.id)
+  }
+  const finish = (id: string, state: Exclude<AnswerState, 'streaming'>, error?: IpcError): void => {
+    const request = requests.get(id)
+    if (!request || request.terminal) return
+    request.terminal = true
+    clearTimeout(request.watchdog)
+    clearTimeout(request.grace)
+    clearTimeout(request.cancelTimer)
+    request.off()
+    update(id, error ? { state, error } : { state })
+    advance()
+  }
+  return {
+    subscribe(listener: () => void) {
+      subscribers.add(listener)
+      return () => subscribers.delete(listener)
+    },
+    snapshot: () => answers,
+    submit(question: string) {
+      const id = crypto.randomUUID()
+      const request: Request = { seq: 0, terminal: false, off: () => {} }
+      requests.set(id, request)
+      const wasEmpty = !answers.some((a) => a.state === 'streaming')
+      answers = [...answers, { id, question, text: '', state: 'streaming' }]
+      notify()
+      request.off = window.desk.onAskEvent((raw) => {
+        if (
+          request.terminal ||
+          !raw ||
+          typeof raw !== 'object' ||
+          !('requestId' in raw) ||
+          raw.requestId !== id
+        )
+          return
+        const parsed = askEventSchema.safeParse(raw)
+        if (!parsed.success || parsed.data.seq !== request.seq) {
+          finish(id, 'failed', transportError)
+          bestCancel(id)
+          return
+        }
+        request.seq++
+        if (request.watchdog) arm(id)
+        const event = parsed.data
+        if (event.type === 'chunk') {
+          const answer = answers.find((a) => a.id === id)
+          if (answer) update(id, { text: answer.text + event.text })
+        } else if (event.reason === 'complete') finish(id, 'complete')
+        else if (event.reason === 'cancelled') finish(id, 'cancelled')
+        else finish(id, 'failed', event.error)
+      })
+      if (wasEmpty) arm(id)
+      try {
+        void window.desk
+          .startAsk({ requestId: id, question })
+          .then((result) => {
+            if (request.terminal) return
+            if (!result.ok) finish(id, 'failed', result.error)
+            else request.grace = setTimeout(() => finish(id, 'failed', transportError), 1000)
+          })
+          .catch(() => finish(id, 'failed', transportError))
+      } catch {
+        finish(id, 'failed', transportError)
+      }
+    },
+    cancel(id: string) {
+      const request = requests.get(id)
+      if (!request || request.terminal || request.cancelTimer) return
+      const local = (): void => {
+        if (!request.terminal) {
+          finish(id, 'cancelled')
+          bestCancel(id)
+        }
+      }
+      request.cancelTimer = setTimeout(local, 1000)
+      try {
+        void window.desk
+          .cancelAsk({ requestId: id })
+          .then((result) => {
+            if (!result.ok) local()
+          })
+          .catch(local)
+      } catch {
+        local()
+      }
+    },
+    dispose() {
+      for (const answer of answers)
+        if (answer.state === 'streaming') {
+          finish(answer.id, 'cancelled')
+          bestCancel(answer.id)
+        }
+    },
+  }
+}
+export type ConversationStore = ReturnType<typeof createConversationStore>
+
+export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Element {
+  const own = useRef<ConversationStore | null>(null)
+  if (!own.current) own.current = createConversationStore()
+  const conversation = store ?? own.current
+  const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
+  const [question, setQuestion] = useState('')
+  const active = answers.some((a) => a.state === 'streaming')
+  const last = answers.at(-1)
+  useFaceWait(useId(), {
+    active,
+    label: 'Answering your question',
+    mood: 'working',
+    quiet: last?.state === 'failed' || last?.state === 'cancelled',
+  })
+  useEffect(() => () => conversation.dispose(), [conversation])
+  const submit = (event: FormEvent): void => {
+    event.preventDefault()
+    const trimmed = question.trim()
+    if (!trimmed || trimmed.length > 32 * 1024) return
+    setQuestion('')
+    conversation.submit(trimmed)
+  }
+  return (
+    <section aria-label="Conversation">
+      <p role="status" aria-live="polite" className="sr-only">
+        {active ? 'Answering your question.' : last ? `Answer ${last.state}.` : ''}
+      </p>
+      {answers.map((answer) => (
+        <div key={answer.id}>
+          <p>{answer.question}</p>
+          <div data-answer-state={answer.state} data-error-code={answer.error?.code}>
+            <p>{answer.text}</p>
+            {answer.state === 'failed' || answer.state === 'cancelled' ? (
+              <p>
+                Incomplete
+                {answer.error?.message === 'The answer was truncated.' ? ' — Truncated' : ''}
+              </p>
+            ) : null}
+            {answer.error ? <p>{answer.error.message}</p> : null}
+            {answer.state === 'streaming' ? (
+              <button
+                type="button"
+                aria-label={`Cancel answer to ${answer.question}`}
+                onClick={() => conversation.cancel(answer.id)}
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ))}
+      <form onSubmit={submit}>
+        <label htmlFor="ask-question">Ask a question</label>
+        <input
+          id="ask-question"
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          maxLength={32 * 1024}
+        />
+        <button type="submit">Ask</button>
+      </form>
+    </section>
+  )
+}
