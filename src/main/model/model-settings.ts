@@ -1,3 +1,4 @@
+import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type { DatabaseHandle } from '../database/database'
 import { getSetting } from '../database/settings-repository'
 import { getSecret, type SecretCipher } from '../secrets/secrets'
@@ -9,14 +10,13 @@ import {
 } from './model-client'
 
 /**
- * Where the model client reads its connection from. The names mirror the
- * legacy Python adapter (`llm_base`, `llm_model`, `llm_key`) so a ported
- * setting keeps its meaning. The key is a secret row (safeStorage ciphertext),
- * never a plain `meta` value.
+ * Where the model client reads its connection from. The base URL and model
+ * names mirror the legacy Python adapter (`llm_base`, `llm_model`). The key is
+ * the same secret Arrival writes through `AI_KEY_SECRET_NAME`, kept in the
+ * encrypted secret store and never in a plain `meta` value.
  */
 export const MODEL_BASE_URL_SETTING_KEY = 'llm_base'
 export const MODEL_NAME_SETTING_KEY = 'llm_model'
-export const MODEL_API_KEY_SECRET_NAME = 'llm_key'
 
 /**
  * The legacy adapter's default model. The base URL has no default: an empty
@@ -37,7 +37,7 @@ export type ResolvedModelConfig = ModelConfig
 export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelConfig => ({
   baseUrl: (source.getSetting(MODEL_BASE_URL_SETTING_KEY) ?? '').trim(),
   model: (source.getSetting(MODEL_NAME_SETTING_KEY) ?? '').trim() || DEFAULT_MODEL_NAME,
-  apiKey: source.getSecret(MODEL_API_KEY_SECRET_NAME),
+  apiKey: source.getSecret(AI_KEY_SECRET_NAME),
 })
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */

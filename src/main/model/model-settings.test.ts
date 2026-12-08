@@ -3,13 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
 import { type SecretCipher, setSecret } from '../secrets/secrets'
 import {
   createSettingsModelClient,
   DEFAULT_MODEL_NAME,
-  MODEL_API_KEY_SECRET_NAME,
   MODEL_BASE_URL_SETTING_KEY,
   MODEL_NAME_SETTING_KEY,
   resolveModelConfig,
@@ -57,7 +57,7 @@ describe('resolveModelConfig', () => {
             [MODEL_BASE_URL_SETTING_KEY]: 'https://llm.example/v1',
             [MODEL_NAME_SETTING_KEY]: 'corp-large',
           },
-          { [MODEL_API_KEY_SECRET_NAME]: 'sk-corp' },
+          { [AI_KEY_SECRET_NAME]: 'sk-corp' },
         ),
       ),
     ).toEqual({ baseUrl: 'https://llm.example/v1', model: 'corp-large', apiKey: 'sk-corp' })
@@ -88,7 +88,8 @@ describe('createSettingsModelClient', () => {
     const database = freshDatabase()
     setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
     setSetting(database, MODEL_NAME_SETTING_KEY, 'corp-large')
-    setSecret(database, xorCipher, MODEL_API_KEY_SECRET_NAME, 'sk-corp')
+    // The same name Arrival writes when the user saves the key.
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
         status: 200,
@@ -106,5 +107,29 @@ describe('createSettingsModelClient', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(url).toBe('https://corp.example/v1/chat/completions')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-corp')
+  })
+})
+
+describe('the AI key secret name', () => {
+  it('reads the key under the same name Arrival writes', async () => {
+    const database = freshDatabase()
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
+    // Arrival saves the key through window.desk.setSecret(AI_KEY_SECRET_NAME, ...).
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-arrival')
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    const outcome = await createSettingsModelClient(database, xorCipher, {
+      fetch: fetchMock,
+      timeoutMs: 1000,
+    }).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(true)
+    const init = fetchMock.mock.calls[0]?.[1]
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-arrival')
   })
 })

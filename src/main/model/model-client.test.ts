@@ -46,6 +46,7 @@ describe('model client', () => {
       messages: [{ role: 'user', content: 'Hello' }],
     })
     expect(init?.signal).toBeInstanceOf(AbortSignal)
+    expect(init?.redirect).toBe('manual')
   })
 
   it('aborts a call that exceeds the timeout and returns the typed timeout error', async () => {
