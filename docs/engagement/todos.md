@@ -57,4 +57,7 @@
 - [x] pushed verifier commits 4167dfa (#108) and 5a7264c (#107); restored arrival-gate.test.tsx (b93730f)
 - [ ] integrator-60-fixes: unsigned warning + no dead end after Not now + PR body corrections
 - [ ] OWNER GATE: merge #108, then #107 rebases onto main and a fresh verifier re-checks
-- [ ] #106: verifier RED tests for A and B1 running; builders follow
+- [x] #106 B1 RED tests: commit 0b75d0f (parity golden + tokens/face CSS fixtures); satisfiability proven green with the verbatim source modules, no type narrowing needed; 7 mutation controls caught
+- [x] #108 merged as b996b5f, issue #36 closed; #107 rebasing onto it
+- [ ] #106 A: waiting on verifier RED tests; B1: builder porting now
+- [ ] fresh verifier recheck of the rebased #107 (must cover the post-review fix b245ff2)
