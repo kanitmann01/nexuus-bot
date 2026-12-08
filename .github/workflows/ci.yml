@@ -45,8 +45,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm dist:dir
+      # Test-only desktop services: safeStorage needs a keychain and getFileIcon a theme.
+      - run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring libsecret-1-0 adwaita-icon-theme
       # Playwright's Electron launcher supplies --no-sandbox on Linux by default.
-      - run: xvfb-run -a pnpm test:e2e --reporter=list,github
+      - name: Run packaged e2e under X and an ephemeral keyring
+        env:
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          dbus-run-session -- xvfb-run -a bash -eu -c '
+            eval "$(printf "nexuus-ci-only-keyring\n" | gnome-keyring-daemon --unlock --components=secrets)"
+            pnpm test:e2e --reporter=list,github
+          '
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
