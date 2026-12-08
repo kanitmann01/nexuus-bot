@@ -13,7 +13,7 @@ type ViewId = keyof typeof VIEWS
 const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'settings']
 
 const RAIL_ITEM =
-  'cursor-pointer rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
+  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
 const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
 
 export function App(): JSX.Element {
