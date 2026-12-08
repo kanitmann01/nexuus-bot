@@ -7,7 +7,8 @@ directories:
   buildResources: build
 
 # Only the electron-vite output ships: main, preload and renderer are bundled,
-# and there are no runtime node_modules to carry.
+# and there are no runtime node_modules to carry. Renderer dependencies such as
+# react live in devDependencies because Vite bundles them into out/renderer.
 files:
   - out/**
 
