@@ -22,24 +22,52 @@ const workbookState = (workbook: Brief['workbook']): string => {
   return `ok-${empty ? 'empty' : 'changes'}-${workbook.windowCovered ? 'covered' : 'uncovered'}`
 }
 
+const formatTimestamp = (value: number): string =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
+
+const announcement = (state: State): string => {
+  if (state.status === 'loading') return 'Loading opening brief…'
+  if (state.status === 'error') return ''
+  const workbook = state.data.workbook
+  if (workbook.status === 'missing')
+    return workbook.reason === 'file_missing'
+      ? 'Workbook not found. Add it and try again.'
+      : 'No data folder is available. Check it and try again.'
+  if (workbook.status === 'invalid')
+    return 'The workbook could not be read. Check it and try again.'
+  if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
+  const { added, changed, removed } = workbook.counts
+  if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
+  return workbook.windowCovered
+    ? 'Nothing changed in the last 24 hours.'
+    : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
+}
+
 function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element {
   if (workbook.status === 'missing') {
-    return (
+    return workbook.reason === 'file_missing' ? (
       <p>
-        First look: add a workbook at {workbook.expectedPath} with header
-        id,text,amount_cents,updated_at.
+        First look: workbook not found. Add a workbook at {workbook.expectedPath} with header
+        id,text,amount_cents,updated_at, then try again.
+      </p>
+    ) : (
+      <p>
+        First look: no data folder is available. Check your data folder, then try again. Expected
+        location: {workbook.expectedPath}. Workbook header: id,text,amount_cents,updated_at.
       </p>
     )
   }
   if (workbook.status === 'invalid') {
-    return <p>The workbook could not be read. Use the header id,text,amount_cents,updated_at.</p>
+    return (
+      <p>
+        The workbook could not be read. Check the file size and format, including the header
+        id,text,amount_cents,updated_at, then try again.
+      </p>
+    )
   }
   if (workbook.status === 'no-baseline') return <p>First look: workbook snapshot recorded.</p>
 
-  const timestamp = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(workbook.baselineCapturedAt)
+  const timestamp = formatTimestamp(workbook.baselineCapturedAt)
   const { added, changed, removed } = workbook.counts
   const empty = added + changed + removed === 0
   return (
@@ -112,50 +140,59 @@ export function DeskView(): JSX.Element {
     }
   }, [attempt])
 
-  if (state.status === 'loading') {
-    return (
-      <section aria-label="Opening brief" data-brief-state="loading">
-        <p role="status">Loading opening brief…</p>
-      </section>
-    )
+  const retry = (): void => {
+    setState({ status: 'loading' })
+    setAttempt((value) => value + 1)
   }
-  if (state.status === 'error') {
-    return (
-      <section
-        aria-label="Opening brief"
-        data-brief-state="error"
-        data-error-code={state.error.code}
-      >
-        <p role="alert">{state.error.message}</p>
-        <button
-          type="button"
-          onClick={() => {
-            setState({ status: 'loading' })
-            setAttempt((value) => value + 1)
-          }}
-        >
-          Retry
-        </button>
-      </section>
-    )
-  }
+  const canRetry =
+    state.status === 'error' ||
+    (state.status === 'success' &&
+      (state.data.workbook.status === 'missing' || state.data.workbook.status === 'invalid'))
+
   return (
     <section
       aria-label="Opening brief"
-      data-brief-state={workbookState(state.data.workbook)}
+      data-brief-state={
+        state.status === 'success' ? workbookState(state.data.workbook) : state.status
+      }
+      data-error-code={state.status === 'error' ? state.error.code : undefined}
       className="max-w-[620px] text-sm leading-relaxed"
     >
-      <h2 className="text-base font-semibold">Opening brief</h2>
-      <WorkbookSection workbook={state.data.workbook} />
-      <h2 className="text-base font-semibold">Inbox</h2>
-      <p>{state.data.inbox.unreadCount} unread</p>
-      <ul>
-        {state.data.inbox.items.map((item) => (
-          <li key={item.id}>
-            {item.title} — {item.source}
-          </li>
-        ))}
-      </ul>
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className={state.status === 'loading' ? undefined : 'sr-only'}
+      >
+        {announcement(state)}
+      </p>
+      {state.status === 'error' && (
+        <p role="alert">The opening brief could not be loaded. Please try again.</p>
+      )}
+      {state.status === 'success' && (
+        <>
+          <h2 className="text-base font-semibold">Opening brief</h2>
+          <WorkbookSection workbook={state.data.workbook} />
+        </>
+      )}
+      {canRetry && (
+        <button type="button" onClick={retry}>
+          Retry
+        </button>
+      )}
+      {state.status === 'success' && (
+        <>
+          <h2 className="text-base font-semibold">Inbox</h2>
+          <p>{state.data.inbox.unreadCount} unread</p>
+          <ul>
+            {state.data.inbox.items.map((item) => (
+              <li key={item.id}>
+                {item.title} — {item.source}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   )
 }
