@@ -38,6 +38,7 @@ import {
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
+import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
@@ -449,6 +450,28 @@ export const handleUpdaterRequest = async (input: {
 }
 
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
+  const ask = createAskService({
+    provider: options.model,
+    navigationTargets: options.navigationTargets,
+  })
+  ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      ask.start({
+        sender: event.sender,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.askCancel, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      ask.cancel({
+        sender: event.sender,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+      }),
+    ),
+  )
   ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleWorkbookDelta({

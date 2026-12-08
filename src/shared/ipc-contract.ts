@@ -14,6 +14,7 @@ export { IPC_CHANNELS, type IpcChannel } from './ipc-channels'
 
 export const ipcErrorCodeSchema = z.enum([
   'INVALID_PAYLOAD',
+  'ASK_QUEUE_FULL',
   'UNTRUSTED_SENDER',
   'INTERNAL',
   'MODEL_NOT_CONFIGURED',
