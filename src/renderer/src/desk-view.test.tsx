@@ -234,13 +234,15 @@ describe('DeskView data-brief-state', () => {
     const { container } = render(<DeskView />)
 
     expect(stateRoot(container)).toHaveAttribute('data-brief-state', 'loading')
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    // spec-37: the status region is always mounted; loading is asserted on its content.
+    expect(screen.getByRole('status')).toHaveTextContent('Loading opening brief…')
 
     await act(async () => {
       pending.resolve(ok(briefWith({ status: 'no-baseline' })))
     })
     await waitForState(container, 'no-baseline')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    // spec-37: the persistent status region no longer unmounts; it no longer says loading.
+    expect(screen.getByRole('status')).not.toHaveTextContent('Loading opening brief…')
   })
 
   it.each(BRIEF_STATES)(
