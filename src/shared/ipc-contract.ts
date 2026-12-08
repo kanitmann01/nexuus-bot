@@ -20,6 +20,11 @@ export const ipcErrorSchema = z.object({
 
 export type IpcError = z.infer<typeof ipcErrorSchema>
 
+/** The generic shape of the envelope every handler resolves with. */
+export type IpcResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: IpcError }
+
 /** Every handler resolves with this envelope; it never rejects for app errors. */
 export const ipcResultSchema = <T extends z.ZodType>(data: T) =>
   z.discriminatedUnion('ok', [

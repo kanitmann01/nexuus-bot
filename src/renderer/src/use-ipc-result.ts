@@ -1,0 +1,54 @@
+import { useEffect, useState } from 'react'
+import type { IpcError, IpcResult } from '../../shared/ipc-contract'
+
+/**
+ * The renderer-side view of an IPC call. The error branch carries the typed
+ * envelope error, so the code and message from the main process reach the UI
+ * unchanged.
+ */
+export type IpcCallState<T> =
+  | { readonly status: 'loading' }
+  | { readonly status: 'success'; readonly data: T }
+  | { readonly status: 'error'; readonly error: IpcError }
+
+const bridgeFailure: IpcError = {
+  code: 'INTERNAL',
+  message: 'The main process did not respond.',
+}
+
+/**
+ * Unwraps an IPC envelope into render state. `call` must be stable (wrap it in
+ * `useCallback`) because the request runs once per identity change.
+ */
+export const useIpcResult = <T>(call: () => Promise<IpcResult<T>>): IpcCallState<T> => {
+  const [state, setState] = useState<IpcCallState<T>>({ status: 'loading' })
+
+  useEffect(() => {
+    let active = true
+
+    const run = async (): Promise<void> => {
+      try {
+        const result = await call()
+        if (!active) {
+          return
+        }
+        setState(
+          result.ok
+            ? { status: 'success', data: result.data }
+            : { status: 'error', error: result.error },
+        )
+      } catch {
+        if (active) {
+          setState({ status: 'error', error: bridgeFailure })
+        }
+      }
+    }
+
+    void run()
+    return () => {
+      active = false
+    }
+  }, [call])
+
+  return state
+}

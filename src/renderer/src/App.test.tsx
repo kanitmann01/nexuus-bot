@@ -14,7 +14,8 @@ const appInfo: AppInfo = {
 const getVersion = vi.fn(async (): Promise<AppGetVersionResult> => ({ ok: true, data: appInfo }))
 
 beforeEach(() => {
-  getVersion.mockClear()
+  getVersion.mockReset()
+  getVersion.mockResolvedValue({ ok: true, data: appInfo })
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: { getVersion },
@@ -43,5 +44,30 @@ describe('desk shell', () => {
 
     expect(await screen.findByText('Version 1.2.3')).toBeInTheDocument()
     expect(getVersion).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the typed envelope error instead of swallowing it', async () => {
+    getVersion.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The request payload is not valid.')
+    expect(alert).toHaveAttribute('data-error-code', 'INVALID_PAYLOAD')
+    expect(screen.queryByText(/^Version /)).not.toBeInTheDocument()
+  })
+
+  it('shows a typed error when the bridge rejects', async () => {
+    getVersion.mockRejectedValueOnce(new Error('ipc unavailable in this test'))
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The main process did not respond.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+    expect(alert).not.toHaveTextContent('ipc unavailable in this test')
   })
 })
