@@ -29,14 +29,23 @@ preload or IPC path. It does not prove a real model or external action works.
 
 ## Assumptions about #39: ask and stream
 
-- The only ask input is `getByRole('textbox', { name: 'Ask' })`, submitted by
-  `getByRole('button', { name: 'Send' })`. The conversation is
-  `getByRole('region', { name: 'Conversation' })`, with one
-  `[data-message-role="user"]` and one `[data-message-role="assistant"]` per
-  submitted turn, in order; select the latest assistant for each turn.
-- The assistant has `[data-answer-state="streaming"|"complete"|"failed"|"cancelled"]`;
-  `[data-answer-text]` contains accumulated text. This fixture uses typed
-  `[data-error-code="MODEL_PROVIDER_ERROR"]`; partial text remains.
+- The only ask input is `getByRole('textbox', { name: 'Ask a question' })` (the
+  shipped `AskView` labels its `<input>` `Ask a question`), submitted by
+  `getByRole('button', { name: 'Ask' })`; use an exact name, because the cancel
+  control is labelled `Cancel answer to <question>`. The conversation is
+  `getByRole('region', { name: 'Conversation' })`.
+- There is no `data-message-role` and no `data-answer-text`. Each submitted turn
+  renders a container `<div>` holding the user's question as a plain `<p>`
+  followed by the answer element, which carries `data-answer-state`. Select a
+  turn's answer as the last `[data-answer-state]` inside the region and assert
+  the question paragraph precedes it in document order
+  (`compareDocumentPosition`), exactly as `ask-view.test.tsx` does. #42 must not
+  add `data-message-role` or `data-answer-text` for selector convenience (D80).
+- The answer element has
+  `data-answer-state="streaming"|"complete"|"failed"|"cancelled"`, its text
+  accumulates in place, and an error carries `data-error-code` on that same
+  element. This fixture uses the typed `MODEL_PROVIDER_ERROR`; partial text
+  remains after the failure.
 - `ask:start` and `ask:cancel` invoke with `requestId`; `ask:event` sends only
   to the originating webContents. Contiguous `seq` starts at 0; `chunk` appends
   text and exactly one `end` has reason `complete`, `error`, or `cancelled`.
@@ -45,24 +54,38 @@ preload or IPC path. It does not prove a real model or external action works.
 
 ## Assumptions about #40: sources
 
-- A completed answer's `[data-answer-sources]` is a visible list of source names
-  for that answer, with one `li` per source, in event order, including names
-  containing markup-like characters. Text is rendered as text, not HTML; the
-  list is scoped to its assistant message. Ordered `sources: { name }[]` arrive
-  only on the complete end, deduplicated by main by identity, not on chunks or
-  a separate event. Error/cancelled ends make no source claim.
+- #40 owns its own DOM and nothing ships yet: there is no `data-answer-sources`
+  attribute, and #42 must not introduce one for selector convenience (D80).
+  `spec-40` mandates a plain `Sources` heading plus a semantic unordered list,
+  one `li` per name in event order, so the story locates that heading and list
+  inside the current turn's answer element.
+- Ordered `sources: { name }[]` arrive only on the complete end, deduplicated by
+  main by identity, not on chunks or a separate event. Error/cancelled ends make
+  no source claim. Names are asserted as visible text, including names
+  containing markup-like characters, and never as HTML.
+- Do not assert source names at all until #40 has merged **and** this section has
+  been re-reconciled from the merged code (D80); the test asserts the product,
+  not a spec written before the product existed.
 
 ## Assumptions about #41: approval
 
-- Independent `action:proposed` events carry proposal UUID, request id,
-  `inbox.mark_read`, exact `{ itemId }` params and payload hash. They can arrive
-  before or after the `ask:event` end. The `[data-approval-card]` displays
-  `Mark inbox item as read`, the full item ID, `Approve` and `Dismiss`; no
-  action runs on receipt/render. Plain answers have no card.
-- `action:approve` and `action:dismiss` invoke with proposal id and payload
-  hash. Main verifies sender, immutable payload and lifecycle; approval also
-  requires main-owned native confirmation. A resolved card has no actionable
-  buttons. #41 owns real SQLite execution and native-dialog security coverage.
+- Independent `action:proposed` events carry a proposal UUID and
+  `inbox.mark_read` with `{ itemId }`. They are published only **after** the
+  ask's terminal `end`, and proposals are session-only in memory (D79). No
+  `[data-approval-card]` attribute ships yet: re-reconcile the card's real
+  selectors and labels from the merged #41 code before writing the story, and do
+  not assert a card until #41 merges (D80). The card displays
+  `Mark inbox item as read`, `Approve` and `Dismiss`; no action runs on
+  receipt/render. Plain answers have no card.
+- `action:approve` and `action:dismiss` invoke with `{ proposalId }` only - no
+  requestId and no params, so the renderer cannot name a window or mutate the
+  payload. Main verifies the sender, the stored payload and the lifecycle, and
+  approval additionally goes through the injectable `confirm` seam (D79):
+  production defaults to `dialog.showMessageBox`, and the packaged run overrides
+  it through `NEXUUS_E2E_AUTO_CONFIRM`, read once at startup. The test-build-only
+  `confirm(proposalId)` control below drives that same seam. A resolved card has
+  no actionable buttons. #41 owns real SQLite execution and the confirmation
+  security coverage.
 
 ## Test-only seam and fixture protocol
 
@@ -82,13 +105,15 @@ in packaged runs; D18 calls for gating it later. Do not copy that exposure.
 In the test build only, a test launch argument `--nexuus-e2e-statement-3`
 selects an injected deterministic model stream and recording executor in main,
 before the normal model client is constructed. Missing argument selects the
-normal path. The stub never makes a model or action network call, and failure to
-initialize it fails closed, never falls back to the real model. Use a disposable
+normal path. The injected provider emits from main memory and the recording
+executor executes nothing external, so no egress is attempted; that fact is
+proven by the ledger, never by a network observer (D76). Failure to initialize
+the seam fails closed, never falls back to the real model. Use a disposable
 profile and a test-build-only injected no-op ledger writer for the fake provider;
-assert its `model_call_log` remains empty and remove the profile at teardown.
-Never write fake rows that #55 could show as real calls; production's real main
-ask service still logs every actual model call. The fake key at Arrival is
-synthetic; no credentials or network service are needed.
+assert the `model_calls` table stays empty (D72 name) and remove the profile at
+teardown. Never write fake rows that #55 could show as real calls; production's
+real main ask service still logs every actual model call. The fake key at
+Arrival is synthetic; no credentials or network service are needed.
 
 The test controls the fixture **only from Playwright's main-process
 `electronApp.evaluate`**, not through a renderer-exposed API, HTTP, sockets,
@@ -99,7 +124,7 @@ interface Statement3Control {
   version: 1
   enqueue(scenario: 'action' | 'plain' | 'error'): void
   release(turn: number): void
-  confirm(proposalId: string): void // test-build-only native-dialog result
+  confirm(proposalId: string): void // test-build-only override of the D79 confirm seam
   snapshot(): { started: number; waiting: number | null; confirming: string | null; calls: readonly string[] }
 }
 // globalThis.__statement3E2E: Statement3Control, only with the test build + arg
@@ -119,8 +144,9 @@ the complete end carries `sources: [{ name: "Ledger <img src=x onerror=alert(1)>
 from a synthetic consumed input identity in main. For `plain`, emit the second
 chunk and the same complete-end sources without a proposal. For `error`, emit
 an `end` with `MODEL_PROVIDER_ERROR` after the first chunk, without second chunk
-or proposal. Test-build `confirm(id)` explicitly supplies the native dialog's
-Approve result only for a matching in-flight approval; it is not a renderer API.
+or proposal. Test-build `confirm(id)` supplies the injected `confirm` seam's
+approval result (D79) only for a matching in-flight approval; it is not a
+renderer API.
 The recording executor records the UUID once and returns success without an
 external side effect or SQLite update; #41 tests the real update and receipt.
 `snapshot` returns copies. Teardown rejects/releases pending work and closes the
@@ -131,7 +157,10 @@ a hard failure with `statement 3 test seam missing`, never `skip`. Polls and
 locator assertions use bounded waits (15 s maximum each, suite test timeout
 120 s); the handshake, not elapsed time, demonstrates streaming. No
 `waitForTimeout`, arbitrary sleeps, timing thresholds, screenshot comparison,
-localhost server, live model or network stub is permitted.
+localhost server, live model or live network call is permitted. A loopback
+OpenAI-compatible SSE stub is network activity, so any variant that uses one
+must claim what the ledger shows (bytes and outcome rows), never "no network"
+(D76, D80).
 
 ## One story: precise procedure and assertions
 
@@ -151,17 +180,21 @@ inertness proof for the specified build mechanism, not a proof against a
 maliciously rebuilt binary.
 
 In the test app, submit through the single box each time; scope assertions to
-the current turn, keeping previous turns in the conversation:
+the current turn, keeping previous turns in the conversation. The source-list and
+approval-card assertions below are provisional until #40 and #41 merge (D80);
+the message-order, streaming, terminal-state and error steps are assertable
+against the shipped `AskView` today:
 
 1. Queue `action`, ask a synthetic question and assert its user message precedes
    its assistant. While `waiting === 1`, assert `streaming`, exact first text,
    no second text, no card and `calls: []`. Release; assert `complete`, answer
    text contains `First part. Second part.` (the trailing proposal block may
-   also be visible), and exactly the source name above as visible list text. Assert no `img` or `script` descendants in the source list. Assert the
+   also be visible), and exactly the source name above as visible list text.
+   Assert no `img` or `script` descendants in the source list. Assert the
    proposal card and label appear and `calls` remains empty. Capture its UUID
-   as `id1`, click Approve and explicitly `confirm(id1)` only after the dialog
-   is pending (`confirming === id1`); poll for exactly `[id1]`, then assert
-   controls are not actionable. If a control remains,
+   as `id1`, click Approve and explicitly `confirm(id1)` only after the
+   confirmation is pending (`confirming === id1`); poll for exactly `[id1]`,
+   then assert controls are not actionable. If a control remains,
    try it again and still require exactly one call; an enabled duplicate action
    is a failure, not an excuse to omit the at-most-once check.
 2. Queue a second `action` and submit the same question; release after its
@@ -264,8 +297,9 @@ Runtime screenshot artifacts are evidence, not baseline fixtures.
 
 ## Open questions for owner / orchestrator
 
-1. Confirm the remaining proposed DOM selectors and the test-build-only native
-   dialog control before implementation; #39–#41 own the reconciled contracts.
+1. Confirm the remaining proposed DOM selectors and the test-build-only
+   confirmation control before implementation; #39–#41 own the reconciled
+   contracts.
 2. Approve a separately compiled, non-distributed test package and the proposed
    main-only control surface; decide the build command/output paths without
    affecting production packaging. Is a production bundle exclusion check plus
