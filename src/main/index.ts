@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
+import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -111,6 +112,16 @@ void app.whenReady().then(() => {
     dataSource,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
+    readBrief: () => {
+      const now = Date.now()
+      const dataSourcePath = dataSource.get().path
+      return composeBrief({
+        workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
+        inbox: listInboxItems(opened),
+        dataSourcePath,
+        now,
+      })
+    },
     secrets: createSecretStore(opened, electronSecretCipher),
     model: createSettingsModelClient(opened, electronSecretCipher),
     updater: createUpdater(autoUpdater, {
