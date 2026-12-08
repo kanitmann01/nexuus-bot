@@ -11,9 +11,11 @@ export interface ComposeBriefInput {
   now: number
 }
 
-export const captureWorkbook = (read: () => WorkbookDeltaResult): ComposeBriefInput['workbook'] => {
+export const captureWorkbook = async (
+  read: () => Promise<WorkbookDeltaResult>,
+): Promise<ComposeBriefInput['workbook']> => {
   try {
-    return { ok: true, result: read() }
+    return { ok: true, result: await read() }
   } catch (error) {
     if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
     throw error
@@ -43,7 +45,7 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
     const expectedPath = join(input.dataSourcePath, 'workbook.csv')
-    return input.workbook.code === 'invalid_csv'
+    return input.workbook.code === 'invalid_csv' || input.workbook.code === 'file_too_large'
       ? { status: 'invalid', expectedPath }
       : { status: 'missing', reason: input.workbook.code, expectedPath }
   }

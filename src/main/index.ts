@@ -122,11 +122,13 @@ void app.whenReady().then(() => {
     dataSource,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
-    readBrief: () => {
+    readBrief: async () => {
       const now = Date.now()
       const dataSourcePath = dataSource.get().path
       return composeBrief({
-        workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
+        workbook: await captureWorkbook(() =>
+          readWorkbookDelta({ db: opened, dataSourcePath, now }),
+        ),
         inbox: listInboxItems(opened),
         dataSourcePath,
         now,

@@ -108,8 +108,8 @@ export interface IpcHandlerOptions {
   readonly dataSource: DataSourceApi
   readonly secrets: SecretStore
   readonly model: ModelClient
-  readonly readWorkbookDelta: () => WorkbookDeltaResult
-  readonly readBrief: () => Brief
+  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
+  readonly readBrief: () => Brief | Promise<Brief>
   readonly updater: Updater
 }
 
@@ -342,11 +342,13 @@ export interface WorkbookDeltaInput {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readWorkbookDelta: () => WorkbookDeltaResult
+  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
 }
 
 /** Trust and validate before touching the local workbook. */
-export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpcResult => {
+export const handleWorkbookDelta = async (
+  input: WorkbookDeltaInput,
+): Promise<WorkbookDeltaIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
@@ -354,36 +356,38 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: workbookDeltaResultSchema.parse(input.readWorkbookDelta()) }
+    return { ok: true, data: workbookDeltaResultSchema.parse(await input.readWorkbookDelta()) }
   } catch (error) {
     if (!(error instanceof WorkbookDeltaError)) throw error
     const codes = {
       no_data_source: 'WORKBOOK_NO_DATA_SOURCE',
       file_missing: 'WORKBOOK_FILE_MISSING',
       invalid_csv: 'WORKBOOK_INVALID',
+      file_too_large: 'WORKBOOK_INVALID',
     } as const
     const messages = {
       no_data_source: 'No data source is set.',
       file_missing: 'Workbook file not found.',
       invalid_csv: 'Workbook CSV is invalid.',
+      file_too_large: 'Workbook CSV is too large.',
     } as const
     return failure(codes[error.code], messages[error.code])
   }
 }
 
-export const handleBriefRequest = (input: {
+export const handleBriefRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readBrief: () => Brief
-}): BriefIpcResult => {
+  readonly readBrief: () => Brief | Promise<Brief>
+}): Promise<BriefIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
   if (!briefGetRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
-  return { ok: true, data: briefSchema.parse(input.readBrief()) }
+  return { ok: true, data: briefSchema.parse(await input.readBrief()) }
 }
 
 type UpdateAction =
@@ -448,7 +452,7 @@ export const handleUpdaterRequest = async (input: {
 
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleWorkbookDelta({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
@@ -458,7 +462,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
   ipcMain.handle(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleBriefRequest({
         senderUrl: event.senderFrame?.url ?? null,
         payload,

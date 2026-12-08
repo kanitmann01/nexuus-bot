@@ -23,15 +23,20 @@ export const saveSnapshotIfChanged = (
   db: WorkbookDatabase,
   capturedAt: number,
   rows: WorkbookRow[],
+  snapshots?: Snapshot[],
 ): boolean => {
-  const latest = db.orm
-    .select()
-    .from(workbookSnapshots)
-    .orderBy(desc(workbookSnapshots.capturedAt))
-    .limit(1)
-    .get()
-  if (latest) {
-    const previous = z.array(workbookRowSchema).parse(JSON.parse(latest.rows) as unknown)
+  const latest = snapshots
+    ? undefined
+    : db.orm
+        .select()
+        .from(workbookSnapshots)
+        .orderBy(desc(workbookSnapshots.capturedAt))
+        .limit(1)
+        .get()
+  const previous = snapshots
+    ? snapshots.at(-1)?.rows
+    : latest && z.array(workbookRowSchema).parse(JSON.parse(latest.rows) as unknown)
+  if (previous) {
     const delta = computeDelta(previous, rows)
     if (!delta.added.length && !delta.removed.length && !delta.changed.length) return false
   }
@@ -45,8 +50,12 @@ export const saveSnapshotIfChanged = (
 }
 
 /** Keep the selected baseline and all newer captures, including the sole snapshot. */
-export const pruneSnapshots = (db: WorkbookDatabase, now: number): number => {
-  const { snapshot } = selectBaseline(listSnapshots(db), now)
+export const pruneSnapshots = (
+  db: WorkbookDatabase,
+  now: number,
+  snapshots: Snapshot[] = listSnapshots(db),
+): number => {
+  const { snapshot } = selectBaseline(snapshots, now)
   if (!snapshot) return 0
   return db.orm
     .delete(workbookSnapshots)
