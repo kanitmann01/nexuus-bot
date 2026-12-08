@@ -1,4 +1,6 @@
 allowBuilds:
+  better-sqlite3: true
   electron-winstaller: false
+  esbuild: false
 minimumReleaseAgeExclude:
   - vite@8.4.2

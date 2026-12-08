@@ -6,11 +6,20 @@ directories:
   output: dist
   buildResources: build
 
-# Only the electron-vite output ships: main, preload and renderer are bundled,
-# and there are no runtime node_modules to carry. Renderer dependencies such as
-# react live in devDependencies because Vite bundles them into out/renderer.
+# Only the electron-vite output and the native SQLite driver ship: main, preload
+# and renderer are bundled, and better-sqlite3 is the one runtime dependency
+# (externalized by electron-vite because a .node binary cannot be bundled).
 files:
   - out/**
+  - node_modules/better-sqlite3/**
+
+# The native addon must live outside the asar archive to be loadable.
+asarUnpack:
+  - node_modules/better-sqlite3/**
+
+# better-sqlite3 ships N-API prebuilds for every supported platform and arch, so
+# they are ABI-compatible with Electron and no native rebuild is needed.
+npmRebuild: false
 
 win:
   target:
