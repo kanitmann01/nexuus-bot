@@ -68,9 +68,13 @@ method directly after `setUpdateChannel`, and the preload entry directly after
 - **D17 fix:** `check()` while the state is `downloaded` returns that state
   unchanged without calling the engine. A check never discards a downloaded
   update.
-- `UpdaterOptions` gains `installSupported: boolean` (injected so tests do not
-  depend on `process.platform`) and the feed info is derived from `feedUrl`.
-  `index.ts` passes `isInstallSupported(process.platform)`.
+- `UpdaterOptions` gains `installSupported?: boolean`, **optional and defaulting
+  to `true` inside `createUpdater`** (`options.installSupported ?? true`): the
+  protected `setup()` helper builds an updater without it and expects `install()`
+  to work, and test files are type-checked. Production safety comes from
+  `index.ts` passing `isInstallSupported(process.platform)` explicitly. Tests of
+  the unsupported path pass `false`. Never make it required with a falsy default.
+  The feed info is derived from `feedUrl`.
 - `UpdateEngine.checkForUpdates` is widened to
   `updateInfo: { version: string; releaseNotes?: unknown; releaseDate?: unknown }`.
 - **Normalization** in main, pure, exported and unit tested:
@@ -155,6 +159,38 @@ branch (the #36 brief branch goes before it). Plain text only; never
 Release notes and date cannot be proven in the packaged E2E (a self-signed HTTPS
 feed is rejected), so items 2-3 carry that proof.
 
+## `updater.ts` must stay self-contained
+
+The protected `updater-feed.verifier.test.ts` (lines 44-48) type-strips
+`updater.ts` with `stripTypeScriptTypes`, writes it to a temp dir and imports it
+as `.mjs`. So:
+
+- only `import type` from other files (a value import will not resolve there);
+- erasable TypeScript syntax only: no parameter properties, no enums, no
+  namespaces. Write `UpdaterError` with an explicit field:
+  `readonly code: UpdateErrorCode` assigned in the constructor body, calling
+  `super(message, { cause })`;
+- `UpdaterError`, the code type and the release-notes/date normalization all live
+  in `updater.ts` (exported from there);
+- `isInstallSupported` lives in `src/shared/` and is imported by `index.ts` and
+  the renderer only, never by `updater.ts`.
+
+## Comment and wording discipline (static scans read comments too)
+
+- `updater.ts`: exactly one `.checkForUpdates(` and one `.quitAndInstall(`
+  occurrence, and the words `setInterval`, `setTimeout` and
+  `checkForUpdatesAndNotify` must not appear at all, comments included.
+- `main/index.ts`: none of `checkForUpdates`, `downloadUpdate`, `quitAndInstall`,
+  `setInterval`, and no `.check()`, `.download()`, `.install()` text, comments
+  included. `isInstallSupported(process.platform)` is fine.
+- No production source that mentions "updat" may contain the literals
+  `createServer` or `127.0.0.1` (say "a temporary local server" in comments).
+- Renderer: any helper that is not named `*.test.ts(x)` is scanned as production
+  code, so name fake-desk helpers `*.test.ts(x)` or keep them out of
+  `src/renderer`. The panel must not use `setTimeout` or `setInterval`.
+- `updateRequestSchema` stays `z.void()` (undefined only); `update:get-feed`
+  reuses it.
+
 ## Protected tests (do not edit)
 
 `updater.verifier.test.ts`, `updater-feed.verifier.test.ts`,
@@ -179,7 +215,8 @@ renderer never references updater APIs", and the repo-wide `.downloadUpdate(`
 scan that also catches `window.desk.downloadUpdate()`). They are obsolete by
 design because #60 is the ticket that gives the renderer an updater panel. An
 independent verifier session amended exactly those two before the integrator
-starts (see `git log` on the branch; decision D25). The amended guards still
+starts: commit `7f1bd3b` on `ticket/60-update-panel` (decision D25), with
+negative controls. `7f1bd3b` stays in the branch history; do not rewrite it. The amended guards still
 forbid `electron-updater`, `ipcRenderer` and raw `update:` channel strings in the
 renderer. Do not edit them. If you hit any other conflict, stop and report the
 exact assertion.
