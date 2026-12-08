@@ -17,6 +17,8 @@ test('the packaged desk shell opens and switches views', async () => {
 
       await expect(heading).toHaveText('Desk')
       await expect(rail.getByRole('button')).toHaveCount(5)
+      // The footer version only appears after the preload -> main IPC round trip succeeds.
+      await expect(window.getByText(/^Version /)).toBeVisible()
 
       await rail.getByRole('button', { name: 'Memory' }).click()
 

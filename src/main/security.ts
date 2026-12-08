@@ -8,7 +8,7 @@ export const isHttpUrl = (url: string): boolean => {
   return HTTP_PROTOCOLS.has(new URL(url).protocol)
 }
 
-interface NavigationTargets {
+export interface NavigationTargets {
   readonly devServerUrl: string | undefined
   readonly appFileUrl: string
 }

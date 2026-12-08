@@ -1,0 +1,46 @@
+import { z } from 'zod'
+
+/**
+ * The typed IPC contract shared by the main process, the preload script and the
+ * renderer. Channel names live here as constants so no side ever hardcodes a
+ * string, and every payload is described by a zod schema whose inferred type is
+ * the only type the TS code uses.
+ */
+
+export { IPC_CHANNELS, type IpcChannel } from './ipc-channels'
+
+export const ipcErrorCodeSchema = z.enum(['INVALID_PAYLOAD', 'UNTRUSTED_SENDER', 'INTERNAL'])
+
+export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
+
+export const ipcErrorSchema = z.object({
+  code: ipcErrorCodeSchema,
+  message: z.string(),
+})
+
+export type IpcError = z.infer<typeof ipcErrorSchema>
+
+/** Every handler resolves with this envelope; it never rejects for app errors. */
+export const ipcResultSchema = <T extends z.ZodType>(data: T) =>
+  z.discriminatedUnion('ok', [
+    z.object({ ok: z.literal(true), data }),
+    z.object({ ok: z.literal(false), error: ipcErrorSchema }),
+  ])
+
+/** Versions and platform of the running app, read in the main process. */
+export const appInfoSchema = z.object({
+  version: z.string(),
+  electron: z.string(),
+  chrome: z.string(),
+  node: z.string(),
+  platform: z.string(),
+})
+
+export type AppInfo = z.infer<typeof appInfoSchema>
+
+export const appInfoResultSchema = ipcResultSchema(appInfoSchema)
+
+export type AppGetVersionResult = z.infer<typeof appInfoResultSchema>
+
+/** `app:get-version` takes no arguments. */
+export const appGetVersionRequestSchema = z.void()

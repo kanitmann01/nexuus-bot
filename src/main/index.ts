@@ -1,12 +1,26 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, shell } from 'electron'
-import { isAllowedNavigationTarget, isHttpUrl } from './security'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import type { AppInfo } from '../shared/ipc-contract'
+import { registerIpcHandlers } from './ipc'
+import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+
+const rendererNavigationTargets = (): NavigationTargets => ({
+  devServerUrl: process.env.ELECTRON_RENDERER_URL,
+  appFileUrl: pathToFileURL(join(__dirname, '../renderer/index.html')).toString(),
+})
+
+const appInfo = (): AppInfo => ({
+  version: app.getVersion(),
+  electron: process.versions.electron ?? 'unknown',
+  chrome: process.versions.chrome ?? 'unknown',
+  node: process.versions.node,
+  platform: process.platform,
+})
 
 const createWindow = (): void => {
-  const devServerUrl = process.env.ELECTRON_RENDERER_URL
-  const appFileUrl = pathToFileURL(join(__dirname, '../renderer/index.html')).toString()
-
+  const targets = rendererNavigationTargets()
+  const { devServerUrl } = targets
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -34,7 +48,7 @@ const createWindow = (): void => {
   })
 
   window.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedNavigationTarget(url, { devServerUrl, appFileUrl })) {
+    if (!isAllowedNavigationTarget(url, targets)) {
       event.preventDefault()
     }
   })
@@ -47,6 +61,10 @@ const createWindow = (): void => {
 }
 
 void app.whenReady().then(() => {
+  registerIpcHandlers(ipcMain, {
+    appInfo: appInfo(),
+    navigationTargets: rendererNavigationTargets(),
+  })
   createWindow()
 
   app.on('activate', () => {
