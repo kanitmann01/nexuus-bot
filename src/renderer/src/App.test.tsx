@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AppGetVersionResult, AppInfo } from '../../shared/ipc-contract'
+import type { AppGetVersionResult, AppInfo, InboxListResult } from '../../shared/ipc-contract'
 import { App } from './App'
 
 const appInfo: AppInfo = {
@@ -12,13 +12,16 @@ const appInfo: AppInfo = {
 }
 
 const getVersion = vi.fn(async (): Promise<AppGetVersionResult> => ({ ok: true, data: appInfo }))
+const listInbox = vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] }))
 
 beforeEach(() => {
   getVersion.mockReset()
   getVersion.mockResolvedValue({ ok: true, data: appInfo })
+  listInbox.mockReset()
+  listInbox.mockResolvedValue({ ok: true, data: [] })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getVersion },
+    value: { getVersion, listInbox },
   })
 })
 
@@ -37,6 +40,15 @@ describe('desk shell', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Memory' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('renders the inbox store when the inbox rail item is chosen', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+
+    expect(await screen.findByText(/The inbox is empty/)).toBeInTheDocument()
+    expect(listInbox).toHaveBeenCalledTimes(1)
   })
 
   it('shows the version reported by the main process in the footer', async () => {
