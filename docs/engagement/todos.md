@@ -45,4 +45,6 @@
 - [x] spec-106-interfaces.md + plan rev 5 written
 - [ ] advisor plan review of rev 5, then owner approval, then verifier RED tests for slices A and B
 - [x] #36 RED tests: commit 9f8164b (verifier-36-tests PASS, reference impl 668 tests green, 6 mutants killed)
-- [ ] #36 builder-36 against 9f8164b, then verifier-36-review (fresh), PR
+- [x] #36 builder-36 against 9f8164b -> PR #108 (HEAD 1271e55, no test edits, 10 files +345/-1, CI 5/5 green, e2e 7/7)
+- [ ] verifier-36-review (fresh) on PR #108
+- [ ] #60 PR #107: verifier-60-review (fresh) running
