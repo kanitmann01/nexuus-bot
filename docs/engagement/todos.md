@@ -91,3 +91,4 @@
 - [x] #117 Ubuntu e2e: first run 2 passed/2 skipped/8 failed, all environment; D48 allows CI-only keyring/icon-theme packages with a 2-attempt time-box
 - [x] #112 RED tests d05f5ed (34 tests, 16 red); scope split to #120 (parse off-thread); async ripple needs a verifier amend pass (D49, D50)
 - [x] #117 Linux e2e: keyring+icon-theme provisioning works (9 passed/2 skipped); only `getFileIcon` on an extensionless binary fails, win32-only gate approved (D51, #121 follow-up)
+- [x] #118 Linux e2e gate: 9 passed / 3 platform-named skips, red-before-green proven; two test-side edits disclosed on the PR (D52)
