@@ -28,7 +28,10 @@ dimensions). This matters: the icons toolset electron-builder would otherwise do
 (`toolsets/icons.js:10-25`, `icons-bundle.tar.gz`, sha256 `4e5bb546...66f9`) contains
 `resvg.wasm` (MPL-2.0) and `vips.wasm` (libvips, LGPL-2.1) - non-MIT build tooling the repo rule
 does not allow without owner approval. Committed artifacts keep it out of CI and out of every
-build. Fixes the advisor's licence blocker.
+build. Fixes the advisor's licence blocker. **Empirical proof required in the PR:** run
+`corepack pnpm dist:dir` with an empty electron-builder cache (`~/Library/Caches/electron-builder`
+moved aside) and show that no `icons@1.2.3` directory is created - code reading alone is not
+enough.
 
 **A3. One-off generator, dev only.** `scripts/generate-icons.mjs`, not wired into any build
 script: rasterise the SVG with Playwright's Chromium (Apache-2.0, already an approved dev tool),
