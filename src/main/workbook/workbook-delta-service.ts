@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import {
   listSnapshots,
@@ -40,9 +40,10 @@ export const readWorkbookDelta = ({
 }): WorkbookDeltaResult => {
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
+  const sourcePath = resolve(dataSourcePath)
   let content: string
   try {
-    const path = join(dataSourcePath, 'workbook.csv')
+    const path = join(sourcePath, 'workbook.csv')
     if (statSync(path).size > MAX_WORKBOOK_CSV_BYTES)
       throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
     content = readFileSync(path, 'utf8')
@@ -67,11 +68,11 @@ export const readWorkbookDelta = ({
   // Capture and retention must succeed or roll back together.
   return db.orm.transaction((orm) => {
     const transaction = { orm }
-    const stored = listSnapshots(transaction)
+    const stored = listSnapshots(transaction, sourcePath)
     const first = stored.length === 0
-    const saved = saveSnapshotIfChanged(transaction, now, rows, stored)
+    const saved = saveSnapshotIfChanged(transaction, now, rows, sourcePath, stored)
     const snapshots = saved ? [...stored, { capturedAt: now, rows }] : stored
-    pruneSnapshots(transaction, now, snapshots)
+    pruneSnapshots(transaction, now, sourcePath, snapshots)
     if (first)
       return {
         status: 'no-baseline',

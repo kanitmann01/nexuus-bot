@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from './database'
 import {
@@ -39,6 +39,12 @@ const open = (directory: string): DatabaseHandle => {
 
 const freshDatabase = (): DatabaseHandle => open(freshDirectory())
 
+// Snapshots are keyed by data source (#104): one per-test folder, resolved as production does.
+let source = ''
+beforeEach(() => {
+  source = resolve(freshDirectory())
+})
+
 afterEach(() => {
   for (const handle of openHandles.splice(0)) {
     handle.close()
@@ -60,39 +66,40 @@ const row = (id: string, overrides: Partial<Omit<WorkbookRow, 'id'>> = {}): Work
 const rowsFor = (tag: string): WorkbookRow[] => [row('a', { text: tag })]
 
 const capturedAts = (database: DatabaseHandle): number[] =>
-  listSnapshots(database).map((snapshot) => snapshot.capturedAt)
+  listSnapshots(database, source).map((snapshot) => snapshot.capturedAt)
 
 describe('workbook snapshot repository: save and list', () => {
   it('lists nothing for a fresh store', () => {
-    expect(listSnapshots(freshDatabase())).toEqual([])
+    expect(listSnapshots(freshDatabase(), source)).toEqual([])
   })
 
   it('stores the first snapshot and returns true', () => {
     const database = freshDatabase()
     const rows = [row('a'), row('b', { text: 'Café ☕' })]
 
-    expect(saveSnapshotIfChanged(database, 1000, rows)).toBe(true)
-    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows }])
+    expect(saveSnapshotIfChanged(database, 1000, rows, source)).toBe(true)
+    expect(listSnapshots(database, source)).toEqual([{ capturedAt: 1000, rows }])
   })
 
   it('stores a first snapshot with zero rows', () => {
     const database = freshDatabase()
 
-    expect(saveSnapshotIfChanged(database, 1000, [])).toBe(true)
-    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows: [] }])
-    expect(saveSnapshotIfChanged(database, 2000, [])).toBe(false)
+    expect(saveSnapshotIfChanged(database, 1000, [], source)).toBe(true)
+    expect(listSnapshots(database, source)).toEqual([{ capturedAt: 1000, rows: [] }])
+    expect(saveSnapshotIfChanged(database, 2000, [], source)).toBe(false)
   })
 
   it('returns false and stores nothing for rows identical to the newest snapshot', () => {
     const database = freshDatabase()
     const rows = [row('a'), row('b')]
 
-    expect(saveSnapshotIfChanged(database, 1000, rows)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, rows, source)).toBe(true)
     expect(
       saveSnapshotIfChanged(
         database,
         2000,
         rows.map((r) => ({ ...r })),
+        source,
       ),
     ).toBe(false)
     expect(capturedAts(database)).toEqual([1000])
@@ -105,38 +112,38 @@ describe('workbook snapshot repository: save and list', () => {
   ])('returns true when a row %s changed', (_name, overrides) => {
     const database = freshDatabase()
 
-    expect(saveSnapshotIfChanged(database, 1000, [row('a')])).toBe(true)
-    expect(saveSnapshotIfChanged(database, 2000, [row('a', overrides)])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, [row('a')], source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, [row('a', overrides)], source)).toBe(true)
     expect(capturedAts(database)).toEqual([1000, 2000])
   })
 
   it('returns true when a row is added or removed', () => {
     const database = freshDatabase()
 
-    expect(saveSnapshotIfChanged(database, 1000, [row('a')])).toBe(true)
-    expect(saveSnapshotIfChanged(database, 2000, [row('a'), row('b')])).toBe(true)
-    expect(saveSnapshotIfChanged(database, 3000, [row('b')])).toBe(true)
-    expect(saveSnapshotIfChanged(database, 4000, [])).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, [row('a')], source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, [row('a'), row('b')], source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 3000, [row('b')], source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 4000, [], source)).toBe(true)
     expect(capturedAts(database)).toEqual([1000, 2000, 3000, 4000])
   })
 
   it('compares against the newest snapshot only, so a revert is stored again', () => {
     const database = freshDatabase()
 
-    expect(saveSnapshotIfChanged(database, 1000, rowsFor('one'))).toBe(true)
-    expect(saveSnapshotIfChanged(database, 2000, rowsFor('two'))).toBe(true)
-    expect(saveSnapshotIfChanged(database, 3000, rowsFor('one'))).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('one'), source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 2000, rowsFor('two'), source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 3000, rowsFor('one'), source)).toBe(true)
     expect(capturedAts(database)).toEqual([1000, 2000, 3000])
   })
 
   it('lists snapshots ordered by capturedAt regardless of insertion order', () => {
     const database = freshDatabase()
 
-    saveSnapshotIfChanged(database, 3000, rowsFor('three'))
-    saveSnapshotIfChanged(database, 1000, rowsFor('one'))
-    saveSnapshotIfChanged(database, 2000, rowsFor('two'))
+    saveSnapshotIfChanged(database, 3000, rowsFor('three'), source)
+    saveSnapshotIfChanged(database, 1000, rowsFor('one'), source)
+    saveSnapshotIfChanged(database, 2000, rowsFor('two'), source)
 
-    expect(listSnapshots(database)).toEqual([
+    expect(listSnapshots(database, source)).toEqual([
       { capturedAt: 1000, rows: rowsFor('one') },
       { capturedAt: 2000, rows: rowsFor('two') },
       { capturedAt: 3000, rows: rowsFor('three') },
@@ -146,9 +153,9 @@ describe('workbook snapshot repository: save and list', () => {
   it('ignores a second snapshot with an existing capturedAt and keeps the first rows', () => {
     const database = freshDatabase()
 
-    expect(saveSnapshotIfChanged(database, 1000, rowsFor('first'))).toBe(true)
-    expect(saveSnapshotIfChanged(database, 1000, rowsFor('second'))).toBe(false)
-    expect(listSnapshots(database)).toEqual([{ capturedAt: 1000, rows: rowsFor('first') }])
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('first'), source)).toBe(true)
+    expect(saveSnapshotIfChanged(database, 1000, rowsFor('second'), source)).toBe(false)
+    expect(listSnapshots(database, source)).toEqual([{ capturedAt: 1000, rows: rowsFor('first') }])
   })
 
   it('round-trips amounts beyond 2^53, negatives and unicode exactly', () => {
@@ -160,9 +167,9 @@ describe('workbook snapshot repository: save and list', () => {
       row('uni', { text: 'Café ☕ 注文 🖊️ "quoted", with\nnewline' }),
     ]
 
-    saveSnapshotIfChanged(database, 1000, rows)
+    saveSnapshotIfChanged(database, 1000, rows, source)
 
-    const [snapshot] = listSnapshots(database)
+    const [snapshot] = listSnapshots(database, source)
     expect(snapshot?.rows).toEqual(rows)
     expect(snapshot?.rows.map((r) => typeof r.amountCents)).toEqual([
       'string',
@@ -176,28 +183,28 @@ describe('workbook snapshot repository: save and list', () => {
     const database = freshDatabase()
     const rows = [row('z'), row('a'), row('m')]
 
-    saveSnapshotIfChanged(database, 1000, rows)
+    saveSnapshotIfChanged(database, 1000, rows, source)
 
-    expect(listSnapshots(database)[0]?.rows.map((r) => r.id)).toEqual(['z', 'a', 'm'])
+    expect(listSnapshots(database, source)[0]?.rows.map((r) => r.id)).toEqual(['z', 'a', 'm'])
   })
 
   it('does not mutate the rows it is given', () => {
     const database = freshDatabase()
     const rows = Object.freeze([Object.freeze(row('a')), Object.freeze(row('b'))]) as WorkbookRow[]
 
-    expect(() => saveSnapshotIfChanged(database, 1000, rows)).not.toThrow()
+    expect(() => saveSnapshotIfChanged(database, 1000, rows, source)).not.toThrow()
   })
 
   it('persists snapshots across closing and reopening the database', () => {
     const directory = freshDirectory()
     const first = open(directory)
-    saveSnapshotIfChanged(first, 1000, [row('a', { amountCents: '9007199254740993' })])
+    saveSnapshotIfChanged(first, 1000, [row('a', { amountCents: '9007199254740993' })], source)
     first.close()
     openHandles.splice(openHandles.indexOf(first), 1)
 
     const reopened = open(directory)
 
-    expect(listSnapshots(reopened)).toEqual([
+    expect(listSnapshots(reopened, source)).toEqual([
       { capturedAt: 1000, rows: [row('a', { amountCents: '9007199254740993' })] },
     ])
   })
@@ -206,22 +213,22 @@ describe('workbook snapshot repository: save and list', () => {
 describe('workbook snapshot repository: pruneSnapshots', () => {
   const seed = (database: DatabaseHandle, ...times: number[]): void => {
     for (const time of times) {
-      expect(saveSnapshotIfChanged(database, time, rowsFor(`at-${time}`))).toBe(true)
+      expect(saveSnapshotIfChanged(database, time, rowsFor(`at-${time}`), source)).toBe(true)
     }
   }
 
   it('deletes nothing and returns 0 for an empty store', () => {
     const database = freshDatabase()
 
-    expect(pruneSnapshots(database, NOW)).toBe(0)
-    expect(listSnapshots(database)).toEqual([])
+    expect(pruneSnapshots(database, NOW, source)).toBe(0)
+    expect(listSnapshots(database, source)).toEqual([])
   })
 
   it('never deletes the only snapshot, however old', () => {
     const database = freshDatabase()
     seed(database, NOW - 400 * DAY_MS)
 
-    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(pruneSnapshots(database, NOW, source)).toBe(0)
     expect(capturedAts(database)).toEqual([NOW - 400 * DAY_MS])
   })
 
@@ -229,7 +236,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const database = freshDatabase()
     seed(database, NOW - 1000)
 
-    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(pruneSnapshots(database, NOW, source)).toBe(0)
     expect(capturedAts(database)).toEqual([NOW - 1000])
   })
 
@@ -244,7 +251,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     ]
     seed(database, ...times)
 
-    expect(pruneSnapshots(database, NOW)).toBe(2)
+    expect(pruneSnapshots(database, NOW, source)).toBe(2)
     expect(capturedAts(database)).toEqual([times[2], times[3], times[4]])
   })
 
@@ -253,7 +260,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const edge = NOW - DAY_MS
     seed(database, edge - 1, edge, edge + 1)
 
-    expect(pruneSnapshots(database, NOW)).toBe(1)
+    expect(pruneSnapshots(database, NOW, source)).toBe(1)
     expect(capturedAts(database)).toEqual([edge, edge + 1])
   })
 
@@ -262,7 +269,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const edge = NOW - DAY_MS
     seed(database, edge - 2 * DAY_MS, edge - 5000, edge + 1)
 
-    expect(pruneSnapshots(database, NOW)).toBe(1)
+    expect(pruneSnapshots(database, NOW, source)).toBe(1)
     expect(capturedAts(database)).toEqual([edge - 5000, edge + 1])
   })
 
@@ -270,7 +277,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const database = freshDatabase()
     seed(database, NOW - 3 * 3_600_000, NOW - 2 * 3_600_000, NOW - 3_600_000)
 
-    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(pruneSnapshots(database, NOW, source)).toBe(0)
     expect(capturedAts(database)).toHaveLength(3)
   })
 
@@ -278,7 +285,7 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const database = freshDatabase()
     seed(database, NOW - 10 * DAY_MS, NOW - 5 * DAY_MS, NOW - 2 * DAY_MS)
 
-    expect(pruneSnapshots(database, NOW)).toBe(2)
+    expect(pruneSnapshots(database, NOW, source)).toBe(2)
     expect(capturedAts(database)).toEqual([NOW - 2 * DAY_MS])
   })
 
@@ -286,19 +293,19 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     const database = freshDatabase()
     seed(database, NOW - 5 * DAY_MS, NOW - 3 * DAY_MS, NOW - 1000)
 
-    expect(pruneSnapshots(database, NOW)).toBe(1)
-    expect(pruneSnapshots(database, NOW)).toBe(0)
+    expect(pruneSnapshots(database, NOW, source)).toBe(1)
+    expect(pruneSnapshots(database, NOW, source)).toBe(0)
     expect(capturedAts(database)).toEqual([NOW - 3 * DAY_MS, NOW - 1000])
   })
 
   it('preserves the surviving snapshots rows untouched', () => {
     const database = freshDatabase()
     const rows = [row('big', { amountCents: '9007199254740993' })]
-    saveSnapshotIfChanged(database, NOW - 5 * DAY_MS, rowsFor('old'))
-    saveSnapshotIfChanged(database, NOW - 2 * DAY_MS, rows)
+    saveSnapshotIfChanged(database, NOW - 5 * DAY_MS, rowsFor('old'), source)
+    saveSnapshotIfChanged(database, NOW - 2 * DAY_MS, rows, source)
 
-    pruneSnapshots(database, NOW)
+    pruneSnapshots(database, NOW, source)
 
-    expect(listSnapshots(database)).toEqual([{ capturedAt: NOW - 2 * DAY_MS, rows }])
+    expect(listSnapshots(database, source)).toEqual([{ capturedAt: NOW - 2 * DAY_MS, rows }])
   })
 })
