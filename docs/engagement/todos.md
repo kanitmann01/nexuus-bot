@@ -59,5 +59,6 @@
 - [ ] OWNER GATE: merge #108, then #107 rebases onto main and a fresh verifier re-checks
 - [x] #106 B1 RED tests: commit 0b75d0f (parity golden + tokens/face CSS fixtures); satisfiability proven green with the verbatim source modules, no type narrowing needed; 7 mutation controls caught
 - [x] #108 merged as b996b5f, issue #36 closed; #107 rebasing onto it
-- [ ] #106 A: waiting on verifier RED tests; B1: builder porting now
+- [x] #106 A RED tests: ae39727 (icon-config.test.ts 9/9 RED, packaged-icons.spec.ts 1 RED/1 vacuous on darwin/1 linux-skip); generator proven; no toolset fetched
+- [ ] #106 A: builder implementing (svg + title, generator, committed binaries, yml, window icon, favicon)
 - [ ] fresh verifier recheck of the rebased #107 (must cover the post-review fix b245ff2)
