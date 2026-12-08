@@ -3,3 +3,119 @@
 @theme {
   --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
 }
+
+:root,
+:root[data-theme="unkey"],
+[data-theme-preview="unkey"] {
+  color-scheme: dark;
+  --canvas: #060609;
+  --surface: #0c0c0f;
+  --surface-2: #101014;
+  --surface-3: #16161a;
+  --rule: #26272a;
+  --rule-strong: #3a3b3f;
+  --text: #fbfbfb;
+  --text-2: #c8c8cc;
+  --muted: #8e8e93;
+  --faint: #5c5c61;
+  --heading: #fbfbfb;
+  --accent: #e1f56a;
+  --accent-text: #e1f56a;
+  --accent-tint: rgb(225 245 106 / 0.1);
+  --on-accent: #060609;
+  --focus: #e1f56a;
+  --live: #e1f56a;
+  --bad: #e5484d;
+  --scrim: rgb(0 0 0 / 0.72);
+  --font-heading: "Geist", "Segoe UI", sans-serif;
+  --heading-weight: 560;
+}
+:root {
+  --r-card: 8px;
+  --r-control: 6px;
+  --r-inner: 4px;
+  --r-pill: 6px;
+  --dur: 120ms;
+  --font-display: var(--font-heading);
+  --font-ui: "Geist", "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", "Consolas", monospace;
+  --shadow-card: none;
+  --shadow-card-hover: none;
+}
+
+/* ---- Agent face -------------------------------------------------------- */
+.face-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+.face-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--face-w, 32px);
+  height: var(--face-h, 32px);
+  border-radius: var(--face-radius, var(--r-card));
+  background: var(--face-bg, var(--heading));
+  border: var(--face-border, none);
+  color: var(--face-eye, var(--canvas));
+  user-select: none;
+  cursor: pointer;
+  transform-origin: center bottom;
+  overflow: hidden;
+}
+.face-box.face-sm {
+  width: var(--face-w, 24px);
+  height: var(--face-h, 24px);
+  border-radius: var(--face-radius, var(--r-control));
+}
+.face-eyes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--face-eye-gap, 6px);
+  pointer-events: none;
+}
+.face-sm .face-eyes {
+  gap: var(--face-eye-gap, 4px);
+}
+.face-eye {
+  position: relative;
+  display: block;
+  width: var(--face-eye-w, 6px);
+  height: var(--face-eye-h, 8px);
+  border-radius: var(--face-eye-r, 4px);
+  background: var(--face-eye, var(--canvas));
+  overflow: hidden;
+  flex: none;
+  transform-origin: center center;
+}
+.face-sm .face-eye {
+  width: var(--face-eye-w, 4.5px);
+  height: var(--face-eye-h, 6px);
+}
+.face-eye::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -13%;
+  height: 70%;
+  border-radius: 99px 99px 0 0;
+  background: var(--face-bg, var(--heading));
+  opacity: 0;
+}
+.face-eye[data-shape="arc"]::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face-box,
+  .face-eye {
+    transition: none !important;
+  }
+}
