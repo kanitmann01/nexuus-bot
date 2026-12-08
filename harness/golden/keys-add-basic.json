@@ -1,0 +1,27 @@
+{
+  "case": "keys-add-basic",
+  "status": "ok",
+  "value": {
+    "base_url": "http://localhost:1234/v1",
+    "created_at": 1735689600,
+    "enabled": true,
+    "headers": {
+      "X-Count": 2,
+      "X-Title": "Héllo"
+    },
+    "id": "conn-1",
+    "is_default": true,
+    "keychain_ref": "key/conn-1",
+    "label": "Local",
+    "last_checked_at": null,
+    "last_error": "",
+    "last_used_at": null,
+    "masked_key": "sk-...abcd",
+    "model": "gpt-test",
+    "models": [],
+    "models_fetched_at": null,
+    "provider": "openai",
+    "status": "unknown",
+    "updated_at": 1735689600
+  }
+}

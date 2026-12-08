@@ -1,0 +1,24 @@
+{
+  "case": "inbox-add-meta-null",
+  "status": "ok",
+  "value": {
+    "accepted_ts": null,
+    "action_label": "",
+    "body": "",
+    "created_ts": 1735689600,
+    "dismissed_ts": null,
+    "draft": "",
+    "id": "card-meta-null",
+    "kind": "suggestion",
+    "meta": {
+      "a": null,
+      "b": []
+    },
+    "notified_ts": null,
+    "origin": "Because",
+    "snoozed_until": null,
+    "status": "waiting",
+    "title": "Nulls",
+    "window_hours": null
+  }
+}

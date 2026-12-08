@@ -1,0 +1,5 @@
+{
+  "case": "serializer-big-int-negative",
+  "status": "ok",
+  "value": -9007199254740993
+}

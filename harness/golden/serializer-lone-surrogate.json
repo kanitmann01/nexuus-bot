@@ -1,0 +1,5 @@
+{
+  "case": "serializer-lone-surrogate",
+  "status": "ok",
+  "value": "\ud800"
+}
