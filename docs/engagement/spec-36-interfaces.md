@@ -273,6 +273,7 @@ stricter.
 The owner keeps the v0.1.2 icon and the agent's personality (the two-eyed face
 with its presets and moods). The face is a separate ticket (#106). Until it
 lands, new UI must not remove, replace or restyle the rail brand mark, must not
-add gradients, glows or hard-coded hex values the token set already names, and
+add new gradients, glows or colour values (reuse the shell's existing class strings;
+#106 moves them to semantic tokens), and
 should leave room in the layout for a face (the brand row holds it first, before
 the wordmark). `DeskView` stays plain and decoration-free for that reason.
