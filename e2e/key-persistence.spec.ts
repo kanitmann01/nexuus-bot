@@ -50,6 +50,19 @@ test('the key entered once survives a restart and is never asked again', async (
         return envelope.data.exists
       }, AI_KEY_SECRET_NAME)
       expect(exists).toBe(true)
+
+      const stored = await window.evaluate(async (secretName) => {
+        const desk = (globalThis as RendererGlobal).desk
+        if (!desk) {
+          throw new Error('window.desk is not exposed by the preload script')
+        }
+        const envelope = await desk.getSecret(secretName)
+        if (!envelope.ok) {
+          throw new Error(`secret:get failed: ${envelope.error.code}`)
+        }
+        return envelope.data.value
+      }, AI_KEY_SECRET_NAME)
+      expect(stored).toBe('sk-e2e-persisted')
     } finally {
       await second.close()
     }
