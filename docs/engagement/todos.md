@@ -1,6 +1,6 @@
 # Todos / dispatch list
 
-Last updated 2026-12-08 ~23:0x, after the wave-4 docs merge and decisions D78-D81.
+Last updated 2026-12-08 ~23:1x, after the owner's North Star amendment (D82).
 
 ## Closed waves
 
@@ -18,11 +18,13 @@ Last updated 2026-12-08 ~23:0x, after the wave-4 docs merge and decisions D78-D8
 
 - **#40** source names in answers - branch `ticket/40-source-names`, RED tests committed (`1eab204`). Scope changed since the RED tests were written: D78 adds one bounded context reader, without which #40 could only ship `sources: []`. No open PR.
 - #41 and #42 have worktrees prepared at base; neither has started.
+- **North Star §7 amended to agentic learning** (`docs/alpha-transition-plan.md` §7, D82): statements 2-5 now describe an agent that writes its own brief, runs a loop, calls memory as a tool and generalises into stated beliefs; a test-standard paragraph is added under the statements. The rewrite of **#43-#49 and #55 in place** (no new tickets) is in flight; **#126 stays folded into #55** and the deterministic brief is reversed. **#43 does not start until the owner approves the docs and the rewritten tickets.** #40/#41/#42 are unaffected - conversation plumbing, not learning.
 
 ## Queue (order matters)
 
 #40 -> #41 -> #42 -> #43..#46 (#8) -> #47..#49 (#9) -> #50/#51 (#10) -> #55..#58 (#11); **#126** (model-written narrative) is closed as not planned and folded into #55 as a note.
 
+- **The learning chain is owner-gated.** #43-#49 and #55 are being rewritten in place for D82; nothing in that chain starts before the owner approves the §7 amendment and the rewritten tickets. #40 -> #41 -> #42 still run first and in series, unaffected.
 - **#40 then #41, in series.** They are sequential writers on `ask-service.ts` and `ask-view.tsx`, and both add variants to the same discriminated union in `shared/ipc-contract` - exactly where two independently green PRs drift when combined.
 - **#40** ships `src/main/ask/ask-context.ts` -> `gatherAskContext({ database, dataSourcePath })` per D78: at most 50 changed workbook rows and 20 unread inbox items newest-first, main-only identities, display names only, `Source name unavailable` fallback, first-consumption order, per-request snapshot. No migration, no dependency, no new goldens. It also absorbs #133: one deadline owner in `ask-service.ts` (keeping `model-stream.ts`'s abort-race handling), and the `createRawModelClient` seams tidied - it has two call sites, so it is not a D64 single-caller seam.
 - **#41** uses an injected `confirm` seam, not a native modal (D79), publishes `action:proposed` only after the terminal `end`, carries `{ proposalId }` only, appends `ACTION_UNAVAILABLE` (D75), keeps proposals session-only in memory, and refetches the Inbox and brief after a successful approve.

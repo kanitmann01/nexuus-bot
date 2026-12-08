@@ -188,13 +188,15 @@ Policy: bug-for-bug compatibility in the data layer first, improvements in separ
 Adopted 2026-12-08. The alpha proves these eight statements, on Windows, macOS and Linux, recorded per run (screenshots + JSON assertions), on a fresh data folder:
 
 1. **Arrival.** Install on a clean machine, launch, no Python anywhere; the desk asks only for the AI key and what data to read.
-2. **It already knows.** On open, the agent says what changed and what matters (workbook delta, calendar, inbox) without being asked.
-3. **One conversation.** Ask anything; the answer streams with the sources it read; a proposed action (send, reply, file) arrives as an approval card.
-4. **It remembers.** A preference stated once changes the next answer, and it names what it used, with correct/forget.
-5. **It improves.** Accept/dismiss decisions change what comes next; day 2 refers to day 1.
+2. **It already knows.** On open, the agent says what changed and what matters (workbook delta, calendar, inbox) without being asked, and it writes that brief itself from what it knows about Kanit and his data rather than filling a fixed template. It decides what matters, says why, and asks nothing to do it.
+3. **One conversation.** The agent runs a loop: it reads the stores, consults memory, plans, then acts or proposes, and learns from the reaction. Ask anything; the answer streams with the sources it read; a proposed action (send, reply, file) arrives as an approval card. It is not a fixed pipeline with one exit per stage.
+4. **It remembers.** Memory is a tool the agent calls with a stated reason, through the memory gate. The agent decides what is worth keeping, names what it used in an answer, and correct/forget still work.
+5. **It improves.** The agent generalises from accept/dismiss and from how the app is used into stated beliefs about Kanit that it can explain. It reflects at the end of a session or day, updates its model of him, and writes reusable playbooks (skills) for repeated tasks, Hermes-style. Day 2 builds on what it learned, not only on the decisions it logged.
 6. **Interconnected.** Workbook, calendar and mail inform each other in one view of the work.
 7. **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible.
 8. **Self-healing.** A fix or update shows its diff and a rollback.
+
+**Test standard.** Learning is proven by scenario evals on the real model, graded on behaviour - for example, after a simulated week the agent stops surfacing what Kanit ignores and can explain why. Deterministic tests are kept only for the safety mechanics: gate-only writes, ledger before any call, correct/forget, and no repeat of a dismissed action.
 
 The path is the acceptance net. Wording can be refined together; the statements can only be replaced by an explicit owner decision.
 
