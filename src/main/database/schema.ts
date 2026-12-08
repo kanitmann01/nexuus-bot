@@ -51,6 +51,8 @@ export const modelCalls = sqliteTable('model_calls', {
   purpose: text('purpose').notNull(),
   durationMs: integer('duration_ms'),
   outcome: text('outcome').notNull(),
+  requestBytes: integer('request_bytes'),
+  responseBytes: integer('response_bytes'),
 })
 
 export type Meta = typeof meta.$inferSelect

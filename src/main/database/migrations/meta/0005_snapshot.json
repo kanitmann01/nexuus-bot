@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "44772cea-0d41-4ac4-8d46-42a7ecb6bcbb",
+  "id": "721dbe21-c699-40f6-8b49-5e2a32fa859b",
   "prevId": "de08c7a5-2223-4a06-91d8-bb248df1ab5b",
   "tables": {
     "inbox_items": {
@@ -131,6 +131,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "request_bytes": {
+          "name": "request_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "response_bytes": {
+          "name": "response_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

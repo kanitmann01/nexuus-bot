@@ -1,0 +1,155 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type DatabaseHandle, openDatabase } from '../database/database'
+import { createModelCallLedger } from './model-call-ledger'
+import { createModelClient } from './model-client'
+
+let dir: string
+let db: DatabaseHandle
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'model-accounting-'))
+  db = openDatabase(dir)
+})
+afterEach(() => {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+const row = () => db.sqlite.prepare('SELECT * FROM model_calls').get() as Record<string, unknown>
+const config = {
+  baseUrl: 'https://user:pw@example.test/secret-path?key=secret#fragment',
+  model: 'm',
+  apiKey: 'private-key',
+}
+const question = 'hé🙂 secret question'
+const answer = '🙂é'
+const delta = `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: answer } }] })}\n\n`
+const ending = `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
+
+describe('model-call byte accounting', () => {
+  it.each(['stream', 'chat'] as const)(
+    'counts UTF-8 JSON request and answer text for %s',
+    async (mode) => {
+      let sentBody = ''
+      const model = createModelClient({
+        readConfig: () => config,
+        ledger: createModelCallLedger(db),
+        timeoutMs: 1000,
+        fetch: async (_url, init) => {
+          sentBody = String(init?.body)
+          return mode === 'chat'
+            ? new Response(JSON.stringify({ choices: [{ message: { content: answer } }] }))
+            : new Response(delta + ending, { headers: { 'Content-Type': 'text/event-stream' } })
+        },
+      })
+      if (mode === 'chat') await model.chat({ prompt: question })
+      else for await (const part of model.stream(question, new AbortController().signal)) void part
+      expect(row()).toMatchObject({
+        endpoint: 'https://example.test',
+        purpose: mode === 'chat' ? 'model_chat' : 'ask',
+        outcome: 'complete',
+        request_bytes: Buffer.byteLength(sentBody),
+        response_bytes: Buffer.byteLength(answer),
+      })
+      expect(JSON.stringify(row())).not.toContain('secret')
+      expect(JSON.stringify(row())).not.toContain(answer)
+    },
+  )
+
+  it('finalizes partial answer byte counts on cancellation', async () => {
+    const signal = new AbortController()
+    let sentBody = ''
+    const model = createModelClient({
+      readConfig: () => config,
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async (_url, init) => {
+        sentBody = String(init?.body)
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(delta))
+            },
+          }),
+        )
+      },
+    })
+    const iterator = model.stream(question, signal.signal)[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toEqual({ type: 'text', text: answer })
+    signal.abort()
+    await iterator.return?.()
+    expect(row()).toMatchObject({
+      outcome: 'cancelled',
+      request_bytes: Buffer.byteLength(sentBody),
+      response_bytes: Buffer.byteLength(answer),
+    })
+  })
+
+  it.each([
+    ['idle', 15_000, '15 seconds', false],
+    ['overall', 120_000, '120-second', true],
+  ] as const)('reports the %s deadline accurately', async (_name, ms, message, keepAlive) => {
+    vi.useFakeTimers()
+    try {
+      const model = createModelClient({
+        readConfig: () => config,
+        ledger: createModelCallLedger(db),
+        timeoutMs: 1000,
+        fetch: async (_url, init) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                const timer = keepAlive
+                  ? setInterval(
+                      () => controller.enqueue(new TextEncoder().encode(': ping\n\n')),
+                      10_000,
+                    )
+                  : undefined
+                init?.signal?.addEventListener('abort', () => {
+                  clearInterval(timer)
+                  controller.error(new DOMException('aborted', 'AbortError'))
+                })
+              },
+            }),
+          ),
+      })
+      const parts: unknown[] = []
+      const running = (async () => {
+        for await (const part of model.stream(question, new AbortController().signal))
+          parts.push(part)
+      })()
+      await vi.advanceTimersByTimeAsync(ms)
+      await running
+      expect(parts).toEqual([
+        { type: 'error', error: { kind: 'timeout', message: expect.stringContaining(message) } },
+      ])
+      expect(row()).toMatchObject({ outcome: 'error', response_bytes: 0 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('records a timeout abort as an error with partial byte counts', async () => {
+    const signal = new AbortController()
+    const model = createModelClient({
+      readConfig: () => config,
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(delta))
+            },
+          }),
+        ),
+    })
+    const iterator = model.stream(question, signal.signal)[Symbol.asyncIterator]()
+    await iterator.next()
+    signal.abort('timeout')
+    await iterator.return?.()
+    expect(row()).toMatchObject({ outcome: 'error', response_bytes: Buffer.byteLength(answer) })
+  })
+})

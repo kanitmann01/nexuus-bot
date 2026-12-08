@@ -4,5 +4,7 @@ CREATE TABLE `model_calls` (
 	`started_at` integer NOT NULL,
 	`purpose` text NOT NULL,
 	`duration_ms` integer,
-	`outcome` text NOT NULL
+	`outcome` text NOT NULL,
+	`request_bytes` integer,
+	`response_bytes` integer
 );
