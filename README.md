@@ -17,3 +17,23 @@ pnpm build    # main, preload and renderer bundles in out/
 ```
 
 Entry points: `src/main` (backend), `src/preload` (the narrow `window.desk` API), `src/renderer` (React 19 desk shell), with shared contract types in `src/shared`.
+
+## Packaging
+
+The desk shell is packaged with electron-builder (`electron-builder.yml`). Builds are unsigned alpha builds: no code signing and no notarization.
+
+```sh
+pnpm dist:dir   # unpacked app in dist/<platform>-unpacked, for a quick launch check
+pnpm dist       # installers for the current OS
+pnpm dist:win   # NSIS installer
+pnpm dist:mac   # dmg + zip
+pnpm dist:linux # AppImage + deb
+```
+
+`.github/workflows/package.yml` builds installers on Windows, macOS and Linux and uploads them as workflow artifacts.
+
+Because the builds are unsigned, the OS will warn on first launch:
+
+- **Windows**: SmartScreen shows "Windows protected your PC" - choose **More info** then **Run anyway**.
+- **macOS**: Gatekeeper blocks the app - right-click the app and choose **Open**, or clear the quarantine flag: `xattr -dr com.apple.quarantine "/Applications/Nexuus Bot.app"`.
+- **Linux**: make the AppImage executable (`chmod +x Nexuus-Bot-*.AppImage`) before running it; the `.deb` installs normally with `apt install ./Nexuus-Bot-*.deb`.

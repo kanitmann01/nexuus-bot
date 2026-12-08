@@ -1,0 +1,58 @@
+name: Package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+            artifact: windows
+            path: dist/*.exe
+          - os: macos-latest
+            script: dist:mac
+            artifact: macos
+            path: |
+              dist/*.dmg
+              dist/*.zip
+          - os: ubuntu-latest
+            script: dist:linux
+            artifact: linux
+            path: |
+              dist/*.AppImage
+              dist/*.deb
+    env:
+      # Unsigned alpha builds: never look for a macOS signing identity.
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      # Reads the pnpm version from package.json "packageManager".
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexuus-bot-${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error

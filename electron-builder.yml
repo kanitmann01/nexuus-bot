@@ -1,0 +1,36 @@
+appId: com.nexuus.bot
+productName: Nexuus Bot
+copyright: Copyright © 2026 Nexuus Bot
+
+directories:
+  output: dist
+  buildResources: build
+
+# Only the electron-vite output ships: main, preload and renderer are bundled,
+# and there are no runtime node_modules to carry. Renderer dependencies such as
+# react live in devDependencies because Vite bundles them into out/renderer.
+files:
+  - out/**
+
+win:
+  target:
+    - nsis
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+  # Unsigned alpha: never look for a Developer ID identity.
+  identity: null
+
+linux:
+  category: Utility
+  target:
+    - AppImage
+    - deb

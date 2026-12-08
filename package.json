@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "A personal agent that lives on your machine.",
+  "author": "Kanit Mann <195342568+kanitmann01@users.noreply.github.com>",
   "packageManager": "pnpm@11.15.1",
   "engines": {
     "node": ">=22.12.0"
@@ -12,15 +13,16 @@
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
     "build": "electron-vite build",
+    "dist": "pnpm build && electron-builder",
+    "dist:win": "pnpm build && electron-builder --win",
+    "dist:mac": "pnpm build && electron-builder --mac",
+    "dist:linux": "pnpm build && electron-builder --linux",
+    "dist:dir": "pnpm build && electron-builder --dir",
     "check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && biome check . && vitest run",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "test": "vitest run",
     "test:watch": "vitest"
-  },
-  "dependencies": {
-    "react": "19.3.1",
-    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
@@ -31,8 +33,11 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "electron": "45.6.1",
+    "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "jsdom": "31.0.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.0.2",
     "vite": "8.4.2",
     "vitest": "5.1.2"
