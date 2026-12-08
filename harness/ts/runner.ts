@@ -7,7 +7,7 @@ import {
 } from '../../src/shared/canonical-json.ts'
 import { type CorpusCase, DEFAULT_CLOCK, HarnessError, loadCorpus } from './corpus.ts'
 import { type CanonicalDiff, diffCanonical } from './diff.ts'
-import { type KnownDiff, parseKnownDiffs, utcDate } from './known-diffs.ts'
+import { fingerprint, type KnownDiff, parseKnownDiffs, utcDate } from './known-diffs.ts'
 
 /**
  * The target registry is the seam between the corpus and the TypeScript port.
@@ -89,6 +89,8 @@ export interface CaseReport {
   readonly status: CaseStatus
   readonly detail: string | undefined
   readonly diffs: readonly CanonicalDiff[]
+  /** SHA-256 of the canonical actual text, printed so a known diff can be filed. */
+  readonly fingerprint: string | undefined
 }
 
 export interface HarnessCounts {
@@ -122,10 +124,8 @@ const count = (cases: readonly CaseReport[]): HarnessCounts => ({
   fail: cases.filter((item) => item.status === 'fail').length,
 })
 
-const knownDiffDetail = (entry: KnownDiff): string => {
-  const reason = entry.reason === undefined ? '' : `: ${entry.reason}`
-  return `known diff, owner ${entry.owner}, expires ${entry.expires}${reason}`
-}
+const knownDiffDetail = (entry: KnownDiff): string =>
+  `known diff, owner ${entry.owner}, expires ${entry.expires}: ${entry.reason}`
 
 /**
  * Run the whole corpus and compare every outcome with its committed golden.
@@ -163,6 +163,7 @@ export const runHarness = (options: HarnessOptions): HarnessReport => {
   }
 
   const usedKnownDiffs = new Set<string>()
+  const seenDiffIds = new Set<string>()
   const reports: CaseReport[] = []
 
   for (const corpusCase of corpusCases) {
@@ -173,6 +174,7 @@ export const runHarness = (options: HarnessOptions): HarnessReport => {
         status: 'skipped',
         detail: outcome.reason,
         diffs: [],
+        fingerprint: undefined,
       })
       continue
     }
@@ -181,35 +183,57 @@ export const runHarness = (options: HarnessOptions): HarnessReport => {
     const goldenPath = join(options.goldenDir, `${corpusCase.id}.json`)
     const expected = existsSync(goldenPath) ? readFileSync(goldenPath, 'utf8') : ''
     if (expected === actual) {
-      reports.push({ id: corpusCase.id, status: 'pass', detail: undefined, diffs: [] })
+      reports.push({
+        id: corpusCase.id,
+        status: 'pass',
+        detail: undefined,
+        diffs: [],
+        fingerprint: undefined,
+      })
       continue
     }
 
+    seenDiffIds.add(corpusCase.id)
+    const actualFingerprint = fingerprint(actual)
     const knownEntry = known.entries.get(corpusCase.id)
-    if (knownEntry !== undefined) {
+    if (knownEntry !== undefined && knownEntry.fingerprint === actualFingerprint) {
       usedKnownDiffs.add(corpusCase.id)
       reports.push({
         id: corpusCase.id,
         status: 'accepted',
         detail: knownDiffDetail(knownEntry),
         diffs: expected === '' ? [] : diffCanonical(expected, actual),
+        fingerprint: actualFingerprint,
       })
       continue
     }
 
+    if (knownEntry !== undefined) {
+      warnings.push(
+        `known-diffs: "${corpusCase.id}" entry does not match the actual outcome; update or remove it (owner ${knownEntry.owner}, expires ${knownEntry.expires})`,
+      )
+    }
     reports.push({
       id: corpusCase.id,
       status: 'fail',
       detail: expected === '' ? 'no golden file' : undefined,
       diffs: expected === '' ? [] : diffCanonical(expected, actual),
+      fingerprint: actualFingerprint,
     })
   }
 
+  const skippedIds = new Set(
+    reports.filter((item) => item.status === 'skipped').map((item) => item.id),
+  )
   for (const entry of known.entries.values()) {
-    if (!usedKnownDiffs.has(entry.case)) {
-      warnings.push(
-        `known-diffs: "${entry.case}" no longer differs; remove the entry (owner ${entry.owner}, expires ${entry.expires})`,
-      )
+    if (usedKnownDiffs.has(entry.case)) {
+      continue
+    }
+    const suffix = `(owner ${entry.owner}, expires ${entry.expires})`
+    if (skippedIds.has(entry.case)) {
+      warnings.push(`known-diffs: "${entry.case}" entry unused: the case is skipped ${suffix}`)
+    } else if (!seenDiffIds.has(entry.case)) {
+      warnings.push(`known-diffs: "${entry.case}" no longer differs; remove the entry ${suffix}`)
     }
   }
 
@@ -235,8 +259,14 @@ export const formatReport = (report: HarnessReport): string => {
       for (const diff of item.diffs) {
         lines.push(`  ${diff.path}: expected ${diff.expected}, got ${diff.actual}`)
       }
+      if (item.fingerprint !== undefined) {
+        lines.push(`  fingerprint: ${item.fingerprint}`)
+      }
     } else if (item.status === 'accepted') {
       lines.push(`ACCEPT ${item.id} (${item.detail ?? 'known diff'})`)
+      for (const diff of item.diffs) {
+        lines.push(`  ${diff.path}: expected ${diff.expected}, got ${diff.actual}`)
+      }
     } else if (item.status === 'skipped') {
       lines.push(`SKIP ${item.id} (${item.detail ?? 'not ported'})`)
     }

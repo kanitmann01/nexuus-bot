@@ -99,10 +99,16 @@ const toCase = (raw: Record<string, unknown>, location: string): CorpusCase => {
   }
   const clock = raw.clock
   const now = raw.now
+  let input: unknown
+  try {
+    input = decodeValue(raw.input)
+  } catch (error) {
+    throw new HarnessError(`${location}: invalid input: ${(error as Error).message}`)
+  }
   return {
     id,
     target,
-    input: decodeValue(raw.input),
+    input,
     clock: typeof clock === 'number' ? clock : undefined,
     now: typeof now === 'number' ? now : undefined,
   }

@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { parseKnownDiffs } from './known-diffs.ts'
+import { fingerprint, parseKnownDiffs } from './known-diffs.ts'
+
+const digest = 'a'.repeat(64)
 
 const entry = (caseId: string, expires: string, extra = ''): string =>
-  `{"case":"${caseId}","owner":"@kanit","expires":"${expires}"${extra}}`
+  `{"case":"${caseId}","owner":"@kanit","expires":"${expires}","reason":"port pending","fingerprint":"${digest}"${extra}}`
 
 describe('parseKnownDiffs', () => {
   it('accepts an entry through its expiry date', () => {
@@ -13,7 +15,8 @@ describe('parseKnownDiffs', () => {
       case: 'case-a',
       owner: '@kanit',
       expires: '2026-03-01',
-      reason: undefined,
+      reason: 'port pending',
+      fingerprint: digest,
     })
   })
 
@@ -38,11 +41,20 @@ describe('parseKnownDiffs', () => {
     expect(result.problems.some((problem) => problem.includes('duplicate'))).toBe(true)
   })
 
-  it('keeps the optional reason', () => {
-    const result = parseKnownDiffs(
-      entry('case-a', '2026-03-01', ',"reason":"port pending"'),
-      '2026-01-01',
-    )
-    expect(result.entries.get('case-a')?.reason).toBe('port pending')
+  it('requires a reason and a SHA-256 fingerprint', () => {
+    const noReason = `{"case":"case-a","owner":"@kanit","expires":"2026-03-01","fingerprint":"${digest}"}`
+    const badFingerprint =
+      '{"case":"case-b","owner":"@kanit","expires":"2026-03-01","reason":"x","fingerprint":"nope"}'
+    const result = parseKnownDiffs(`${noReason}\n${badFingerprint}`, '2026-01-01')
+    expect(result.entries.size).toBe(0)
+    expect(result.problems.some((problem) => problem.includes('reason is required'))).toBe(true)
+    expect(result.problems.some((problem) => problem.includes('fingerprint must be'))).toBe(true)
+  })
+})
+
+describe('fingerprint', () => {
+  it('is a stable SHA-256 of the canonical text', () => {
+    expect(fingerprint('{\n  "value": 4\n}\n')).toMatch(/^[0-9a-f]{64}$/)
+    expect(fingerprint('a')).not.toBe(fingerprint('b'))
   })
 })

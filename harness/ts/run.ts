@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { HarnessError } from './corpus.ts'
+import { isUtcDate } from './known-diffs.ts'
 import { formatReport, runHarness } from './runner.ts'
 
 /**
@@ -52,6 +53,9 @@ const parseArgs = (argv: readonly string[]): Options | 'help' => {
         knownDiffsPath = value
         break
       case '--today':
+        if (!isUtcDate(value)) {
+          throw new HarnessError(`--today must be a real YYYY-MM-DD date, got "${value}"`)
+        }
         today = value
         break
       default:

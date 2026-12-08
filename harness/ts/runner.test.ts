@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type CorpusCase, loadCorpus } from './corpus.ts'
+import { fingerprint } from './known-diffs.ts'
 import { formatReport, runCase, runHarness, type TargetRegistry } from './runner.ts'
 
 const directories: string[] = []
@@ -33,10 +34,18 @@ const registry: TargetRegistry = {
 const golden = (value: number): string =>
   ['{', '  "case": "double-two",', '  "status": "ok",', `  "value": ${value}`, '}', ''].join('\n')
 
-const setup = (options: {
+/** The fingerprint of the outcome the fixture actually produces for `value`. */
+const digestOf = (value: number): string => fingerprint(golden(value))
+
+const knownEntry = (caseId: string, value: number, expires = '2026-03-01'): string =>
+  `{"case":"${caseId}","owner":"@kanit","expires":"${expires}","reason":"port pending","fingerprint":"${digestOf(value)}"}\n`
+
+interface SetupOptions {
   readonly goldenValue?: number
   readonly knownDiffs?: string
-}): string => {
+}
+
+const setup = (options: SetupOptions = {}): string => {
   const root = workdir()
   write(
     root,
@@ -53,12 +62,12 @@ const setup = (options: {
   return root
 }
 
-const run = (root: string, today = '2026-01-01') =>
+const run = (root: string, today = '2026-01-01', customRegistry: TargetRegistry = registry) =>
   runHarness({
     corpusDir: join(root, 'corpus'),
     goldenDir: join(root, 'golden'),
     knownDiffsPath: join(root, 'known-diffs.jsonl'),
-    registry,
+    registry: customRegistry,
     today,
   })
 
@@ -113,55 +122,76 @@ describe('runCase', () => {
 
 describe('runHarness', () => {
   it('passes matching goldens and skips unported targets', () => {
-    const report = run(workdirRoot())
+    const report = run(setup())
     expect(report.problems).toEqual([])
     expect(report.counts).toEqual({ pass: 1, accepted: 0, skipped: 1, fail: 0 })
     expect(report.ok).toBe(true)
   })
 
   it('fails on a mutated golden and names the differing path', () => {
-    const report = run(workdirRoot({ goldenValue: 5 }))
+    const report = run(setup({ goldenValue: 5 }))
     expect(report.ok).toBe(false)
     expect(report.counts.fail).toBe(1)
     const failed = report.cases.find((item) => item.id === 'double-two')
     expect(failed?.diffs).toEqual([{ path: '$.value', expected: '5', actual: '4' }])
+    expect(failed?.fingerprint).toBe(digestOf(4))
     expect(formatReport(report)).toContain('FAIL double-two')
     expect(formatReport(report)).toContain('$.value: expected 5, got 4')
+    expect(formatReport(report)).toContain(`fingerprint: ${digestOf(4)}`)
   })
 
-  it('accepts a listed diff and reports it', () => {
-    const known = '{"case":"double-two","owner":"@kanit","expires":"2026-03-01"}\n'
-    const report = run(workdirRoot({ goldenValue: 5, knownDiffs: known }), '2026-01-01')
+  it('accepts a listed diff, reports its paths, and keeps it visible', () => {
+    const report = run(setup({ goldenValue: 5, knownDiffs: knownEntry('double-two', 4) }))
     expect(report.ok).toBe(true)
     expect(report.counts).toEqual({ pass: 0, accepted: 1, skipped: 1, fail: 0 })
-    expect(formatReport(report)).toContain('ACCEPT double-two (known diff')
+    const reportText = formatReport(report)
+    expect(reportText).toContain('ACCEPT double-two (known diff')
+    expect(reportText).toContain('$.value: expected 5, got 4')
+  })
+
+  it('fails when an accepted case diverges again with a different outcome', () => {
+    const root = setup({ goldenValue: 5, knownDiffs: knownEntry('double-two', 4) })
+    const accepted = run(root)
+    expect(accepted.counts.accepted).toBe(1)
+    expect(accepted.ok).toBe(true)
+
+    const changed = run(root, '2026-01-01', { double: () => 6 })
+    expect(changed.ok).toBe(false)
+    expect(changed.counts.fail).toBe(1)
+    expect(changed.warnings.some((warning) => warning.includes('does not match'))).toBe(true)
   })
 
   it('fails an expired known diff even when the case is listed', () => {
-    const known = '{"case":"double-two","owner":"@kanit","expires":"2025-12-31"}\n'
-    const report = run(workdirRoot({ goldenValue: 5, knownDiffs: known }), '2026-01-01')
+    const known = knownEntry('double-two', 4, '2025-12-31')
+    const report = run(setup({ goldenValue: 5, knownDiffs: known }), '2026-01-01')
     expect(report.ok).toBe(false)
     expect(report.counts.fail).toBe(1)
     expect(report.problems.some((problem) => problem.includes('expired on 2025-12-31'))).toBe(true)
   })
 
   it('fails a diff that is not listed', () => {
-    const known = '{"case":"unported","owner":"@kanit","expires":"2026-03-01"}\n'
-    const report = run(workdirRoot({ goldenValue: 5, knownDiffs: known }), '2026-01-01')
+    const known = knownEntry('unported', 1)
+    const report = run(setup({ goldenValue: 5, knownDiffs: known }), '2026-01-01')
     expect(report.ok).toBe(false)
     expect(report.counts.fail).toBe(1)
   })
 
   it('warns about a known diff that no longer differs', () => {
-    const known = '{"case":"double-two","owner":"@kanit","expires":"2026-03-01"}\n'
-    const report = run(workdirRoot({ knownDiffs: known }))
+    const report = run(setup({ knownDiffs: knownEntry('double-two', 4) }))
     expect(report.ok).toBe(true)
     expect(report.warnings).toHaveLength(1)
     expect(report.warnings[0]).toContain('no longer differs')
   })
 
+  it('warns that an entry for a skipped case is unused', () => {
+    const report = run(setup({ knownDiffs: knownEntry('unported', 1) }))
+    expect(report.ok).toBe(true)
+    expect(report.warnings).toHaveLength(1)
+    expect(report.warnings[0]).toContain('entry unused: the case is skipped')
+  })
+
   it('reports a missing and an orphan golden', () => {
-    const root = workdirRoot()
+    const root = setup()
     rmSync(join(root, 'golden/unported.json'))
     write(root, 'golden/orphan.json', golden(1))
     const report = run(root)
@@ -170,10 +200,6 @@ describe('runHarness', () => {
     expect(report.problems).toContain('orphan golden: orphan.json has no corpus case')
   })
 })
-
-const workdirRoot = (
-  options: { readonly goldenValue?: number; readonly knownDiffs?: string } = {},
-) => setup(options)
 
 // loadCorpus is exercised through runHarness; this keeps its contract explicit.
 describe('loadCorpus', () => {
@@ -189,5 +215,15 @@ describe('loadCorpus', () => {
 
     write(root, 'corpus/b.jsonl', '{"id":"tagged","target":"canonicalize","input":1}')
     expect(() => loadCorpus(join(root, 'corpus'))).toThrow(/duplicate case id/)
+  })
+
+  it('wraps a malformed value tag in a HarnessError with its location', () => {
+    const root = workdir()
+    write(
+      root,
+      'corpus/a.jsonl',
+      '{"id":"bad-tag","target":"canonicalize","input":{"$type":"int","value":"not-a-number"}}',
+    )
+    expect(() => loadCorpus(join(root, 'corpus'))).toThrow(/a\.jsonl:1: invalid input:/)
   })
 })

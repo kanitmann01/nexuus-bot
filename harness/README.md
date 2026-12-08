@@ -171,10 +171,14 @@ orphan golden, or a malformed corpus line.
 purpose. One object per line, keyed by case id:
 
 ```json
-{"case":"inbox-add-basic","owner":"@kanit","expires":"2026-03-01","reason":"port pending"}
+{"case":"inbox-add-basic","owner":"@kanit","expires":"2026-03-01","reason":"port pending","fingerprint":"<sha256>"}
 ```
 
+`owner`, `expires`, `reason` and `fingerprint` are all required. The fingerprint
+is the SHA-256 of the canonical actual outcome text, so an entry accepts exactly
+that divergence: if the case changes again, even under the same id, the run
+fails. A failing case prints its fingerprint, ready to paste into a new entry.
 An entry is accepted through its `expires` date and is an error the day after.
-A diff that is not listed is an error, and an entry that no longer differs is a
-warning so it gets removed. The CI `check` job runs `pnpm harness:diff`, so the
-gate blocks a merge.
+A diff that is not listed is an error; an entry that is unused (the case passes
+or is skipped) is a warning so it gets removed. The CI `check` job runs
+`pnpm harness:diff`, so the gate blocks a merge.
