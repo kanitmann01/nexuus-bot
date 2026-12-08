@@ -92,3 +92,5 @@
 - [x] #112 RED tests d05f5ed (34 tests, 16 red); scope split to #120 (parse off-thread); async ripple needs a verifier amend pass (D49, D50)
 - [x] #117 Linux e2e: keyring+icon-theme provisioning works (9 passed/2 skipped); only `getFileIcon` on an extensionless binary fails, win32-only gate approved (D51, #121 follow-up)
 - [x] #118 Linux e2e gate: 9 passed / 3 platform-named skips, red-before-green proven; two test-side edits disclosed on the PR (D52)
+- [x] #119 reviewed PASS (no blockers, 27 review tests); locked-test gap on claim-id stability closed by review tests (D54); no coverage gate exists - corrected in D53, follow-up #122
+- [ ] #119 fix round: latch the UpdatePanel label, let FirstRunGate opt out of the claim (D55)
