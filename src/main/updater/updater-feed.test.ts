@@ -1,4 +1,5 @@
 // @vitest-environment node
+// stripTypeScriptTypes used below requires Node >= 22.13; CI runs Node 24.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -45,6 +46,7 @@ async function exerciseFeed(mismatch: boolean) {
     useXvfb ? 'xvfb-run' : executable,
     [
       ...(useXvfb ? ['-a', executable] : []),
+      ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
       resolve('src/main/updater/fixtures/updater-runner.cjs'),
       `http://127.0.0.1:${address.port}/`,
       directory,
