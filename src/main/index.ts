@@ -7,6 +7,7 @@ import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import { registerIpcHandlers } from './ipc'
+import { createSettingsModelClient } from './model/model-settings'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
@@ -97,6 +98,7 @@ void app.whenReady().then(() => {
     listInbox: () => listInboxItems(opened),
     dataSource: createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder),
     secrets: createSecretStore(opened, electronSecretCipher),
+    model: createSettingsModelClient(opened, electronSecretCipher),
   })
   createWindow()
 

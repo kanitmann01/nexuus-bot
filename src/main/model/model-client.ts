@@ -1,0 +1,171 @@
+import { z } from 'zod'
+import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
+
+/** The endpoint details one call resolves from settings and the secret store. */
+export interface ModelConfig {
+  readonly baseUrl: string
+  readonly model: string
+  readonly apiKey: string | null
+}
+
+export interface ModelClientDependencies {
+  /** Resolved per call, so a saved endpoint applies without a restart. */
+  readonly readConfig: () => ModelConfig
+  readonly fetch: typeof fetch
+  readonly timeoutMs: number
+}
+
+export interface ModelClient {
+  chat(request: ModelChatRequest): Promise<ModelChatOutcome>
+}
+
+/** Mirrors the legacy Python adapter's 30 second request cap. */
+export const DEFAULT_MODEL_TIMEOUT_MS = 30_000
+
+/** The subset of an OpenAI chat reply the client reads. */
+const providerReplySchema = z.object({
+  choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1),
+})
+
+const failure = (kind: ModelError['kind'], message: string): ModelChatOutcome => ({
+  ok: false,
+  error: { kind, message },
+})
+
+const timeoutError = (timeoutMs: number): ModelError => ({
+  kind: 'timeout',
+  message: `The AI provider did not answer within ${timeoutMs / 1000} seconds (timeout).`,
+})
+
+/**
+ * The `/chat/completions` URL for a configured base, or null when the base is
+ * not a usable http(s) address. The path is never rewritten beyond the trailing
+ * slash: the caller supplies the API base (usually ending in `/v1`).
+ */
+const chatCompletionsUrl = (baseUrl: string): string | null => {
+  const trimmed = baseUrl.trim()
+  if (!trimmed || !URL.canParse(trimmed)) {
+    return null
+  }
+  const { protocol } = new URL(trimmed)
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    return null
+  }
+  return `${trimmed.replace(/\/+$/, '')}/chat/completions`
+}
+
+const statusError = (status: number): ModelError => {
+  if (status === 401 || status === 403) {
+    return {
+      kind: 'unauthorized',
+      message: `The AI provider rejected the API key (HTTP ${status}); check the key.`,
+    }
+  }
+  if (status === 429) {
+    return {
+      kind: 'rate-limited',
+      message: 'The AI provider is rate limiting requests (HTTP 429); try again shortly.',
+    }
+  }
+  if (status === 404) {
+    return {
+      kind: 'invalid-response',
+      message:
+        'The AI provider answered HTTP 404; the base URL is likely not the API base (it usually ends in /v1).',
+    }
+  }
+  if (status >= 500) {
+    return {
+      kind: 'provider-error',
+      message: `The AI provider failed on its own side (HTTP ${status}); nothing is wrong with the key or base URL.`,
+    }
+  }
+  return {
+    kind: 'invalid-response',
+    message: `The AI provider refused the request (HTTP ${status}).`,
+  }
+}
+
+const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number): ModelError => {
+  if (signal.aborted) {
+    return timeoutError(timeoutMs)
+  }
+  const detail = error instanceof Error ? error.message : String(error)
+  return { kind: 'network', message: `The AI provider did not answer: ${detail}` }
+}
+
+/**
+ * One-shot model client: no retries, no streaming, a hard timeout on every
+ * call. Endpoint, model and key are read from settings on each call, and every
+ * expected failure resolves as a typed `ModelError` instead of throwing.
+ */
+export const createModelClient = (dependencies: ModelClientDependencies): ModelClient => ({
+  chat: async (request) => {
+    let config: ModelConfig
+    try {
+      config = dependencies.readConfig()
+    } catch {
+      return failure('not-configured', 'The AI connection could not be read.')
+    }
+
+    const endpoint = chatCompletionsUrl(config.baseUrl)
+    if (endpoint === null) {
+      return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')
+    }
+
+    const apiKey = config.apiKey?.trim() ?? ''
+    if (!apiKey) {
+      return failure('not-configured', 'No AI key is saved; add the key in settings.')
+    }
+
+    const signal = AbortSignal.timeout(dependencies.timeoutMs)
+    let response: Response
+    try {
+      response = await dependencies.fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0,
+          messages: [{ role: 'user', content: request.prompt }],
+        }),
+        signal,
+        // A 3xx is an answer to report, not a login page to chase.
+        redirect: 'error',
+      })
+    } catch (error) {
+      return { ok: false, error: transportError(error, signal, dependencies.timeoutMs) }
+    }
+
+    if (!response.ok) {
+      return { ok: false, error: statusError(response.status) }
+    }
+
+    let body: unknown
+    try {
+      body = await response.json()
+    } catch {
+      if (signal.aborted) {
+        return { ok: false, error: timeoutError(dependencies.timeoutMs) }
+      }
+      return failure(
+        'invalid-response',
+        'The AI provider answered something that is not JSON; check the base URL is an OpenAI-compatible API.',
+      )
+    }
+
+    const parsed = providerReplySchema.safeParse(body)
+    const choice = parsed.success ? parsed.data.choices[0] : undefined
+    if (!choice) {
+      return failure(
+        'invalid-response',
+        'The AI provider answered JSON that is not an OpenAI chat reply; check the base URL is an OpenAI-compatible API.',
+      )
+    }
+
+    return { ok: true, data: { text: choice.message.content, model: config.model } }
+  },
+})
