@@ -139,6 +139,13 @@ export const secretGetResultSchema = ipcResultSchema(
 
 export type SecretGetResult = z.infer<typeof secretGetResultSchema>
 
+/** Whether a secret exists, without decrypting or returning its value. */
+export const secretHasResultSchema = ipcResultSchema(
+  z.object({ name: secretNameSchema, exists: z.boolean() }),
+)
+
+export type SecretHasResult = z.infer<typeof secretHasResultSchema>
+
 export const secretDeleteResultSchema = ipcResultSchema(
   z.object({ name: secretNameSchema, deleted: z.boolean() }),
 )

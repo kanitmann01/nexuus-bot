@@ -18,6 +18,7 @@ import {
   inboxListRequestSchema,
   type SecretDeleteResult,
   type SecretGetResult,
+  type SecretHasResult,
   type SecretSetResult,
   secretNameRequestSchema,
   secretSetRequestSchema,
@@ -244,6 +245,23 @@ export const handleGetSecret = (input: SecretNameInput): SecretGetResult => {
   return runSecretOperation(() => ({ name, value: secrets.get(name) }))
 }
 
+/** Pure handler for `secret:has`: existence only, so no key value crosses the bridge. */
+export const handleHasSecret = (input: SecretNameInput): SecretHasResult => {
+  const { senderUrl, payload, navigationTargets, secrets } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = secretNameRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const { name } = request.data
+  return { ok: true, data: { name, exists: secrets.has(name) } }
+}
+
 /** Pure handler for `secret:delete`. Deleting needs no encryption key. */
 export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult => {
   const { senderUrl, payload, navigationTargets, secrets } = input
@@ -331,6 +349,17 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.secretGet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetSecret({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.secretHas, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleHasSecret({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,

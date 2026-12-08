@@ -10,6 +10,7 @@ import {
   handleGetDataSource,
   handleGetSecret,
   handleGetVersion,
+  handleHasSecret,
   handleListInbox,
   handlePickDataSource,
   handleSetDataSource,
@@ -192,6 +193,7 @@ describe('handleListInbox', () => {
 const makeSecretStore = (overrides: Partial<SecretStore> = {}): SecretStore => ({
   set: () => undefined,
   get: () => null,
+  has: () => false,
   delete: () => false,
   ...overrides,
 })
@@ -238,6 +240,19 @@ describe('secret IPC handlers', () => {
     })
   })
 
+  it('reports whether a secret exists without returning its value', () => {
+    const secrets = makeSecretStore({ has: (name) => name === 'openai' })
+
+    expect(handleHasSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'openai', exists: true },
+    })
+    expect(handleHasSecret(secretInput({ payload: { name: 'missing' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'missing', exists: false },
+    })
+  })
+
   it('deletes a secret and reports whether it existed', () => {
     const secrets = makeSecretStore({ delete: (name) => name === 'openai' })
 
@@ -261,6 +276,10 @@ describe('secret IPC handlers', () => {
         calls += 1
         return null
       },
+      has: () => {
+        calls += 1
+        return false
+      },
       delete: () => {
         calls += 1
         return false
@@ -280,6 +299,9 @@ describe('secret IPC handlers', () => {
       ok: false,
       error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
     })
+    expect(
+      handleHasSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
     expect(
       handleDeleteSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
     ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
@@ -307,6 +329,10 @@ describe('secret IPC handlers', () => {
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
     expect(handleGetSecret(secretInput({ payload: { name: 42 }, secrets }))).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(handleHasSecret(secretInput({ payload: { name: 42 }, secrets }))).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })

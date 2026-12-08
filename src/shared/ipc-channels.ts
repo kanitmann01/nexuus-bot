@@ -10,6 +10,7 @@ export const IPC_CHANNELS = {
   dataSourcePick: 'data-source:pick',
   secretSet: 'secret:set',
   secretGet: 'secret:get',
+  secretHas: 'secret:has',
   secretDelete: 'secret:delete',
 } as const
 

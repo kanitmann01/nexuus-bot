@@ -4,15 +4,15 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
   DataSourceGetResult,
   DataSourceSetResult,
-  SecretGetResult,
+  SecretHasResult,
   SecretSetResult,
 } from '../../shared/ipc-contract'
 import { FirstRunGate } from './arrival-gate'
 
-const getSecret = vi.fn(
-  async (): Promise<SecretGetResult> => ({
+const hasSecret = vi.fn(
+  async (): Promise<SecretHasResult> => ({
     ok: true,
-    data: { name: AI_KEY_SECRET_NAME, value: null },
+    data: { name: AI_KEY_SECRET_NAME, exists: false },
   }),
 )
 const setSecret = vi.fn(
@@ -29,8 +29,8 @@ const setDataSource = vi.fn(
 )
 
 beforeEach(() => {
-  getSecret.mockReset()
-  getSecret.mockResolvedValue({ ok: true, data: { name: AI_KEY_SECRET_NAME, value: null } })
+  hasSecret.mockReset()
+  hasSecret.mockResolvedValue({ ok: true, data: { name: AI_KEY_SECRET_NAME, exists: false } })
   setSecret.mockReset()
   setSecret.mockResolvedValue({ ok: true, data: { name: AI_KEY_SECRET_NAME } })
   getDataSource.mockReset()
@@ -39,7 +39,7 @@ beforeEach(() => {
   setDataSource.mockResolvedValue({ ok: true, data: { path: 'C:/nexuus-data' } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getSecret, setSecret, getDataSource, setDataSource, pickDataSource: vi.fn() },
+    value: { hasSecret, setSecret, getDataSource, setDataSource, pickDataSource: vi.fn() },
   })
 })
 
@@ -57,13 +57,13 @@ describe('FirstRunGate', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Arrival' })).toBeInTheDocument()
     expect(screen.queryByText('Desk shell')).not.toBeInTheDocument()
-    expect(getSecret).toHaveBeenCalledWith(AI_KEY_SECRET_NAME)
+    expect(hasSecret).toHaveBeenCalledWith(AI_KEY_SECRET_NAME)
   })
 
   it('goes straight to the desk when an AI key exists', async () => {
-    getSecret.mockResolvedValue({
+    hasSecret.mockResolvedValue({
       ok: true,
-      data: { name: AI_KEY_SECRET_NAME, value: 'sk-already-there' },
+      data: { name: AI_KEY_SECRET_NAME, exists: true },
     })
 
     renderGate()
@@ -73,14 +73,14 @@ describe('FirstRunGate', () => {
   })
 
   it('shows the typed error and retries the check', async () => {
-    getSecret
+    hasSecret
       .mockResolvedValueOnce({
         ok: false,
         error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
       })
       .mockResolvedValueOnce({
         ok: true,
-        data: { name: AI_KEY_SECRET_NAME, value: 'sk-already-there' },
+        data: { name: AI_KEY_SECRET_NAME, exists: true },
       })
 
     renderGate()
@@ -92,7 +92,7 @@ describe('FirstRunGate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByText('Desk shell')).toBeInTheDocument()
-    expect(getSecret).toHaveBeenCalledTimes(2)
+    expect(hasSecret).toHaveBeenCalledTimes(2)
   })
 
   it('enters the desk after Arrival stores the key and the data source', async () => {
@@ -103,6 +103,6 @@ describe('FirstRunGate', () => {
 
     await waitFor(() => expect(screen.getByText('Desk shell')).toBeInTheDocument())
     expect(setSecret).toHaveBeenCalledWith(AI_KEY_SECRET_NAME, 'sk-first-run')
-    expect(setDataSource).toHaveBeenCalledWith(null)
+    expect(setDataSource).toHaveBeenCalledWith('C:/nexuus-data')
   })
 })

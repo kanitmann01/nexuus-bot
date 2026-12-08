@@ -11,6 +11,12 @@ const KEY_INPUT =
 const AI_KEY_INPUT_ID = 'ai-key'
 const AI_KEY_ERROR_ID = 'ai-key-error'
 
+/** What the user did with the data source, kept apart from what was read. */
+type SourceChoice =
+  | { readonly kind: 'unchosen' }
+  | { readonly kind: 'default' }
+  | { readonly kind: 'folder'; readonly path: string }
+
 export interface ArrivalViewProps {
   /** Called once the key and the data source are both stored. */
   onComplete: () => void
@@ -22,16 +28,31 @@ export interface ArrivalViewProps {
  */
 export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
   const [apiKey, setApiKey] = useState('')
-  const [chosenSource, setChosenSource] = useState<string | null>(null)
+  const [sourceChoice, setSourceChoice] = useState<SourceChoice>({ kind: 'unchosen' })
+  const [sourceAttempt, setSourceAttempt] = useState(0)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const getDataSource = useCallback(() => window.desk.getDataSource(), [])
+  const getDataSource = useCallback(() => {
+    // `sourceAttempt` is read on purpose: a retry must change the callback
+    // identity so useIpcResult runs the request again.
+    void sourceAttempt
+    return window.desk.getDataSource()
+  }, [sourceAttempt])
   const dataSource = useIpcResult(getDataSource)
+  const sourceReady = dataSource.status === 'success'
 
+  const readSource = sourceReady ? dataSource.data.path : null
   const currentSource =
-    chosenSource ?? (dataSource.status === 'success' ? dataSource.data.path : null)
+    sourceChoice.kind === 'folder'
+      ? sourceChoice.path
+      : sourceChoice.kind === 'unchosen'
+        ? readSource
+        : null
+  const usingDefault =
+    sourceChoice.kind === 'default' ||
+    (sourceChoice.kind === 'unchosen' && sourceReady && dataSource.data.isDefault)
 
   const chooseFolder = async (): Promise<void> => {
     setFormError(null)
@@ -42,7 +63,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         return
       }
       if (result.data.path !== null) {
-        setChosenSource(result.data.path)
+        setSourceChoice({ kind: 'folder', path: result.data.path })
       }
     } catch {
       setFormError('The main process did not respond.')
@@ -50,7 +71,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
   }
 
   const submit = async (): Promise<void> => {
-    if (submitting) {
+    if (submitting || !sourceReady) {
       return
     }
 
@@ -71,7 +92,15 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         return
       }
 
-      const source = await window.desk.setDataSource(chosenSource)
+      // Null only when the user explicitly chose the default; an untouched
+      // source keeps whatever folder was already stored.
+      const sourcePath =
+        sourceChoice.kind === 'folder'
+          ? sourceChoice.path
+          : sourceChoice.kind === 'default'
+            ? null
+            : dataSource.data.path
+      const source = await window.desk.setDataSource(sourcePath)
       if (!source.ok) {
         setFormError(source.error.message)
         return
@@ -139,28 +168,62 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
 
         <div className="flex flex-col gap-2">
           <span className={FIELD_LABEL}>Data source</span>
-          <div className="flex items-center gap-3 rounded-[10px] border border-[#2c2f35] bg-[#0b0c0e] px-3.5 py-2.5">
-            <p
-              className="m-0 min-w-0 flex-1 truncate text-sm text-[#c9c6bf]"
-              title={currentSource ?? ''}
-            >
-              {currentSource ?? 'Default app data folder'}
+
+          {dataSource.status === 'loading' ? (
+            <p role="status" className="m-0 text-sm text-[#8f8c86]">
+              Reading the data source…
             </p>
-            <button type="button" className={TEXT_BUTTON} onClick={() => void chooseFolder()}>
-              Choose folder
-            </button>
-          </div>
-          {chosenSource !== null ? (
-            <button
-              type="button"
-              className={`${TEXT_BUTTON} self-start border-0 px-0`}
-              onClick={() => setChosenSource(null)}
-            >
-              Use the default folder
-            </button>
-          ) : (
-            <p className="m-0 text-xs text-[#6c6a65]">The default keeps everything in Nexuus.</p>
-          )}
+          ) : null}
+
+          {dataSource.status === 'error' ? (
+            <div className="flex flex-col items-start gap-2">
+              <p
+                role="alert"
+                data-error-code={dataSource.error.code}
+                className="m-0 text-sm text-[#d8a48f]"
+              >
+                {dataSource.error.message}
+              </p>
+              <button
+                type="button"
+                className={TEXT_BUTTON}
+                onClick={() => setSourceAttempt((value) => value + 1)}
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
+
+          {dataSource.status === 'success' ? (
+            <>
+              <div className="flex items-center gap-3 rounded-[10px] border border-[#2c2f35] bg-[#0b0c0e] px-3.5 py-2.5">
+                <p
+                  className="m-0 min-w-0 flex-1 truncate text-sm text-[#c9c6bf]"
+                  title={currentSource ?? ''}
+                >
+                  {sourceChoice.kind === 'default'
+                    ? 'Default app data folder'
+                    : (currentSource ?? 'Default app data folder')}
+                </p>
+                <button type="button" className={TEXT_BUTTON} onClick={() => void chooseFolder()}>
+                  Choose folder
+                </button>
+              </div>
+              {usingDefault ? (
+                <p className="m-0 text-xs text-[#6c6a65]">
+                  The default keeps everything in Nexuus.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  className={`${TEXT_BUTTON} self-start border-0 px-0`}
+                  onClick={() => setSourceChoice({ kind: 'default' })}
+                >
+                  Use the default folder
+                </button>
+              )}
+            </>
+          ) : null}
         </div>
 
         {formError ? (
@@ -171,7 +234,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
 
         <button
           type="submit"
-          disabled={submitting}
+          disabled={submitting || !sourceReady}
           className="cursor-pointer rounded-[10px] border-0 bg-[#d9c8a9] px-4 py-2.5 text-sm font-semibold text-[#191a1c] transition-colors hover:bg-[#e8dcc6] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? 'Saving…' : 'Enter the desk'}

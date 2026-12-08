@@ -10,8 +10,8 @@ export interface FirstRunGateProps {
 /**
  * Decides between Arrival and the desk: with a stored AI key the app goes
  * straight in, without one it asks for the key and the data source. The check
- * runs in the renderer over the existing secret channel, so the gate adds no
- * new storage of its own.
+ * runs in the renderer over `secret:has`, so the key itself never crosses the
+ * bridge just to decide whether Arrival is needed.
  */
 export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   const [arrived, setArrived] = useState(false)
@@ -21,7 +21,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     // `attempt` is read on purpose: a retry must change the callback identity
     // so useIpcResult runs the request again.
     void attempt
-    return window.desk.getSecret(AI_KEY_SECRET_NAME)
+    return window.desk.hasSecret(AI_KEY_SECRET_NAME)
   }, [attempt])
   const key = useIpcResult(getKey)
 
@@ -58,7 +58,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     )
   }
 
-  if (key.data.value !== null) {
+  if (key.data.exists) {
     return <>{children}</>
   }
 
