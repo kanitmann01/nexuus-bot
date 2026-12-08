@@ -30,7 +30,7 @@ test('packaged app does not contact the update feed until an explicit check', as
         { ok: true, data: { status: 'idle', version: null } },
         { ok: true, data: { channel: 'alpha' } },
       ])
-      await new Promise((resolveWait) => setTimeout(resolveWait, 500))
+      await new Promise((resolveWait) => setTimeout(resolveWait, 3000))
       expect(connections).toBe(0)
       const result = await window.evaluate(async () => {
         const desk = (globalThis as typeof globalThis & { desk: DeskApi }).desk

@@ -62,6 +62,20 @@ describe('updater', () => {
     expect(updater.getState()).toEqual({ status: 'idle', version: null })
   })
 
+  it('preserves the downloaded update when installation throws', async () => {
+    const { engine, updater } = setup()
+    await updater.check()
+    await updater.download()
+    engine.quitAndInstall.mockImplementationOnce(() => {
+      throw new Error('install failed')
+    })
+    expect(() => updater.install()).toThrow('install failed')
+    expect(updater.getState()).toEqual({ status: 'downloaded', version: '0.2.0-alpha.2' })
+    updater.install()
+    expect(engine.quitAndInstall).toHaveBeenCalledTimes(2)
+    expect(updater.getState()).toEqual({ status: 'idle', version: null })
+  })
+
   it('does not allow installation when download fails', async () => {
     const { engine, updater } = setup()
     engine.downloadUpdate.mockRejectedValueOnce(new Error('sha512 mismatch'))

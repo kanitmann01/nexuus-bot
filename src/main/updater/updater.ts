@@ -1,4 +1,4 @@
-export type UpdateChannel = 'alpha' | 'stable'
+import type { UpdateChannel } from '../../shared/ipc-contract'
 export type UpdateState =
   | { status: 'idle' | 'checking' | 'not-available'; version: null }
   | { status: 'available' | 'downloading' | 'downloaded'; version: string }
@@ -88,8 +88,8 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
     },
     install: () => {
       if (state.status !== 'downloaded') throw new Error('No update downloaded')
-      state = { status: 'idle', version: null }
       engine.quitAndInstall()
+      state = { status: 'idle', version: null }
     },
   }
 }

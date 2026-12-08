@@ -25,6 +25,7 @@ import {
   secretSetRequestSchema,
   type WorkbookDeltaIpcResult,
   workbookDeltaRequestSchema,
+  type UpdateChannel,
   updateRequestSchema,
   updateSetChannelRequestSchema,
 } from '../shared/ipc-contract'
@@ -34,7 +35,7 @@ import type { DataSourceApi } from './data-source'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
-import type { UpdateChannel, Updater, UpdateState } from './updater/updater'
+import type { Updater, UpdateState } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
 const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({

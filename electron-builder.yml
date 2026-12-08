@@ -6,10 +6,11 @@ directories:
   output: dist
   buildResources: build
 
-# Ship bundled app code and production dependencies, including the externalized updater.
+# Ship app output and externalized SQLite/CSV dependencies; electron-builder
+# also includes production dependencies such as the updater automatically.
 files:
   - out/**
-  - node_modules/**
+  - node_modules/better-sqlite3/**
   - node_modules/csv-parse/**
 
 extraResources:
