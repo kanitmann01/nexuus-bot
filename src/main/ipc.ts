@@ -23,12 +23,16 @@ import {
   type SecretSetResult,
   secretNameRequestSchema,
   secretSetRequestSchema,
+  type WorkbookDeltaIpcResult,
+  workbookDeltaRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
+import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import type { DataSourceApi } from './data-source'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
 const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({
   ok: false,
@@ -93,6 +97,7 @@ export interface IpcHandlerOptions {
   readonly dataSource: DataSourceApi
   readonly secrets: SecretStore
   readonly model: ModelClient
+  readonly readWorkbookDelta: () => WorkbookDeltaResult
 }
 
 export interface ListInboxInput {
@@ -320,7 +325,50 @@ export const handleModelChat = async (input: ModelChatInput): Promise<ModelChatR
   return { ok: true, data: outcome.data }
 }
 
+export interface WorkbookDeltaInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly readWorkbookDelta: () => WorkbookDeltaResult
+}
+
+/** Trust and validate before touching the local workbook. */
+export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpcResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!workbookDeltaRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: workbookDeltaResultSchema.parse(input.readWorkbookDelta()) }
+  } catch (error) {
+    if (!(error instanceof WorkbookDeltaError)) throw error
+    const codes = {
+      no_data_source: 'WORKBOOK_NO_DATA_SOURCE',
+      file_missing: 'WORKBOOK_FILE_MISSING',
+      invalid_csv: 'WORKBOOK_INVALID',
+    } as const
+    const messages = {
+      no_data_source: 'No data source is set.',
+      file_missing: 'Workbook file not found.',
+      invalid_csv: 'Workbook CSV is invalid.',
+    } as const
+    return failure(codes[error.code], messages[error.code])
+  }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
+  ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleWorkbookDelta({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        readWorkbookDelta: options.readWorkbookDelta,
+      }),
+    ),
+  )
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetVersion({
