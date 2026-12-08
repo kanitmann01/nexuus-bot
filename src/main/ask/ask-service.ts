@@ -1,0 +1,276 @@
+import { z } from 'zod'
+import {
+  type AskCancelResult,
+  type AskEvent,
+  type AskStartResult,
+  askCancelRequestSchema,
+  askEventSchema,
+  askRequestSchema,
+} from '../../shared/ask'
+import { IPC_CHANNELS, type IpcError, type IpcErrorCode } from '../../shared/ipc-contract'
+import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
+import type { ModelClient } from '../model/model-client'
+import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
+
+interface Sender {
+  send(channel: string, event: AskEvent): void
+  isDestroyed(): boolean
+  on(event: 'destroyed' | 'did-start-navigation', listener: (...args: never[]) => void): unknown
+  getURL?(): string
+}
+interface Input {
+  sender: Sender
+  senderUrl: string | null
+  payload: unknown
+}
+interface Job {
+  id: string
+  question: string
+  seq: number
+  controller: AbortController
+  terminal: boolean
+  buffer: string
+  bufferBytes: number
+  bytes: number
+  timer?: ReturnType<typeof setTimeout> | undefined
+  idleTimer?: ReturnType<typeof setTimeout> | undefined
+  overallTimer?: ReturnType<typeof setTimeout> | undefined
+  resolve: (result: AskStartResult) => void
+}
+interface DocumentState {
+  sender: Sender
+  url: string
+  seen: Set<string>
+  jobs: Job[]
+  active?: Job | undefined
+  live: boolean
+}
+type EventBody = AskEvent extends infer Event
+  ? Event extends AskEvent
+    ? Omit<Event, 'requestId' | 'seq'>
+    : never
+  : never
+const codes: Record<ModelErrorKind, IpcErrorCode> = {
+  'not-configured': 'MODEL_NOT_CONFIGURED',
+  timeout: 'MODEL_TIMEOUT',
+  unauthorized: 'MODEL_UNAUTHORIZED',
+  'rate-limited': 'MODEL_RATE_LIMITED',
+  'invalid-response': 'MODEL_INVALID_RESPONSE',
+  network: 'MODEL_NETWORK',
+  'provider-error': 'MODEL_PROVIDER_ERROR',
+}
+const internal: IpcError = { code: 'INTERNAL', message: 'The app could not complete the request.' }
+const invalid: IpcError = {
+  code: 'MODEL_INVALID_RESPONSE',
+  message: 'The AI provider returned an invalid streaming response.',
+}
+const failure = (code: IpcErrorCode, message: string) => ({
+  ok: false as const,
+  error: { code, message },
+})
+const partSchema = z.union([
+  z.strictObject({ type: z.literal('text'), text: z.string().min(1) }),
+  z.strictObject({ type: z.literal('complete') }),
+  z.strictObject({ type: z.literal('error'), error: modelErrorSchema.strict() }),
+])
+const encoder = new TextEncoder()
+
+export const createAskService = ({
+  provider,
+  navigationTargets,
+}: {
+  provider: ModelClient
+  navigationTargets: NavigationTargets
+}) => {
+  const documents = new Map<Sender, DocumentState>()
+  const trusted = (url: string | null): boolean =>
+    !!url && isAllowedNavigationTarget(url, navigationTargets)
+  const live = (doc: DocumentState): boolean =>
+    doc.live && !doc.sender.isDestroyed() && (!doc.sender.getURL || doc.sender.getURL() === doc.url)
+  const emit = (doc: DocumentState, job: Job, event: EventBody): void => {
+    if (!live(doc)) return
+    const parsed = askEventSchema.parse({ ...event, requestId: job.id, seq: job.seq })
+    doc.sender.send(IPC_CHANNELS.askEvent, parsed)
+    job.seq++
+  }
+  const flush = (doc: DocumentState, job: Job): void => {
+    clearTimeout(job.timer)
+    job.timer = undefined
+    if (job.buffer && live(doc)) emit(doc, job, { type: 'chunk', text: job.buffer })
+    job.buffer = ''
+    job.bufferBytes = 0
+  }
+  const runNext = (doc: DocumentState): void => {
+    if (!doc.live || doc.active) return
+    const job = doc.jobs.shift()
+    if (!job) return
+    doc.active = job
+    void run(doc, job)
+  }
+  const end = (
+    doc: DocumentState,
+    job: Job,
+    reason: 'complete' | 'cancelled' | 'error',
+    error?: IpcError,
+  ): boolean => {
+    if (job.terminal) return false
+    job.terminal = true
+    clearTimeout(job.idleTimer)
+    clearTimeout(job.overallTimer)
+    if (reason === 'cancelled') job.controller.abort()
+    else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
+    try {
+      flush(doc, job)
+      if (reason === 'complete') emit(doc, job, { type: 'end', reason, sources: [] })
+      else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
+      else emit(doc, job, { type: 'end', reason, error: error ?? internal })
+    } catch {
+      /* a destroyed renderer cannot receive an end */
+    }
+    if (doc.active === job) doc.active = undefined
+    else doc.jobs = doc.jobs.filter((item) => item !== job)
+    job.resolve({ ok: true, data: { requestId: job.id } })
+    runNext(doc)
+    return true
+  }
+  const append = (doc: DocumentState, job: Job, text: string): boolean => {
+    for (const char of text) {
+      const size = encoder.encode(char).length
+      if (job.bytes + size > 1024 * 1024) return false
+      if (job.bufferBytes + size > 4096) flush(doc, job)
+      job.buffer += char
+      job.bytes += size
+      job.bufferBytes += size
+      if (job.bufferBytes === 4096) flush(doc, job)
+    }
+    if (job.buffer && !job.timer)
+      job.timer = setTimeout(() => {
+        if (!job.terminal) flush(doc, job)
+      }, 50)
+    return true
+  }
+  const run = async (doc: DocumentState, job: Job): Promise<void> => {
+    const timeout = (overall: boolean): void => {
+      end(doc, job, 'error', {
+        code: 'MODEL_TIMEOUT',
+        message: overall
+          ? 'The AI provider exceeded the 120-second overall limit (timeout).'
+          : 'The AI provider did not answer within 15 seconds (timeout).',
+      })
+    }
+    const activity = (): void => {
+      if (job.terminal) return
+      clearTimeout(job.idleTimer)
+      job.idleTimer = setTimeout(() => timeout(false), 15_000)
+    }
+    activity()
+    job.overallTimer = setTimeout(() => timeout(true), 120_000)
+    try {
+      if (!provider.stream) {
+        end(doc, job, 'error', {
+          code: 'MODEL_NOT_CONFIGURED',
+          message: 'Streaming is unavailable.',
+        })
+        return
+      }
+      for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
+        if (job.terminal) return
+        activity()
+        const parsed = partSchema.safeParse(raw)
+        if (!parsed.success) {
+          end(doc, job, 'error', invalid)
+          return
+        }
+        const part = parsed.data
+        if (part.type === 'text') {
+          if (!append(doc, job, part.text)) {
+            job.controller.abort('invalid-response')
+            end(doc, job, 'error', invalid)
+            return
+          }
+        } else if (part.type === 'complete') {
+          end(doc, job, 'complete')
+          return
+        } else {
+          end(doc, job, 'error', { code: codes[part.error.kind], message: part.error.message })
+          return
+        }
+      }
+      if (!job.terminal) end(doc, job, 'error', invalid)
+    } catch {
+      if (!job.terminal) end(doc, job, 'error', internal)
+    }
+  }
+  const dispose = (doc: DocumentState): void => {
+    doc.live = false
+    for (const job of [doc.active, ...doc.jobs]) if (job) end(doc, job, 'cancelled')
+    if (documents.get(doc.sender) === doc) documents.delete(doc.sender)
+  }
+  return {
+    start(input: Input): Promise<AskStartResult> {
+      if (!trusted(input.senderUrl))
+        return Promise.resolve(
+          failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.'),
+        )
+      const parsed = askRequestSchema.safeParse(input.payload)
+      if (!parsed.success)
+        return Promise.resolve(failure('INVALID_PAYLOAD', 'The request payload is not valid.'))
+      let doc = documents.get(input.sender)
+      if (doc && doc.url !== input.senderUrl) {
+        dispose(doc)
+        doc = undefined
+      }
+      if (!doc) {
+        doc = {
+          sender: input.sender,
+          url: input.senderUrl as string,
+          live: true,
+          seen: new Set(),
+          jobs: [],
+        }
+        const captured = doc
+        input.sender.on('destroyed', () => dispose(captured))
+        input.sender.on('did-start-navigation', ((...args: unknown[]) => {
+          if (args[3] !== false && args[2] !== true) dispose(captured)
+        }) as (...args: never[]) => void)
+        documents.set(input.sender, doc)
+      }
+      if (doc.seen.has(parsed.data.requestId))
+        return Promise.resolve(failure('INVALID_PAYLOAD', 'The request payload is not valid.'))
+      if (doc.active && doc.jobs.length >= 10)
+        return Promise.resolve(failure('ASK_QUEUE_FULL', 'Too many questions are waiting.'))
+      doc.seen.add(parsed.data.requestId)
+      return new Promise((resolve) => {
+        doc?.jobs.push({
+          id: parsed.data.requestId,
+          question: parsed.data.question,
+          seq: 0,
+          controller: new AbortController(),
+          terminal: false,
+          buffer: '',
+          bufferBytes: 0,
+          bytes: 0,
+          resolve,
+        })
+        if (doc) runNext(doc)
+      })
+    },
+    cancel(input: Input): AskCancelResult {
+      if (!trusted(input.senderUrl))
+        return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+      const parsed = askCancelRequestSchema.safeParse(input.payload)
+      if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      const doc = documents.get(input.sender)
+      if (!doc || doc.url !== input.senderUrl)
+        return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      const job = [doc.active, ...doc.jobs].find((item) => item?.id === parsed.data.requestId)
+      return {
+        ok: true,
+        data: {
+          requestId: parsed.data.requestId,
+          cancelled: job ? end(doc, job, 'cancelled') : false,
+        },
+      }
+    },
+  }
+}

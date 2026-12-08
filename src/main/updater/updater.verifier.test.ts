@@ -48,6 +48,49 @@ const setup = (...args: [feedUrl?: string | undefined]) => {
   return { engine, updater }
 }
 
+const BRIDGE = `import { ipcRenderer } from 'electron'
+const deskApi = {
+  getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
+  onAskEvent: (listener) => {
+    const wrapper = (_e, payload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.askEvent, wrapper)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.askEvent, wrapper)
+  },
+}`
+
+/**
+ * Preload policy: `ipcRenderer` is never exposed or used generically. The only subscription allowed
+ * is one `ipcRenderer.on(IPC_CHANNELS.<key>, ...)` inside a named `onXxx` bridge that also returns an
+ * unsubscribe calling `removeListener`. Everything else may only `invoke`.
+ */
+const preloadViolations = (source: string): string[] => {
+  const out: string[] = []
+  let rest = source
+  const bridge = /\bon[A-Z]\w*:\s*\([^)]*\)\s*=>\s*\{/g
+  for (let m = bridge.exec(source); m; m = bridge.exec(source)) {
+    let depth = 1
+    let i = m.index + m[0].length
+    while (i < source.length && depth > 0) {
+      if (source[i] === '{') depth++
+      else if (source[i] === '}') depth--
+      i++
+    }
+    const body = source.slice(m.index, i)
+    rest = rest.replace(body, '')
+    const subs = body.match(/ipcRenderer\.(on|once|addListener)\(/g) ?? []
+    if (subs.length !== 1 || !/ipcRenderer\.on\(IPC_CHANNELS\.\w+,/.test(body))
+      out.push(`${m[0]} must subscribe exactly once on a literal IPC_CHANNELS key`)
+    if (!/return\s*\(\)\s*=>[\s\S]*ipcRenderer\.removeListener\(IPC_CHANNELS\.\w+,/.test(body))
+      out.push(`${m[0]} must return an unsubscribe`)
+  }
+  rest = rest.replace(/import[^\n]*from 'electron'/g, '')
+  for (const m of rest.matchAll(/ipcRenderer(?!\.invoke\()/g))
+    out.push(`ipcRenderer used outside invoke/bridge: ${rest.slice(m.index, m.index + 30)}`)
+  if (/^\s*(on|once|send|invoke|ipcRenderer)\s*[:(]/m.test(rest))
+    out.push('generic on/send/invoke/ipcRenderer key exposed')
+  return out
+}
+
 describe('updater state machine (verifier)', () => {
   it('forces autoDownload and autoInstallOnAppQuit off', () => {
     const { engine } = setup()
@@ -302,7 +345,35 @@ describe('static guarantees (verifier)', () => {
     for (const key of Object.keys(IPC_CHANNELS).filter((k) => k.startsWith('update'))) {
       expect(preload).toContain(`IPC_CHANNELS.${key}`)
     }
-    expect(preload).not.toMatch(/ipcRenderer\.(on|send|once)\b/)
+    // #39 narrowed this guard: the old blanket `ipcRenderer.on` ban would forbid the ask subscribe
+    // bridge. Subscriptions are now allowed only inside a named `onXxx` bridge that returns an unsubscribe.
+    expect(preloadViolations(preload)).toEqual([])
+  })
+
+  // Self-tests: the narrowed guard must still bite.
+  it.each([
+    ['exposes ipcRenderer itself', "contextBridge.exposeInMainWorld('desk', ipcRenderer)"],
+    ['shorthand-exposes ipcRenderer', 'const deskApi = { ipcRenderer, getVersion: () => 1 }'],
+    ['exposes a generic on', 'const deskApi = { on: (c, l) => ipcRenderer.on(c, l) }'],
+    ['ad-hoc ipcRenderer.on outside a bridge', `${BRIDGE}\nipcRenderer.on('x', () => {})`],
+    ['ad-hoc ipcRenderer.send', `${BRIDGE}\nipcRenderer.send('x')`],
+    [
+      'second ipcRenderer.on inside the bridge',
+      BRIDGE.replace('return () =>', "ipcRenderer.on('y', wrapper)\n    return () =>"),
+    ],
+    [
+      'bridge that never unsubscribes',
+      BRIDGE.replace('return () =>', 'return 0 as never && (() =>'),
+    ],
+    [
+      'bridge with a caller-chosen channel',
+      BRIDGE.replace('IPC_CHANNELS.askEvent, wrapper)', 'channel, wrapper)'),
+    ],
+  ])('narrowed preload guard fails when preload %s', (_name, text) => {
+    expect(preloadViolations(text).length).toBeGreaterThan(0)
+  })
+  it('narrowed preload guard passes the legitimate bridge', () => {
+    expect(preloadViolations(BRIDGE)).toEqual([])
   })
 
   it('packaging keeps --publish never and workflows are unchanged vs origin/main intent', () => {

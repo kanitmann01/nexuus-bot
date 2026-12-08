@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useState } from 'react'
+import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
@@ -24,6 +25,7 @@ const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
+  const [conversation] = useState(createConversationStore)
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
@@ -76,7 +78,10 @@ export function App(): JSX.Element {
         </header>
 
         {active === 'desk' ? (
-          <DeskView />
+          <>
+            <DeskView />
+            <AskView store={conversation} />
+          </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">
             <InboxView />

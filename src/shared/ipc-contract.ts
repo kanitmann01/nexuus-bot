@@ -34,6 +34,7 @@ export const ipcErrorCodeSchema = z.enum([
   'UPDATE_CHECK_FAILED',
   'UPDATE_DOWNLOAD_FAILED',
   'UPDATE_INSTALL_UNSUPPORTED',
+  'ASK_QUEUE_FULL',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
