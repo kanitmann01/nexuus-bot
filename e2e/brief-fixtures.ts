@@ -1,4 +1,9 @@
-import { type ElectronApplication, _electron as electron, type Page } from '@playwright/test'
+import {
+  type ElectronApplication,
+  _electron as electron,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
 import { packagedExecutablePath } from './packaged-executable'
 
@@ -39,3 +44,7 @@ export const launch = (userDataDir: string): Promise<ElectronApplication> =>
 export const briefRoot = (window: Page) => window.locator('[data-brief-state]')
 
 export const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+/** The unread count line, matched exactly so `2 unread` cannot be satisfied by `12 unread`. */
+export const unreadLine = (root: Locator, count: number): Locator =>
+  root.getByText(new RegExp(`^${count} unread$`))

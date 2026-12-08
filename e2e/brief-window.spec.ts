@@ -7,6 +7,7 @@ import {
   collapse,
   launch,
   type RendererGlobal,
+  unreadLine,
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
@@ -40,17 +41,24 @@ const expectBrief = async (window: Page, state: string, texts: readonly string[]
   await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
   const root = briefRoot(window)
   await expect(root).toHaveAttribute('data-brief-state', state)
-  for (const text of texts) await expect(root).toContainText(text)
+  for (const text of texts) {
+    const unread = /^(\d+) unread$/.exec(text)
+    if (unread) await expect(unreadLine(root, Number(unread[1]))).toBeVisible()
+    else await expect(root).toContainText(text)
+  }
   return root
 }
+// The brief body copy (desk-view.tsx); 'could not be read' alone also matches the sr-only announcement.
+// The whole-call data-brief-state="error" path is deliberately not exercised here: it cannot be
+// provoked in the packaged app without a production seam, and the renderer unit tests cover it.
+const BODY_COPY = 'could not be read. Check the file size and format'
 const INBOX = ['Inbox', '2 unread', 'Welcome to Nexuus']
 const CHANGES = ['1 added', '1 changed', '1 removed']
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
-test('24h delta semantics survive restarts and are per data source; no model or network on the path', async ({}, testInfo) => {
+test('24h delta semantics survive restarts and are per data source; renderer loads are file: only and no model ledger table exists', async ({}) => {
   const userDataDir = makeUserDataDir()
   const sourceB = join(userDataDir, 'other-source')
-  const log: Record<string, unknown> = {}
 
   try {
     // Launch 1: arrival only, to learn the default data-source folder.
@@ -86,13 +94,12 @@ test('24h delta semantics survive restarts and are per data source; no model or 
     }
 
     // Age only the V1 snapshot to 48h, leaving the reader's own rows intact.
-    log.snapshotsBeforeAging = withDb(userDataDir, (db) => {
+    withDb(userDataDir, (db) => {
       const rows = db.prepare('select captured_at from workbook_snapshots').all()
       expect(rows).toHaveLength(2)
       db.prepare(
         'update workbook_snapshots set captured_at = ? where captured_at = (select min(captured_at) from workbook_snapshots)',
       ).run(Date.now() - 2 * DAY_MS)
-      return rows.length
     })
 
     // Launch 4: the same V2, now against a baseline a full 24h old.
@@ -127,7 +134,8 @@ test('24h delta semantics survive restarts and are per data source; no model or 
         ...INBOX,
       ])
 
-      // Count every request the default session makes from here on (a control proves the hook sees traffic).
+      // Control, not a guarantee: this hook only sees the default session's renderer loads. CSP
+      // blocks renderer egress before it fires and main-process Node fetch never reaches it.
       await app.evaluate(({ session }) => {
         const seen: string[] = []
         ;(globalThis as { __requests?: string[] }).__requests = seen
@@ -156,7 +164,6 @@ test('24h delta semantics survive restarts and are per data source; no model or 
       const requests = await app.evaluate(
         () => (globalThis as { __requests?: string[] }).__requests ?? [],
       )
-      log.requests = requests
       expect(requests.length).toBeGreaterThan(0)
       expect(requests.filter((url) => !url.startsWith('file:'))).toEqual([])
     } finally {
@@ -165,17 +172,13 @@ test('24h delta semantics survive restarts and are per data source; no model or 
 
     // No model traffic ledger exists on this base (migration 0005 is not here yet); if it
     // appears, the whole flow above must have left it empty.
-    log.modelCalls = withDb(userDataDir, (db) => {
+    const modelCalls = withDb(userDataDir, (db) => {
       const table = db.prepare("select name from sqlite_master where name = 'model_calls'").get()
       return table
         ? (db.prepare('select count(*) as n from model_calls').get() as { n: number }).n
         : 'no-table'
     })
-    expect(['no-table', 0]).toContain(log.modelCalls)
-    await testInfo.attach('brief-window-log.json', {
-      body: JSON.stringify(log, null, 2),
-      contentType: 'application/json',
-    })
+    expect(['no-table', 0]).toContain(modelCalls)
   } finally {
     removeUserDataDir(userDataDir)
   }
@@ -227,7 +230,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
-      await expectDegraded(window, 'invalid', ['could not be read', 'file size'])
+      await expectDegraded(window, 'invalid', [BODY_COPY])
       // The brief copy is shared with malformed CSV; the workbook channel tells the causes apart.
       const refusal = await window.evaluate(async () => {
         const envelope = await (globalThis as RendererGlobal).desk?.getWorkbookDelta()
@@ -235,7 +238,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       })
       expect(refusal).toBe('Workbook CSV is too large.')
       await retry(window).click()
-      await expectDegraded(window, 'invalid', ['could not be read'])
+      await expectDegraded(window, 'invalid', [BODY_COPY])
 
       writeFileSync(workbook, WORKBOOK_V1)
       await retry(window).click()
@@ -244,7 +247,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
 
       writeFileSync(workbook, 'not,a,valid,header\n')
       await window.reload()
-      await expectDegraded(window, 'invalid', ['could not be read'])
+      await expectDegraded(window, 'invalid', [BODY_COPY])
       writeFileSync(workbook, WORKBOOK_V2)
       await retry(window).click()
       await expectBrief(window, 'ok-changes-uncovered', [...CHANGES, 'Opening brief'])
