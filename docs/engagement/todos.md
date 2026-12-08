@@ -65,3 +65,9 @@
 - [ ] before slice C: one `pnpm dev` eyeball for native scrollbar/form changes from `color-scheme: dark` (D37)
 - [ ] #106 A: builder implementing (svg + title, generator, committed binaries, yml, window icon, favicon)
 - [ ] fresh verifier recheck of the rebased #107 (must cover the post-review fix b245ff2)
+- [x] #107 merged as 3fd3d09, #60 closed -> wave 2 done
+- [x] #110 rebased (6226c5c) content-identical, all CI green
+- [x] #111 rebased (775347c) + review commit a3b9382, all CI green
+- [ ] OWNER GATE: merge #110 (B1 tokens/tables) and #111 (icon)
+- [ ] next: B2 brain/store/components/hooks (~150 min), then C rail face + wait lighting, then #105 docs PR
+- [ ] follow-ups to open/close: #109 shell tokens, desk-health (blocked at rest), 50k-row CSV read cap
