@@ -7,7 +7,9 @@
   },
   "include": [
     "electron.vite.config.ts",
+    "playwright.config.ts",
     "vitest.config.mts",
+    "e2e/**/*",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"
