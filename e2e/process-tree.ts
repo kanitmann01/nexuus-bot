@@ -1,10 +1,22 @@
 import { execFileSync } from 'node:child_process'
 
-interface ProcessEntry {
+export interface ProcessEntry {
   readonly pid: number
   readonly parentPid: number
   readonly name: string
 }
+
+/** The OS process list, or why it could not be read. */
+export type ProcessList =
+  | { readonly processes: readonly ProcessEntry[] }
+  | { readonly error: string }
+
+export type ProcessLister = () => ProcessList
+
+/** Whether the app's process tree could be inspected, and the Python in it. */
+export type ProcessTreeInspection =
+  | { readonly ok: true; readonly python: readonly string[] }
+  | { readonly ok: false; readonly reason: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -26,7 +38,7 @@ const toWindowsEntry = (row: unknown): ProcessEntry | null => {
 }
 
 /** `Get-CimInstance` emits an array for many rows but a bare object for one. */
-const parseWindowsProcesses = (output: string): ProcessEntry[] => {
+export const parseWindowsProcesses = (output: string): ProcessEntry[] => {
   const parsed: unknown = JSON.parse(output)
   const rows = Array.isArray(parsed) ? parsed : [parsed]
   return rows.flatMap((row) => {
@@ -35,7 +47,7 @@ const parseWindowsProcesses = (output: string): ProcessEntry[] => {
   })
 }
 
-const parsePosixProcesses = (output: string): ProcessEntry[] =>
+export const parsePosixProcesses = (output: string): ProcessEntry[] =>
   output.split('\n').flatMap((line) => {
     const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
     if (!match) {
@@ -48,50 +60,55 @@ const parsePosixProcesses = (output: string): ProcessEntry[] =>
     return [{ pid: Number(pid), parentPid: Number(parentPid), name }]
   })
 
+const readCommand = (command: string, args: readonly string[]): string =>
+  execFileSync(command, [...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+  })
+
 /**
- * Lists every process the OS will report, or null when this platform cannot be
- * inspected (an unsupported OS, a missing shell, or a refused command).
+ * Lists every process the OS will report, or the reason it could not (an
+ * unsupported OS, a missing shell, or a refused command).
  */
-const listProcesses = (): ProcessEntry[] | null => {
+const listProcesses = (): ProcessList => {
   try {
     if (process.platform === 'win32') {
-      const output = execFileSync(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-Command',
-          'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress',
-        ],
-        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
-      )
-      return parseWindowsProcesses(output)
+      return {
+        processes: parseWindowsProcesses(
+          readCommand('powershell.exe', [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress',
+          ]),
+        ),
+      }
     }
-    const output = execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    return parsePosixProcesses(output)
-  } catch {
-    return null
+    return {
+      processes: parsePosixProcesses(readCommand('ps', ['-axo', 'pid=,ppid=,comm='])),
+    }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
   }
 }
 
 const executableName = (name: string): string => name.split(/[\\/]/).pop() ?? name
 
-const isPython = (name: string): boolean => /^python/i.test(executableName(name))
+/** Python is `python*` on every OS and `py.exe` on Windows. */
+const isPython = (name: string): boolean => {
+  const executable = executableName(name).toLowerCase()
+  return executable.startsWith('python') || executable === 'py' || executable === 'py.exe'
+}
 
 /**
- * Names of the Python processes running under `rootPid`, or null when the
- * process tree cannot be read on this platform. An empty array is the proof
- * that the whole tree is the app's own (Electron/Node) processes.
+ * Names of the Python processes in the tree rooted at `rootPid`. The root
+ * itself is not counted: a Python shell that launched the app is not the app.
  */
-export const pythonProcessesUnder = (rootPid: number): string[] | null => {
-  const processes = listProcesses()
-  if (processes === null || !processes.some((entry) => entry.pid === rootPid)) {
-    return null
-  }
-
+export const findPythonProcesses = (
+  processes: readonly ProcessEntry[],
+  rootPid: number,
+): string[] => {
   const childrenOf = new Map<number, ProcessEntry[]>()
   for (const entry of processes) {
     const siblings = childrenOf.get(entry.parentPid)
@@ -122,4 +139,22 @@ export const pythonProcessesUnder = (rootPid: number): string[] | null => {
     }
   }
   return found
+}
+
+/**
+ * Inspects the process tree under `rootPid`. A missing root or an unreadable
+ * process list is reported as `ok: false` with the reason, never silently.
+ */
+export const inspectProcessTree = (
+  rootPid: number,
+  list: ProcessLister = listProcesses,
+): ProcessTreeInspection => {
+  const listed = list()
+  if ('error' in listed) {
+    return { ok: false, reason: listed.error }
+  }
+  if (!listed.processes.some((entry) => entry.pid === rootPid)) {
+    return { ok: false, reason: `process ${rootPid} is not in the process list` }
+  }
+  return { ok: true, python: findPythonProcesses(listed.processes, rootPid) }
 }
