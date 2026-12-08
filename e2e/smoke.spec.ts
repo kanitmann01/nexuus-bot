@@ -1,5 +1,8 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import type { DeskApi } from '../src/shared/desk-api'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
+
+type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
 
 test('the packaged desk shell opens and switches views', async () => {
   const userDataDir = makeUserDataDir()
@@ -17,8 +20,29 @@ test('the packaged desk shell opens and switches views', async () => {
 
       await expect(heading).toHaveText('Desk')
       await expect(rail.getByRole('button')).toHaveCount(5)
+
+      // Drive the same preload API from the renderer page context: the envelope
+      // must come back from main, and the UI must render that exact response.
+      const envelope = await window.evaluate(async () => {
+        const desk = (globalThis as RendererGlobal).desk
+        if (!desk) {
+          throw new Error('window.desk is not exposed by the preload script')
+        }
+        return desk.getVersion()
+      })
+
+      expect(envelope.ok).toBe(true)
+      if (!envelope.ok) {
+        throw new Error(`app:get-version failed: ${envelope.error.code}`)
+      }
+      expect(envelope.data.platform).toBe(process.platform)
+
       // The footer version only appears after the preload -> main IPC round trip succeeds.
-      await expect(window.getByText(/^Version /)).toBeVisible()
+      await expect(
+        window.getByText(`Version ${envelope.data.version}`, { exact: true }),
+      ).toBeVisible()
+      // The happy path must not surface the typed error region.
+      await expect(window.getByRole('alert')).toHaveCount(0)
 
       await rail.getByRole('button', { name: 'Memory' }).click()
 
