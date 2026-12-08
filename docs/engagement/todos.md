@@ -41,7 +41,8 @@
 - [ ] Advisor final review of wave 2 (fresh spawn)
 - [ ] Engagement docs PR (docs/engagement-wave2), owner merges
 - [x] #106 scope and timing decided (D28): full parity, next wave, before recordings
-- [ ] recon-face-port (read-only) -> system-map-106.md
-- [ ] #106 spec + advisor plan review + owner approval, then dispatch after #36 and #60 merge
+- [x] recon-face-port -> system-map-106.md (orchestrator read the source directly after the agent returned mostly UNVERIFIED)
+- [x] spec-106-interfaces.md + plan rev 5 written
+- [ ] advisor plan review of rev 5, then owner approval, then verifier RED tests for slices A and B
 - [x] #36 RED tests: commit 9f8164b (verifier-36-tests PASS, reference impl 668 tests green, 6 mutants killed)
 - [ ] #36 builder-36 against 9f8164b, then verifier-36-review (fresh), PR
