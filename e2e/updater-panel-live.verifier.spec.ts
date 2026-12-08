@@ -108,7 +108,12 @@ test('packaged panel shows feed release notes as text and the feed date; Not now
   }
 })
 
-test('packaged panel downloads through the real engine and macOS install is refused in main', async () => {
+const downloadTestName =
+  process.platform === 'darwin'
+    ? 'packaged panel downloads through the real engine and macOS install is refused in main'
+    : '[skipped: macOS only] packaged panel downloads through the real engine and install is refused in main'
+
+test(downloadTestName, async () => {
   test.skip(process.platform !== 'darwin', 'download + refusal verified on macOS only')
   test.skip(!haveOpenssl, 'openssl is not available')
   const certDir = mkdtempSync(join(tmpdir(), 'nexuus-cert-'))
