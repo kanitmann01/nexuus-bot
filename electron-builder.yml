@@ -6,12 +6,12 @@ directories:
   output: dist
   buildResources: build
 
-# Only the electron-vite output and the native SQLite driver ship: main, preload
-# and renderer are bundled, and better-sqlite3 is the one runtime dependency
-# (externalized by electron-vite because a .node binary cannot be bundled).
+# Ship the electron-vite output and externalized runtime dependencies: the
+# native SQLite driver and the CSV parser.
 files:
   - out/**
   - node_modules/better-sqlite3/**
+  - node_modules/csv-parse/**
 
 # The native addon must live outside the asar archive to be loadable.
 asarUnpack:

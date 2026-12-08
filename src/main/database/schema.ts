@@ -33,6 +33,12 @@ export const secrets = sqliteTable('secrets', {
   updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
 })
 
+/** Complete workbook state at a UTC epoch-millisecond capture time. */
+export const workbookSnapshots = sqliteTable('workbook_snapshots', {
+  capturedAt: integer('captured_at').primaryKey(),
+  rows: text('rows').notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
