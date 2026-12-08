@@ -145,10 +145,11 @@ def _encode(value: Any, depth: int, stack: set[int]) -> str:
             raise CanonicalError("cycle", "a cyclic value has no finite JSON form")
         stack.add(id(value))
         try:
+            keys = list(value)
+            if not all(isinstance(key, str) for key in keys):
+                raise CanonicalError("non-string-key", "object keys must be strings")
             entries = []
-            for key in sorted(value):
-                if not isinstance(key, str):
-                    raise CanonicalError("non-string-key", "object keys must be strings")
+            for key in sorted(keys):
                 entry = value[key]
                 if entry is UNDEFINED:
                     continue

@@ -1,0 +1,25 @@
+{
+  "case": "inbox-add-meta-numbers",
+  "status": "ok",
+  "value": {
+    "accepted_ts": null,
+    "action_label": "",
+    "body": "",
+    "created_ts": 1735689600,
+    "dismissed_ts": null,
+    "draft": "",
+    "id": "card-numbers",
+    "kind": "suggestion",
+    "meta": {
+      "big": 9007199254740993,
+      "neg": -2.5,
+      "ratio": 0.1
+    },
+    "notified_ts": null,
+    "origin": "Numbers",
+    "snoozed_until": null,
+    "status": "waiting",
+    "title": "Numbers",
+    "window_hours": null
+  }
+}

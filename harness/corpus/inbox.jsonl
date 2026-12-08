@@ -4,3 +4,7 @@
 {"id":"inbox-add-unicode","target":"inbox.add","clock":1735689600.0,"input":{"kind":"suggestion","origin":"Seen in three files","title":"Héllo 🌍","body":"日本語 body","action_label":"Open","window_hours":12,"meta":{"tags":["é","👍"],"score":0.5},"card_id":"card-unicode"}}
 {"id":"inbox-add-basic","target":"inbox.add","input":{"kind":"brief","origin":"Morning brief","title":"Three things today","body":"","meta":{"count":3,"items":[{"id":1,"done":false},{"id":2,"done":true}]},"card_id":"card-basic"}}
 {"id":"inbox-add-meta-null","target":"inbox.add","input":{"kind":"suggestion","origin":"Because","title":"Nulls","meta":{"a":null,"b":[]},"card_id":"card-meta-null"}}
+{"id":"inbox-add-invalid-kind","target":"inbox.add","input":{"kind":"not_a_kind","origin":"Because","title":"Bad kind","card_id":"card-invalid"}}
+{"id":"inbox-add-duplicate-id","target":"inbox.add-twice","input":{"kind":"suggestion","origin":"Because","title":"Twice","card_id":"card-twice"}}
+{"id":"inbox-add-meta-numbers","target":"inbox.add","input":{"kind":"suggestion","origin":"Numbers","title":"Numbers","meta":{"ratio":0.1,"big":{"$type":"int","value":"9007199254740993"},"neg":-2.5},"card_id":"card-numbers"}}
+{"id":"inbox-add-meta-undefined","target":"inbox.add","input":{"kind":"suggestion","origin":"Undefined","title":"Undefined","meta":{"missing":{"$type":"undefined"}},"card_id":"card-undefined"}}

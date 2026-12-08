@@ -33,7 +33,6 @@ from canonical import UNDEFINED, CanonicalError, canonical_json
 HARNESS_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CORPUS = HARNESS_ROOT / "corpus"
 DEFAULT_GOLDEN = HARNESS_ROOT / "golden"
-DEFAULT_ORACLE_REPO = Path("D:/20-projects/Personal Agents/agent-desk")
 ORACLE_ENV = "NEXUUS_ORACLE_REPO"
 
 # A fixed clock keeps every store timestamp reproducible: 2025-01-01T00:00:00Z.
@@ -146,6 +145,16 @@ def run_target(oracle: Oracle, target: str, case: dict[str, Any]) -> Any:
         finally:
             connection.close()
 
+    if target == "inbox.add-twice":
+        connection = _memory_connection()
+        try:
+            store = oracle.inbox_store(connection, lambda: clock)
+            store.add(**payload)
+            store.add(**payload)  # the duplicate id raises before any write
+            raise AssertionError("a duplicate card id was accepted")
+        finally:
+            connection.close()
+
     if target == "keys.mask-key":
         return oracle.mask_key(payload)
 
@@ -154,6 +163,34 @@ def run_target(oracle: Oracle, target: str, case: dict[str, Any]) -> Any:
         try:
             store = oracle.keys_store(connection, lambda: clock)
             return dataclasses.asdict(store.add(**payload))
+        finally:
+            connection.close()
+
+    if target == "keys.set-default":
+        connection = _memory_connection()
+        try:
+            store = oracle.keys_store(connection, lambda: clock)
+            for item in payload["connections"]:
+                store.add(**item)
+            store.set_default(payload["default"])
+            return [dataclasses.asdict(item) for item in store.all()]
+        finally:
+            connection.close()
+
+    if target == "keys.update":
+        connection = _memory_connection()
+        try:
+            store = oracle.keys_store(connection, lambda: clock)
+            store.add(**payload["add"])
+            return dataclasses.asdict(store.update(**payload["update"]))
+        finally:
+            connection.close()
+
+    if target == "settings.get":
+        connection = _memory_connection()
+        try:
+            store = oracle.settings_store(connection, lambda: clock)
+            return store.get(payload["key"])
         finally:
             connection.close()
 
@@ -210,14 +247,11 @@ def run_case(oracle: Oracle, case: dict[str, Any]) -> dict[str, Any]:
         # too, so it is reported as a stable error rather than crashing the run.
         canonical_json(value)
     except CanonicalError as error:
-        return {"case": case["id"], "status": "error", "error": error.code, "detail": str(error)}
+        return {"case": case["id"], "status": "error", "error": error.code}
     except Exception as error:  # noqa: BLE001 - the oracle's error is the result
-        return {
-            "case": case["id"],
-            "status": "error",
-            "error": type(error).__name__,
-            "detail": str(error),
-        }
+        # Only the class name is stable across languages and versions; the
+        # message is the oracle's own wording and never enters a golden.
+        return {"case": case["id"], "status": "error", "error": type(error).__name__}
     return {"case": case["id"], "status": "ok", "value": value}
 
 
@@ -228,7 +262,8 @@ def golden_text(outcome: dict[str, Any]) -> str:
 
 def write_goldens(cases: list[dict[str, Any]], oracle: Oracle, out: Path, check: bool) -> int:
     """Write (or with ``check``, verify) every golden. Returns a failure count."""
-    out.mkdir(parents=True, exist_ok=True)
+    if not check:
+        out.mkdir(parents=True, exist_ok=True)
     expected: set[str] = set()
     failures = 0
     written = 0
@@ -248,14 +283,19 @@ def write_goldens(cases: list[dict[str, Any]], oracle: Oracle, out: Path, check:
             path.write_text(text, encoding="utf-8", newline="\n")
             written += 1
 
-    if not check:
+    if check:
+        for path in sorted(out.glob("*.json")):
+            if path.name not in expected:
+                failures += 1
+                print(f"orphan: {path} has no corpus case", file=sys.stderr)
+    else:
         for path in out.glob("*.json"):
             if path.name not in expected:
                 path.unlink()
                 print(f"removed stale: {path}")
 
     if check:
-        print(f"checked {len(cases)} golden files, {failures} differ")
+        print(f"checked {len(cases)} golden files, {failures} problem(s)")
     else:
         print(f"wrote {written} golden files ({len(cases) - written} unchanged) from {len(cases)} cases")
     return failures
@@ -266,17 +306,28 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--oracle-repo",
         type=Path,
-        default=Path(os.environ.get(ORACLE_ENV, DEFAULT_ORACLE_REPO)),
-        help=f"path to the legacy Python repo (env {ORACLE_ENV})",
+        default=None,
+        help=f"path to the legacy Python repo (or set {ORACLE_ENV}); no default is assumed",
     )
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS, help="corpus folder")
     parser.add_argument("--out", type=Path, default=DEFAULT_GOLDEN, help="golden output folder")
     parser.add_argument("--check", action="store_true", help="verify goldens instead of writing")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.oracle_repo is None:
+        from_env = os.environ.get(ORACLE_ENV)
+        if from_env:
+            args.oracle_repo = Path(from_env)
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.oracle_repo is None:
+        print(
+            f"error: pass --oracle-repo or set {ORACLE_ENV} to the legacy repo checkout",
+            file=sys.stderr,
+        )
+        return 2
     use_utc()
     cases = load_corpus(args.corpus)
     oracle = load_oracle(args.oracle_repo)

@@ -1,0 +1,5 @@
+{
+  "case": "settings-get-unknown",
+  "error": "KeyError",
+  "status": "error"
+}

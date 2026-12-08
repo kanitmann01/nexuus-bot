@@ -2,3 +2,5 @@
 {"id":"settings-bool","target":"settings.set-get","input":{"key":"quiet_hours","value":false}}
 {"id":"settings-choice","target":"settings.set-get","input":{"key":"daily_cap","value":1}}
 {"id":"settings-saved-missing","target":"settings.saved","input":{"key":"llm_model"}}
+{"id":"settings-get-missing","target":"settings.get","input":{"key":"daily_cap"}}
+{"id":"settings-get-unknown","target":"settings.get","input":{"key":"not_a_setting"}}

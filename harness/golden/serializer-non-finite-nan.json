@@ -1,6 +1,5 @@
 {
   "case": "serializer-non-finite-nan",
-  "detail": "nan is not valid JSON",
   "error": "non-finite-number",
   "status": "error"
 }

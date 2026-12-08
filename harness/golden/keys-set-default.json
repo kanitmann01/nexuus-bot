@@ -1,0 +1,46 @@
+{
+  "case": "keys-set-default",
+  "status": "ok",
+  "value": [
+    {
+      "base_url": "http://a",
+      "created_at": 1735689600,
+      "enabled": true,
+      "headers": {},
+      "id": "conn-a",
+      "is_default": true,
+      "keychain_ref": "key/conn-a",
+      "label": "First",
+      "last_checked_at": null,
+      "last_error": "",
+      "last_used_at": null,
+      "masked_key": "",
+      "model": "",
+      "models": [],
+      "models_fetched_at": null,
+      "provider": "openai",
+      "status": "unknown",
+      "updated_at": 1735689600
+    },
+    {
+      "base_url": "http://b",
+      "created_at": 1735689600,
+      "enabled": true,
+      "headers": {},
+      "id": "conn-b",
+      "is_default": false,
+      "keychain_ref": "key/conn-b",
+      "label": "Second",
+      "last_checked_at": null,
+      "last_error": "",
+      "last_used_at": null,
+      "masked_key": "",
+      "model": "",
+      "models": [],
+      "models_fetched_at": null,
+      "provider": "openai",
+      "status": "unknown",
+      "updated_at": 1735689600
+    }
+  ]
+}

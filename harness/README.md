@@ -50,8 +50,11 @@ Indentation is two spaces, `": "` separates a key from its value, there is no
 trailing newline in the serializer's output (a golden file adds exactly one),
 and the top-level container's closing bracket is not indented.
 
-Non-finite numbers, invalid dates and cycles are the only rejected values; they
-carry the stable codes `non-finite-number`, `invalid-date` and `cycle`.
+Within the JSON value domain, non-finite numbers, invalid dates and cycles
+are the rejected values; they carry the stable codes `non-finite-number`,
+`invalid-date` and `cycle`. The Python serializer additionally rejects
+non-string object keys (`non-string-key`) and types outside the domain
+(`unsupported-type`); the TypeScript types make those unrepresentable.
 
 ## Corpus format
 
@@ -95,8 +98,12 @@ never be mistaken for one.
 | `canonicalize` | nothing; the decoded input itself | the value, then canonicalized |
 | `inbox.card-to-json` | `Card(**input).to_json(now)` | the API payload dict |
 | `inbox.add` | `InboxStore(:memory:, clock).add(**input)` | the card as a dict |
+| `inbox.add-twice` | the same add twice | the duplicate-id error |
 | `keys.mask-key` | `mask_key(input)` | the masked hint |
 | `keys.add` | `KeysStore(:memory:, clock).add(**input)` | the connection as a dict |
+| `keys.set-default` | add `connections`, then `set_default(id)` | every connection as a dict |
+| `keys.update` | add `add`, then `update(**update)` | the updated connection as a dict |
+| `settings.get` | `SettingsStore(:memory:).get(key)` | the effective value |
 | `settings.set-get` | `SettingsStore(:memory:).set(key, value)` then `get(key)` | the effective value |
 | `settings.saved` | optional `set`, then `saved(key)` | the stored text or `null` |
 
@@ -110,25 +117,28 @@ One file per case, `<id>.json`, holding the canonical form of the outcome:
 
 ```json
 {"case":"serializer-key-order","status":"ok","value":{...}}
-{"case":"serializer-non-finite-nan","status":"error","error":"non-finite-number","detail":"..."}
+{"case":"serializer-non-finite-nan","status":"error","error":"non-finite-number"}
 ```
 
 `error` is the canonical error code when the value was rejected, or the Python
-exception's class name when the oracle raised.
+exception's class name when the oracle raised. Nothing else is recorded: the
+exception message is the oracle's own wording and would turn a harmless phrase
+change into a false diff. The TS runner compares the code, never a message.
 
 ## Running the oracle
 
 The oracle repository is not needed in CI and is not committed here.
 
 ```bash
-# default oracle path (env NEXUUS_ORACLE_REPO wins over the built-in default)
-python harness/python/run_oracle.py
-
-# an explicit checkout
+# no built-in default: name the checkout, here only as an example
 python harness/python/run_oracle.py --oracle-repo "D:/20-projects/Personal Agents/agent-desk"
 
-# verify committed goldens without writing anything (exit 1 on a diff)
-python harness/python/run_oracle.py --check
+# or through the environment
+NEXUUS_ORACLE_REPO="D:/20-projects/Personal Agents/agent-desk" python harness/python/run_oracle.py
+
+# verify committed goldens without writing anything: exits 1 on a differing
+# or orphan golden (one with no matching corpus case)
+python harness/python/run_oracle.py --oracle-repo "..." --check
 ```
 
 The runner pins `TZ=UTC` before calling the oracle because the legacy
