@@ -18,3 +18,12 @@
 
 ## Human gates (stop and report)
 Plan approval; any production deploy / release (#67); anything customer-facing; credential or customer-data change; any non-MIT dependency; merging PRs.
+
+
+## Standing constraint (added 2026-12-08, D27)
+
+Keep the v0.1.2 icon and agent personality: the two-eyed face, its four presets
+(default `visor`), eight moods and the design-language rules for the shell and
+waits. They are missing from the alpha plan and tickets, so ticket #106 carries
+the port. Until it lands, no task may remove or restyle the rail brand mark or
+introduce gradients, glows or hard-coded token hex values.

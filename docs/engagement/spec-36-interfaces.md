@@ -231,3 +231,48 @@ Highlights render in the order received (the composer already ranked them).
      unit-test concern.
 
 `windowCovered: true` stays a unit-test concern.
+
+## Answers to verifier questions (binding, from `verifier-36-tests`, commit 9f8164b)
+
+Where the spec was silent the verifier pinned the least-committal behaviour.
+These answers close the gaps; the tests stay the contract where they are
+stricter.
+
+1. **Unknown keys.** All brief schemas are `z.strictObject`, so an accidental
+   extra field (for example an inbox `body`) fails the outgoing parse instead of
+   leaking. The tests pin strictness only for `briefGetRequestSchema`; strict
+   everywhere else is still compatible.
+2. **`changed` highlight.** `text` and `amountCents` are the **after** row (what
+   it is now); `deltaCents` is `after - before` as a BigInt decimal string.
+   `added` and `removed` highlights use the row's own `text` and `amountCents`
+   with `deltaCents: null`.
+3. **Zero delta.** A `changed` row whose delta is `"0"` (text-only change) ranks
+   last among `changed` rows (ties by `id`) and renders without a delta chip.
+4. **Bridge rejection.** `getBrief()` rejecting shows the `error` state with
+   `data-error-code="INTERNAL"` and a Retry button (the existing
+   `use-ipc-result` pattern).
+5. **`ok` with a null baseline.** `baselineCapturedAt` is nullable in the delta
+   type but never null for `status: 'ok'`. A null there is an invariant
+   violation: throw an `Error` and let the guard return `INTERNAL`. Do not
+   coerce it.
+6. **StrictMode.** One or two `getBrief()` calls are both acceptable. The effect
+   must ignore a stale response (cleanup flag) and log no console error. In the
+   real backend the second call returns `ok-empty-uncovered`, because the first
+   read recorded the snapshot; that is why the copy keys on two independent
+   fields.
+7. **Zero unread.** An empty inbox renders `0 unread`.
+8. **Heading and alerts.** `DeskView` renders no `<h1>` (`App.tsx` owns it and the
+   e2e specs select `heading level 1`). `role="alert"` is for the `error` state
+   only; `first-look-missing` must never use it (`smoke.spec.ts` asserts zero
+   alerts on a fresh profile). `invalid` and the other informational states use
+   no alert role.
+9. **Inbox items** carry exactly `id`, `title`, `source`, `receivedAt`.
+
+## Standing constraint (D27): the agent face stays
+
+The owner keeps the v0.1.2 icon and the agent's personality (the two-eyed face
+with its presets and moods). The face is a separate ticket (#106). Until it
+lands, new UI must not remove, replace or restyle the rail brand mark, must not
+add gradients, glows or hard-coded hex values the token set already names, and
+should leave room in the layout for a face (the brand row holds it first, before
+the wordmark). `DeskView` stays plain and decoration-free for that reason.
