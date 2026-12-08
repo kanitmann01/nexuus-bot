@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
+import { gatherAskContext } from './ask/ask-context'
 import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
@@ -120,6 +121,8 @@ void app.whenReady().then(() => {
     navigationTargets: rendererNavigationTargets(),
     listInbox: () => listInboxItems(opened),
     dataSource,
+    gatherAskContext: () =>
+      gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     readBrief: () => {
