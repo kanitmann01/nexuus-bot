@@ -27,6 +27,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # Replays the shared corpus against the TS port and diffs the goldens.
+      # Part of the required "check" job, so a new unaccepted diff blocks the merge.
+      - run: pnpm harness:diff
       - run: pnpm build
 
   smoke:
