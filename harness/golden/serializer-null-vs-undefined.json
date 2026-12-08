@@ -1,0 +1,8 @@
+{
+  "case": "serializer-null-vs-undefined",
+  "status": "ok",
+  "value": {
+    "a": null,
+    "c": 1
+  }
+}

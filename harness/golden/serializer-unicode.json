@@ -1,0 +1,9 @@
+{
+  "case": "serializer-unicode",
+  "status": "ok",
+  "value": {
+    "cjk": "日本語",
+    "emoji": "👍",
+    "greeting": "héllo 🌍"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "case": "serializer-key-order-unicode",
+  "status": "ok",
+  "value": {
+    "Z": "upper",
+    "a": "lower",
+    "é": "accent",
+    "中": "cjk",
+    "😀": "grin"
+  }
+}

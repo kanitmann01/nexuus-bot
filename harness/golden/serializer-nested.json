@@ -1,0 +1,16 @@
+{
+  "case": "serializer-nested",
+  "status": "ok",
+  "value": {
+    "a": [],
+    "b": {
+      "y": [
+        1,
+        2,
+        {
+          "x": null
+        }
+      ]
+    }
+  }
+}
