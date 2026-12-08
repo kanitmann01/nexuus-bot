@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -42,6 +43,13 @@ const pickDataSourceFolder = async (): Promise<string | null> => {
 const createWindow = (): void => {
   const targets = rendererNavigationTargets()
   const { devServerUrl } = targets
+  const iconPath = app.isPackaged
+    ? join(process.resourcesPath, 'icon.png')
+    : join(__dirname, '../../build/icon.png')
+  const icon =
+    (process.platform === 'linux' || process.platform === 'win32') && existsSync(iconPath)
+      ? iconPath
+      : undefined
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -49,6 +57,7 @@ const createWindow = (): void => {
     minHeight: 600,
     show: false,
     backgroundColor: '#101114',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
