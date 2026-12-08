@@ -5,8 +5,12 @@ import { IPC_CHANNELS } from '../shared/ipc-channels'
 const deskApi: DeskApi = {
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
   listInbox: () => ipcRenderer.invoke(IPC_CHANNELS.inboxList),
+  getDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourceGet),
+  setDataSource: (path) => ipcRenderer.invoke(IPC_CHANNELS.dataSourceSet, { path }),
+  pickDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourcePick),
   setSecret: (name, value) => ipcRenderer.invoke(IPC_CHANNELS.secretSet, { name, value }),
   getSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretGet, { name }),
+  hasSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretHas, { name }),
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
 }
 

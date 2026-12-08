@@ -9,6 +9,7 @@ import {
   createSecretStore,
   deleteSecret,
   getSecret,
+  hasSecret,
   type SecretCipher,
   SecretStorageUnavailableError,
   setSecret,
@@ -79,6 +80,14 @@ describe('secret store', () => {
     expect(getSecret(freshDatabase(), xorCipher(), 'missing')).toBeNull()
   })
 
+  it('reports whether a secret exists without decrypting it', () => {
+    const database = freshDatabase()
+    setSecret(database, xorCipher(), 'openai', 'sk-first')
+
+    expect(hasSecret(database, 'openai')).toBe(true)
+    expect(hasSecret(database, 'missing')).toBe(false)
+  })
+
   it('deletes a secret and reports whether a row existed', () => {
     const database = freshDatabase()
     const cipher = xorCipher()
@@ -144,8 +153,10 @@ describe('secret store', () => {
     const store = createSecretStore(database, xorCipher())
 
     store.set('anthropic', 'sk-ant')
+    expect(store.has('anthropic')).toBe(true)
     expect(store.get('anthropic')).toBe('sk-ant')
     expect(store.delete('anthropic')).toBe(true)
+    expect(store.has('anthropic')).toBe(false)
     expect(store.get('anthropic')).toBeNull()
   })
 })

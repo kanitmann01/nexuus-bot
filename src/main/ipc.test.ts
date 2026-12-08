@@ -2,12 +2,18 @@
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { AppInfo, InboxItem } from '../shared/ipc-contract'
+import type { DataSourceApi } from './data-source'
 import {
   guardIpcHandler,
+  guardIpcHandlerAsync,
   handleDeleteSecret,
+  handleGetDataSource,
   handleGetSecret,
   handleGetVersion,
+  handleHasSecret,
   handleListInbox,
+  handlePickDataSource,
+  handleSetDataSource,
   handleSetSecret,
 } from './ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
@@ -187,6 +193,7 @@ describe('handleListInbox', () => {
 const makeSecretStore = (overrides: Partial<SecretStore> = {}): SecretStore => ({
   set: () => undefined,
   get: () => null,
+  has: () => false,
   delete: () => false,
   ...overrides,
 })
@@ -233,6 +240,19 @@ describe('secret IPC handlers', () => {
     })
   })
 
+  it('reports whether a secret exists without returning its value', () => {
+    const secrets = makeSecretStore({ has: (name) => name === 'openai' })
+
+    expect(handleHasSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'openai', exists: true },
+    })
+    expect(handleHasSecret(secretInput({ payload: { name: 'missing' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'missing', exists: false },
+    })
+  })
+
   it('deletes a secret and reports whether it existed', () => {
     const secrets = makeSecretStore({ delete: (name) => name === 'openai' })
 
@@ -256,6 +276,10 @@ describe('secret IPC handlers', () => {
         calls += 1
         return null
       },
+      has: () => {
+        calls += 1
+        return false
+      },
       delete: () => {
         calls += 1
         return false
@@ -275,6 +299,9 @@ describe('secret IPC handlers', () => {
       ok: false,
       error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
     })
+    expect(
+      handleHasSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
     expect(
       handleDeleteSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
     ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
@@ -302,6 +329,10 @@ describe('secret IPC handlers', () => {
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
     expect(handleGetSecret(secretInput({ payload: { name: 42 }, secrets }))).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(handleHasSecret(secretInput({ payload: { name: 42 }, secrets }))).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
@@ -343,6 +374,129 @@ describe('secret IPC handlers', () => {
           payload: { name: 'openai', value: 'sk-first' },
           secrets: makeSecretStore({
             set: () => {
+              throw new Error(leak)
+            },
+          }),
+        }),
+      ),
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    expect(JSON.stringify(result)).not.toContain(leak)
+  })
+})
+
+const defaultDataSourcePath = 'C:/nexuus-data'
+
+const makeDataSource = (overrides: Partial<DataSourceApi> = {}): DataSourceApi => ({
+  get: () => ({ path: defaultDataSourcePath, isDefault: true }),
+  set: (path) => ({ path: path ?? defaultDataSourcePath }),
+  pick: async () => null,
+  ...overrides,
+})
+
+const dataSourceInput = (overrides: {
+  senderUrl?: string | null
+  payload?: unknown
+  dataSource?: DataSourceApi
+}): Parameters<typeof handleGetDataSource>[0] => ({
+  senderUrl: overrides.senderUrl === undefined ? appFileUrl : overrides.senderUrl,
+  payload: overrides.payload,
+  navigationTargets,
+  dataSource: overrides.dataSource ?? makeDataSource(),
+})
+
+describe('data source IPC handlers', () => {
+  it('returns the current source for the trusted sender', () => {
+    expect(handleGetDataSource(dataSourceInput({}))).toEqual({
+      ok: true,
+      data: { path: defaultDataSourcePath, isDefault: true },
+    })
+  })
+
+  it('stores a chosen folder and the default', () => {
+    const stored: (string | null)[] = []
+    const dataSource = makeDataSource({
+      set: (path) => {
+        stored.push(path)
+        return { path: path ?? defaultDataSourcePath }
+      },
+    })
+
+    expect(
+      handleSetDataSource(dataSourceInput({ payload: { path: 'D:/work/notes' }, dataSource })),
+    ).toEqual({ ok: true, data: { path: 'D:/work/notes' } })
+    expect(handleSetDataSource(dataSourceInput({ payload: { path: null }, dataSource }))).toEqual({
+      ok: true,
+      data: { path: defaultDataSourcePath },
+    })
+    expect(stored).toEqual(['D:/work/notes', null])
+  })
+
+  it('returns the picked folder and null when cancelled', async () => {
+    expect(
+      await handlePickDataSource(
+        dataSourceInput({ dataSource: makeDataSource({ pick: async () => 'D:/picked' }) }),
+      ),
+    ).toEqual({ ok: true, data: { path: 'D:/picked' } })
+
+    expect(await handlePickDataSource(dataSourceInput({}))).toEqual({
+      ok: true,
+      data: { path: null },
+    })
+  })
+
+  it('rejects a foreign sender without touching the data source', () => {
+    let calls = 0
+    const dataSource = makeDataSource({
+      get: () => {
+        calls += 1
+        return { path: defaultDataSourcePath, isDefault: true }
+      },
+      set: (path) => {
+        calls += 1
+        return { path: path ?? defaultDataSourcePath }
+      },
+    })
+
+    expect(
+      handleGetDataSource(dataSourceInput({ senderUrl: 'https://evil.example/', dataSource })),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
+    expect(
+      handleSetDataSource(
+        dataSourceInput({
+          senderUrl: 'https://evil.example/',
+          payload: { path: 'D:/x' },
+          dataSource,
+        }),
+      ),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
+    expect(calls).toBe(0)
+  })
+
+  it('rejects invalid payloads before touching the data source', () => {
+    const expected = {
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    }
+
+    expect(handleGetDataSource(dataSourceInput({ payload: { unexpected: true } }))).toEqual(
+      expected,
+    )
+    expect(handleSetDataSource(dataSourceInput({ payload: { path: '' } }))).toEqual(expected)
+    expect(handleSetDataSource(dataSourceInput({ payload: { path: 42 } }))).toEqual(expected)
+  })
+
+  it('turns a picker failure into an INTERNAL envelope without leaking it', async () => {
+    const leak = 'C:/private/nexuus.db: dialog failed'
+    const result = await guardIpcHandlerAsync(() =>
+      handlePickDataSource(
+        dataSourceInput({
+          dataSource: makeDataSource({
+            pick: async () => {
               throw new Error(leak)
             },
           }),

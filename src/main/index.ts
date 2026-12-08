@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type { AppInfo } from '../shared/ipc-contract'
+import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
@@ -22,6 +23,14 @@ const appInfo = (): AppInfo => ({
   node: process.versions.node,
   platform: process.platform,
 })
+
+const pickDataSourceFolder = async (): Promise<string | null> => {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose the data Nexuus reads',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+}
 
 const createWindow = (): void => {
   const targets = rendererNavigationTargets()
@@ -86,6 +95,7 @@ void app.whenReady().then(() => {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
     listInbox: () => listInboxItems(opened),
+    dataSource: createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder),
     secrets: createSecretStore(opened, electronSecretCipher),
   })
   createWindow()

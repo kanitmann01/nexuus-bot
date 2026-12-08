@@ -3,6 +3,12 @@ import {
   type AppGetVersionResult,
   type AppInfo,
   appGetVersionRequestSchema,
+  type DataSourceGetResult,
+  type DataSourcePickResult,
+  type DataSourceSetResult,
+  dataSourceGetRequestSchema,
+  dataSourcePickRequestSchema,
+  dataSourceSetRequestSchema,
   type InboxItem,
   type InboxListResult,
   IPC_CHANNELS,
@@ -12,10 +18,12 @@ import {
   inboxListRequestSchema,
   type SecretDeleteResult,
   type SecretGetResult,
+  type SecretHasResult,
   type SecretSetResult,
   secretNameRequestSchema,
   secretSetRequestSchema,
 } from '../shared/ipc-contract'
+import type { DataSourceApi } from './data-source'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 
@@ -32,6 +40,17 @@ const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcEr
 export const guardIpcHandler = <T>(run: () => IpcResult<T>): IpcResult<T> => {
   try {
     return run()
+  } catch {
+    return failure('INTERNAL', 'The app could not complete the request.')
+  }
+}
+
+/** The async twin of `guardIpcHandler`, for handlers that await native dialogs. */
+export const guardIpcHandlerAsync = async <T>(
+  run: () => Promise<IpcResult<T>>,
+): Promise<IpcResult<T>> => {
+  try {
+    return await run()
   } catch {
     return failure('INTERNAL', 'The app could not complete the request.')
   }
@@ -68,6 +87,7 @@ export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
   readonly listInbox: () => InboxItem[]
+  readonly dataSource: DataSourceApi
   readonly secrets: SecretStore
 }
 
@@ -92,6 +112,68 @@ export const handleListInbox = (input: ListInboxInput): InboxListResult => {
   }
 
   return { ok: true, data: listInbox() }
+}
+
+export interface DataSourceInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly dataSource: DataSourceApi
+}
+
+const trustedDataSource = (input: DataSourceInput): IpcError | null => {
+  const { senderUrl, navigationTargets } = input
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return { code: 'UNTRUSTED_SENDER', message: 'The request did not come from the app renderer.' }
+  }
+  return null
+}
+
+/** Pure handler for `data-source:get`: the current folder and whether it is the default. */
+export const handleGetDataSource = (input: DataSourceInput): DataSourceGetResult => {
+  const untrusted = trustedDataSource(input)
+  if (untrusted) {
+    return { ok: false, error: untrusted }
+  }
+
+  const request = dataSourceGetRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  return { ok: true, data: input.dataSource.get() }
+}
+
+/** Pure handler for `data-source:set`: null stores the app default. */
+export const handleSetDataSource = (input: DataSourceInput): DataSourceSetResult => {
+  const untrusted = trustedDataSource(input)
+  if (untrusted) {
+    return { ok: false, error: untrusted }
+  }
+
+  const request = dataSourceSetRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  return { ok: true, data: input.dataSource.set(request.data.path) }
+}
+
+/** Pure handler for `data-source:pick`: resolves null when the dialog is cancelled. */
+export const handlePickDataSource = async (
+  input: DataSourceInput,
+): Promise<DataSourcePickResult> => {
+  const untrusted = trustedDataSource(input)
+  if (untrusted) {
+    return { ok: false, error: untrusted }
+  }
+
+  const request = dataSourcePickRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  return { ok: true, data: { path: await input.dataSource.pick() } }
 }
 
 const SECRET_STORAGE_UNAVAILABLE_MESSAGE = 'Secret storage is unavailable on this machine.'
@@ -163,6 +245,23 @@ export const handleGetSecret = (input: SecretNameInput): SecretGetResult => {
   return runSecretOperation(() => ({ name, value: secrets.get(name) }))
 }
 
+/** Pure handler for `secret:has`: existence only, so no key value crosses the bridge. */
+export const handleHasSecret = (input: SecretNameInput): SecretHasResult => {
+  const { senderUrl, payload, navigationTargets, secrets } = input
+
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+
+  const request = secretNameRequestSchema.safeParse(payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  const { name } = request.data
+  return { ok: true, data: { name, exists: secrets.has(name) } }
+}
+
 /** Pure handler for `secret:delete`. Deleting needs no encryption key. */
 export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult => {
   const { senderUrl, payload, navigationTargets, secrets } = input
@@ -203,6 +302,39 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
+  ipcMain.handle(IPC_CHANNELS.dataSourceGet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleGetDataSource({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        dataSource: options.dataSource,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.dataSourceSet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleSetDataSource({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        dataSource: options.dataSource,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.dataSourcePick, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handlePickDataSource({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        dataSource: options.dataSource,
+      }),
+    ),
+  )
+
   ipcMain.handle(IPC_CHANNELS.secretSet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSetSecret({
@@ -217,6 +349,17 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.secretGet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetSecret({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.secretHas, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleHasSecret({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,
