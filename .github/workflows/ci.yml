@@ -48,6 +48,15 @@ jobs:
       # dist:dir builds out/ and the unpacked app the smoke launches.
       - run: pnpm dist:dir
       - run: pnpm test:e2e
+      # The arrival proof (screenshot + JSON) is kept even when every test passes.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arrival-evidence
+          path: |
+            test-results/**/arrival.json
+            test-results/**/arrival.png
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
