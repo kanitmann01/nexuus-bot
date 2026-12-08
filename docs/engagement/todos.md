@@ -1,0 +1,31 @@
+# Todos / dispatch list
+
+## Wave 1
+- [x] recon (system-map.md), advisor plan review (CHANGES -> plan rev 2)
+- [x] **Owner approved plan rev 2** (gate)
+- [x] Criteria posted as comments on #35, #59
+- [ ] recon: system map -> system-map.md (read-only)
+- [ ] advisor: plan review of plan.md (read-only)
+- [ ] verifier: #35 tests first (RED) -> then builder implements (resume session 2026-12-08T15-21-38-990Z_01b8d996...) -> verifier re-run
+- [ ] builder: #35 Sample workbook + 24h delta (worktree ticket/35-workbook-delta)
+- [ ] integrator: #59 Updater against a test feed (worktree ticket/59-updater-test-feed)
+- [ ] verifier (Anthropic) on each PR diff
+- [ ] advisor final review
+
+## Queue (blocked; unlock order)
+#35 -> #36 -> #37 -> #38 (E2E st.2) -> #6 -> #39..#42 (#7) -> #43..#46 (#8), #47..#49 (#9), #50/#51 (#10), #55..#58 (#11)
+#59 -> #60 -> #61 -> #62 (E2E st.8, #12)
+#63..#68 (#13: path doc, 3-platform proof, release) -> #69..#81 (#14-#17)
+
+## Open questions
+- Where is the Python oracle repo / a sample workbook for #35? (harness README mentions `--oracle-repo`; path not in this repo.)
+- Which updater feed for #59 tests (local file/generic provider vs GitHub)? Default assumption: local generic-provider test feed.
+
+## Wave 1 status (2026-12-08 ~11:05)
+- [x] #35 PR #103 — verifier PASS (405 tests, 96.87% line coverage on new files)
+- [x] #59 PR #102 — verifier PASS after 2 fix rounds; all 5 CI jobs green
+- [x] advisor final review (fresh spawn per D15): GO, D17
+- [x] #103 merged (ce4f73a) by owner instruction; #35 closed
+- [x] #59 rebased onto ce4f73a (b914177), argparse excluded, coverage measured, fresh verifier PASS, CI 5/5 green
+- [ ] OWNER GATE: merge #102 (agent does not merge unasked)
+- [ ] open owner decisions: non-MIT licenses (semver ISC, sax+graceful-fs BlueOak, argparse Python-2.0); feed URL env var; #55 ledger scope
