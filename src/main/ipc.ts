@@ -23,11 +23,11 @@ import {
   type SecretSetResult,
   secretNameRequestSchema,
   secretSetRequestSchema,
-  type WorkbookDeltaIpcResult,
-  workbookDeltaRequestSchema,
   type UpdateChannel,
   updateRequestSchema,
   updateSetChannelRequestSchema,
+  type WorkbookDeltaIpcResult,
+  workbookDeltaRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'

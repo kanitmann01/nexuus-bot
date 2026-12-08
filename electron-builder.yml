@@ -12,6 +12,9 @@ files:
   - out/**
   - node_modules/better-sqlite3/**
   - node_modules/csv-parse/**
+  # js-yaml's CLI alone needs argparse; neither is used by the updater library.
+  - '!node_modules/argparse/**'
+  - '!node_modules/js-yaml/bin/**'
 
 extraResources:
   - from: build/app-update.yml
