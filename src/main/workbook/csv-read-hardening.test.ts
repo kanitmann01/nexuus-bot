@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { briefSchema } from '../../shared/brief'
@@ -98,15 +98,16 @@ describe('the workbook CSV byte ceiling', () => {
   it('reads a file of exactly the ceiling normally', () => {
     // pins: the limit is inclusive; a ceiling-sized file is not rejected
     const db = freshDatabase()
+    const directory = sourceWith(workbookOfExactSize(ceilingBytes()))
 
-    expect(read(db, sourceWith(workbookOfExactSize(ceilingBytes())))).toEqual({
+    expect(read(db, directory)).toEqual({
       status: 'no-baseline',
       baselineCapturedAt: null,
       windowCovered: false,
       delta: { added: [], removed: [], changed: [] },
     })
-    expect(listSnapshots(db)).toHaveLength(1)
-    expect(listSnapshots(db)[0]?.rows[0]?.id).toBe('a')
+    expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
+    expect(listSnapshots(db, resolve(directory))[0]?.rows[0]?.id).toBe('a')
   })
 
   it('rejects a file one byte over the ceiling with a typed error', () => {
@@ -116,7 +117,7 @@ describe('the workbook CSV byte ceiling', () => {
 
     expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
     expect(() => read(db, directory)).toThrow(tooLarge)
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('distinguishes the ceiling error from every parse and missing-file failure', () => {
@@ -144,7 +145,7 @@ describe('the workbook CSV byte ceiling', () => {
     const started = performance.now()
     expect(() => read(db, directory)).toThrow(tooLarge)
     expect(performance.now() - started).toBeLessThan(1000)
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('keeps existing snapshots untouched when a later read is over the ceiling', () => {
@@ -152,11 +153,11 @@ describe('the workbook CSV byte ceiling', () => {
     const db = freshDatabase()
     const directory = sourceWith(`${HEADER}\na,one,1,${TS}\n`)
     read(db, directory)
-    const before = listSnapshots(db)
+    const before = listSnapshots(db, resolve(directory))
     writeFileSync(join(directory, 'workbook.csv'), workbookOfExactSize(ceilingBytes() + 1))
 
     expect(() => read(db, directory, T0 + 100 * HOUR_MS)).toThrow(tooLarge)
-    expect(listSnapshots(db)).toEqual(before)
+    expect(listSnapshots(db, resolve(directory))).toEqual(before)
   })
 
   it('composeBrief reports the existing invalid status, which still satisfies the brief schema', () => {
@@ -220,11 +221,10 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
   it('is followed when it points at a normal file', () => {
     // pins: a link to a normal file reads exactly like the file
     const db = freshDatabase()
+    const directory = sourceLinkedTo(targetWith((p) => writeFileSync(p, CONTENT)))
 
-    expect(read(db, sourceLinkedTo(targetWith((p) => writeFileSync(p, CONTENT)))).status).toBe(
-      'no-baseline',
-    )
-    expect(listSnapshots(db)).toEqual([
+    expect(read(db, directory).status).toBe('no-baseline')
+    expect(listSnapshots(db, resolve(directory))).toEqual([
       {
         capturedAt: T0,
         rows: [
@@ -253,17 +253,18 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     const db = freshDatabase()
 
     expect(read(db, link).status).toBe('no-baseline')
-    expect(listSnapshots(db)[0]?.rows).toHaveLength(2)
+    expect(listSnapshots(db, resolve(link))[0]?.rows).toHaveLength(2)
   })
 
   it('applies the byte ceiling to the target: a link to an over-ceiling file is rejected', () => {
     // pins: stat, not lstat; a link cannot bypass the ceiling (lstat reports the link's tiny size)
     const db = freshDatabase()
     const target = targetWith((p) => writeSparseFile(p, ceilingBytes() + 1))
+    const directory = sourceLinkedTo(target)
 
-    expect(() => read(db, sourceLinkedTo(target))).toThrow(WorkbookDeltaError)
-    expect(() => read(db, sourceLinkedTo(target))).toThrow(tooLarge)
-    expect(listSnapshots(db)).toEqual([])
+    expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
+    expect(() => read(db, directory)).toThrow(tooLarge)
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('still reads a link whose target is exactly at the ceiling', () => {
@@ -271,8 +272,10 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     const db = freshDatabase()
     const target = targetWith((p) => writeFileSync(p, workbookOfExactSize(ceilingBytes())))
 
-    expect(read(db, sourceLinkedTo(target)).status).toBe('no-baseline')
-    expect(listSnapshots(db)).toHaveLength(1)
+    const directory = sourceLinkedTo(target)
+
+    expect(read(db, directory).status).toBe('no-baseline')
+    expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
   })
 
   it('maps a broken link to the existing file_missing error', () => {
@@ -282,7 +285,7 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
 
     expect(() => read(db, directory)).toThrow(expect.objectContaining({ code: 'file_missing' }))
     expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('maps a link whose target is removed after the first read to file_missing and keeps snapshots', () => {
@@ -296,7 +299,7 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     const run = () => read(db, directory, T0 + 25 * HOUR_MS)
     expect(run).toThrow(WorkbookDeltaError)
     expect(run).toThrow(expect.objectContaining({ code: 'file_missing' }))
-    expect(listSnapshots(db)).toHaveLength(1)
+    expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
   })
 })
 
@@ -330,7 +333,7 @@ describe('a briefing read parses each stored snapshot at most once and the delta
       write(csv(line('a', 10), line('b', 2), line('d', 4), line('e', 5)))
       at(T0 + 4 * HOUR_MS)
     }
-    return { db, write, at, storedTexts }
+    return { db, directory, write, at, storedTexts }
   }
 
   /** Runs `run` with `JSON.parse` spied; returns how often each stored snapshot text was parsed. */
@@ -386,7 +389,7 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     // now - 24h = T0 + 76h: the baseline becomes the T0 + 4h snapshot and the three older ones go.
     const counts = snapshotParses(ctx, () => ctx.at(T0 + 100 * HOUR_MS))
 
-    expect(listSnapshots(ctx.db).map((s) => s.capturedAt)).toEqual([
+    expect(listSnapshots(ctx.db, resolve(ctx.directory)).map((s) => s.capturedAt)).toEqual([
       T0 + 4 * HOUR_MS,
       T0 + 100 * HOUR_MS,
     ])
@@ -421,14 +424,14 @@ describe('a briefing read parses each stored snapshot at most once and the delta
         ],
       },
     })
-    expect(listSnapshots(ctx.db).map((s) => s.capturedAt)).toEqual([
+    expect(listSnapshots(ctx.db, resolve(ctx.directory)).map((s) => s.capturedAt)).toEqual([
       T0,
       T0 + 2 * HOUR_MS,
       T0 + 3 * HOUR_MS,
       T0 + 4 * HOUR_MS,
       T0 + 25 * HOUR_MS,
     ])
-    expect(listSnapshots(ctx.db)[4]?.rows).toEqual([
+    expect(listSnapshots(ctx.db, resolve(ctx.directory))[4]?.rows).toEqual([
       row('a', 10),
       row('b', 22),
       row('e', 5),
@@ -451,7 +454,7 @@ describe('a briefing read parses each stored snapshot at most once and the delta
         changed: [{ before: row('a', 1), after: row('a', 10) }],
       },
     })
-    expect(listSnapshots(ctx.db)).toHaveLength(4)
+    expect(listSnapshots(ctx.db, resolve(ctx.directory))).toHaveLength(4)
   })
 
   it('selects the newest eligible baseline and prunes older ones, as before', () => {
