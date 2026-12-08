@@ -4,6 +4,8 @@ import { defineConfig } from '@playwright/test'
 // no browser project to configure - only the test files and their timeouts.
 export default defineConfig({
   testDir: './e2e',
+  // Only the packaged E2Es; the e2e folder also holds Vitest unit tests.
+  testMatch: '**/*.spec.ts',
   timeout: 120_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

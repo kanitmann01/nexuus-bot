@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/renderer/src/test-setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'harness/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts', 'harness/**/*.test.ts'],
   },
 })
