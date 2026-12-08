@@ -118,21 +118,22 @@ App branch goes **after** the inbox branch. `ipcErrorCodeSchema` is #60 only.
 - A user-initiated check logs to the #55 ledger as an `updater` destination when
   that ledger exists (D18/D21).
 
-## Rev 5 - wave 3 (2026-12-08): the agent face, #106
+## Rev 5b - wave 3 (2026-12-08): the agent face, #106
 
 Owner: full parity, next wave, before the North Star recordings (D28). Spec:
-`spec-106-interfaces.md`. Map: `system-map-106.md`.
+`spec-106-interfaces.md`; map: `system-map-106.md`; drops: `face-port-exceptions.md`.
+Advisor plan review returned CHANGES; the three blockers are closed (D31 icon licence, D32 test
+plan, D33 estimates) and the two ticket criteria the first draft had cut are back in scope (window
+icon) or raised to the owner (blocked at rest).
 
-| Task | Owner agent | Branch | Estimate | Kill at |
-|---|---|---|---|---|
-| A icon | verifier writes RED, then builder | `ticket/106a-icon` | 45 min | 2h15 |
-| B face module + tokens | verifier writes RED, then builder | `ticket/106b-face` | 90 min | 4h30 |
-| C rail face + wait lighting | verifier writes RED, then builder, after #36/#60 | `ticket/106c-rail` | 60 min | 3h |
+| Task | Branch | Estimate | Depends on |
+|---|---|---|---|
+| A icon | `ticket/106a-icon` | 75 min | - |
+| B1 tables, tokens, golden | `ticket/106b1-face` | 45 min | - |
+| B2 behaviour (brain, store, components, hooks) | `ticket/106b2-face` | 150 min | B1 |
+| C rail face, wait lighting, rail tests | `ticket/106c-rail` | 60 min | #36, #60 merged |
 
-A and B run in parallel in separate worktrees (~/fde-dev/nexuus-bot-worktrees/106a, `106b`).
-C is dispatched only after `#107` (#60) and `#103`-follow-up (#36) are merged, because all three
-edit `App.tsx`. Merge order: A, B, then C (C rebases). Every slice gets a fresh Claude verifier
-review before the owner merge gate. No new dependency, migration or settings key in any slice.
-The visible change the owner should expect: the rail's warm radial-gradient mark becomes the
-near-white rounded square with two dark eyes, and the accent becomes `#E1F56A`. Open owner
-answers (icon variant, wordmark, accent) are defaulted in the spec and change nothing structural.
+A and B1 start in parallel; disjoint files, no collision with #108/#107 (they touch only `App.tsx`,
+shared contracts and their own tests). B2 follows B1. C waits for both wave-2 PRs. Each slice: fresh
+verifier writes RED tests, builder implements, fresh verifier reviews, owner merge gate. Kill at 3x.
+No new dependency, migration or settings key.
