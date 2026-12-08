@@ -13,6 +13,7 @@ const deskApi: DeskApi = {
   hasSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretHas, { name }),
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
+  getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

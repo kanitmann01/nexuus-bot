@@ -38,6 +38,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
     "drizzle-kit": "^0.31.11",
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
@@ -53,6 +54,7 @@
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "csv-parse": "7.0.3",
     "drizzle-orm": "^0.45.4"
   }
 }
