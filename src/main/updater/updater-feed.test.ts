@@ -23,7 +23,7 @@ async function exerciseFeed(mismatch: boolean) {
     requests += 1
     if (/^\/alpha-linux(?:-[a-z0-9]+)?\.yml(?:\?|$)/.test(request.url ?? '')) {
       response.end(
-        `version: 0.2.0-alpha.2\nfiles:\n  - url: update.AppImage\n    sha512: ${sha}\n    size: ${artifact.length}\npath: update.AppImage\nsha512: ${sha}\n`,
+        `version: 0.2.0-alpha.2\nreleaseNotes: Feed notes\nreleaseDate: 2026-12-08T00:00:00Z\nfiles:\n  - url: update.AppImage\n    sha512: ${sha}\n    size: ${artifact.length}\npath: update.AppImage\nsha512: ${sha}\n`,
       )
     } else if (request.url?.startsWith('/update.AppImage')) {
       response.end(artifact)
@@ -87,8 +87,18 @@ async function exerciseFeed(mismatch: boolean) {
 it('checks and downloads from a loopback feed only on explicit request', async () => {
   const { result, requests } = await exerciseFeed(false)
   expect(result).toEqual({
-    checked: { status: 'available', version: '0.2.0-alpha.2' },
-    downloaded: { status: 'downloaded', version: '0.2.0-alpha.2' },
+    checked: {
+      status: 'available',
+      version: '0.2.0-alpha.2',
+      releaseNotes: 'Feed notes',
+      releaseDate: '2026-12-08T00:00:00.000Z',
+    },
+    downloaded: {
+      status: 'downloaded',
+      version: '0.2.0-alpha.2',
+      releaseNotes: 'Feed notes',
+      releaseDate: '2026-12-08T00:00:00.000Z',
+    },
     events: ['update-available', 'update-downloaded'],
   })
   expect(requests).toBeGreaterThanOrEqual(2)

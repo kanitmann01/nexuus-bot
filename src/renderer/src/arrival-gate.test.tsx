@@ -99,6 +99,9 @@ describe('FirstRunGate', () => {
     renderGate()
 
     fireEvent.change(await screen.findByLabelText('AI key'), { target: { value: 'sk-first-run' } })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeEnabled(),
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
 
     await waitFor(() => expect(screen.getByText('Desk shell')).toBeInTheDocument())

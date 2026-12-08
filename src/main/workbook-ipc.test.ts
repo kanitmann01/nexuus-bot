@@ -80,6 +80,7 @@ const registerWorkbookHandler = (
       throw new Error('the workbook:delta tests never ask for the brief')
     },
     updater: {
+      getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),
       check: async () => ({ status: 'idle', version: null }),
       download: async () => ({ status: 'idle', version: null }),
