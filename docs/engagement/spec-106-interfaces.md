@@ -151,6 +151,16 @@ wrapper `div` keeps its classes. No test asserts the old gradient or the word `N
   `state.status === 'downloading'`, `Checking for updates` when `'checking'`, otherwise `Working`;
   `quiet` when the action ended in an error.
 
+**C2b (D46, required).** `useFaceWait`'s store does not honour `quiet` at release time: `releaseWait`
+marks `ended` and `failedSeen` from the info it is given but reads `entry.quiet`, which `claimWait`
+fixed at claim time. In the oracle that was safe because its callers knew their quiet-ness up front;
+here quiet-ness is only known when the request fails, so a failed request flashed `done` for 1.6 s
+(12 of the slice's RED tests). One line in `src/renderer/src/face/store.ts` `releaseWait`, next to the
+`failedSeen` line: `if (info.quiet) entry.quiet = true`. This is a recorded deviation from the
+verbatim port and belongs in `face-port-exceptions.md`; `face.test.ts`, the brain trace and the store
+tests stay green with it. Do not "fix" it at the call sites by passing `failed` instead: `failed`
+means blocked (D34) and would show a state the owner deferred.
+
 **C3 (D34, D43).** No `failed` is ever passed from an IPC result. A failed request ends its wait
 quietly: no `done` flash, no `blocked`, the face returns to idle. Blocked arrives with the desk
 health signal (#113). Watch one trap: `quiet` flips in the same render in which `active` goes false,
@@ -167,7 +177,9 @@ prove the face still ends idle with no leftover timers.
 - `desk-view.face.test.tsx`, `update-panel.face.test.tsx`: the same lighting contract at each wait,
   with the exact labels above; Retry re-lights; Settings remount does not leak a claim.
 - `app-rail.test.tsx` against the real `App`: the face renders first in the brand row (before the
-  wordmark), `aria-hidden`, nothing focusable inside it, Tab from the document reaches the first
+  wordmark), `aria-hidden`, nothing focusable inside it, the order is asserted two ways (the jsdom
+  test computes the tab order itself because jsdom cannot press Tab and `user-event` is not
+  installed; the e2e presses the real Tab key), Tab from the document reaches the first
   rail button, the wordmark is `Nexuus Bot`, no element carries the old gradient class, the footer
   and nav are untouched, and `FaceSlot slot="modal"` inside the app hides the rail face.
 - `e2e/face-rail.spec.ts` (packaged app, real Chromium): the first real-browser check of B1 and B2.
@@ -175,10 +187,16 @@ prove the face still ends idle with no leftover timers.
   `.face-box` of 32 by 32 CSS px, sits before the wordmark, and the **computed** colours match the
   tokens (`.face-box` background `rgb(251, 251, 251)`, eyes `rgb(6, 6, 9)`), which proves the Tailwind
   build did not drop or reorder the face CSS. With `emulateMedia({ reducedMotion: 'reduce' })` the
-  computed `transition-duration` of `.face-box` is `0s`. The eyes follow the pointer: record the eye
+  computed `transition-duration` of `.face-box` is `0s` (vacuous on its own - `index.css` sets no
+  transition on the face - so the test also checks the built CSS carries the `prefers-reduced-motion`
+  rule and that the eyes do not move toward a real pointer under reduced motion, while they do move
+  without it: measured 0 -> 1.91 px right, -0.32 px left, left threshold < -0.1 with a 0.2 px margin,
+  stable over 3 runs). The eyes follow the pointer: record the eye
   offset at rest, move the real mouse well to one side of the face, poll up to 3 s for the offset to
   move toward the pointer, then back for the opposite side. Attach a screenshot of the rail to the
   test result so a human can look at it.
+
+**C4b.** `useIpcResult` also serves `FirstRunGate`'s `secret:has`, so a slow key check would claim on the Arrival screen where no rail is mounted (a store claim with no visible face, released normally). Accepted, not tested.
 
 **C5 closing.** The PR says `Part of #106 (slice C, final)`, not `Closes`: one ticket criterion
 ("a broken desk shows blocked at rest") is waived by D34 and followed up in #113, so the owner
