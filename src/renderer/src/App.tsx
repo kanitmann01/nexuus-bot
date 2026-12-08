@@ -1,4 +1,4 @@
-import { type JSX, useState } from 'react'
+import { type JSX, useEffect, useState } from 'react'
 
 const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
@@ -18,7 +18,28 @@ const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
+  const [version, setVersion] = useState<string | null>(null)
   const view = VIEWS[active]
+
+  useEffect(() => {
+    let mounted = true
+
+    const loadVersion = async (): Promise<void> => {
+      try {
+        const result = await window.desk.getVersion()
+        if (mounted && result.ok) {
+          setVersion(result.data.version)
+        }
+      } catch {
+        // The footer stays version-less when the main process is unavailable.
+      }
+    }
+
+    void loadVersion()
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   return (
     <div className="grid h-full grid-cols-[232px_1fr]">
@@ -45,9 +66,10 @@ export function App(): JSX.Element {
           ))}
         </nav>
 
-        <p className="mx-2.5 mt-auto mb-0 text-xs leading-relaxed text-[#6c6a65]">
-          Local only. Nothing leaves this machine.
-        </p>
+        <div className="mx-2.5 mt-auto flex flex-col gap-1 text-xs leading-relaxed text-[#6c6a65]">
+          <p className="m-0">Local only. Nothing leaves this machine.</p>
+          {version ? <p className="m-0">Version {version}</p> : null}
+        </div>
       </aside>
 
       <main className="flex flex-col gap-7 overflow-y-auto px-11 py-9">
