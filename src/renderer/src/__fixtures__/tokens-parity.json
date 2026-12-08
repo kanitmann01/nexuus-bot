@@ -1,0 +1,62 @@
+{
+  "faceRules": {
+    ".face-box": "position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--face-w,32px);height:var(--face-h,32px);border-radius:var(--face-radius,var(--r-card));background:var(--face-bg,var(--heading));border:var(--face-border,none);color:var(--face-eye,var(--canvas));user-select:none;cursor:pointer;transform-origin:center bottom;overflow:hidden;",
+    ".face-box.face-sm": "width:var(--face-w,24px);height:var(--face-h,24px);border-radius:var(--face-radius,var(--r-control));",
+    ".face-eye": "position:relative;display:block;width:var(--face-eye-w,6px);height:var(--face-eye-h,8px);border-radius:var(--face-eye-r,4px);background:var(--face-eye,var(--canvas));overflow:hidden;flex:none;transform-origin:center center;",
+    ".face-eye::after": "content:\"\";position:absolute;left:16%;right:16%;bottom:-13%;height:70%;border-radius:99px 99px 0 0;background:var(--face-bg,var(--heading));opacity:0;",
+    ".face-eye[data-shape=\"arc\"]::after": "opacity:1",
+    ".face-eyes": "display:flex;align-items:center;justify-content:center;gap:var(--face-eye-gap,6px);pointer-events:none",
+    ".face-modal-title": "display:flex;align-items:center;gap:12px;flex:1 1 160px;min-width:0",
+    ".face-slot": "display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0",
+    ".face-sm .face-eye": "width:var(--face-eye-w,4.5px);height:var(--face-eye-h,6px)",
+    ".face-sm .face-eyes": "gap:var(--face-eye-gap,4px)"
+  },
+  "faceRulesLines": "985-1014",
+  "generator": {
+    "command": "node --experimental-strip-types /tmp/gen-face-parity/gen.mjs ~/fde-dev/agent-desk src/renderer/src && corepack pnpm exec biome format --write src/renderer/src/face/__fixtures__ src/renderer/src/__fixtures__",
+    "description": "Throwaway script: copies frontend/src/face/{name,moods,config}.ts from agent-desk at sourceSha, rewrites extensionless relative imports to .ts, imports them under node --experimental-strip-types and dumps every export with object keys sorted (arrays keep order). The output is then formatted with `biome format --write` (whitespace only). Never hand-edit; never regenerate to match a drifted port."
+  },
+  "geometry": {
+    "--dur": "120ms",
+    "--font-display": "var(--font-heading)",
+    "--font-mono": "\"Geist Mono\",\"Consolas\",monospace",
+    "--font-ui": "\"Geist\",\"Segoe UI\",sans-serif",
+    "--r-card": "8px",
+    "--r-control": "6px",
+    "--r-inner": "4px",
+    "--r-pill": "6px",
+    "--shadow-card": "none",
+    "--shadow-card-hover": "none"
+  },
+  "geometryLines": "109-120",
+  "normalisation": "collapse whitespace runs to one space, remove spaces around { } ; : , and before !; the test also lower-cases and re-prints numbers because Biome formats the stylesheet",
+  "omittedFromTarget": ["--cell-texture", "--hero-light", "--chevron"],
+  "reducedMotionRule": ".face-box,.face-eye{transition:none!important}",
+  "sourceFile": "frontend/src/index.css",
+  "sourceSha": "7e794ae2efbc4b882fb4408b08565b03bd80b472",
+  "unkey": {
+    "--accent": "#E1F56A",
+    "--accent-text": "#E1F56A",
+    "--accent-tint": "rgb(225 245 106 / .10)",
+    "--bad": "#E5484D",
+    "--canvas": "#060609",
+    "--faint": "#5C5C61",
+    "--focus": "#E1F56A",
+    "--font-heading": "\"Geist\",\"Segoe UI\",sans-serif",
+    "--heading": "#FBFBFB",
+    "--heading-weight": "560",
+    "--live": "#E1F56A",
+    "--muted": "#8E8E93",
+    "--on-accent": "#060609",
+    "--rule": "#26272A",
+    "--rule-strong": "#3A3B3F",
+    "--scrim": "rgb(0 0 0 / .72)",
+    "--surface": "#0C0C0F",
+    "--surface-2": "#101014",
+    "--surface-3": "#16161A",
+    "--text": "#FBFBFB",
+    "--text-2": "#C8C8CC",
+    "color-scheme": "dark"
+  },
+  "unkeyLines": "24-52"
+}
