@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from 'react'
+import { type JSX, useEffect, useId, useRef, useState } from 'react'
 import type {
   AppInfo,
   IpcError,
@@ -8,6 +8,7 @@ import type {
   UpdateStateResult,
 } from '../../shared/ipc-contract'
 import { isInstallSupported } from '../../shared/update-platform'
+import { useFaceWait } from './face/useFaceWait'
 
 type State = Extract<UpdateStateResult, { ok: true }>['data']
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
@@ -25,6 +26,23 @@ export function UpdatePanel({
   const [state, setState] = useState<State>({ status: 'idle', version: null })
   const [error, setError] = useState<IpcError | null>(null)
   const [busy, setBusy] = useState(false)
+  const waitLabel = useRef('Working')
+  const wasBusy = useRef(false)
+  if (busy && !wasBusy.current) {
+    waitLabel.current =
+      state.status === 'downloading'
+        ? 'Downloading the update'
+        : state.status === 'checking'
+          ? 'Checking for updates'
+          : 'Working'
+  }
+  wasBusy.current = busy
+  useFaceWait(useId(), {
+    active: busy,
+    label: waitLabel.current,
+    quiet: error !== null,
+    mood: 'working',
+  })
 
   useEffect(() => {
     let active = true

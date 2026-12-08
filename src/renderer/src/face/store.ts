@@ -371,6 +371,7 @@ export function releaseWait(claimId: string, info: ReleaseWaitInfo): void {
   // under a failure holds the done back.
   if (info.done) entry.ended = true
   if (info.failed) entry.failedSeen = true
+  if (info.quiet) entry.quiet = true
   if (entry.claims.size > 0) {
     bump()
     return
