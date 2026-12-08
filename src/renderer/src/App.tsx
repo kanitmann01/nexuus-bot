@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useState } from 'react'
+import { DeskView } from './desk-view'
 import { InboxView } from './inbox-view'
 import { useIpcResult } from './use-ipc-result'
 
@@ -73,7 +74,9 @@ export function App(): JSX.Element {
           </span>
         </header>
 
-        {active === 'inbox' ? (
+        {active === 'desk' ? (
+          <DeskView />
+        ) : active === 'inbox' ? (
           <div aria-live="polite">
             <InboxView />
           </div>

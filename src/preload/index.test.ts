@@ -17,6 +17,7 @@ vi.mock('electron', () => ({
 
 interface Desk {
   getWorkbookDelta(): Promise<unknown>
+  getBrief(): Promise<unknown>
 }
 
 describe('preload desk API: workbook delta', () => {
@@ -41,5 +42,34 @@ describe('preload desk API: workbook delta', () => {
 
   it('does not expose ipcRenderer on the bridge', () => {
     expect(Object.keys(electron.exposed.desk as object)).not.toContain('ipcRenderer')
+  })
+})
+
+describe('preload desk API: opening brief', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('exposes getBrief as a named function on window.desk', () => {
+    expect(typeof (electron.exposed.desk as Desk).getBrief).toBe('function')
+  })
+
+  it('invokes only brief:get with exactly {} and nothing the renderer supplied', async () => {
+    await (electron.exposed.desk as Desk).getBrief()
+
+    expect(electron.invoke).toHaveBeenCalledTimes(1)
+    // The main-side schema is strict {}: an omitted payload would be rejected.
+    expect(electron.invoke.mock.calls[0]).toEqual(['brief:get', {}])
+  })
+
+  it('returns whatever the main process answered', async () => {
+    electron.invoke.mockResolvedValueOnce({ ok: true, data: 'from-main' } as never)
+
+    expect(await (electron.exposed.desk as Desk).getBrief()).toEqual({
+      ok: true,
+      data: 'from-main',
+    })
   })
 })

@@ -14,6 +14,7 @@ export const IPC_CHANNELS = {
   secretDelete: 'secret:delete',
   modelChat: 'model:chat',
   workbookDelta: 'workbook:delta',
+  briefGet: 'brief:get',
   updateState: 'update:state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',

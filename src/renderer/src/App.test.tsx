@@ -1,6 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AppGetVersionResult, AppInfo, InboxListResult } from '../../shared/ipc-contract'
+import type {
+  AppGetVersionResult,
+  AppInfo,
+  BriefIpcResult,
+  InboxListResult,
+} from '../../shared/ipc-contract'
 import { App } from './App'
 
 const appInfo: AppInfo = {
@@ -13,15 +18,26 @@ const appInfo: AppInfo = {
 
 const getVersion = vi.fn(async (): Promise<AppGetVersionResult> => ({ ok: true, data: appInfo }))
 const listInbox = vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] }))
+const emptyBrief: BriefIpcResult = {
+  ok: true,
+  data: {
+    generatedAt: 1_772_611_200_000,
+    workbook: { status: 'no-baseline' },
+    inbox: { unreadCount: 0, items: [] },
+  },
+}
+const getBrief = vi.fn(async (): Promise<BriefIpcResult> => emptyBrief)
 
 beforeEach(() => {
   getVersion.mockReset()
   getVersion.mockResolvedValue({ ok: true, data: appInfo })
   listInbox.mockReset()
   listInbox.mockResolvedValue({ ok: true, data: [] })
+  getBrief.mockReset()
+  getBrief.mockResolvedValue(emptyBrief)
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getVersion, listInbox },
+    value: { getVersion, listInbox, getBrief },
   })
 })
 
@@ -31,6 +47,28 @@ describe('desk shell', () => {
 
     expect(screen.getByRole('navigation', { name: 'Desk navigation' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Desk' })).toBeInTheDocument()
+  })
+
+  it('renders the opening brief on the desk instead of the generic card', async () => {
+    render(<App />)
+
+    const brief = await screen.findByRole('region', { name: 'Opening brief' })
+    await waitFor(() => expect(brief).toHaveAttribute('data-brief-state', 'no-baseline'))
+    expect(screen.queryByText(/Desk is yours to shape/)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(getBrief).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not ask for the brief or show it on the inbox view', async () => {
+    render(<App />)
+    await screen.findByRole('region', { name: 'Opening brief' })
+    getBrief.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+
+    expect(await screen.findByText(/The inbox is empty/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Opening brief' })).not.toBeInTheDocument()
+    expect(getBrief).not.toHaveBeenCalled()
   })
 
   it('switches the content area when a rail item is chosen', () => {

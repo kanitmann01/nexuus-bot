@@ -1,5 +1,6 @@
 import type {
   AppGetVersionResult,
+  BriefIpcResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
@@ -32,6 +33,7 @@ export interface DeskApi {
   deleteSecret(name: string): Promise<SecretDeleteResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
+  getBrief(): Promise<BriefIpcResult>
   getUpdateState(): Promise<UpdateStateResult>
   checkForUpdate(): Promise<UpdateStateResult>
   downloadUpdate(): Promise<UpdateStateResult>

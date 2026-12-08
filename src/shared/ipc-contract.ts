@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { briefSchema } from './brief'
 import { modelReplySchema } from './model'
 import { workbookDeltaResultSchema } from './workbook'
 
@@ -177,6 +178,10 @@ export type ModelChatResult = z.infer<typeof modelChatResultSchema>
 export const workbookDeltaRequestSchema = z.strictObject({})
 export const workbookDeltaIpcResultSchema = ipcResultSchema(workbookDeltaResultSchema)
 export type WorkbookDeltaIpcResult = z.infer<typeof workbookDeltaIpcResultSchema>
+
+export const briefGetRequestSchema = z.strictObject({})
+export const briefIpcResultSchema = ipcResultSchema(briefSchema)
+export type BriefIpcResult = z.infer<typeof briefIpcResultSchema>
 
 export const updateChannelSchema = z.enum(['alpha', 'stable'])
 export type UpdateChannel = z.infer<typeof updateChannelSchema>
