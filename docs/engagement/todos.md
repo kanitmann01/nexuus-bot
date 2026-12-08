@@ -29,3 +29,14 @@
 - [x] #59 rebased onto ce4f73a (b914177), argparse excluded, coverage measured, fresh verifier PASS, CI 5/5 green
 - [ ] OWNER GATE: merge #102 (agent does not merge unasked)
 - [ ] open owner decisions: non-MIT licenses (semver ISC, sax+graceful-fs BlueOak, argparse Python-2.0); feed URL env var; #55 ledger scope
+
+## Wave 2 (plan rev 4)
+- [x] Advisor plan review: CHANGES, applied (rev 4)
+- [x] Owner gates answered: D20 deterministic brief, D21 explicit check, D22 darwin install off, D23 follow-up issue
+- [x] spec-36-interfaces.md, spec-60-interfaces.md written
+- [x] Follow-up issue for D23: #104 (needs-triage)
+- [ ] #36: verifier-36-tests (RED) -> builder-36 -> verifier-36-review -> PR
+- [ ] #60: integrator-60 -> verifier-60 -> PR
+- [ ] Owner merges #36, then #60 rebases + fresh verifier
+- [ ] Advisor final review of wave 2 (fresh spawn)
+- [ ] Engagement docs PR (docs/engagement-wave2), owner merges
