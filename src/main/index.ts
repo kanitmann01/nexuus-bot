@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
+import { isInstallSupported } from '../shared/update-platform'
 import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
@@ -126,6 +127,7 @@ void app.whenReady().then(() => {
     model: createSettingsModelClient(opened, electronSecretCipher),
     updater: createUpdater(autoUpdater, {
       feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
+      installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
     }),

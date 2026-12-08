@@ -27,8 +27,12 @@ import {
   secretNameRequestSchema,
   secretSetRequestSchema,
   type UpdateChannel,
+  type UpdateFeed,
+  type UpdateStateResult,
+  updateFeedSchema,
   updateRequestSchema,
   updateSetChannelRequestSchema,
+  updateStateSchema,
   type WorkbookDeltaIpcResult,
   workbookDeltaRequestSchema,
 } from '../shared/ipc-contract'
@@ -38,7 +42,7 @@ import type { DataSourceApi } from './data-source'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
-import type { Updater, UpdateState } from './updater/updater'
+import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
 const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({
@@ -382,7 +386,25 @@ export const handleBriefRequest = (input: {
   return { ok: true, data: briefSchema.parse(input.readBrief()) }
 }
 
-type UpdateAction = 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel'
+type UpdateAction =
+  | 'state'
+  | 'check'
+  | 'download'
+  | 'install'
+  | 'get-channel'
+  | 'set-channel'
+  | 'get-feed'
+
+const UPDATE_MESSAGES: Record<UpdateErrorCode, string> = {
+  UPDATE_NOT_CONFIGURED: 'Updates are not configured in this build.',
+  UPDATE_FEED_INSECURE: 'The update feed must use HTTPS.',
+  UPDATE_IN_PROGRESS: 'An update operation is already in progress.',
+  NO_UPDATE_AVAILABLE: 'There is no update to download.',
+  NO_UPDATE_DOWNLOADED: 'There is no downloaded update to install.',
+  UPDATE_CHECK_FAILED: 'The update check failed.',
+  UPDATE_DOWNLOAD_FAILED: 'The update download failed.',
+  UPDATE_INSTALL_UNSUPPORTED: 'Installing updates is not supported on this build yet.',
+}
 
 export const handleUpdaterRequest = async (input: {
   readonly senderUrl: string | null
@@ -394,26 +416,33 @@ export const handleUpdaterRequest = async (input: {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
-  if (input.action === 'set-channel') {
-    const parsed = updateSetChannelRequestSchema.safeParse(input.payload)
-    if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-    return { ok: true as const, data: { channel: input.updater.setChannel(parsed.data.channel) } }
-  }
-  if (!updateRequestSchema.safeParse(input.payload).success) {
-    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-  }
-  switch (input.action) {
-    case 'state':
-      return { ok: true as const, data: input.updater.getState() }
-    case 'check':
-      return { ok: true as const, data: await input.updater.check() }
-    case 'download':
-      return { ok: true as const, data: await input.updater.download() }
-    case 'install':
-      input.updater.install()
-      return { ok: true as const, data: input.updater.getState() }
-    case 'get-channel':
-      return { ok: true as const, data: { channel: input.updater.getChannel() } }
+  try {
+    if (input.action === 'set-channel') {
+      const parsed = updateSetChannelRequestSchema.safeParse(input.payload)
+      if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      return { ok: true as const, data: { channel: input.updater.setChannel(parsed.data.channel) } }
+    }
+    if (!updateRequestSchema.safeParse(input.payload).success) {
+      return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+    }
+    switch (input.action) {
+      case 'state':
+        return { ok: true as const, data: updateStateSchema.parse(input.updater.getState()) }
+      case 'check':
+        return { ok: true as const, data: updateStateSchema.parse(await input.updater.check()) }
+      case 'download':
+        return { ok: true as const, data: updateStateSchema.parse(await input.updater.download()) }
+      case 'install':
+        input.updater.install()
+        return { ok: true as const, data: updateStateSchema.parse(input.updater.getState()) }
+      case 'get-channel':
+        return { ok: true as const, data: { channel: input.updater.getChannel() } }
+      case 'get-feed':
+        return { ok: true as const, data: updateFeedSchema.parse(input.updater.getFeed()) }
+    }
+  } catch (error) {
+    if (!(error instanceof UpdaterError)) throw error
+    return failure(error.code, UPDATE_MESSAGES[error.code])
   }
 }
 
@@ -445,10 +474,13 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.updateInstall, 'install'],
     [IPC_CHANNELS.updateGetChannel, 'get-channel'],
     [IPC_CHANNELS.updateSetChannel, 'set-channel'],
+    [IPC_CHANNELS.updateGetFeed, 'get-feed'],
   ]
   for (const [channel, action] of updates) {
     ipcMain.handle(channel, (event, payload: unknown) =>
-      guardIpcHandlerAsync<UpdateState | { channel: UpdateChannel }>(() =>
+      guardIpcHandlerAsync<
+        Extract<UpdateStateResult, { ok: true }>['data'] | UpdateFeed | { channel: UpdateChannel }
+      >(() =>
         handleUpdaterRequest({
           senderUrl: event.senderFrame?.url ?? null,
           payload,

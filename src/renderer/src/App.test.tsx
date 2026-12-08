@@ -37,7 +37,20 @@ beforeEach(() => {
   getBrief.mockResolvedValue(emptyBrief)
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getVersion, listInbox, getBrief },
+    value: {
+      getVersion,
+      listInbox,
+      getBrief,
+      getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
+      getUpdateState: vi.fn(async () => ({
+        ok: true,
+        data: { status: 'available', version: '2.0' },
+      })),
+      getUpdateFeed: vi.fn(async () => ({
+        ok: true,
+        data: { configured: true, host: 'updates.example.com' },
+      })),
+    },
   })
 })
 
@@ -87,6 +100,19 @@ describe('desk shell', () => {
 
     expect(await screen.findByText(/The inbox is empty/)).toBeInTheDocument()
     expect(listInbox).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a dismissed update hidden when settings is reopened', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }))
+    expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(
+      await screen.findByText('Checks updates.example.com when you press Check'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
   })
 
   it('shows the version reported by the main process in the footer', async () => {

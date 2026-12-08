@@ -1,6 +1,7 @@
 import { type JSX, useCallback, useState } from 'react'
 import { DeskView } from './desk-view'
 import { InboxView } from './inbox-view'
+import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 
 const VIEWS = {
@@ -21,6 +22,7 @@ const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)
@@ -80,6 +82,11 @@ export function App(): JSX.Element {
           <div aria-live="polite">
             <InboxView />
           </div>
+        ) : active === 'settings' ? (
+          <UpdatePanel
+            dismissedUpdateVersion={dismissedUpdateVersion}
+            onDismiss={setDismissedUpdateVersion}
+          />
         ) : (
           <section
             className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]"

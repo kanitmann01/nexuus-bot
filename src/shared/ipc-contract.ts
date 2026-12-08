@@ -26,6 +26,14 @@ export const ipcErrorCodeSchema = z.enum([
   'WORKBOOK_NO_DATA_SOURCE',
   'WORKBOOK_FILE_MISSING',
   'WORKBOOK_INVALID',
+  'UPDATE_NOT_CONFIGURED',
+  'UPDATE_FEED_INSECURE',
+  'UPDATE_IN_PROGRESS',
+  'NO_UPDATE_AVAILABLE',
+  'NO_UPDATE_DOWNLOADED',
+  'UPDATE_CHECK_FAILED',
+  'UPDATE_DOWNLOAD_FAILED',
+  'UPDATE_INSTALL_UNSUPPORTED',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -191,11 +199,30 @@ export const updateStateSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('idle'), version: z.null() }),
   z.object({ status: z.literal('checking'), version: z.null() }),
   z.object({ status: z.literal('not-available'), version: z.null() }),
-  z.object({ status: z.literal('available'), version: z.string() }),
-  z.object({ status: z.literal('downloading'), version: z.string() }),
-  z.object({ status: z.literal('downloaded'), version: z.string() }),
+  z.object({
+    status: z.literal('available'),
+    version: z.string(),
+    releaseNotes: z.string().max(4000).optional(),
+    releaseDate: z.string().optional(),
+  }),
+  z.object({
+    status: z.literal('downloading'),
+    version: z.string(),
+    releaseNotes: z.string().max(4000).optional(),
+    releaseDate: z.string().optional(),
+  }),
+  z.object({
+    status: z.literal('downloaded'),
+    version: z.string(),
+    releaseNotes: z.string().max(4000).optional(),
+    releaseDate: z.string().optional(),
+  }),
 ])
 export const updateStateResultSchema = ipcResultSchema(updateStateSchema)
 export type UpdateStateResult = z.infer<typeof updateStateResultSchema>
 export const updateChannelResultSchema = ipcResultSchema(z.object({ channel: updateChannelSchema }))
 export type UpdateChannelResult = z.infer<typeof updateChannelResultSchema>
+export const updateFeedSchema = z.object({ configured: z.boolean(), host: z.string().nullable() })
+export type UpdateFeed = z.infer<typeof updateFeedSchema>
+export const updateFeedResultSchema = ipcResultSchema(updateFeedSchema)
+export type UpdateFeedResult = z.infer<typeof updateFeedResultSchema>
