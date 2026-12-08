@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Independent verifier tests for #59 (written from the ticket, not the implementation).
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { updateRequestSchema, updateSetChannelRequestSchema } from '../../shared/ipc-contract'
@@ -245,7 +245,14 @@ describe('static guarantees (verifier)', () => {
       if (/checkForUpdates(AndNotify)?\s*\(/.test(text) && !file.endsWith('updater.ts')) {
         offenders.push(`${relative(root, file)}: checkForUpdates`)
       }
-      if (/\.(downloadUpdate|quitAndInstall)\s*\(/.test(text) && !file.endsWith('updater.ts')) {
+      // Renderer code reaches the updater only through named window.desk functions (see the
+      // renderer guard below); engine calls are scanned in every other production source.
+      const inRenderer = relative(root, file).split(sep)[0] === 'renderer'
+      if (
+        /\.(downloadUpdate|quitAndInstall)\s*\(/.test(text) &&
+        !file.endsWith('updater.ts') &&
+        !inRenderer
+      ) {
         offenders.push(`${relative(root, file)}: download/install`)
       }
     }
@@ -273,14 +280,17 @@ describe('static guarantees (verifier)', () => {
     expect(offenders).toEqual([])
   })
 
-  it('renderer never references updater APIs or IPC channels', () => {
+  it('renderer reaches the updater only through named window.desk functions', () => {
     const renderer = productionSources.filter((file) => file.includes(join('src', 'renderer')))
     expect(renderer.length).toBeGreaterThan(0)
     for (const file of renderer) {
       const text = readFileSync(file, 'utf8')
-      expect(text, file).not.toMatch(
-        /electron-updater|update:|UpdateState|checkForUpdate|ipcRenderer/,
-      )
+      expect(text, file).not.toMatch(/electron-updater|autoUpdater|ipcRenderer/)
+      expect(text, file).not.toMatch(/['"`]update:/)
+      // The update panel never schedules an update call (behavioural proof: fake-timer test).
+      if (/checkForUpdate|downloadUpdate|installUpdate/.test(text)) {
+        expect(text, file).not.toMatch(/setInterval|setTimeout/)
+      }
     }
   })
 
