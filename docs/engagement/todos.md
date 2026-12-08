@@ -40,3 +40,6 @@
 - [ ] Owner merges #36, then #60 rebases + fresh verifier
 - [ ] Advisor final review of wave 2 (fresh spawn)
 - [ ] Engagement docs PR (docs/engagement-wave2), owner merges
+- [ ] #106 keep the agent face and icon (D27): owner to choose scope and timing; recommended before the North Star recordings
+- [x] #36 RED tests: commit 9f8164b (verifier-36-tests PASS, reference impl 668 tests green, 6 mutants killed)
+- [ ] #36 builder-36 against 9f8164b, then verifier-36-review (fresh), PR
