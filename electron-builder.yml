@@ -19,6 +19,8 @@ files:
 extraResources:
   - from: build/app-update.yml
     to: app-update.yml
+  - from: build/icon.png
+    to: icon.png
 
 # The native addon must live outside the asar archive to be loadable.
 asarUnpack:
@@ -29,6 +31,7 @@ asarUnpack:
 npmRebuild: false
 
 win:
+  icon: build/icon.ico
   target:
     - nsis
 
@@ -38,6 +41,7 @@ nsis:
   allowToChangeInstallationDirectory: true
 
 mac:
+  icon: build/icon.icns
   category: public.app-category.productivity
   target:
     - dmg
@@ -46,6 +50,7 @@ mac:
   identity: null
 
 linux:
+  icon: build/icon.png
   category: Utility
   target:
     - AppImage
