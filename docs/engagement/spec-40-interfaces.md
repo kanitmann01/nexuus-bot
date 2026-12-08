@@ -24,8 +24,9 @@ system map's statements that there is no workbook reader are stale.
    path. There are no source chunks or separate source events. Error and
    cancelled ends do not assert which sources were read.
 3. The list describes inputs actually consumed as model context within that
-   request; if there are none it is `[]`. #40 adds no retrieval. Strict shared
-   schemas, inferred types and preload preserve the complete-end payload.
+   request; if there are none it is `[]`. #40 adds no retrieval beyond the one
+   bounded reader below (see "Context reader (D78)"). Strict shared schemas,
+   inferred types and preload preserve the complete-end payload.
 
 ## What a source is
 
@@ -65,6 +66,38 @@ display name remain two entries; two occurrences of one identity remain one,
 even when its name appears in multiple places in the answer. On a repeated
 identity, keep the first resolved name (including the unavailable fallback).
 The list is a snapshot per request; later folder changes do not relabel it.
+
+## Context reader (D78)
+
+Recon of merged #39 found the ask service passes only the question to the model
+and hardcodes `sources: []`, so without a reader #40 could only ever emit an
+empty list proven by a fake. The bounded exception is one module,
+`src/main/ask/ask-context.ts`, exporting
+`gatherAskContext({ database, dataSourcePath })` and returning
+`{ text, sources }` for the ask service to add to the model input. Both inputs
+are injected, so tests use fakes and need no second production reader.
+
+- **Caps.** At most 50 changed workbook rows from the existing
+  `readWorkbookDelta` and at most 20 unread inbox items, newest first. No
+  pagination, no search, no indexed retrieval.
+- **Identities** are main-only: `workbook:<resolved path>/workbook.csv` and
+  `inbox:<id>`. They never cross in metadata, and within this reader an identity
+  is always available, so the "no identity at all" fallback entry is not
+  reachable here.
+- **Display names** are display names only: `workbook.csv`, the trimmed inbox
+  item title, and the exact fallback `Source name unavailable`.
+- **A failed read contributes nothing** - no placeholder text and no source
+  entry; the answer proceeds with whatever else was read.
+- **Ordering** is first-consumption order, deduplicated by identity before
+  serialization.
+- **Snapshot per request**: the context is gathered once per ask and does not
+  follow a later folder change.
+
+Constraints: no migration, no new dependency, no new golden, and the outbound
+ledger still records byte counts only (D66). The earlier "#40 adds no retrieval"
+line is superseded **only** for this single capped reader; it still forbids
+scanning the configured data directory, indexing, per-claim citation and extra
+reads.
 
 ## Smallest shared contract addition
 
