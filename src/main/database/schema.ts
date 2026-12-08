@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 /**
  * The Drizzle schema for the app's local SQLite database.
@@ -34,10 +34,15 @@ export const secrets = sqliteTable('secrets', {
 })
 
 /** Complete workbook state at a UTC epoch-millisecond capture time. */
-export const workbookSnapshots = sqliteTable('workbook_snapshots', {
-  capturedAt: integer('captured_at').primaryKey(),
-  rows: text('rows').notNull(),
-})
+export const workbookSnapshots = sqliteTable(
+  'workbook_snapshots',
+  {
+    sourcePath: text('source_path').notNull(),
+    capturedAt: integer('captured_at').notNull(),
+    rows: text('rows').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sourcePath, table.capturedAt] })],
+)
 
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
