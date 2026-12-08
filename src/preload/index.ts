@@ -14,6 +14,12 @@ const deskApi: DeskApi = {
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
   getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
+  getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.updateState),
+  checkForUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateCheck),
+  downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateDownload),
+  installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateInstall),
+  getUpdateChannel: () => ipcRenderer.invoke(IPC_CHANNELS.updateGetChannel),
+  setUpdateChannel: (channel) => ipcRenderer.invoke(IPC_CHANNELS.updateSetChannel, { channel }),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

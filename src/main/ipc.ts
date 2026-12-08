@@ -25,6 +25,8 @@ import {
   secretSetRequestSchema,
   type WorkbookDeltaIpcResult,
   workbookDeltaRequestSchema,
+  updateRequestSchema,
+  updateSetChannelRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
@@ -32,6 +34,7 @@ import type { DataSourceApi } from './data-source'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import type { UpdateChannel, Updater, UpdateState } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
 const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({
@@ -98,6 +101,7 @@ export interface IpcHandlerOptions {
   readonly secrets: SecretStore
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
+  readonly updater: Updater
 }
 
 export interface ListInboxInput {
@@ -358,6 +362,41 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
   }
 }
 
+type UpdateAction = 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel'
+
+export const handleUpdaterRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly updater: Updater
+  readonly action: UpdateAction
+}) => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (input.action === 'set-channel') {
+    const parsed = updateSetChannelRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+    return { ok: true as const, data: { channel: input.updater.setChannel(parsed.data.channel) } }
+  }
+  if (!updateRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  switch (input.action) {
+    case 'state':
+      return { ok: true as const, data: input.updater.getState() }
+    case 'check':
+      return { ok: true as const, data: await input.updater.check() }
+    case 'download':
+      return { ok: true as const, data: await input.updater.download() }
+    case 'install':
+      input.updater.install()
+      return { ok: true as const, data: input.updater.getState() }
+    case 'get-channel':
+      return { ok: true as const, data: { channel: input.updater.getChannel() } }
+  }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
     guardIpcHandler(() =>
@@ -369,6 +408,27 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const updates: ReadonlyArray<readonly [string, UpdateAction]> = [
+    [IPC_CHANNELS.updateState, 'state'],
+    [IPC_CHANNELS.updateCheck, 'check'],
+    [IPC_CHANNELS.updateDownload, 'download'],
+    [IPC_CHANNELS.updateInstall, 'install'],
+    [IPC_CHANNELS.updateGetChannel, 'get-channel'],
+    [IPC_CHANNELS.updateSetChannel, 'set-channel'],
+  ]
+  for (const [channel, action] of updates) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandlerAsync<UpdateState | { channel: UpdateChannel }>(() =>
+        handleUpdaterRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          action,
+          navigationTargets: options.navigationTargets,
+          updater: options.updater,
+        }),
+      ),
+    )
+  }
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetVersion({
