@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
-import { getSetting } from './database/settings-repository'
+import { DATA_SOURCE_SETTING_KEY, getSetting } from './database/settings-repository'
 
 const temporaryDirectories: string[] = []
 const openHandles: DatabaseHandle[] = []
@@ -43,7 +43,7 @@ describe('data source api', () => {
 
     expect(api.set(chosen)).toEqual({ path: resolve(chosen) })
     expect(api.get()).toEqual({ path: resolve(chosen), isDefault: false })
-    expect(getSetting(database, 'data_source_path')).toBe(resolve(chosen))
+    expect(getSetting(database, DATA_SOURCE_SETTING_KEY)).toBe(resolve(chosen))
   })
 
   it('stores the resolved default when null is submitted', () => {

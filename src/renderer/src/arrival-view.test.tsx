@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
   DataSourceGetResult,
@@ -44,7 +44,7 @@ beforeEach(() => {
   })
 })
 
-const renderArrival = async (): Promise<ReturnType<typeof vi.fn>> => {
+const renderArrival = async (): Promise<Mock<() => void>> => {
   const onComplete = vi.fn()
   render(<ArrivalView onComplete={onComplete} />)
   await screen.findByText(defaultPath)
