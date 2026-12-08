@@ -76,6 +76,9 @@ const registerWorkbookHandler = (
     } as SecretStore,
     model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
     readWorkbookDelta: readDelta,
+    readBrief: () => {
+      throw new Error('the workbook:delta tests never ask for the brief')
+    },
     updater: {
       getState: () => ({ status: 'idle', version: null }),
       check: async () => ({ status: 'idle', version: null }),
