@@ -7,6 +7,7 @@ import {
   collapse,
   launch,
   type RendererGlobal,
+  unreadLine,
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
@@ -46,7 +47,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root).toContainText(join(dataSourcePath, 'workbook.csv'))
       await expect(root).toContainText(CSV_HEADER)
       // The seeded inbox still renders next to the first-look card.
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
       await expect(root).toContainText('Welcome to Nexuus')
       // The first look offers no way to change the data source.
       await expect(
@@ -68,7 +69,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       const root = briefRoot(window)
       await expect(root).toHaveAttribute('data-brief-state', 'no-baseline')
       await expect(root).toContainText('First look')
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
     } finally {
       await second.close()
     }
@@ -87,7 +88,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root).toContainText('1 added')
       await expect(root).toContainText('1 changed')
       await expect(root).toContainText('1 removed')
-      await expect(root).toContainText('2 unread')
+      await expect(unreadLine(root, 2)).toBeVisible()
 
       // Highlights keep the composer's order: changed, then added, then removed.
       const text = collapse((await root.textContent()) ?? '')
