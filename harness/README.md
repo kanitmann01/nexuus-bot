@@ -20,6 +20,30 @@ harness/
 ```
 
 The TypeScript serializer lives in `src/shared/canonical-json.ts`.
+
+## Shadow run on a real data folder
+
+`harness/shadow/run_shadow.py` proves the harness on real rows instead of
+fixtures. It copies a legacy data folder through SQLite's backup API (the
+originals are opened read-only), generates bounded corpus cases from the copied
+rows, runs the oracle to write goldens, then runs the TypeScript side through
+Vitest against the same corpus and snapshot. It writes
+`harness/shadow-report.md` and a sanitized fixture under
+`harness/shadow/fixtures/`; neither contains real values, and the fixture is a
+shape reference rather than a replayable input.
+
+```bash
+python harness/shadow/run_shadow.py \
+  --data-dir "C:/Users/you/.agent-desk" \
+  --oracle-repo "D:/projects/agent-desk"
+```
+
+The shadow run is manual, never part of the CI gate: without a data folder the
+`harness/shadow/shadow.test.ts` suite is skipped. `inbox.list` and `meta.get`
+are the shared shadow contract, answered by the legacy stores on the oracle
+side and by `inbox_items` / `meta` through the real TypeScript ports on the
+other.
+
 ## Canonical JSON, version 1
 
 The same input must produce the same bytes from both languages. The rules:
