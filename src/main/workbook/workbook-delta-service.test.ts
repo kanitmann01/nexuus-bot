@@ -62,9 +62,9 @@ const writeWorkbook = (directory: string, content: string): void => {
   writeFileSync(join(directory, 'workbook.csv'), content)
 }
 
-const errorOf = async (run: () => unknown): Promise<WorkbookDeltaError> => {
+const errorOf = (run: () => unknown): WorkbookDeltaError => {
   try {
-    await run()
+    run()
   } catch (error) {
     expect(error).toBeInstanceOf(WorkbookDeltaError)
     return error as WorkbookDeltaError
@@ -82,92 +82,78 @@ const r = (id: string, text: string, amountCents: string, updatedAt: string) => 
 })
 
 describe('readWorkbookDelta: errors', () => {
-  it('throws a typed no_data_source error when no data source is set', async () => {
+  it('throws a typed no_data_source error when no data source is set', () => {
     const db = freshDatabase()
 
-    expect(
-      (await errorOf(async () => await readWorkbookDelta({ db, dataSourcePath: null, now: T0 })))
-        .code,
-    ).toBe('no_data_source')
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: null, now: T0 })).code).toBe(
+      'no_data_source',
+    )
     expect(listSnapshots(db)).toEqual([])
   })
 
-  it('throws file_missing when the folder has no workbook.csv', async () => {
+  it('throws file_missing when the folder has no workbook.csv', () => {
     const db = freshDatabase()
     const directory = freshDirectory('nexuus-workbook-empty-')
 
-    expect(
-      (
-        await errorOf(
-          async () => await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 }),
-        )
-      ).code,
-    ).toBe('file_missing')
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
+      'file_missing',
+    )
     expect(listSnapshots(db)).toEqual([])
   })
 
-  it('throws file_missing when the folder itself does not exist', async () => {
+  it('throws file_missing when the folder itself does not exist', () => {
     const db = freshDatabase()
     const missing = join(freshDirectory('nexuus-workbook-parent-'), 'nope')
 
-    expect(
-      (await errorOf(async () => await readWorkbookDelta({ db, dataSourcePath: missing, now: T0 })))
-        .code,
-    ).toBe('file_missing')
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: missing, now: T0 })).code).toBe(
+      'file_missing',
+    )
   })
 
-  it('throws file_missing when workbook.csv is a directory rather than a file', async () => {
+  it('throws file_missing when workbook.csv is a directory rather than a file', () => {
     const db = freshDatabase()
     const directory = freshDirectory('nexuus-workbook-dirfile-')
     mkdirSync(join(directory, 'workbook.csv'))
 
-    await expect(readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).rejects.toThrow(
+    expect(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).toThrow(
       WorkbookDeltaError,
     )
   })
 
-  it('throws invalid_csv for a malformed workbook and stores nothing', async () => {
+  it('throws invalid_csv for a malformed workbook and stores nothing', () => {
     const db = freshDatabase()
     const directory = sourceWith('id,text\na,b\n')
 
-    expect(
-      (
-        await errorOf(
-          async () => await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 }),
-        )
-      ).code,
-    ).toBe('invalid_csv')
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
+      'invalid_csv',
+    )
     expect(listSnapshots(db)).toEqual([])
   })
 
-  it('keeps existing snapshots and does not prune when the CSV becomes invalid', async () => {
+  it('keeps existing snapshots and does not prune when the CSV becomes invalid', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     const before = listSnapshots(db)
 
     writeWorkbook(directory, csv('a,one,not-a-number,2026-03-01T00:00:00Z'))
 
     expect(
-      (
-        await errorOf(
-          async () =>
-            await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 100 * HOUR_MS }),
-        )
-      ).code,
+      errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 100 * HOUR_MS }))
+        .code,
     ).toBe('invalid_csv')
     expect(listSnapshots(db)).toEqual(before)
   })
 })
 
 describe('readWorkbookDelta: first call', () => {
-  it('returns no-baseline with an empty delta and stores the first snapshot', async () => {
+  it('returns no-baseline with an empty delta and stores the first snapshot', () => {
     const db = freshDatabase()
     const directory = sourceWith(
       csv('a,one,100,2026-03-01T00:00:00Z', 'b,"two, 2",-5,2026-03-01T01:00:00Z'),
     )
 
-    const result = await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
     expect(result).toEqual({
       status: 'no-baseline',
@@ -186,27 +172,23 @@ describe('readWorkbookDelta: first call', () => {
     ])
   })
 
-  it('never reports everything as added on the first call, even for a large workbook', async () => {
+  it('never reports everything as added on the first call, even for a large workbook', () => {
     const db = freshDatabase()
     const lines = Array.from(
       { length: 200 },
       (_, i) => `id-${i},row ${i},${i},2026-03-01T00:00:00Z`,
     )
 
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: sourceWith(csv(...lines)),
-      now: T0,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: sourceWith(csv(...lines)), now: T0 })
 
     expect(result.delta.added).toEqual([])
     expect(listSnapshots(db)[0]?.rows).toHaveLength(200)
   })
 
-  it('handles a header-only workbook on the first call', async () => {
+  it('handles a header-only workbook on the first call', () => {
     const db = freshDatabase()
 
-    const result = await readWorkbookDelta({ db, dataSourcePath: sourceWith(csv()), now: T0 })
+    const result = readWorkbookDelta({ db, dataSourcePath: sourceWith(csv()), now: T0 })
 
     expect(result.status).toBe('no-baseline')
     expect(listSnapshots(db)).toEqual([{ capturedAt: T0, rows: [] }])
@@ -214,7 +196,7 @@ describe('readWorkbookDelta: first call', () => {
 })
 
 describe('readWorkbookDelta: later calls', () => {
-  it('diffs against the state 24h ago when the window is covered', async () => {
+  it('diffs against the state 24h ago when the window is covered', () => {
     const db = freshDatabase()
     const directory = sourceWith(
       csv(
@@ -223,7 +205,7 @@ describe('readWorkbookDelta: later calls', () => {
         'edit,Before,9007199254740993,2026-03-01T00:00:00Z',
       ),
     )
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
     writeWorkbook(
       directory,
@@ -233,11 +215,7 @@ describe('readWorkbookDelta: later calls', () => {
         'new,"Café ☕",-7,2026-03-04T01:00:00Z',
       ),
     )
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 25 * HOUR_MS,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
 
     expect(result).toEqual({
       status: 'ok',
@@ -256,28 +234,24 @@ describe('readWorkbookDelta: later calls', () => {
     })
   })
 
-  it('stores the new state as a snapshot captured at the injected now', async () => {
+  it('stores the new state as a snapshot captured at the injected now', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,two,1,2026-03-01T00:00:00Z'))
 
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
 
     expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0, T0 + 25 * HOUR_MS])
     expect(listSnapshots(db)[1]?.rows).toEqual([r('a', 'two', '1', '2026-03-01T00:00:00Z')])
   })
 
-  it('does not store a new snapshot when the workbook is unchanged', async () => {
+  it('does not store a new snapshot when the workbook is unchanged', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 30 * HOUR_MS,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 30 * HOUR_MS })
 
     expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0])
     expect(result).toEqual({
@@ -288,13 +262,13 @@ describe('readWorkbookDelta: later calls', () => {
     })
   })
 
-  it('uses the oldest snapshot with windowCovered false when called again within 24h', async () => {
+  it('uses the oldest snapshot with windowCovered false when called again within 24h', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,one,1,2026-03-01T00:00:00Z', 'b,two,2,2026-03-03T09:00:00Z'))
 
-    const result = await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + HOUR_MS })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + HOUR_MS })
 
     expect(result).toEqual({
       status: 'ok',
@@ -308,12 +282,12 @@ describe('readWorkbookDelta: later calls', () => {
     })
   })
 
-  it('reports an unchanged workbook within 24h as ok with an empty delta', async () => {
+  it('reports an unchanged workbook within 24h as ok with an empty delta', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
-    expect(await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + HOUR_MS })).toEqual({
+    expect(readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + HOUR_MS })).toEqual({
       status: 'ok',
       baselineCapturedAt: T0,
       windowCovered: false,
@@ -321,56 +295,48 @@ describe('readWorkbookDelta: later calls', () => {
     })
   })
 
-  it('treats a baseline exactly 24h old as covering the window', async () => {
+  it('treats a baseline exactly 24h old as covering the window', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,two,1,2026-03-01T00:00:00Z'))
 
-    const exact = await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 24 * HOUR_MS })
+    const exact = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 24 * HOUR_MS })
 
     expect(exact.windowCovered).toBe(true)
     expect(exact.baselineCapturedAt).toBe(T0)
   })
 
-  it('treats a baseline one ms younger than 24h as not covering the window', async () => {
+  it('treats a baseline one ms younger than 24h as not covering the window', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,two,1,2026-03-01T00:00:00Z'))
 
     expect(
-      (await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 24 * HOUR_MS - 1 }))
+      readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 24 * HOUR_MS - 1 })
         .windowCovered,
     ).toBe(false)
   })
 
-  it('does not filter by row timestamps: an old updated_at still counts when the text changed', async () => {
+  it('does not filter by row timestamps: an old updated_at still counts when the text changed', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2020-01-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,two,1,2020-01-01T00:00:00Z'))
 
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 48 * HOUR_MS,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 48 * HOUR_MS })
 
     expect(result.delta.changed).toHaveLength(1)
   })
 
-  it('treats an updated_at-only edit as a change', async () => {
+  it('treats an updated_at-only edit as a change', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,one,1,2026-03-02T00:00:00Z'))
 
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 48 * HOUR_MS,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 48 * HOUR_MS })
 
     expect(result.delta.changed).toEqual([
       {
@@ -380,10 +346,10 @@ describe('readWorkbookDelta: later calls', () => {
     ])
   })
 
-  it('sorts the delta by id in code-point order', async () => {
+  it('sorts the delta by id in code-point order', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('seed,s,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(
       directory,
       csv(
@@ -395,29 +361,21 @@ describe('readWorkbookDelta: later calls', () => {
       ),
     )
 
-    const result = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 25 * HOUR_MS,
-    })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
 
     expect(result.delta.added.map((row) => row.id)).toEqual(['10', '9', 'B', 'a', 'é'])
     expect(result.delta.removed.map((row) => row.id)).toEqual(['seed'])
   })
 
-  it('reads the workbook fresh on every call (no caching of file contents)', async () => {
+  it('reads the workbook fresh on every call (no caching of file contents)', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
     writeWorkbook(directory, csv('a,one,1,2026-03-01T00:00:00Z', 'b,two,2,2026-03-01T00:00:00Z'))
-    const second = await readWorkbookDelta({
-      db,
-      dataSourcePath: directory,
-      now: T0 + 25 * HOUR_MS,
-    })
+    const second = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
     writeWorkbook(directory, csv('a,one,1,2026-03-01T00:00:00Z'))
 
-    const third = await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 26 * HOUR_MS })
+    const third = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 26 * HOUR_MS })
 
     expect(second.delta.added.map((row) => row.id)).toEqual(['b'])
     expect(third.delta.added).toEqual([])
@@ -426,7 +384,7 @@ describe('readWorkbookDelta: later calls', () => {
 })
 
 describe('readWorkbookDelta: retention', () => {
-  it('prunes snapshots older than the baseline for now after capturing', async () => {
+  it('prunes snapshots older than the baseline for now after capturing', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,v0,1,2026-03-01T00:00:00Z'))
     const steps: [number, string][] = [
@@ -436,7 +394,7 @@ describe('readWorkbookDelta: retention', () => {
     ]
     for (const [now, text] of steps) {
       writeWorkbook(directory, csv(`a,${text},1,2026-03-01T00:00:00Z`))
-      await readWorkbookDelta({ db, dataSourcePath: directory, now })
+      readWorkbookDelta({ db, dataSourcePath: directory, now })
     }
     // The call at T0 + 60h already pruned T0 (the baseline for it was the T0 + 30h snapshot).
     expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([
@@ -446,7 +404,7 @@ describe('readWorkbookDelta: retention', () => {
 
     writeWorkbook(directory, csv('a,v3,1,2026-03-01T00:00:00Z'))
     const now = T0 + 100 * HOUR_MS
-    const result = await readWorkbookDelta({ db, dataSourcePath: directory, now })
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now })
 
     // Baseline for `now` is the newest snapshot <= now - 24h = T0 + 76h, i.e. the one at T0 + 60h.
     expect(result.baselineCapturedAt).toBe(T0 + 60 * HOUR_MS)
@@ -460,25 +418,25 @@ describe('readWorkbookDelta: retention', () => {
     expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0 + 60 * HOUR_MS, now])
   })
 
-  it('never prunes away the only snapshot', async () => {
+  it('never prunes away the only snapshot', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 500 * 24 * HOUR_MS })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 500 * 24 * HOUR_MS })
 
     expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0])
   })
 
-  it('computes the same delta across a DST change because it uses epoch milliseconds', async () => {
+  it('computes the same delta across a DST change because it uses epoch milliseconds', () => {
     const db = freshDatabase()
     const springForwardEve = Date.UTC(2026, 2, 7, 12, 0, 0)
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
-    await readWorkbookDelta({ db, dataSourcePath: directory, now: springForwardEve })
+    readWorkbookDelta({ db, dataSourcePath: directory, now: springForwardEve })
     writeWorkbook(directory, csv('a,two,1,2026-03-01T00:00:00Z'))
 
     // Exactly 24h of epoch time later is 23h or 25h of wall-clock time in a DST zone.
-    const result = await readWorkbookDelta({
+    const result = readWorkbookDelta({
       db,
       dataSourcePath: directory,
       now: springForwardEve + 24 * HOUR_MS,

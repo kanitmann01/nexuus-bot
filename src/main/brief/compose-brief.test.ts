@@ -84,14 +84,14 @@ describe('composeBrief: workbook states', () => {
     },
   )
 
-  it('maps invalid_csv to an invalid section with the expected path', async () => {
+  it('maps invalid_csv to an invalid section with the expected path', () => {
     expect(compose({ ok: false, code: 'invalid_csv' }).workbook).toEqual({
       status: 'invalid',
       expectedPath: EXPECTED_PATH,
     })
   })
 
-  it('maps a no-baseline delta to the no-baseline section', async () => {
+  it('maps a no-baseline delta to the no-baseline section', () => {
     const brief = compose({
       ok: true,
       result: deltaResult(
@@ -103,7 +103,7 @@ describe('composeBrief: workbook states', () => {
     expect(brief.workbook).toEqual({ status: 'no-baseline' })
   })
 
-  it('passes baselineCapturedAt and counts through for an ok delta', async () => {
+  it('passes baselineCapturedAt and counts through for an ok delta', () => {
     const brief = composeOk({
       added: [row('a1', '10'), row('a2', '20')],
       removed: [row('r1', '30')],
@@ -115,28 +115,28 @@ describe('composeBrief: workbook states', () => {
     expect(workbook.counts).toEqual({ added: 2, changed: 3, removed: 1 })
   })
 
-  it('reports windowCovered true when the delta says so', async () => {
+  it('reports windowCovered true when the delta says so', () => {
     expect(okWorkbook(composeOk({}, { windowCovered: true })).windowCovered).toBe(true)
   })
 
-  it('reports windowCovered false when the delta says so', async () => {
+  it('reports windowCovered false when the delta says so', () => {
     expect(okWorkbook(composeOk({}, { windowCovered: false })).windowCovered).toBe(false)
   })
 
-  it('gives an empty ok delta zero counts and no highlights', async () => {
+  it('gives an empty ok delta zero counts and no highlights', () => {
     const workbook = okWorkbook(composeOk({}))
 
     expect(workbook.counts).toEqual({ added: 0, changed: 0, removed: 0 })
     expect(workbook.highlights).toEqual([])
   })
 
-  it('stamps generatedAt with the injected now and never reads a clock itself', async () => {
+  it('stamps generatedAt with the injected now and never reads a clock itself', () => {
     expect(compose({ ok: false, code: 'file_missing' }, [], 1234).generatedAt).toBe(1234)
     expect(composeOk({}).generatedAt).toBe(NOW)
     expect(compose({ ok: false, code: 'invalid_csv' }, [], 0).generatedAt).toBe(0)
   })
 
-  it('produces a value that satisfies briefSchema in every state', async () => {
+  it('produces a value that satisfies briefSchema in every state', () => {
     const inbox = [item('a', 1_000), item('b', 2_000, true)]
     const outputs = [
       compose({ ok: false, code: 'no_data_source' }, inbox),
@@ -163,7 +163,7 @@ describe('composeBrief: workbook states', () => {
 })
 
 describe('composeBrief: highlights', () => {
-  it('builds a changed highlight with the current amount and the signed delta', async () => {
+  it('builds a changed highlight with the current amount and the signed delta', () => {
     const brief = composeOk({ changed: [change('c1', '100', '350')] })
 
     expect(okWorkbook(brief).highlights).toEqual([
@@ -171,7 +171,7 @@ describe('composeBrief: highlights', () => {
     ])
   })
 
-  it('signs a falling amount with a minus and keeps a zero delta as "0"', async () => {
+  it('signs a falling amount with a minus and keeps a zero delta as "0"', () => {
     const brief = composeOk({
       changed: [change('down', '1000', '400'), change('same', '77', '77')],
     })
@@ -181,7 +181,7 @@ describe('composeBrief: highlights', () => {
     expect(byId.get('same')).toMatchObject({ amountCents: '77', deltaCents: '0' })
   })
 
-  it('builds added and removed highlights with a null delta', async () => {
+  it('builds added and removed highlights with a null delta', () => {
     const brief = composeOk({ added: [row('a1', '1250')], removed: [row('r1', '-4550')] })
 
     expect(okWorkbook(brief).highlights).toEqual([
@@ -190,7 +190,7 @@ describe('composeBrief: highlights', () => {
     ])
   })
 
-  it('computes deltas beyond Number.MAX_SAFE_INTEGER exactly', async () => {
+  it('computes deltas beyond Number.MAX_SAFE_INTEGER exactly', () => {
     const brief = composeOk({
       changed: [
         change('up', '0', '12345678901234567891'),
@@ -211,7 +211,7 @@ describe('composeBrief: highlights', () => {
     expect(byId.get('near')).toMatchObject({ deltaCents: '2' })
   })
 
-  it('ranks changed rows by absolute delta, descending, with BigInt precision', async () => {
+  it('ranks changed rows by absolute delta, descending, with BigInt precision', () => {
     // As Numbers 9007199254740992 and 9007199254740993 are equal, so a Number
     // ranking would fall back to the id order ("a" before "b"); BigInt keeps "b" first.
     const brief = composeOk({
@@ -226,7 +226,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['changed:d', 'changed:b', 'changed:a'])
   })
 
-  it('ranks by absolute value, so a large negative delta beats a smaller positive one', async () => {
+  it('ranks by absolute value, so a large negative delta beats a smaller positive one', () => {
     const brief = composeOk({
       changed: [
         change('plus', '0', '12345678901234567891'),
@@ -239,7 +239,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['changed:plus', 'changed:minus', 'changed:small'])
   })
 
-  it('ranks added rows by absolute amount, descending, with BigInt precision', async () => {
+  it('ranks added rows by absolute amount, descending, with BigInt precision', () => {
     const brief = composeOk({
       added: [
         row('a', '-9007199254740992'),
@@ -252,7 +252,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['added:b', 'added:a', 'added:d'])
   })
 
-  it('ranks removed rows by absolute amount, descending, with BigInt precision', async () => {
+  it('ranks removed rows by absolute amount, descending, with BigInt precision', () => {
     const brief = composeOk({
       removed: [
         row('a', '9007199254740992'),
@@ -265,7 +265,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['removed:d', 'removed:b', 'removed:a'])
   })
 
-  it('breaks ties by id ascending regardless of the input order', async () => {
+  it('breaks ties by id ascending regardless of the input order', () => {
     const forward = composeOk({
       changed: [change('a', '0', '50'), change('b', '0', '-50'), change('c', '0', '50')],
     })
@@ -277,7 +277,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(reversed)).toEqual(['changed:a', 'changed:b', 'changed:c'])
   })
 
-  it('breaks added and removed ties by id ascending too', async () => {
+  it('breaks added and removed ties by id ascending too', () => {
     const brief = composeOk({
       added: [row('z', '5'), row('m', '-5'), row('a', '5')],
       removed: [row('y', '9'), row('b', '9')],
@@ -291,7 +291,7 @@ describe('composeBrief: highlights', () => {
     ])
   })
 
-  it('lists changed first, then added, then removed, whatever the magnitudes', async () => {
+  it('lists changed first, then added, then removed, whatever the magnitudes', () => {
     const brief = composeOk({
       changed: [change('c1', '0', '1')],
       added: [row('a1', '999999999999999999')],
@@ -301,7 +301,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['changed:c1', 'added:a1', 'removed:r1'])
   })
 
-  it('keeps only the top three overall across changed, added and removed', async () => {
+  it('keeps only the top three overall across changed, added and removed', () => {
     const brief = composeOk({
       changed: [change('c1', '0', '3'), change('c2', '0', '9')],
       added: [row('a1', '10'), row('a2', '500')],
@@ -313,7 +313,7 @@ describe('composeBrief: highlights', () => {
     expect(okWorkbook(brief).counts).toEqual({ added: 2, changed: 2, removed: 1 })
   })
 
-  it('caps at three when there are many changed rows and reports the full count', async () => {
+  it('caps at three when there are many changed rows and reports the full count', () => {
     const brief = composeOk({
       changed: Array.from({ length: 8 }, (_, index) => change(`c${index}`, '0', `${index + 1}`)),
       added: [row('a1', '1')],
@@ -323,7 +323,7 @@ describe('composeBrief: highlights', () => {
     expect(okWorkbook(brief).counts).toEqual({ added: 1, changed: 8, removed: 0 })
   })
 
-  it('fills the cap from added and removed when nothing changed', async () => {
+  it('fills the cap from added and removed when nothing changed', () => {
     const brief = composeOk({
       added: [row('a1', '1'), row('a2', '2')],
       removed: [row('r1', '3'), row('r2', '4')],
@@ -332,7 +332,7 @@ describe('composeBrief: highlights', () => {
     expect(highlightKey(brief)).toEqual(['added:a2', 'added:a1', 'removed:r2'])
   })
 
-  it('does not mutate the delta it was given', async () => {
+  it('does not mutate the delta it was given', () => {
     const result = deltaResult({
       changed: [change('c1', '0', '1'), change('c2', '0', '9')],
       added: [row('a2', '1'), row('a1', '1')],
@@ -346,7 +346,7 @@ describe('composeBrief: highlights', () => {
 })
 
 describe('composeBrief: inbox', () => {
-  it('counts every unread item but lists only the three newest unread', async () => {
+  it('counts every unread item but lists only the three newest unread', () => {
     const brief = compose({ ok: false, code: 'file_missing' }, [
       item('u1', 1_000),
       item('u2', 5_000),
@@ -360,7 +360,7 @@ describe('composeBrief: inbox', () => {
     expect(brief.inbox.items.map((entry) => entry.id)).toEqual(['u2', 'u4', 'u3'])
   })
 
-  it('exposes exactly id, title, source and receivedAt for each item', async () => {
+  it('exposes exactly id, title, source and receivedAt for each item', () => {
     const brief = compose({ ok: false, code: 'file_missing' }, [item('u1', 1_000)])
 
     expect(brief.inbox.items).toEqual([
@@ -368,7 +368,7 @@ describe('composeBrief: inbox', () => {
     ])
   })
 
-  it('excludes read items from the list and from the count', async () => {
+  it('excludes read items from the list and from the count', () => {
     const brief = compose({ ok: false, code: 'file_missing' }, [
       item('r1', 3_000, true),
       item('u1', 1_000),
@@ -379,7 +379,7 @@ describe('composeBrief: inbox', () => {
     expect(brief.inbox.items.map((entry) => entry.id)).toEqual(['u1'])
   })
 
-  it('breaks receivedAt ties by id ascending', async () => {
+  it('breaks receivedAt ties by id ascending', () => {
     const brief = compose({ ok: false, code: 'file_missing' }, [
       item('c', 1_000),
       item('a', 1_000),
@@ -391,7 +391,7 @@ describe('composeBrief: inbox', () => {
     expect(brief.inbox.unreadCount).toBe(4)
   })
 
-  it('handles an empty inbox and an all-read inbox', async () => {
+  it('handles an empty inbox and an all-read inbox', () => {
     expect(compose({ ok: false, code: 'file_missing' }, []).inbox).toEqual({
       unreadCount: 0,
       items: [],
@@ -402,7 +402,7 @@ describe('composeBrief: inbox', () => {
     ).toEqual({ unreadCount: 0, items: [] })
   })
 
-  it('does not reorder or mutate the inbox it was given', async () => {
+  it('does not reorder or mutate the inbox it was given', () => {
     const input = Object.freeze([
       Object.freeze(item('u1', 1_000)),
       Object.freeze(item('u2', 3_000)),
@@ -426,7 +426,7 @@ describe('composeBrief: inbox', () => {
     },
   )
 
-  it('yields the same inbox section for every workbook state', async () => {
+  it('yields the same inbox section for every workbook state', () => {
     const inbox = [item('u1', 1_000), item('u2', 2_000, true), item('u3', 3_000)]
     const expected = {
       unreadCount: 2,
@@ -443,8 +443,8 @@ describe('composeBrief: inbox', () => {
 describe('captureWorkbook', () => {
   it.each([['no_data_source'], ['file_missing'], ['invalid_csv']] as const)(
     'maps a WorkbookDeltaError(%s) to { ok: false, code }',
-    async (code) => {
-      const outcome = await captureWorkbook(async () => {
+    (code) => {
+      const outcome = captureWorkbook(() => {
         throw new WorkbookDeltaError(code, 'whatever')
       })
 
@@ -452,15 +452,15 @@ describe('captureWorkbook', () => {
     },
   )
 
-  it('passes a delta result through as { ok: true, result }', async () => {
+  it('passes a delta result through as { ok: true, result }', () => {
     const result = deltaResult({ added: [row('a', '1')] })
 
-    expect(await captureWorkbook(async () => result)).toEqual({ ok: true, result })
+    expect(captureWorkbook(() => result)).toEqual({ ok: true, result })
   })
 
-  it('does not call the read until it is invoked, and calls it exactly once', async () => {
+  it('does not call the read until it is invoked, and calls it exactly once', () => {
     let calls = 0
-    await captureWorkbook(async () => {
+    captureWorkbook(() => {
       calls += 1
       return deltaResult({})
     })
@@ -476,10 +476,10 @@ describe('captureWorkbook', () => {
       Object.assign(new Error('look-alike'), { code: 'file_missing' }),
     ],
     ['a thrown string', 'boom'],
-  ])('rethrows %s unchanged', async (_name, thrown) => {
+  ])('rethrows %s unchanged', (_name, thrown) => {
     let caught: unknown
     try {
-      await captureWorkbook(async () => {
+      captureWorkbook(() => {
         throw thrown
       })
     } catch (error) {
@@ -516,23 +516,21 @@ describe('composeBrief with the real workbook service', () => {
     }
   })
 
-  const briefAt = async (db: DatabaseHandle, dataSourcePath: string, now: number): Promise<Brief> =>
+  const briefAt = (db: DatabaseHandle, dataSourcePath: string, now: number): Brief =>
     composeBrief({
-      workbook: await captureWorkbook(
-        async () => await readWorkbookDelta({ db, dataSourcePath, now }),
-      ),
+      workbook: captureWorkbook(() => readWorkbookDelta({ db, dataSourcePath, now })),
       inbox: [],
       dataSourcePath,
       now,
     })
 
-  it('walks missing, no-baseline, then a covered delta 25 hours later', async () => {
+  it('walks missing, no-baseline, then a covered delta 25 hours later', () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
 
     // No workbook.csv yet.
-    expect((await briefAt(db, folder, T0)).workbook).toEqual({
+    expect(briefAt(db, folder, T0).workbook).toEqual({
       status: 'missing',
       reason: 'file_missing',
       expectedPath: join(folder, 'workbook.csv'),
@@ -540,11 +538,11 @@ describe('composeBrief with the real workbook service', () => {
 
     // First read ever: the snapshot is recorded, nothing to compare.
     writeFileSync(join(folder, 'workbook.csv'), readFixture(baselineFolder))
-    expect((await briefAt(db, folder, T0)).workbook).toEqual({ status: 'no-baseline' })
+    expect(briefAt(db, folder, T0).workbook).toEqual({ status: 'no-baseline' })
 
     // 25 hours later with the "after" state: the 24h window is covered.
     writeFileSync(join(folder, 'workbook.csv'), readFixture(sampleFolder))
-    const covered = await briefAt(db, folder, T0 + 25 * HOUR_MS)
+    const covered = briefAt(db, folder, T0 + 25 * HOUR_MS)
     const workbook = okWorkbook(covered)
     expect(workbook.windowCovered).toBe(true)
     expect(workbook.baselineCapturedAt).toBe(T0)
@@ -576,28 +574,28 @@ describe('composeBrief with the real workbook service', () => {
     ])
   })
 
-  it('reports windowCovered false when the oldest snapshot is younger than 24 hours', async () => {
+  it('reports windowCovered false when the oldest snapshot is younger than 24 hours', () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
 
     writeFileSync(join(folder, 'workbook.csv'), readFixture(baselineFolder))
-    expect((await briefAt(db, folder, T0)).workbook).toEqual({ status: 'no-baseline' })
+    expect(briefAt(db, folder, T0).workbook).toEqual({ status: 'no-baseline' })
 
     writeFileSync(join(folder, 'workbook.csv'), readFixture(sampleFolder))
-    const workbook = okWorkbook(await briefAt(db, folder, T0 + HOUR_MS))
+    const workbook = okWorkbook(briefAt(db, folder, T0 + HOUR_MS))
     expect(workbook.windowCovered).toBe(false)
     expect(workbook.baselineCapturedAt).toBe(T0)
     expect(workbook.counts).toEqual({ added: 1, changed: 2, removed: 1 })
   })
 
-  it('turns an unreadable workbook into an invalid section', async () => {
+  it('turns an unreadable workbook into an invalid section', () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
     writeFileSync(join(folder, 'workbook.csv'), 'id,text\na,b\n')
 
-    expect((await briefAt(db, folder, T0)).workbook).toEqual({
+    expect(briefAt(db, folder, T0).workbook).toEqual({
       status: 'invalid',
       expectedPath: join(folder, 'workbook.csv'),
     })

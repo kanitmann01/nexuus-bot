@@ -34,7 +34,7 @@ const ok = (
 })
 
 describe('review: binding answer 5 - ok with a null baseline is an invariant violation', () => {
-  it('composeBrief throws rather than coercing', async () => {
+  it('composeBrief throws rather than coercing', () => {
     expect(() =>
       composeBrief({
         workbook: ok({}, { baselineCapturedAt: null }),
@@ -46,21 +46,20 @@ describe('review: binding answer 5 - ok with a null baseline is an invariant vio
   })
 
   it('the IPC handler turns that throw into INTERNAL (via the guard, no raw text)', async () => {
-    const { guardIpcHandlerAsync } = await import('../ipc')
-    const result = await guardIpcHandlerAsync(
-      async () =>
-        await handleBriefRequest({
-          senderUrl: 'file:///x',
-          payload: {},
-          navigationTargets: { appFileUrl: 'file:///x', devServerUrl: undefined } as never,
-          readBrief: async () =>
-            composeBrief({
-              workbook: ok({}, { baselineCapturedAt: null }),
-              inbox: [],
-              dataSourcePath: 'd',
-              now: NOW,
-            }),
-        }),
+    const { guardIpcHandler } = await import('../ipc')
+    const result = guardIpcHandler(() =>
+      handleBriefRequest({
+        senderUrl: 'file:///x',
+        payload: {},
+        navigationTargets: { appFileUrl: 'file:///x', devServerUrl: undefined } as never,
+        readBrief: () =>
+          composeBrief({
+            workbook: ok({}, { baselineCapturedAt: null }),
+            inbox: [],
+            dataSourcePath: 'd',
+            now: NOW,
+          }),
+      }),
     )
     expect(result).toEqual({
       ok: false,
@@ -70,7 +69,7 @@ describe('review: binding answer 5 - ok with a null baseline is an invariant vio
 })
 
 describe('review: binding answer 2 and 3 - changed highlights', () => {
-  it('uses the AFTER row text/amount, delta = after - before, zero-delta ranks last among changed', async () => {
+  it('uses the AFTER row text/amount, delta = after - before, zero-delta ranks last among changed', () => {
     const brief = composeBrief({
       workbook: ok({
         changed: [
@@ -91,7 +90,7 @@ describe('review: binding answer 2 and 3 - changed highlights', () => {
     ])
   })
 
-  it('a zero-delta changed row still precedes added rows (spec rank order changed, added, removed)', async () => {
+  it('a zero-delta changed row still precedes added rows (spec rank order changed, added, removed)', () => {
     const brief = composeBrief({
       workbook: ok({
         added: [row('big', '99999999')],
@@ -107,7 +106,7 @@ describe('review: binding answer 2 and 3 - changed highlights', () => {
 })
 
 describe('review: binding answer 9 - inbox items carry exactly four fields', () => {
-  it('drops body/read and keeps unread-only, newest first', async () => {
+  it('drops body/read and keeps unread-only, newest first', () => {
     const item = (id: string, at: number, read: boolean): InboxItem => ({
       id,
       title: `t${id}`,
@@ -136,7 +135,7 @@ describe('review: binding answer 9 - inbox items carry exactly four fields', () 
     expect(briefSchema.safeParse(brief).success).toBe(true)
   })
 
-  it('does not mutate the input inbox array', async () => {
+  it('does not mutate the input inbox array', () => {
     const inbox: InboxItem[] = [1, 2, 3].map((n) => ({
       id: `i${n}`,
       title: 't',
@@ -158,7 +157,7 @@ describe('review: binding answer 9 - inbox items carry exactly four fields', () 
 
 describe('review: strict outgoing parse', () => {
   it('a brief with an extra inbox field is refused (INTERNAL) instead of leaking', async () => {
-    const { guardIpcHandlerAsync } = await import('../ipc')
+    const { guardIpcHandler } = await import('../ipc')
     const leaky = {
       generatedAt: NOW,
       workbook: { status: 'no-baseline' },
@@ -167,14 +166,13 @@ describe('review: strict outgoing parse', () => {
         items: [{ id: 'i', title: 't', source: 's', receivedAt: 1, body: 'LEAK' }],
       },
     }
-    const result = await guardIpcHandlerAsync(
-      async () =>
-        await handleBriefRequest({
-          senderUrl: 'file:///x',
-          payload: {},
-          navigationTargets: { appFileUrl: 'file:///x', devServerUrl: undefined } as never,
-          readBrief: async () => leaky as never,
-        }),
+    const result = guardIpcHandler(() =>
+      handleBriefRequest({
+        senderUrl: 'file:///x',
+        payload: {},
+        navigationTargets: { appFileUrl: 'file:///x', devServerUrl: undefined } as never,
+        readBrief: () => leaky as never,
+      }),
     )
     expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } })
     expect(JSON.stringify(result)).not.toContain('LEAK')
@@ -196,41 +194,39 @@ describe('review: captureWorkbook / real filesystem edges', () => {
     return { db, dir }
   }
 
-  it('workbook.csv being a directory is file_missing, not an INTERNAL', async () => {
+  it('workbook.csv being a directory is file_missing, not an INTERNAL', () => {
     const s = setup()
     mkdirSync(join(s.dir, 'workbook.csv'))
-    const wb = await captureWorkbook(
-      async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
+    const wb = captureWorkbook(() =>
+      readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
     )
     expect(wb).toEqual({ ok: false, code: 'file_missing' })
   })
 
-  it('a dangling symlink workbook.csv is file_missing', async () => {
+  it('a dangling symlink workbook.csv is file_missing', () => {
     const s = setup()
     symlinkSync(join(s.dir, 'nope.csv'), join(s.dir, 'workbook.csv'))
-    const wb = await captureWorkbook(
-      async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
+    const wb = captureWorkbook(() =>
+      readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
     )
     expect(wb).toEqual({ ok: false, code: 'file_missing' })
   })
 
-  it('an unreadable file (EACCES) rethrows and so collapses to INTERNAL at the guard', async () => {
+  it('an unreadable file (EACCES) rethrows and so collapses to INTERNAL at the guard', () => {
     if (process.platform === 'win32' || process.getuid?.() === 0) return
     const s = setup()
     const p = join(s.dir, 'workbook.csv')
     writeFileSync(p, 'id,text,amount_cents,updated_at\n', { mode: 0o000 })
-    await expect(
-      captureWorkbook(
-        async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
-      ),
-    ).rejects.toThrow()
+    expect(() =>
+      captureWorkbook(() => readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW })),
+    ).toThrow()
   })
 
-  it('the unread no-leak: expectedPath is the only path the renderer receives', async () => {
+  it('the unread no-leak: expectedPath is the only path the renderer receives', () => {
     const s = setup()
     const brief = composeBrief({
-      workbook: await captureWorkbook(
-        async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
+      workbook: captureWorkbook(() =>
+        readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
       ),
       inbox: [],
       dataSourcePath: s.dir,
@@ -243,14 +239,14 @@ describe('review: captureWorkbook / real filesystem edges', () => {
     })
   })
 
-  it('50k-row workbook: how long does one brief read take on the main thread?', async () => {
+  it('50k-row workbook: how long does one brief read take on the main thread?', () => {
     const s = setup()
     const lines = ['id,text,amount_cents,updated_at']
     for (let i = 0; i < 50_000; i++) lines.push(`r${i},row ${i},${i * 7},2026-03-03T07:00:00Z`)
     writeFileSync(join(s.dir, 'workbook.csv'), `${lines.join('\n')}\n`)
     const t0 = performance.now()
-    const wb = await captureWorkbook(
-      async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
+    const wb = captureWorkbook(() =>
+      readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW }),
     )
     const ms = performance.now() - t0
     console.info(`[review] 50k-row first read: ${ms.toFixed(0)} ms`, wb.ok ? wb.result.status : wb)
@@ -258,8 +254,8 @@ describe('review: captureWorkbook / real filesystem edges', () => {
     lines[5] = 'r4,changed,1,2026-03-03T07:00:00Z'
     writeFileSync(join(s.dir, 'workbook.csv'), `${lines.join('\n')}\n`)
     const t1 = performance.now()
-    const second = await captureWorkbook(
-      async () => await readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW + 1 }),
+    const second = captureWorkbook(() =>
+      readWorkbookDelta({ db: s.db, dataSourcePath: s.dir, now: NOW + 1 }),
     )
     console.info(
       `[review] 50k-row second read (1 change): ${(performance.now() - t1).toFixed(0)} ms`,

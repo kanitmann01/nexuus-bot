@@ -12,7 +12,7 @@ import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
-import { guardIpcHandlerAsync, handleBriefRequest, registerIpcHandlers } from './ipc'
+import { guardIpcHandler, handleBriefRequest, registerIpcHandlers } from './ipc'
 import type { ModelClient } from './model/model-client'
 import type { SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
@@ -53,48 +53,46 @@ const sampleBrief: Brief = {
 const request = (overrides: {
   senderUrl?: string | null
   payload?: unknown
-  readBrief?: () => Promise<Brief>
+  readBrief?: () => Brief
 }): ReturnType<typeof handleBriefRequest> =>
   handleBriefRequest({
     senderUrl: overrides.senderUrl === undefined ? appFileUrl : overrides.senderUrl,
     payload: overrides.payload === undefined ? {} : overrides.payload,
     navigationTargets,
-    readBrief: overrides.readBrief ?? (async () => sampleBrief),
+    readBrief: overrides.readBrief ?? (() => sampleBrief),
   })
 
 describe('handleBriefRequest', () => {
-  it('returns the brief for the trusted app file sender', async () => {
-    await expect(request({})).resolves.toEqual({ ok: true, data: sampleBrief })
+  it('returns the brief for the trusted app file sender', () => {
+    expect(request({})).toEqual({ ok: true, data: sampleBrief })
   })
 
-  it('returns the brief for a page on the dev server origin', async () => {
-    await expect(request({ senderUrl: `${devServerUrl}/src/index.html` })).resolves.toEqual({
+  it('returns the brief for a page on the dev server origin', () => {
+    expect(request({ senderUrl: `${devServerUrl}/src/index.html` })).toEqual({
       ok: true,
       data: sampleBrief,
     })
   })
 
-  it('calls readBrief once and without arguments', async () => {
-    const readBrief = vi.fn(async () => sampleBrief)
+  it('calls readBrief once and without arguments', () => {
+    const readBrief = vi.fn(() => sampleBrief)
 
-    await request({ readBrief })
+    request({ readBrief })
 
     expect(readBrief).toHaveBeenCalledTimes(1)
     expect(readBrief.mock.calls[0]).toEqual([])
   })
 
-  it('rejects a foreign sender before looking at the payload or reading anything', async () => {
-    const readBrief = vi.fn(async () => sampleBrief)
+  it('rejects a foreign sender before looking at the payload or reading anything', () => {
+    const readBrief = vi.fn(() => sampleBrief)
     const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
 
-    await expect(
+    expect(
       request({ senderUrl: 'https://evil.example/', payload: { injected: true }, readBrief }),
-    ).resolves.toEqual(expected)
-    await expect(request({ senderUrl: 'https://evil.example/', readBrief })).resolves.toEqual(
-      expected,
-    )
-    await expect(request({ senderUrl: null, readBrief })).resolves.toEqual(expected)
-    await expect(request({ senderUrl: '', readBrief })).resolves.toEqual(expected)
+    ).toEqual(expected)
+    expect(request({ senderUrl: 'https://evil.example/', readBrief })).toEqual(expected)
+    expect(request({ senderUrl: null, readBrief })).toEqual(expected)
+    expect(request({ senderUrl: '', readBrief })).toEqual(expected)
     expect(readBrief).not.toHaveBeenCalled()
   })
 
@@ -105,43 +103,42 @@ describe('handleBriefRequest', () => {
     ['a number', 42],
     ['an array', []],
     ['null', null],
-  ])('rejects a non-empty request (%s) before reading anything', async (_name, payload) => {
-    const readBrief = vi.fn(async () => sampleBrief)
+  ])('rejects a non-empty request (%s) before reading anything', (_name, payload) => {
+    const readBrief = vi.fn(() => sampleBrief)
 
-    await expect(request({ payload, readBrief })).resolves.toEqual({
+    expect(request({ payload, readBrief })).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
     expect(readBrief).not.toHaveBeenCalled()
   })
 
-  it('rejects a missing payload (undefined): the preload always sends {}', async () => {
-    const readBrief = vi.fn(async () => sampleBrief)
+  it('rejects a missing payload (undefined): the preload always sends {}', () => {
+    const readBrief = vi.fn(() => sampleBrief)
 
-    await expect(
+    expect(
       handleBriefRequest({
         senderUrl: appFileUrl,
         payload: undefined,
         navigationTargets,
         readBrief,
       }),
-    ).resolves.toEqual({
+    ).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
     expect(readBrief).not.toHaveBeenCalled()
   })
 
-  it('turns an unexpected throw into an INTERNAL envelope through guardIpcHandler', async () => {
+  it('turns an unexpected throw into an INTERNAL envelope through guardIpcHandler', () => {
     const leak = 'C:/private/nexuus.db: disk I/O error'
 
-    const result = await guardIpcHandlerAsync(
-      async () =>
-        await request({
-          readBrief: () => {
-            throw new Error(leak)
-          },
-        }),
+    const result = guardIpcHandler(() =>
+      request({
+        readBrief: () => {
+          throw new Error(leak)
+        },
+      }),
     )
 
     expect(result).toEqual({
@@ -154,7 +151,7 @@ describe('handleBriefRequest', () => {
 
 type Listener = (event: { senderFrame: { url: string } | null }, payload?: unknown) => unknown
 
-const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Listener> => {
+const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
     handle: (channel: string, listener: Listener) => {
@@ -178,7 +175,7 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
       delete: () => false,
     } as SecretStore,
     model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
-    readWorkbookDelta: async () => {
+    readWorkbookDelta: () => {
       throw new Error('the brief must not go through the workbook:delta dependency')
     },
     readBrief,
@@ -196,7 +193,7 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
 }
 
 const registerBriefHandler = (
-  readBrief: () => Brief | Promise<Brief>,
+  readBrief: () => Brief,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listener = registerAll(readBrief).get(IPC_CHANNELS.briefGet)
   if (!listener) {
@@ -207,7 +204,7 @@ const registerBriefHandler = (
 }
 
 describe('brief:get through registerIpcHandlers', () => {
-  it('registers a handler on the brief:get channel', async () => {
+  it('registers a handler on the brief:get channel', () => {
     expect(IPC_CHANNELS.briefGet).toBe('brief:get')
     expect([...registerAll(() => sampleBrief).keys()]).toContain('brief:get')
   })
@@ -223,7 +220,7 @@ describe('brief:get through registerIpcHandlers', () => {
   })
 
   it('rejects a foreign or missing sender before reading anything', async () => {
-    const readBrief = vi.fn(async () => sampleBrief)
+    const readBrief = vi.fn(() => sampleBrief)
     const invoke = registerBriefHandler(readBrief)
     const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
 
@@ -238,7 +235,7 @@ describe('brief:get through registerIpcHandlers', () => {
     ['null', null],
     ['a string', 'x'],
   ])('rejects %s as INVALID_PAYLOAD', async (_name, payload) => {
-    const readBrief = vi.fn(async () => sampleBrief)
+    const readBrief = vi.fn(() => sampleBrief)
     const invoke = registerBriefHandler(readBrief)
 
     expect(await invoke(appFileUrl, payload)).toEqual({
@@ -263,7 +260,7 @@ describe('brief:get through registerIpcHandlers', () => {
     expect(JSON.stringify(result)).not.toContain(leak)
   })
 
-  it('keeps the other channels registered', async () => {
+  it('keeps the other channels registered', () => {
     const keys = [...registerAll(() => sampleBrief).keys()]
 
     expect(keys).toEqual(
@@ -296,13 +293,11 @@ describe('brief:get with the real workbook service and inbox store', () => {
     const folder = temporaryDirectory('nexuus-brief-ipc-folder-')
     const dataSource = createDataSourceApi(db, folder, async () => null)
     let now = T0
-    const invoke = registerBriefHandler(async () => {
+    const invoke = registerBriefHandler(() => {
       const current = now
       const dataSourcePath = dataSource.get().path
       return composeBrief({
-        workbook: await captureWorkbook(
-          async () => await readWorkbookDelta({ db, dataSourcePath, now: current }),
-        ),
+        workbook: captureWorkbook(() => readWorkbookDelta({ db, dataSourcePath, now: current })),
         inbox: listInboxItems(db),
         dataSourcePath,
         now: current,
