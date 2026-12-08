@@ -135,8 +135,8 @@ renders `AGENT_NAME` (`Nexuus Bot`, DEFAULT per the advisor's recommendation and
 `delayMs = 100`, mood `working`, `failed` when the result is an error, label from a new optional
 second argument `{ label?: string }` defaulting to `Working`. Existing call sites keep working.
 
-**C3.** Blocked at rest stays out of scope pending the owner's answer (see
-`face-port-exceptions.md`); the desk has no health signal yet.
+**C3.** Blocked at rest is out of scope by owner decision D34 (`face-port-exceptions.md`); the desk
+has no health signal yet and #113 adds one. Do not fake it from a failed IPC call.
 
 **C4.** Tests: the ported rail tests rewritten against the target `App` (brand row order, face
 decorative and out of the tab order, collapsed rail hides the wordmark but keeps the face), the
