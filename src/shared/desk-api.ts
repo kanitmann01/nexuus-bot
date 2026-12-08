@@ -1,5 +1,8 @@
 import type {
   AppGetVersionResult,
+  DataSourceGetResult,
+  DataSourcePickResult,
+  DataSourceSetResult,
   InboxListResult,
   SecretDeleteResult,
   SecretGetResult,
@@ -13,6 +16,9 @@ import type {
 export interface DeskApi {
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
+  getDataSource(): Promise<DataSourceGetResult>
+  setDataSource(path: string | null): Promise<DataSourceSetResult>
+  pickDataSource(): Promise<DataSourcePickResult>
   setSecret(name: string, value: string): Promise<SecretSetResult>
   getSecret(name: string): Promise<SecretGetResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>

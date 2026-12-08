@@ -70,6 +70,44 @@ export type InboxListResult = z.infer<typeof inboxListResultSchema>
 /** `inbox:list` takes no arguments. */
 export const inboxListRequestSchema = z.void()
 
+/** A folder the agent reads from. Bounded so one payload cannot bloat the store. */
+export const dataSourcePathSchema = z.string().trim().min(1).max(4096)
+
+/** The current data source and whether it is still the app default. */
+export const dataSourceInfoSchema = z.object({
+  path: dataSourcePathSchema,
+  isDefault: z.boolean(),
+})
+
+export type DataSourceInfo = z.infer<typeof dataSourceInfoSchema>
+
+export const dataSourceGetResultSchema = ipcResultSchema(dataSourceInfoSchema)
+
+export type DataSourceGetResult = z.infer<typeof dataSourceGetResultSchema>
+
+/** `data-source:get` takes no arguments. */
+export const dataSourceGetRequestSchema = z.void()
+
+/** `null` means "use the app's default data folder". */
+export const dataSourceSetRequestSchema = z.object({
+  path: dataSourcePathSchema.nullable(),
+})
+
+export type DataSourceSetRequest = z.infer<typeof dataSourceSetRequestSchema>
+
+export const dataSourceSetResultSchema = ipcResultSchema(z.object({ path: dataSourcePathSchema }))
+
+export type DataSourceSetResult = z.infer<typeof dataSourceSetResultSchema>
+
+export const dataSourcePickResultSchema = ipcResultSchema(
+  z.object({ path: dataSourcePathSchema.nullable() }),
+)
+
+export type DataSourcePickResult = z.infer<typeof dataSourcePickResultSchema>
+
+/** `data-source:pick` takes no arguments; the folder is chosen in a native dialog. */
+export const dataSourcePickRequestSchema = z.void()
+
 /** A secret's name: a short, non-empty identifier chosen by the caller. */
 export const secretNameSchema = z.string().trim().min(1).max(128)
 
