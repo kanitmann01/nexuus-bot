@@ -177,3 +177,20 @@ export type ModelChatResult = z.infer<typeof modelChatResultSchema>
 export const workbookDeltaRequestSchema = z.strictObject({})
 export const workbookDeltaIpcResultSchema = ipcResultSchema(workbookDeltaResultSchema)
 export type WorkbookDeltaIpcResult = z.infer<typeof workbookDeltaIpcResultSchema>
+
+export const updateChannelSchema = z.enum(['alpha', 'stable'])
+export type UpdateChannel = z.infer<typeof updateChannelSchema>
+export const updateSetChannelRequestSchema = z.object({ channel: updateChannelSchema }).strict()
+export const updateRequestSchema = z.void()
+export const updateStateSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('idle'), version: z.null() }),
+  z.object({ status: z.literal('checking'), version: z.null() }),
+  z.object({ status: z.literal('not-available'), version: z.null() }),
+  z.object({ status: z.literal('available'), version: z.string() }),
+  z.object({ status: z.literal('downloading'), version: z.string() }),
+  z.object({ status: z.literal('downloaded'), version: z.string() }),
+])
+export const updateStateResultSchema = ipcResultSchema(updateStateSchema)
+export type UpdateStateResult = z.infer<typeof updateStateResultSchema>
+export const updateChannelResultSchema = ipcResultSchema(z.object({ channel: updateChannelSchema }))
+export type UpdateChannelResult = z.infer<typeof updateChannelResultSchema>
