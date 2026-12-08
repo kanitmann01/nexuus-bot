@@ -88,3 +88,4 @@
 - [x] C RED tests 18de452 (63 unit + 3 e2e), satisfiability proven (D47); the store `releaseWait` quiet fix is D46
 - [ ] C builder implements 5 files; then a fresh review verifier must add a store-level `releaseWait` quiet test
 - [ ] parallel wave: #112 RED tests (retry), #115 brain split, #117 Linux e2e
+- [x] #117 Ubuntu e2e: first run 2 passed/2 skipped/8 failed, all environment; D48 allows CI-only keyring/icon-theme packages with a 2-attempt time-box
