@@ -21,6 +21,7 @@ const deskApi: DeskApi = {
   installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateInstall),
   getUpdateChannel: () => ipcRenderer.invoke(IPC_CHANNELS.updateGetChannel),
   setUpdateChannel: (channel) => ipcRenderer.invoke(IPC_CHANNELS.updateSetChannel, { channel }),
+  getUpdateFeed: () => ipcRenderer.invoke(IPC_CHANNELS.updateGetFeed),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

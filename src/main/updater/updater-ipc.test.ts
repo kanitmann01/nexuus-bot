@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { handleUpdaterRequest } from '../ipc'
-import type { Updater } from './updater'
+import { guardIpcHandlerAsync, handleUpdaterRequest } from '../ipc'
+import { type UpdateErrorCode, type Updater, UpdaterError } from './updater'
 
 const createFake = (): Updater => ({
   getState: vi.fn(() => ({ status: 'idle' as const, version: null })),
+  getFeed: vi.fn(() => ({ configured: true, host: 'updates.example.com' })),
   check: vi.fn(async () => ({ status: 'available' as const, version: '0.2.0-alpha.2' })),
   download: vi.fn(async () => ({ status: 'downloaded' as const, version: '0.2.0-alpha.2' })),
   install: vi.fn(),
@@ -14,7 +15,7 @@ const createFake = (): Updater => ({
 
 const request = (
   updater: Updater,
-  action: 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel',
+  action: 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel' | 'get-feed',
   payload: unknown = undefined,
   senderUrl = 'file:///app/index.html',
 ) =>
@@ -27,6 +28,44 @@ const request = (
   })
 
 describe('updater IPC', () => {
+  it.each([
+    ['UPDATE_NOT_CONFIGURED', 'Updates are not configured in this build.'],
+    ['UPDATE_FEED_INSECURE', 'The update feed must use HTTPS.'],
+    ['UPDATE_IN_PROGRESS', 'An update operation is already in progress.'],
+    ['NO_UPDATE_AVAILABLE', 'There is no update to download.'],
+    ['NO_UPDATE_DOWNLOADED', 'There is no downloaded update to install.'],
+    ['UPDATE_CHECK_FAILED', 'The update check failed.'],
+    ['UPDATE_DOWNLOAD_FAILED', 'The update download failed.'],
+    ['UPDATE_INSTALL_UNSUPPORTED', 'Installing updates is not supported on this build yet.'],
+  ] as const)('maps %s to a fixed message', async (code: UpdateErrorCode, message) => {
+    const updater = createFake()
+    vi.mocked(updater.check).mockRejectedValue(new UpdaterError(code, 'secret network details'))
+    expect(await request(updater, 'check')).toEqual({ ok: false, error: { code, message } })
+  })
+  it('validates the feed request before reading it', async () => {
+    const updater = createFake()
+    expect(await request(updater, 'get-feed', {})).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    expect(await request(updater, 'get-feed', undefined, 'https://evil.example')).toMatchObject({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER' },
+    })
+    expect(updater.getFeed).not.toHaveBeenCalled()
+    expect(await request(updater, 'get-feed')).toEqual({
+      ok: true,
+      data: { configured: true, host: 'updates.example.com' },
+    })
+  })
+  it('hides unexpected failures via the guard', async () => {
+    const updater = createFake()
+    vi.mocked(updater.check).mockRejectedValue(new Error('secret path'))
+    expect(await guardIpcHandlerAsync<unknown>(() => request(updater, 'check'))).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+  })
   it('validates sender and input before invoking the service', async () => {
     const updater = createFake()
     expect(await request(updater, 'check', undefined, 'https://evil.example')).toMatchObject({
