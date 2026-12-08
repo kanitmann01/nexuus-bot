@@ -9,10 +9,10 @@ import type {
   SecretGetResult,
   SecretHasResult,
   SecretSetResult,
-  WorkbookDeltaIpcResult,
   UpdateChannel,
   UpdateChannelResult,
   UpdateStateResult,
+  WorkbookDeltaIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
 
