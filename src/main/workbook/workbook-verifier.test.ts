@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -288,7 +288,7 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     const journal = JSON.parse(readFileSync(join(migrations, 'meta', '_journal.json'), 'utf8')) as {
       entries: { idx: number; when: number; tag: string }[]
     }
-    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3])
+    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4])
     // strictly increasing "when" (the runner skips by timestamp)
     for (let i = 1; i < journal.entries.length; i++) {
       expect(journal.entries[i]?.when).toBeGreaterThan(journal.entries[i - 1]?.when ?? 0)
@@ -320,7 +320,7 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     ).toEqual({ value: '/x' })
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
       {
-        n: 4,
+        n: 5,
       },
     )
     const cols = upgraded.sqlite.prepare("PRAGMA table_info('workbook_snapshots')").all() as {
@@ -330,7 +330,8 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
       pk: number
     }[]
     expect(cols.map((c) => [c.name, c.type.toLowerCase(), c.notnull, c.pk])).toEqual([
-      ['captured_at', 'integer', 1, 1],
+      ['source_path', 'text', 1, 1],
+      ['captured_at', 'integer', 1, 2],
       ['rows', 'text', 1, 0],
     ])
     // usable after upgrade
@@ -345,9 +346,9 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     const again = openDatabase(dir)
     handles.push(again)
     expect(again.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 4,
+      n: 5,
     })
-    expect(listSnapshots(again)).toHaveLength(1)
+    expect(listSnapshots(again, resolve(src))).toHaveLength(1)
   })
 })
 
@@ -376,7 +377,9 @@ describe('verifier: service retention invariant under repeated reads with changi
       for (let k = model.length - 1; k >= 0; k--) {
         if ((model[k] as { capturedAt: number }).capturedAt < keepFrom) model.splice(k, 1)
       }
-      expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual(model.map((m) => m.capturedAt))
+      expect(listSnapshots(db, resolve(src)).map((s) => s.capturedAt)).toEqual(
+        model.map((m) => m.capturedAt),
+      )
       // delta semantic oracle: baseline text vs current
       if (i > 0) {
         const baseText = model.find((m) => m.capturedAt === keepFrom)?.text
@@ -430,7 +433,7 @@ describe('verifier: path handling and error leakage', () => {
     const res = run(db, src)
     expect(res.ok).toBe(false)
     expect(JSON.stringify(res)).not.toContain(src)
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(src))).toEqual([])
   })
 
   it('a symlinked workbook.csv is followed only to a regular CSV; a symlink to a non-CSV yields invalid, not content leakage', () => {

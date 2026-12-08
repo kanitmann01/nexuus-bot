@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
@@ -88,7 +88,7 @@ describe('readWorkbookDelta: errors', () => {
     expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: null, now: T0 })).code).toBe(
       'no_data_source',
     )
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(freshDirectory('nexuus-workbook-unset-')))).toEqual([])
   })
 
   it('throws file_missing when the folder has no workbook.csv', () => {
@@ -98,7 +98,7 @@ describe('readWorkbookDelta: errors', () => {
     expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
       'file_missing',
     )
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('throws file_missing when the folder itself does not exist', () => {
@@ -127,14 +127,14 @@ describe('readWorkbookDelta: errors', () => {
     expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
       'invalid_csv',
     )
-    expect(listSnapshots(db)).toEqual([])
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
   it('keeps existing snapshots and does not prune when the CSV becomes invalid', () => {
     const db = freshDatabase()
     const directory = sourceWith(csv('a,one,1,2026-03-01T00:00:00Z'))
     readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
-    const before = listSnapshots(db)
+    const before = listSnapshots(db, resolve(directory))
 
     writeWorkbook(directory, csv('a,one,not-a-number,2026-03-01T00:00:00Z'))
 
@@ -142,7 +142,7 @@ describe('readWorkbookDelta: errors', () => {
       errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 100 * HOUR_MS }))
         .code,
     ).toBe('invalid_csv')
-    expect(listSnapshots(db)).toEqual(before)
+    expect(listSnapshots(db, resolve(directory))).toEqual(before)
   })
 })
 
@@ -161,7 +161,7 @@ describe('readWorkbookDelta: first call', () => {
       windowCovered: false,
       delta: emptyDelta,
     })
-    expect(listSnapshots(db)).toEqual([
+    expect(listSnapshots(db, resolve(directory))).toEqual([
       {
         capturedAt: T0,
         rows: [
@@ -179,19 +179,21 @@ describe('readWorkbookDelta: first call', () => {
       (_, i) => `id-${i},row ${i},${i},2026-03-01T00:00:00Z`,
     )
 
-    const result = readWorkbookDelta({ db, dataSourcePath: sourceWith(csv(...lines)), now: T0 })
+    const directory = sourceWith(csv(...lines))
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
     expect(result.delta.added).toEqual([])
-    expect(listSnapshots(db)[0]?.rows).toHaveLength(200)
+    expect(listSnapshots(db, resolve(directory))[0]?.rows).toHaveLength(200)
   })
 
   it('handles a header-only workbook on the first call', () => {
     const db = freshDatabase()
 
-    const result = readWorkbookDelta({ db, dataSourcePath: sourceWith(csv()), now: T0 })
+    const directory = sourceWith(csv())
+    const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
     expect(result.status).toBe('no-baseline')
-    expect(listSnapshots(db)).toEqual([{ capturedAt: T0, rows: [] }])
+    expect(listSnapshots(db, resolve(directory))).toEqual([{ capturedAt: T0, rows: [] }])
   })
 })
 
@@ -242,8 +244,13 @@ describe('readWorkbookDelta: later calls', () => {
 
     readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 25 * HOUR_MS })
 
-    expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0, T0 + 25 * HOUR_MS])
-    expect(listSnapshots(db)[1]?.rows).toEqual([r('a', 'two', '1', '2026-03-01T00:00:00Z')])
+    expect(listSnapshots(db, resolve(directory)).map((s) => s.capturedAt)).toEqual([
+      T0,
+      T0 + 25 * HOUR_MS,
+    ])
+    expect(listSnapshots(db, resolve(directory))[1]?.rows).toEqual([
+      r('a', 'two', '1', '2026-03-01T00:00:00Z'),
+    ])
   })
 
   it('does not store a new snapshot when the workbook is unchanged', () => {
@@ -253,7 +260,7 @@ describe('readWorkbookDelta: later calls', () => {
 
     const result = readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 30 * HOUR_MS })
 
-    expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0])
+    expect(listSnapshots(db, resolve(directory)).map((s) => s.capturedAt)).toEqual([T0])
     expect(result).toEqual({
       status: 'ok',
       baselineCapturedAt: T0,
@@ -397,7 +404,7 @@ describe('readWorkbookDelta: retention', () => {
       readWorkbookDelta({ db, dataSourcePath: directory, now })
     }
     // The call at T0 + 60h already pruned T0 (the baseline for it was the T0 + 30h snapshot).
-    expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([
+    expect(listSnapshots(db, resolve(directory)).map((s) => s.capturedAt)).toEqual([
       T0 + 30 * HOUR_MS,
       T0 + 60 * HOUR_MS,
     ])
@@ -415,7 +422,10 @@ describe('readWorkbookDelta: retention', () => {
         after: r('a', 'v3', '1', '2026-03-01T00:00:00Z'),
       },
     ])
-    expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0 + 60 * HOUR_MS, now])
+    expect(listSnapshots(db, resolve(directory)).map((s) => s.capturedAt)).toEqual([
+      T0 + 60 * HOUR_MS,
+      now,
+    ])
   })
 
   it('never prunes away the only snapshot', () => {
@@ -425,7 +435,7 @@ describe('readWorkbookDelta: retention', () => {
 
     readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 500 * 24 * HOUR_MS })
 
-    expect(listSnapshots(db).map((s) => s.capturedAt)).toEqual([T0])
+    expect(listSnapshots(db, resolve(directory)).map((s) => s.capturedAt)).toEqual([T0])
   })
 
   it('computes the same delta across a DST change because it uses epoch milliseconds', () => {

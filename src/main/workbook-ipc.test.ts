@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { IpcMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -139,7 +139,9 @@ describe('workbook:delta through the registered IPC handler', () => {
     now = T0 + 25 * HOUR_MS
     expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-delta.json'))
 
-    expect(listSnapshots(db).map((snapshot) => snapshot.capturedAt)).toEqual([T0, now])
+    expect(listSnapshots(db, resolve(sampleFolder)).map((snapshot) => snapshot.capturedAt)).toEqual(
+      [T0, now],
+    )
   })
 
   it('answers the same way for the dev server origin', async () => {
