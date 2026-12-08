@@ -1,0 +1,32 @@
+{
+  "cases": {
+    "by_target": {
+      "inbox.card-to-json": 5,
+      "inbox.list": 1,
+      "keys.mask-key": 1,
+      "meta.get": 5
+    },
+    "total": 12
+  },
+  "generated": "2026-12-08T12:28:34+00:00",
+  "limit": 5,
+  "sanitized": true,
+  "stores": {
+    "inbox.sqlite3": {
+      "bounded": 5,
+      "bytes": 32768,
+      "rows": 19
+    },
+    "keys.sqlite3": {
+      "bounded": 1,
+      "bytes": 24576,
+      "rows": 1
+    },
+    "settings.sqlite3": {
+      "bounded": 5,
+      "bytes": 12288,
+      "rows": 6
+    }
+  },
+  "stores_copied": 16
+}
