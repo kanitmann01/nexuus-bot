@@ -71,3 +71,8 @@
 - [ ] OWNER GATE: merge #110 (B1 tokens/tables) and #111 (icon)
 - [ ] next: B2 brain/store/components/hooks (~150 min), then C rail face + wait lighting, then #105 docs PR
 - [ ] follow-ups to open/close: #109 shell tokens, desk-health (blocked at rest), 50k-row CSV read cap
+- [x] #110 and #111 merged (main b5aab4f); #106 status comment posted with the four-slice table
+- [x] exception rows settled (D34 -> #113, D30 -> #109); #112 CSV cap, #113 desk health filed
+- [ ] #105 docs PR: checks running on cc8a9e4 (5 jobs), then owner merge gate
+- [ ] B2 RED tests (verifier-106b2-tests) -> builder -> review -> merge
+- [ ] C: rail face + wait lighting after B2
