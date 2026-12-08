@@ -52,3 +52,9 @@
 - [ ] owner: approve `face-port-exceptions.md` (blocked at rest is the only real cut) and the icon approach
 - [ ] open follow-up: shell to semantic tokens (D30)
 - [ ] dispatch verifier RED tests for A and B1, then builders
+- [x] verifier-36-review PASS (no blockers; added review tests for the stale guard and the null baseline)
+- [x] verifier-60-review PASS (no blockers; its test commit also closes the untested D22 wiring)
+- [x] pushed verifier commits 4167dfa (#108) and 5a7264c (#107); restored arrival-gate.test.tsx (b93730f)
+- [ ] integrator-60-fixes: unsigned warning + no dead end after Not now + PR body corrections
+- [ ] OWNER GATE: merge #108, then #107 rebases onto main and a fresh verifier re-checks
+- [ ] #106: verifier RED tests for A and B1 running; builders follow
