@@ -2,7 +2,15 @@
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { AppInfo, InboxItem } from '../shared/ipc-contract'
-import { guardIpcHandler, handleGetVersion, handleListInbox } from './ipc'
+import {
+  guardIpcHandler,
+  handleDeleteSecret,
+  handleGetSecret,
+  handleGetVersion,
+  handleListInbox,
+  handleSetSecret,
+} from './ipc'
+import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
 
 const appFileUrl = pathToFileURL('C:/app/out/renderer/index.html').toString()
@@ -173,5 +181,179 @@ describe('handleListInbox', () => {
       error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
     })
     expect(JSON.stringify(result)).not.toContain(secret)
+  })
+})
+
+const makeSecretStore = (overrides: Partial<SecretStore> = {}): SecretStore => ({
+  set: () => undefined,
+  get: () => null,
+  delete: () => false,
+  ...overrides,
+})
+
+const secretInput = (overrides: {
+  senderUrl?: string | null
+  payload?: unknown
+  secrets?: SecretStore
+}): Parameters<typeof handleSetSecret>[0] => ({
+  senderUrl: overrides.senderUrl === undefined ? appFileUrl : overrides.senderUrl,
+  payload: overrides.payload,
+  navigationTargets,
+  secrets: overrides.secrets ?? makeSecretStore(),
+})
+
+describe('secret IPC handlers', () => {
+  it('sets a secret for the trusted app file sender', () => {
+    const calls: [string, string][] = []
+    const result = handleSetSecret(
+      secretInput({
+        payload: { name: 'openai', value: 'sk-first' },
+        secrets: makeSecretStore({
+          set: (name, value) => {
+            calls.push([name, value])
+          },
+        }),
+      }),
+    )
+
+    expect(result).toEqual({ ok: true, data: { name: 'openai' } })
+    expect(calls).toEqual([['openai', 'sk-first']])
+  })
+
+  it('gets a secret and reports a missing name as null', () => {
+    const secrets = makeSecretStore({ get: (name) => (name === 'openai' ? 'sk-first' : null) })
+
+    expect(handleGetSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'openai', value: 'sk-first' },
+    })
+    expect(handleGetSecret(secretInput({ payload: { name: 'missing' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'missing', value: null },
+    })
+  })
+
+  it('deletes a secret and reports whether it existed', () => {
+    const secrets = makeSecretStore({ delete: (name) => name === 'openai' })
+
+    expect(handleDeleteSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'openai', deleted: true },
+    })
+    expect(handleDeleteSecret(secretInput({ payload: { name: 'missing' }, secrets }))).toEqual({
+      ok: true,
+      data: { name: 'missing', deleted: false },
+    })
+  })
+
+  it('rejects a foreign sender without touching the secret store', () => {
+    let calls = 0
+    const secrets = makeSecretStore({
+      set: () => {
+        calls += 1
+      },
+      get: () => {
+        calls += 1
+        return null
+      },
+      delete: () => {
+        calls += 1
+        return false
+      },
+    })
+    const payload = { name: 'openai', value: 'sk-first' }
+
+    expect(
+      handleSetSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
+    ).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+    expect(
+      handleGetSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
+    ).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+    expect(
+      handleDeleteSecret(secretInput({ senderUrl: 'https://evil.example/', payload, secrets })),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
+    expect(calls).toBe(0)
+  })
+
+  it('rejects invalid payloads before encrypting anything', () => {
+    let calls = 0
+    const secrets = makeSecretStore({
+      set: () => {
+        calls += 1
+      },
+    })
+
+    expect(
+      handleSetSecret(secretInput({ payload: { name: '', value: 'sk-first' }, secrets })),
+    ).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(
+      handleSetSecret(secretInput({ payload: { name: '   ', value: 'sk-first' }, secrets })),
+    ).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(handleGetSecret(secretInput({ payload: { name: 42 }, secrets }))).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(handleDeleteSecret(secretInput({ payload: null, secrets }))).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(calls).toBe(0)
+  })
+
+  it('reports unavailable encryption instead of falling back to plaintext', () => {
+    const secrets = makeSecretStore({
+      set: () => {
+        throw new SecretStorageUnavailableError()
+      },
+      get: () => {
+        throw new SecretStorageUnavailableError()
+      },
+    })
+    const expected = {
+      ok: false,
+      error: {
+        code: 'INTERNAL',
+        message: 'Secret storage is unavailable on this machine.',
+      },
+    }
+
+    expect(
+      handleSetSecret(secretInput({ payload: { name: 'openai', value: 'sk-first' }, secrets })),
+    ).toEqual(expected)
+    expect(handleGetSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual(expected)
+  })
+
+  it('turns an unexpected secret store failure into an INTERNAL envelope without leaking it', () => {
+    const leak = 'C:/private/nexuus.db: decrypt failed'
+    const result = guardIpcHandler(() =>
+      handleSetSecret(
+        secretInput({
+          payload: { name: 'openai', value: 'sk-first' },
+          secrets: makeSecretStore({
+            set: () => {
+              throw new Error(leak)
+            },
+          }),
+        }),
+      ),
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    expect(JSON.stringify(result)).not.toContain(leak)
   })
 })

@@ -22,7 +22,20 @@ export const inboxItems = sqliteTable('inbox_items', {
   read: integer('read', { mode: 'boolean' }).notNull().default(false),
 })
 
+/**
+ * Named secrets, stored only as ciphertext. `encryptedValue` is the base64 of
+ * Electron safeStorage's encrypted buffer, so the OS keychain - never this
+ * file - holds the key material.
+ */
+export const secrets = sqliteTable('secrets', {
+  name: text('name').primaryKey(),
+  encryptedValue: text('encrypted_value').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
 export type NewInboxItemRow = typeof inboxItems.$inferInsert
+export type SecretRow = typeof secrets.$inferSelect
+export type NewSecretRow = typeof secrets.$inferInsert

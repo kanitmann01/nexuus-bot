@@ -1,4 +1,10 @@
-import type { AppGetVersionResult, InboxListResult } from './ipc-contract'
+import type {
+  AppGetVersionResult,
+  InboxListResult,
+  SecretDeleteResult,
+  SecretGetResult,
+  SecretSetResult,
+} from './ipc-contract'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -7,4 +13,7 @@ import type { AppGetVersionResult, InboxListResult } from './ipc-contract'
 export interface DeskApi {
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
+  setSecret(name: string, value: string): Promise<SecretSetResult>
+  getSecret(name: string): Promise<SecretGetResult>
+  deleteSecret(name: string): Promise<SecretDeleteResult>
 }
