@@ -21,10 +21,6 @@ export const ipcErrorSchema = z.object({
 export type IpcError = z.infer<typeof ipcErrorSchema>
 
 /** Every handler resolves with this envelope; it never rejects for app errors. */
-export type IpcResult<T> =
-  | { readonly ok: true; readonly data: T }
-  | { readonly ok: false; readonly error: IpcError }
-
 export const ipcResultSchema = <T extends z.ZodType>(data: T) =>
   z.discriminatedUnion('ok', [
     z.object({ ok: z.literal(true), data }),
@@ -44,8 +40,7 @@ export type AppInfo = z.infer<typeof appInfoSchema>
 
 export const appInfoResultSchema = ipcResultSchema(appInfoSchema)
 
+export type AppGetVersionResult = z.infer<typeof appInfoResultSchema>
+
 /** `app:get-version` takes no arguments. */
 export const appGetVersionRequestSchema = z.void()
-
-export type AppGetVersionRequest = z.infer<typeof appGetVersionRequestSchema>
-export type AppGetVersionResult = IpcResult<AppInfo>
