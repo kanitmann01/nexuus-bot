@@ -175,7 +175,10 @@ describe('DeskView: a failed brief ends quietly (D34/D43)', () => {
     expect(mood()).toBe('working')
 
     await settle(() => pending.resolve(BRIEF_ERROR))
-    expect(screen.getByRole('alert')).toHaveTextContent('The brief could not be built.')
+    // spec-37: fixed error copy replaces error.message.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The opening brief could not be loaded. Please try again.',
+    )
     expect(mood()).not.toBe('blocked')
     expect(moodsAcross(WINDOW).filter((m) => m !== 'idle')).toEqual([])
     expect(mood()).toBe('idle')
@@ -191,7 +194,10 @@ describe('DeskView: a failed brief ends quietly (D34/D43)', () => {
     expect(mood()).toBe('working')
 
     await settle(() => pending.reject(new Error('bridge down')))
-    expect(screen.getByRole('alert')).toHaveTextContent('The main process did not respond.')
+    // spec-37: fixed error copy replaces error.message.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The opening brief could not be loaded. Please try again.',
+    )
     expect(moodsAcross(WINDOW).filter((m) => m !== 'idle')).toEqual([])
     expect(listFaceActivities()).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
