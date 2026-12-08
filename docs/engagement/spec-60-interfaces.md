@@ -21,10 +21,13 @@ gate.
    `NO_UPDATE_AVAILABLE`, `NO_UPDATE_DOWNLOADED`, `UPDATE_CHECK_FAILED`,
    `UPDATE_DOWNLOAD_FAILED`, `UPDATE_INSTALL_UNSUPPORTED`.
    `guardIpcHandler` and `guardIpcHandlerAsync` are not changed.
-2. **State** - `available`, `downloading` and `downloaded` gain
-   `releaseNotes: z.string().max(4000).nullable()` and
-   `releaseDate: z.string().nullable()` (ISO-8601 or null). `idle`, `checking`
-   and `not-available` are unchanged.
+2. **State** - `available`, `downloading` and `downloaded` gain two **optional**
+   fields: `releaseNotes?: z.string().max(4000)` and `releaseDate?: z.string()`
+   (ISO-8601). They are **omitted** when the feed carries none: never `null`,
+   never a key holding `undefined`. That keeps every existing exact-state
+   assertion (`toEqual({ status: 'available', version })`) green, including the
+   protected `*.verifier.test.ts` ones. `idle`, `checking` and `not-available`
+   are unchanged.
 3. **Feed info** - new channel `update:get-feed`
    (`IPC_CHANNELS.updateGetFeed`, request `updateRequestSchema`, desk API
    `getUpdateFeed()`), result `{ configured: boolean, host: string | null }`:
@@ -44,8 +47,12 @@ method directly after `setUpdateChannel`, and the preload entry directly after
 
 ## Main - `src/main/updater/updater.ts`, `src/main/ipc.ts`, `src/main/index.ts`
 
-- `class UpdaterError extends Error` with a typed `code`. The updater throws it
-  for every expected failure:
+- `class UpdaterError extends Error` with a typed `code`. When it wraps an
+  engine failure it keeps the original as `cause` **and** keeps that message in
+  `UpdaterError.message` (internal only; the protected tests assert
+  `rejects.toThrow('network down')` and `rejects.toThrow('sha512')`). Only the
+  IPC layer maps to the fixed text, so nothing raw crosses the bridge. The
+  updater throws it for every expected failure:
   - `check()`: feed unset -> `UPDATE_NOT_CONFIGURED`; unparseable, non-HTTPS,
     credentials, query or hash -> `UPDATE_FEED_INSECURE`; checking or
     downloading -> `UPDATE_IN_PROGRESS`; engine rejection or an inactive engine
@@ -69,12 +76,12 @@ method directly after `setUpdateChannel`, and the preload entry directly after
 - **Normalization** in main, pure, exported and unit tested:
   - `releaseNotes`: a string is kept; an array of `{ version?, note? }` becomes
     the notes joined by a blank line, each prefixed `<version>:` when a version
-    is present; anything else is null. Whitespace-only becomes null. Truncate to
+    is present; anything else is omitted. Whitespace-only is omitted. Truncate to
     4000 characters ending in an ellipsis. It stays plain text end to end: no
     HTML interpretation, no sanitizer dependency.
   - `releaseDate`: a `Date` (js-yaml turns an unquoted ISO timestamp into one) is
     serialized with `toISOString()` when valid; a string is accepted when
-    `Date.parse` is finite and re-serialized to ISO; anything else is null.
+    `Date.parse` is finite and re-serialized to ISO; anything else is omitted.
   - Both fields are carried through `available` -> `downloading` -> `downloaded`.
 - `handleUpdaterRequest` catches only `UpdaterError` and maps it to the fixed
   messages below. It never forwards an electron-updater, fs or network message.
@@ -128,7 +135,8 @@ branch (the #36 brief branch goes before it). Plain text only; never
    (state stays `downloaded`, engine not called); `install()` unsupported;
    install-throws-keeps-`downloaded` (existing regression stays green).
 2. Normalization unit tests: string, array, null, undefined, `Date`, invalid
-   date, over-long notes, whitespace-only.
+   date, over-long notes, whitespace-only; and that absent fields are omitted
+   keys (not `null`).
 3. `updater-feed.test.ts`: add `releaseNotes` and an **unquoted** `releaseDate` to
    the feed yml and assert both end to end through `check()`.
 4. `ipc` tests: fixed messages per code; unexpected throw -> `INTERNAL`; strict
@@ -146,3 +154,32 @@ branch (the #36 brief branch goes before it). Plain text only; never
 
 Release notes and date cannot be proven in the packaged E2E (a self-signed HTTPS
 feed is rejected), so items 2-3 carry that proof.
+
+## Protected tests (do not edit)
+
+`updater.verifier.test.ts`, `updater-feed.verifier.test.ts`,
+`updater-runner-args.verifier.test.ts` and `e2e/updater-https.spec.ts` are
+locked. The contract above is shaped to keep them green:
+
+- exact-state `toEqual` assertions -> release fields are optional and omitted;
+- `rejects.toThrow('network down' | 'sha512')` -> `UpdaterError.message` keeps the
+  engine message;
+- exactly one `.checkForUpdates(` and one `.quitAndInstall(` call site in
+  `updater.ts`, and no `setInterval`, `setTimeout` or `checkForUpdatesAndNotify`
+  there; nothing in `main/index.ts` named `checkForUpdates`, `downloadUpdate`,
+  `quitAndInstall` or `setInterval`, and no `.check()`, `.download()` or
+  `.install()` call there;
+- the preload references every `IPC_CHANNELS.update*` key literally (the new
+  `updateGetFeed` too) and uses no `ipcRenderer.on`, `.send` or `.once`;
+- `electron-updater` stays an exact pin and every `dist:*` script keeps
+  `--publish never`.
+
+Two static guards in `updater.verifier.test.ts` were written for #59 ("the
+renderer never references updater APIs", and the repo-wide `.downloadUpdate(`
+scan that also catches `window.desk.downloadUpdate()`). They are obsolete by
+design because #60 is the ticket that gives the renderer an updater panel. An
+independent verifier session amended exactly those two before the integrator
+starts (see `git log` on the branch; decision D25). The amended guards still
+forbid `electron-updater`, `ipcRenderer` and raw `update:` channel strings in the
+renderer. Do not edit them. If you hit any other conflict, stop and report the
+exact assertion.
