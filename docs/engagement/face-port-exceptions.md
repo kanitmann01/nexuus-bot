@@ -9,7 +9,7 @@ exception file"). Approve or reject each line; nothing here is silently omitted.
 | `face-pass.test.ts` | `frontend/src/test/` | not carried | tests the source dashboard's pass wiring (`Dashboard`), which does not exist in the target yet; port with the desk surfaces ticket (#16) |
 | `face-memory-waits.test.tsx` | `frontend/src/test/` | not carried | tests source memory flows (`MemoryGraph`, `feedback`) absent from the target; port with the memory surface |
 | Phone-strip rules (no face on the phone bar) | `shell.css:110-112`, `Shell.tsx` | not carried | the target has no phone strip |
-| Collapsed-rail rules | `shell.css:94-95` | carried in C | same class behaviour, rewritten for the target rail |
+| Collapsed-rail rules | `shell.css:94-95` | not carried | the target rail is a fixed 232 px column with no collapse state; nothing to hide the wordmark for. If a collapse feature ever lands, these rules come with it. |
 | Coforge and Momentuum themes | `frontend/src/index.css:53-...` | not carried | the target ships one dark theme; tokens come from Unkey (D29) |
 | Geist / Geist Mono self-hosted fonts | source sheets and `tokens.test.ts` | not carried | the target uses a system font stack; adding font files is a separate licence and CSP ticket |
 | `Button` / `useBusy` as wait sources | `components/{Button,useBusy}.ts` | deferred to C | the target has no shared busy primitive yet; C lights the face from `use-ipc-result` instead |

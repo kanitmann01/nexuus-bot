@@ -76,3 +76,7 @@
 - [ ] #105 docs PR: checks running on cc8a9e4 (5 jobs), then owner merge gate
 - [ ] B2 RED tests (verifier-106b2-tests) -> builder -> review -> merge
 - [ ] C: rail face + wait lighting after B2
+- [x] B2 RED tests d5542af (94 tests, brain trace from source, satisfiability proven)
+- [x] B2 builder: PR #114 c4a44c0, 1,070 tests, brain 90.5% / store 97.3% / AgentFace 96.6%, CI green
+- [ ] verifier-114-review, then owner gate (#114 + docs #105)
+- [ ] C spec corrected: no collapsed rail in the target; useIpcResult claimId = useId(), optional {label}
