@@ -54,6 +54,9 @@ jobs:
         run: |
           dbus-run-session -- xvfb-run -a bash -eu -c '
             eval "$(printf "nexuus-ci-only-keyring\n" | gnome-keyring-daemon --unlock --components=secrets)"
+            # dist:dir is not an AppImage; simulate its path for updater feed checks.
+            export APPIMAGE="$(mktemp --suffix=.AppImage)"
+            trap '\''rm -f "$APPIMAGE"'\'' EXIT
             pnpm test:e2e --reporter=list,github
           '
       - if: failure()

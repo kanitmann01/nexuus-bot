@@ -125,11 +125,24 @@ test.describe('packaged app icon', () => {
     async () => {
       test.skip(process.platform !== 'linux', 'resources/icon.png is asserted on linux only')
 
-      const { resourcesPath } = await readPackagedIcons()
-      const windowIcon = join(resourcesPath, 'icon.png')
+      const userDataDir = makeUserDataDir()
+      try {
+        const app = await electron.launch({
+          executablePath: packagedExecutablePath(),
+          args: [`--user-data-dir=${userDataDir}`],
+        })
+        try {
+          const resourcesPath = await app.evaluate(() => process.resourcesPath)
+          const windowIcon = join(resourcesPath, 'icon.png')
 
-      expect(existsSync(windowIcon), `${windowIcon} must exist`).toBe(true)
-      expect(readFileSync(windowIcon).subarray(0, 8)).toEqual(PNG_SIGNATURE)
+          expect(existsSync(windowIcon), `${windowIcon} must exist`).toBe(true)
+          expect(readFileSync(windowIcon).subarray(0, 8)).toEqual(PNG_SIGNATURE)
+        } finally {
+          await app.close()
+        }
+      } finally {
+        removeUserDataDir(userDataDir)
+      }
     },
   )
 })
