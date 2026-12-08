@@ -1,15 +1,12 @@
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, shell } from 'electron'
-
-const isHttpUrl = (url: string): boolean => {
-  if (!URL.canParse(url)) {
-    return false
-  }
-  const { protocol } = new URL(url)
-  return protocol === 'https:' || protocol === 'http:'
-}
+import { isAllowedNavigationTarget, isHttpUrl } from './security'
 
 const createWindow = (): void => {
+  const devServerUrl = process.env.ELECTRON_RENDERER_URL
+  const appFileUrl = pathToFileURL(join(__dirname, '../renderer/index.html')).toString()
+
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -36,9 +33,14 @@ const createWindow = (): void => {
     return { action: 'deny' }
   })
 
-  const rendererUrl = process.env.ELECTRON_RENDERER_URL
-  if (rendererUrl) {
-    void window.loadURL(rendererUrl)
+  window.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedNavigationTarget(url, { devServerUrl, appFileUrl })) {
+      event.preventDefault()
+    }
+  })
+
+  if (devServerUrl) {
+    void window.loadURL(devServerUrl)
   } else {
     void window.loadFile(join(__dirname, '../renderer/index.html'))
   }

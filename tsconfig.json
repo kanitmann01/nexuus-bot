@@ -1,4 +1,4 @@
 {
-  "extends": "./tsconfig.base.json",
-  "include": ["src", "electron.vite.config.ts", "vitest.config.mts"]
+  "files": [],
+  "references": [{ "path": "./tsconfig.node.json" }, { "path": "./tsconfig.web.json" }]
 }

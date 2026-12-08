@@ -11,7 +11,7 @@ The alpha transition spec (Python -> TypeScript) lives in this repo's GitHub iss
 ```sh
 pnpm install
 pnpm dev      # Electron app with the Vite dev server
-pnpm check    # tsc --noEmit + Biome
+pnpm check    # tsc --noEmit (main/preload + renderer) + Biome + Vitest
 pnpm test     # Vitest
 pnpm build    # main, preload and renderer bundles in out/
 ```
