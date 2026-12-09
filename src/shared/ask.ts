@@ -15,7 +15,7 @@ export const askEventSchema = z.union([
     ...base,
     type: z.literal('end'),
     reason: z.literal('complete'),
-    sources: z.array(z.strictObject({ name: z.string() })),
+    sources: z.array(z.strictObject({ name: z.string().trim().min(1) })),
   }),
   z.strictObject({ ...base, type: z.literal('end'), reason: z.literal('cancelled') }),
   z.strictObject({

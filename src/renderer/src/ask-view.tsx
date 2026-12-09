@@ -17,6 +17,7 @@ interface Answer {
   question: string
   text: string
   state: AnswerState
+  sources?: { name: string }[]
   error?: IpcError
 }
 interface Request {
@@ -57,7 +58,12 @@ export function createConversationStore() {
     const next = answers.find((a) => a.state === 'streaming')
     if (next) arm(next.id)
   }
-  const finish = (id: string, state: Exclude<AnswerState, 'streaming'>, error?: IpcError): void => {
+  const finish = (
+    id: string,
+    state: Exclude<AnswerState, 'streaming'>,
+    error?: IpcError,
+    sources?: { name: string }[],
+  ): void => {
     const request = requests.get(id)
     if (!request || request.terminal) return
     request.terminal = true
@@ -65,7 +71,7 @@ export function createConversationStore() {
     clearTimeout(request.grace)
     clearTimeout(request.cancelTimer)
     request.off()
-    update(id, error ? { state, error } : { state })
+    update(id, { state, ...(error ? { error } : {}), ...(sources ? { sources } : {}) })
     advance()
   }
   return {
@@ -102,7 +108,7 @@ export function createConversationStore() {
         if (event.type === 'chunk') {
           const answer = answers.find((a) => a.id === id)
           if (answer) update(id, { text: answer.text + event.text })
-        } else if (event.reason === 'complete') finish(id, 'complete')
+        } else if (event.reason === 'complete') finish(id, 'complete', undefined, event.sources)
         else if (event.reason === 'cancelled') finish(id, 'cancelled')
         else finish(id, 'failed', event.error)
       })
@@ -184,6 +190,21 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
           <p>{answer.question}</p>
           <div data-answer-state={answer.state} data-error-code={answer.error?.code}>
             <p>{answer.text}</p>
+            {answer.state === 'complete' ? (
+              <section>
+                <h3>Sources</h3>
+                {answer.sources?.length ? (
+                  <ul>
+                    {answer.sources.map((source, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
+                      <li key={index}>{source.name}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No sources read.</p>
+                )}
+              </section>
+            ) : null}
             {answer.state === 'failed' || answer.state === 'cancelled' ? (
               <p>
                 Incomplete

@@ -111,6 +111,7 @@ export interface IpcHandlerOptions {
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief
+  readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly updater: Updater
 }
 
@@ -458,6 +459,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   const ask = createAskService({
     provider: options.model,
     navigationTargets: options.navigationTargets,
+    gatherContext: options.gatherAskContext,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
