@@ -26,8 +26,8 @@ export type MailClock = () => number
  * Mark one thread handled at the clock's time.
  *
  * Marking twice keeps the first timestamp: when it was decided is history, not
- * state to churn. The insert-or-ignore is one statement, so a concurrent mark
- * cannot raise a duplicate-key error.
+ * state to churn. The clock runs once per call, as in Python; the
+ * insert-or-ignore statement cannot raise a duplicate-key error.
  */
 export const markHandled = (database: MailDatabase, thread: string, clock: MailClock): void => {
   database.orm

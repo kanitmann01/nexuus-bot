@@ -111,6 +111,15 @@ describe('mail store: limits', () => {
     expect(isHandled(db, 'West renewal')).toBe(false)
   })
 
+  it('collapses two messages of one thread into one handled row', () => {
+    const db = fresh()
+    const thread = 'Re: North contract'
+    markHandled(db, thread, () => 10)
+    markHandled(db, thread, () => 20)
+    expect(handled(db)).toEqual(new Set([thread]))
+    expect(handledTs(db, thread)).toBe(10)
+  })
+
   it('keeps every digit of large and fractional timestamps', () => {
     const db = fresh()
     markHandled(db, 'huge', () => Number.MAX_VALUE)
