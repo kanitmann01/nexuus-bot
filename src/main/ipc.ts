@@ -717,7 +717,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.ledgerList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleLedgerList({
-        senderUrl: event.senderFrame?.url ?? null,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,
