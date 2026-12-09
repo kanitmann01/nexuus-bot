@@ -37,13 +37,11 @@
     "rationale": "Existing transitive filename-sanitization utility of the packaging toolchain; not a runtime dependency."
   },
   {
-    "kind": "asset-preapproval",
-    "name": "Geist and Geist Mono",
-    "upstream": "https://github.com/vercel/geist-font",
-    "license": "OFL-1.1",
+    "name": "argparse",
+    "version": "2.0.1",
+    "license": "Python-2.0",
+    "scope": "development-only",
     "approvedBy": "Kanit Mann",
-    "rationale": "Owner pre-approves OFL-1.1 only for Geist and Geist Mono, not other OFL fonts. CSS tokens currently reference these family names with system fallbacks; no Geist font binaries or npm font package are present, and none is in the packaged app. If added, the upstream OFL licence text and a per-file source note must travel with each font file.",
-    "packages": [],
-    "files": []
+    "rationale": "Transitive dependency used only by the js-yaml CLI, which the app does not use; electron-builder excludes argparse and the CLI from the packaged app."
   }
 ]
