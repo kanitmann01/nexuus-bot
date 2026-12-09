@@ -1,0 +1,282 @@
+import { basename } from 'node:path'
+import Database from 'better-sqlite3'
+import type { WorkItem, WorkSourceId, WorkSourceState, WorkView } from '../../shared/work-view'
+import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
+import { getCalendarPath } from '../calendar/calendar-store'
+import type { DatabaseHandle } from '../database/database'
+import { listInboxItems } from '../database/inbox-repository'
+import { handled } from '../mail/mail-store'
+import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
+
+/** How many pooled entries one view shows, and how many each source may offer. */
+export const MAX_WORK_ITEMS = 20
+const MAX_ITEMS_PER_SOURCE = 10
+
+/** Formats decimal integer cents without converting them to a Number. */
+const money = (cents: string): string => {
+  if (!/^-?\d+$/.test(cents)) return cents
+  const negative = cents.startsWith('-') && /[1-9]/.test(cents)
+  const digits = cents.replace(/^-/, '').replace(/^0+(?=\d)/, '')
+  const padded = digits.padStart(3, '0')
+  return `${negative ? '-' : ''}$${padded.slice(0, -2)}.${padded.slice(-2)}`
+}
+
+/** Cuts by code point, never inside a surrogate pair. */
+const truncate = (text: string, max: number): string => {
+  const characters = Array.from(text)
+  return characters.length <= max ? text : `${characters.slice(0, max - 1).join('')}…`
+}
+
+const plural = (count: number, one: string, many = `${one}s`): string =>
+  `${count} ${count === 1 ? one : many}`
+
+/** How a source is named inside a sentence. */
+const SOURCE_WORD: Record<WorkSourceId, string> = {
+  workbook: 'the workbook',
+  calendar: 'the calendar',
+  mail: 'mail',
+}
+
+const parseTime = (value: string): number | null => {
+  const at = Date.parse(value)
+  return Number.isFinite(at) ? at : null
+}
+
+const when = (at: number): string =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+
+const WORKBOOK_NOTES: Record<WorkbookDeltaError['code'], string> = {
+  no_data_source: 'No data folder is set.',
+  file_missing: 'The workbook file was not found.',
+  invalid_csv: 'The workbook could not be read.',
+  file_too_large: 'The workbook is too large to read.',
+}
+
+/** A read failure that a combined view tolerates; anything else is a bug. */
+const tolerated = (error: unknown): boolean =>
+  error instanceof WorkbookDeltaError ||
+  error instanceof CalendarFileError ||
+  error instanceof Database.SqliteError
+
+interface SourceReading {
+  readonly state: WorkSourceState
+  readonly items: WorkItem[]
+}
+
+const readWorkbook = (
+  database: DatabaseHandle,
+  dataSourcePath: string,
+  now: number,
+): SourceReading => {
+  try {
+    const result = readWorkbookDelta({ db: database, dataSourcePath, now, readOnly: true })
+    if (result.status === 'no-baseline') {
+      return {
+        state: {
+          id: 'workbook',
+          status: 'quiet',
+          count: 0,
+          note: 'First look: no earlier workbook snapshot.',
+        },
+        items: [],
+      }
+    }
+    const rows: WorkItem[] = [
+      ...result.delta.changed.map(({ before, after }) => ({
+        key: `workbook:changed:${after.id}`,
+        source: 'workbook' as const,
+        title: `${after.id} · ${after.text}`,
+        detail: `Changed · ${money(before.amountCents)} → ${money(after.amountCents)}`,
+        at: parseTime(after.updatedAt),
+        endsAt: null,
+        allDay: false,
+      })),
+      ...result.delta.added.map((row) => ({
+        key: `workbook:added:${row.id}`,
+        source: 'workbook' as const,
+        title: `${row.id} · ${row.text}`,
+        detail: `Added · ${money(row.amountCents)}`,
+        at: parseTime(row.updatedAt),
+        endsAt: null,
+        allDay: false,
+      })),
+      ...result.delta.removed.map((row) => ({
+        key: `workbook:removed:${row.id}`,
+        source: 'workbook' as const,
+        title: `${row.id} · ${row.text}`,
+        detail: `Removed · ${money(row.amountCents)}`,
+        at: parseTime(row.updatedAt),
+        endsAt: null,
+        allDay: false,
+      })),
+    ]
+    const count =
+      result.delta.added.length + result.delta.changed.length + result.delta.removed.length
+    const note =
+      count === 0
+        ? result.windowCovered
+          ? 'No workbook changes in the last 24 hours.'
+          : 'No workbook changes since the last look.'
+        : `${plural(count, 'workbook change')}.`
+    return {
+      state: { id: 'workbook', status: count === 0 ? 'quiet' : 'ready', count, note },
+      items: rows,
+    }
+  } catch (error) {
+    if (!tolerated(error)) throw error
+    const note =
+      error instanceof WorkbookDeltaError
+        ? WORKBOOK_NOTES[error.code]
+        : 'The workbook could not be read.'
+    return { state: { id: 'workbook', status: 'unavailable', count: 0, note }, items: [] }
+  }
+}
+
+const readCalendar = async (database: DatabaseHandle, now: number): Promise<SourceReading> => {
+  try {
+    const path = getCalendarPath(database)
+    if (path === null) {
+      return {
+        state: {
+          id: 'calendar',
+          status: 'unavailable',
+          count: 0,
+          note: 'No calendar is connected.',
+        },
+        items: [],
+      }
+    }
+    const events = await readCalendarEvents({ path, now })
+    const items: WorkItem[] = events.map((event) => ({
+      key: `calendar:${event.uid}`,
+      source: 'calendar' as const,
+      title: event.summary,
+      detail: event.allDay
+        ? (event.location ?? '')
+        : `${when(event.startsAt)}${event.location ? ` · ${event.location}` : ''}`,
+      at: event.startsAt,
+      endsAt: event.endsAt,
+      allDay: event.allDay,
+    }))
+    return {
+      state: {
+        id: 'calendar',
+        status: events.length === 0 ? 'quiet' : 'ready',
+        count: events.length,
+        note:
+          events.length === 0
+            ? `Nothing on ${basename(path)} in the next 7 days.`
+            : `${plural(events.length, 'calendar event')} ahead.`,
+      },
+      items,
+    }
+  } catch (error) {
+    if (!tolerated(error)) throw error
+    const note =
+      error instanceof CalendarFileError ? error.message : 'The calendar could not be read.'
+    return { state: { id: 'calendar', status: 'unavailable', count: 0, note }, items: [] }
+  }
+}
+
+const readMail = (database: DatabaseHandle): SourceReading => {
+  try {
+    // The mail store keeps which threads are handled; messages themselves are
+    // re-read from their source. A handled thread's entries stay off the desk.
+    const handledThreads = handled(database)
+    const unreadItems = listInboxItems(database).filter((item) => !item.read)
+    const unread = unreadItems.filter(
+      (item) => !handledThreads.has(item.id) && !handledThreads.has(item.source),
+    )
+    const setAside = unreadItems.length - unread.length
+    const items: WorkItem[] = unread.map((item) => ({
+      key: `mail:${item.id}`,
+      source: 'mail' as const,
+      title: item.title,
+      detail: truncate(item.body, 140),
+      at: item.receivedAt,
+      endsAt: null,
+      allDay: false,
+    }))
+    const aside = setAside === 0 ? '' : ` ${plural(setAside, 'handled thread')} set aside.`
+    return {
+      state: {
+        id: 'mail',
+        status: unread.length === 0 ? 'quiet' : 'ready',
+        count: unread.length,
+        note: `${unread.length === 0 ? 'No unread messages.' : `${plural(unread.length, 'unread message')}.`}${aside}`,
+      },
+      items,
+    }
+  } catch (error) {
+    if (!tolerated(error)) throw error
+    return {
+      state: { id: 'mail', status: 'unavailable', count: 0, note: 'Mail could not be read.' },
+      items: [],
+    }
+  }
+}
+
+/**
+ * Pools the workbook, calendar and mail into one view.
+ *
+ * Every source is read in isolation: one failing source becomes a visible
+ * `unavailable` state and never hides the others. Entries are ordered by how
+ * close they are to now - the newest past entry and the soonest upcoming event
+ * first - then capped per source and overall, so the view stays a glance rather
+ * than a list of everything.
+ */
+export const composeWorkView = async ({
+  database,
+  dataSourcePath,
+  now,
+}: {
+  database: DatabaseHandle
+  dataSourcePath: string
+  now: number
+}): Promise<WorkView> => {
+  const readings = [
+    readWorkbook(database, dataSourcePath, now),
+    await readCalendar(database, now),
+    readMail(database),
+  ]
+  const sources = readings.map((reading) => reading.state)
+  // An ongoing event is ranked by when it ends, not when it started, so one that
+  // began hours ago does not sink below later events.
+  const anchor = (item: WorkItem): number | null =>
+    item.at === null
+      ? null
+      : item.endsAt !== null && item.at <= now && item.endsAt >= now
+        ? item.endsAt
+        : item.at
+  const distance = (item: WorkItem): number => Math.abs((anchor(item) ?? now) - now)
+  const sorted = readings
+    .flatMap((reading) => reading.items)
+    .sort((a, b) => {
+      if (a.at === null && b.at === null) return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+      if (a.at === null) return 1
+      if (b.at === null) return -1
+      return distance(a) - distance(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    })
+  // Cut only after the sort, so a source's newer rows can never be dropped first.
+  const perSource = new Map<WorkSourceId, number>()
+  const items: WorkItem[] = []
+  for (const item of sorted) {
+    const used = perSource.get(item.source) ?? 0
+    if (used >= MAX_ITEMS_PER_SOURCE) continue
+    perSource.set(item.source, used + 1)
+    items.push(item)
+    if (items.length === MAX_WORK_ITEMS) break
+  }
+  const ready = sources.filter((source) => source.status === 'ready')
+  const missing = sources.filter((source) => source.status === 'unavailable')
+  const total = ready.reduce((sum, source) => sum + source.count, 0)
+  const lead =
+    total === 0
+      ? 'Nothing is waiting.'
+      : `${plural(total, 'thing')} waiting across ${plural(ready.length, 'source')}.`
+  const names = missing.map((source) => SOURCE_WORD[source.id]).join(' and ')
+  const clause = `${names} ${missing.length === 1 ? 'is' : 'are'} not available, so this is partial.`
+  const partial = missing.length === 0 ? '' : ` ${clause[0]?.toUpperCase()}${clause.slice(1)}`
+  const note = `${lead}${partial}`
+  return { generatedAt: now, note, sources, items }
+}

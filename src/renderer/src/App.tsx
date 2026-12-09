@@ -6,6 +6,7 @@ import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
+import { WorkView } from './work-view'
 
 const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
@@ -85,6 +86,7 @@ export function App(): JSX.Element {
           <>
             <DeskView />
             <AskView store={conversation} />
+            <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">

@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
 import { readWorkbookDelta } from '../workbook/workbook-delta-service'
@@ -61,7 +62,7 @@ const seedInbox = (db: DatabaseHandle, items: ReturnType<typeof item>[]) => {
   db.orm.insert(inboxItems).values(items).run()
 }
 
-it('caps, orders, dedupes and names both readers safely', () => {
+it('caps, orders, dedupes and names both readers safely', async () => {
   const { db, dir } = setup()
   const before = Array.from({ length: 60 }, (_, i) => row(`r${i + 1}`, 'before', '1250'))
   seedWorkbook(
@@ -82,7 +83,7 @@ it('caps, orders, dedupes and names both readers safely', () => {
     ...specials.map(([id, title], i) => item(id, title, T0 + 20 + i)),
     item('read', 'Already read', T0 + 1000, true),
   ])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   const names = context.sources.map((source) => source.name)
   expect(context.text.match(/r\d+/g)).toHaveLength(50)
   expect(context.text).toContain('$12.50')
@@ -288,27 +289,27 @@ it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] 
       expect(JSON.stringify(context.sources)).not.toContain('abc-123')
     },
   ],
-])('%s', (_name, fixture, check) => {
+])('%s', async (_name, fixture, check) => {
   const { db, dir } = fixture()
-  check(gatherAskContext({ database: db, dataSourcePath: dir }))
+  check(await gatherAskContext({ database: db, dataSourcePath: dir }))
 })
 
-it('formats money from the decimal string without losing precision', () => {
+it('formats money from the decimal string without losing precision', async () => {
   const { db, dir } = setup()
   seedWorkbook(db, dir, [row('r1', 'before', '0')], [row('r1', 'after', '9007199254740993')])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   expect(context.text).toContain('$90071992547409.93')
   // Number('9007199254740993') rounds down, so this is what a float conversion would print.
   expect(context.text).not.toContain('$90071992547409.92')
 })
 
-it('caps one entry at the byte limit and leaves one exactly at it unchanged', () => {
+it('caps one entry at the byte limit and leaves one exactly at it unchanged', async () => {
   const { db, dir } = setup()
   seedInbox(db, [
     item('exact', 'Exact', T0, false, 'x'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES)),
     item('over', 'Over', T0 + 1, false, 'y'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1)),
   ])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   const body = (title: string): string =>
     context.text
       .split('\n')
@@ -320,7 +321,7 @@ it('caps one entry at the byte limit and leaves one exactly at it unchanged', ()
   expect(body('Over').endsWith('…')).toBe(true)
 })
 
-it('caps a workbook row line as well as an inbox body', () => {
+it('caps a workbook row line as well as an inbox body', async () => {
   const { db, dir } = setup()
   seedWorkbook(
     db,
@@ -328,22 +329,74 @@ it('caps a workbook row line as well as an inbox body', () => {
     [row('r1', 'before')],
     [row('r1', 'z'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1))],
   )
-  const [line] = gatherAskContext({ database: db, dataSourcePath: dir }).text.split('\n')
+  const [line] = (await gatherAskContext({ database: db, dataSourcePath: dir })).text.split('\n')
   expect(Buffer.byteLength(line ?? '')).toBeLessThanOrEqual(MAX_ASK_CONTEXT_ENTRY_BYTES)
   expect(line?.endsWith('…')).toBe(true)
 })
 
-it('an ask does not advance the saved baseline, so a later brief still sees the delta', () => {
+it('an ask does not advance the saved baseline, so a later brief still sees the delta', async () => {
   const { db, dir } = setup()
   seedWorkbook(db, dir, [row('r1', 'before', '100')], [row('r1', 'after', '100')])
   const saved = () => db.orm.select().from(workbookSnapshots).all()
   const before = saved()
 
-  expect(gatherAskContext({ database: db, dataSourcePath: dir }).text).toContain('after')
+  expect((await gatherAskContext({ database: db, dataSourcePath: dir })).text).toContain('after')
   expect(saved()).toEqual(before)
 
   const brief = readWorkbookDelta({ db, dataSourcePath: dir, now: Date.now() })
   expect(brief.delta.changed).toHaveLength(1)
   // The desk brief path is the one that captures.
   expect(saved()).toHaveLength(before.length + 1)
+})
+
+const icsAt = (ms: number): string =>
+  new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z')
+
+const writeCalendar = (dir: string, events: string[]): string => {
+  const path = join(dir, 'calendar.ics')
+  writeFileSync(path, ['BEGIN:VCALENDAR', ...events, 'END:VCALENDAR'].join('\r\n'))
+  return path
+}
+
+describe('ask context: calendar', () => {
+  it('adds upcoming events and names the calendar file as a source', async () => {
+    const { db, dir } = setup()
+    const start = Date.now() + 3_600_000
+    setCalendarPath(
+      db,
+      writeCalendar(dir, [
+        [
+          'BEGIN:VEVENT',
+          'UID:événement-日本語',
+          'SUMMARY:Réunion budget 日本語',
+          `DTSTART:${icsAt(start)}`,
+          'LOCATION:Salle 2',
+          'END:VEVENT',
+        ].join('\r\n'),
+      ]),
+    )
+    const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+    expect(context.text).toContain('Réunion budget 日本語 @ Salle 2')
+    expect(context.sources).toEqual([{ name: 'calendar.ics' }])
+  })
+
+  it('a missing calendar file contributes nothing', async () => {
+    const { db, dir } = setup()
+    setCalendarPath(db, join(dir, 'gone.ics'))
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
+
+  it('an unreadable calendar contributes nothing', async () => {
+    const { db, dir } = setup()
+    setCalendarPath(db, writeCalendar(dir, ['not an event']))
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
+
+  it('no calendar path contributes nothing', async () => {
+    const { db, dir } = setup()
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
 })

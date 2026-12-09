@@ -41,6 +41,10 @@ beforeEach(() => {
       getVersion,
       listInbox,
       getBrief,
+      getWorkView: vi.fn(async () => ({
+        ok: true as const,
+        data: { generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] },
+      })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,

@@ -28,6 +28,7 @@ import type {
   UpdateFeedResult,
   UpdateStateResult,
   WorkbookDeltaIpcResult,
+  WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
 
@@ -65,4 +66,5 @@ export interface DeskApi {
   listMemories(request: MemoryListRequest): Promise<IpcResult<MemoryEntry[]>>
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
+  getWorkView(): Promise<WorkViewIpcResult>
 }

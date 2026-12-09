@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { briefSchema } from './brief'
 import { modelReplySchema } from './model'
+import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
 
 /**
@@ -258,3 +259,8 @@ export type MemoryListRequest = z.infer<typeof memoryListRequestSchema>
 export type MemoryCorrectRequest = z.infer<typeof memoryCorrectRequestSchema>
 export type MemoryForgetRequest = z.infer<typeof memoryForgetRequestSchema>
 export type MemoryEntry = z.infer<typeof memoryEntrySchema>
+
+/** The combined workbook, calendar and mail view. It takes no arguments. */
+export const workViewGetRequestSchema = z.strictObject({})
+export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
+export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>

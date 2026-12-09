@@ -55,6 +55,15 @@ beforeEach(() => {
     value: {
       getVersion,
       getBrief: vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF),
+      getWorkView: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          generatedAt: 1,
+          note: 'Nothing is waiting.',
+          sources: [],
+          items: [],
+        },
+      })),
       listInbox: vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] })),
     },
   })

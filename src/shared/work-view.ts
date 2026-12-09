@@ -1,0 +1,41 @@
+import { z } from 'zod'
+
+/**
+ * The combined view: workbook, calendar and mail pooled into one reading of the
+ * work, each source keeping its own honest status.
+ */
+
+export const workSourceIdSchema = z.enum(['workbook', 'calendar', 'mail'])
+export type WorkSourceId = z.infer<typeof workSourceIdSchema>
+
+/** One source's state. `unavailable` is visible, never silently dropped. */
+export const workSourceStateSchema = z.strictObject({
+  id: workSourceIdSchema,
+  status: z.enum(['ready', 'quiet', 'unavailable']),
+  count: z.number().int().nonnegative(),
+  note: z.string(),
+})
+export type WorkSourceState = z.infer<typeof workSourceStateSchema>
+
+/** One pooled entry; `key` is unique across sources (`<source>:<local id>`). */
+export const workItemSchema = z.strictObject({
+  key: z.string().min(1),
+  source: workSourceIdSchema,
+  title: z.string(),
+  detail: z.string(),
+  at: z.number().int().safe().nullable(),
+  /** When an event ends, so an ongoing one can be ranked by its end. */
+  endsAt: z.number().int().safe().nullable(),
+  /** A whole-day entry shows "All day" instead of a midnight timestamp. */
+  allDay: z.boolean(),
+})
+export type WorkItem = z.infer<typeof workItemSchema>
+
+export const workViewSchema = z.strictObject({
+  generatedAt: z.number().int().safe(),
+  /** One plain sentence about what the sources say together. */
+  note: z.string(),
+  sources: z.array(workSourceStateSchema).length(3),
+  items: z.array(workItemSchema).max(20),
+})
+export type WorkView = z.infer<typeof workViewSchema>

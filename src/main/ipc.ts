@@ -39,9 +39,12 @@ import {
   updateSetChannelRequestSchema,
   updateStateSchema,
   type WorkbookDeltaIpcResult,
+  type WorkViewIpcResult,
   workbookDeltaRequestSchema,
+  workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
+import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
@@ -118,6 +121,7 @@ export interface IpcHandlerOptions {
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief
+  readonly readWorkView: () => Promise<WorkView>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
@@ -468,6 +472,22 @@ export const handleMemoryRequest = (input: {
   return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
 }
 
+/** Trust and validate before reading any local source for the combined view. */
+export const handleWorkViewRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly readWorkView: () => Promise<WorkView>
+}): Promise<WorkViewIpcResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!workViewGetRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
+}
+
 type UpdateAction =
   | 'state'
   | 'check'
@@ -616,6 +636,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       ),
     )
   }
+  ipcMain.handle(IPC_CHANNELS.workViewGet, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleWorkViewRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        readWorkView: options.readWorkView,
+      }),
+    ),
+  )
   const updates: ReadonlyArray<readonly [string, UpdateAction]> = [
     [IPC_CHANNELS.updateState, 'state'],
     [IPC_CHANNELS.updateCheck, 'check'],
