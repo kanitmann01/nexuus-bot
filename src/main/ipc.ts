@@ -41,6 +41,7 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
+import type { MemoryGate } from './memory/memory-gate'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -114,6 +115,7 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
+  readonly memory?: MemoryGate | undefined
   readonly confirm?:
     | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
     | undefined
@@ -467,6 +469,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     gatherContext: options.gatherAskContext,
     database: options.database,
     confirm: options.confirm,
+    memory: options.memory,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>

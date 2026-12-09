@@ -27,9 +27,11 @@ import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/a
 import type { DatabaseHandle } from '../database/database'
 import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
+import type { MemoryGate } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
 import { isAskContextError } from './ask-context'
+import { withMemoryCandidates } from './ask-memory'
 
 interface Sender {
   send(channel: string, payload: unknown): void
@@ -125,6 +127,7 @@ export const createAskService = ({
   gatherContext,
   database,
   confirm,
+  memory,
 }: {
   provider: ModelClient
   navigationTargets: NavigationTargets
@@ -133,6 +136,7 @@ export const createAskService = ({
   confirm?:
     | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
     | undefined
+  memory?: MemoryGate | undefined
 }) => {
   const documents = new Map<Sender, DocumentState>()
   const proposals = new Map<string, PendingProposal>()
@@ -382,11 +386,12 @@ export const createAskService = ({
         // A context read failure leaves the question-only request usable.
       }
       return new Promise((resolve) => {
+        const question = context.text
+          ? `${context.text}\n\n${parsed.data.question}`
+          : parsed.data.question
         doc?.jobs.push({
           id: parsed.data.requestId,
-          question: context.text
-            ? `${context.text}\n\n${parsed.data.question}`
-            : parsed.data.question,
+          question: withMemoryCandidates(memory, question),
           sources: context.sources,
           seq: 0,
           controller: new AbortController(),

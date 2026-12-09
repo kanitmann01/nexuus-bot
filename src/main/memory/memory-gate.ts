@@ -153,3 +153,5 @@ export const createMemoryGate = ({
   }
   return { request, modelCall }
 }
+
+export type MemoryGate = ReturnType<typeof createMemoryGate>
