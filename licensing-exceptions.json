@@ -37,16 +37,6 @@
     "rationale": "Existing transitive filename-sanitization utility of the packaging toolchain; not a runtime dependency."
   },
   {
-    "kind": "missing-licence-text",
-    "name": "lazy-val",
-    "version": "1.0.5",
-    "license": "MIT",
-    "scope": "shipped",
-    "rationale": "Declared MIT in package.json; no licence file exists in the upstream repository or published tarball, and no copyright holder line is available.",
-    "decision": "Owner decision recorded 2026-12-09: ship the MIT declaration without attribution, because no licence text or copyright line exists upstream. Approved by Kanit Mann.",
-    "approvedBy": "Kanit Mann"
-  },
-  {
     "name": "argparse",
     "version": "2.0.1",
     "license": "Python-2.0",

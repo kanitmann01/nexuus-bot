@@ -1,0 +1,9 @@
+{
+  "name": "lazy-val",
+  "version": "1.0.5",
+  "license": "UNLICENSED",
+  "description": "First-party lazy value used by the updater.",
+  "private": true,
+  "main": "index.js",
+  "homepage": "https://github.com/kanitmann01/nexuus-bot"
+}

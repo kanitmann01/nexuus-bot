@@ -18,7 +18,6 @@ const allowed = new Set([
 const orOnly = new Set(['WTFPL', 'CC0-1.0'])
 const exceptions = JSON.parse(readFileSync('licensing-exceptions.json', 'utf8'))
 const packageExceptions = exceptions.filter((entry) => !entry.kind)
-const missingTextExceptions = exceptions.filter((entry) => entry.kind === 'missing-licence-text')
 // drizzle-orm 0.45.4 omits its licence from npm; see the file for its upstream source.
 const reviewedTexts = new Map([
   ['drizzle-orm@0.45.4', 'third-party-licences/drizzle-orm-0.45.4-Apache-2.0.txt'],
@@ -180,18 +179,7 @@ for (const entry of packageExceptions) {
   )
     throw new Error('Invalid licensing exception')
 }
-for (const entry of missingTextExceptions) {
-  if (
-    !entry.name ||
-    !entry.version ||
-    !entry.license ||
-    entry.scope !== 'shipped' ||
-    !entry.rationale ||
-    !entry.decision
-  )
-    throw new Error('Invalid missing licence text record')
-}
-if (exceptions.length !== packageExceptions.length + missingTextExceptions.length)
+if (exceptions.length !== packageExceptions.length)
   throw new Error('Unknown exception kind')
 const trackedPaths = execFileSync(
   'git',
@@ -202,6 +190,19 @@ const trackedPaths = execFileSync(
   .filter(Boolean)
 for (const path of trackedPaths.filter((path) => /\.(?:woff2?|ttf|otf)$/i.test(path)))
   failures.push(`${path}: Vendored font has no asset approval`)
+// Shipped first-party packages must carry the project licence text.
+// The third-party inventory cannot see workspace packages, and no record may waive this.
+const projectLicense = readFileSync('LICENSE', 'utf8').trim()
+for (const entry of readdirSync('vendor', { withFileTypes: true })) {
+  const path = join('vendor', entry.name)
+  if (!entry.isDirectory() || !existsSync(join(path, 'package.json'))) continue
+  try {
+    if (readFileSync(join(path, 'LICENSE'), 'utf8').trim() !== projectLicense)
+      failures.push(`${path}: licence text does not match root LICENSE`)
+  } catch (error) {
+    failures.push(`${path}: licence file is ${error.code === 'ENOENT' ? 'missing' : 'unreadable'}`)
+  }
+}
 for (const item of all) {
   try {
     const tree = expression(item.license)
@@ -260,12 +261,8 @@ for (const item of [...unique.values()].sort((a, b) => key(a).localeCompare(key(
     failures.push(`${key(item)}: licence file is empty`)
     continue
   }
-  const missing = missingTextExceptions.find(
-    (entry) =>
-      entry.name === item.name && entry.version === item.version && entry.license === item.license,
-  )
-  if (!files.length && !missing) {
-    failures.push(`${key(item)}: licence text is missing and not recorded`)
+  if (!files.length) {
+    failures.push(`${key(item)}: licence text is missing`)
     continue
   }
   if (
@@ -284,15 +281,6 @@ for (const item of [...unique.values()].sort((a, b) => key(a).localeCompare(key(
     ...(item.homepage ? [`Source: ${item.homepage}`] : []),
     '',
   ]
-  if (!files.length) {
-    usedExceptions.add(missing)
-    headings.push(
-      `Recorded missing licence text: ${missing.rationale}`,
-      '',
-      `Decision: ${missing.decision}`,
-      '',
-    )
-  }
   for (const file of files)
     headings.push(
       `### ${file.name}`,
@@ -303,10 +291,6 @@ for (const item of [...unique.values()].sort((a, b) => key(a).localeCompare(key(
       '',
     )
   sections.push(headings.join('\n'))
-}
-for (const exception of missingTextExceptions) {
-  if (!usedExceptions.has(exception))
-    failures.push(`Stale missing licence text record: ${exception.name}@${exception.version}`)
 }
 if (failures.length) {
   console.error(`Notice failures:\n${failures.join('\n')}`)

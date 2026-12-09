@@ -1,0 +1,102 @@
+NEXUUS BOT PROPRIETARY LICENSE
+Working draft for packaging
+
+Copyright (c) 2026 Kanit Mann. ALL RIGHTS RESERVED.
+
+READ THIS FIRST
+
+This document is a working draft prepared for product packaging. It is not
+legal advice, and it has not been reviewed by counsel. Bracketed
+[COUNSEL: ...] items are unresolved commercial terms. They must be completed
+and reviewed by qualified legal counsel before Nexuus Bot is distributed
+commercially. Do not treat this draft as a final EULA.
+
+1. Definitions
+
+"Software" means the Nexuus Bot application, including its executable,
+runtime files, user interface, and documentation, but excluding third-party
+components. "Licensor" means the copyright holder named above.
+
+2. Evaluation license
+
+Subject to this License, Licensor grants you a limited, non-exclusive,
+non-transferable, revocable license to install and run the Software for your
+internal evaluation of its suitability, for up to [COUNSEL: evaluation
+period, for example 30 days] from first launch, on up to [COUNSEL: number]
+seats. Evaluation use is limited to non-production data.
+
+No other rights are granted, whether by implication, estoppel, or otherwise.
+
+3. Enterprise and commercial use
+
+Production, enterprise, or revenue-generating use requires a separate
+written agreement with Licensor. [COUNSEL: insert pricing, support and SLA,
+security and data-processing terms, permitted subsidiaries and affiliates,
+usage metrics, audit rights, and renewal and termination terms.]
+
+Until that agreement is signed, any production use is outside the scope of
+this License.
+
+4. Restrictions
+
+You must not:
+  a. copy, distribute, publish, sublicense, sell, rent, lease, or otherwise
+     make the Software available to any third party, except as expressly
+     permitted in a written agreement;
+  b. modify, translate, reverse engineer, decompile, or disassemble the
+     Software, except to the extent a mandatory law permits and cannot be
+     waived;
+  c. remove, obscure, or alter any copyright, trademark, licence, or
+     proprietary notice in the Software;
+  d. use the Software to build a competing product or to train a competing
+     model on its non-public output, except as permitted by a written
+     agreement;
+  e. use the Software in violation of law, or to process data you are not
+     authorised to process.
+
+5. Future plugin terms
+
+No plugin marketplace or Plugin SDK is granted by this draft.
+[COUNSEL: confirm the scope, term,
+termination, patent, moral-rights, and takedown terms, and whether a
+separate contributor agreement is required.]
+
+6. Third-party components
+
+Third-party components are licensed under their own terms, not this License.
+See THIRD-PARTY-NOTICES.md. Nothing in this License limits your rights under
+those third-party licences, or grants rights to the Software beyond them.
+
+7. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. LICENSOR DOES
+NOT WARRANT THAT THE SOFTWARE WILL BE UNINTERRUPTED, ERROR-FREE, OR SECURE.
+[COUNSEL: confirm whether any statutory warranties cannot be excluded in the
+target jurisdictions.]
+
+8. Limitation of liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, LICENSOR WILL NOT BE LIABLE FOR ANY
+INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR
+LOST PROFITS, REVENUE, DATA, OR BUSINESS OPPORTUNITY, ARISING OUT OF OR
+RELATED TO THE SOFTWARE OR THIS LICENSE. [COUNSEL: insert the aggregate
+liability cap and carve-outs, and confirm enforceability by jurisdiction.]
+
+9. Term and termination
+
+This License starts when you first install or use the Software and ends when
+it expires or is terminated. Licensor may terminate it immediately if you
+breach it. On termination you must stop using the Software and delete all
+copies you control, except copies you must retain by law. Sections 4, 6, 7,
+8, and 10 survive termination.
+
+10. Governing law and disputes
+
+[COUNSEL: insert governing law, venue, arbitration or courts, language, and
+notice provisions. Do not ship this section as a blank placeholder.]
+
+11. Contact
+
+[COUNSEL: insert the licensing contact, legal entity name, and address.]
