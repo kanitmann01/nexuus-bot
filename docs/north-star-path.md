@@ -128,7 +128,9 @@ to search it.
   pull request does not make one proven. Neither does a green CI check or a
   passing unit test. The partial statuses above rest on the recorded packaged
   tests and CI jobs named in the table.
-- **Consistency.** This document must not contradict
-  [todos.md](engagement/todos.md) or [decisions.md](engagement/decisions.md). If
-  they disagree, the decision log wins. Fix this document to match it, then note
-  the change in the commit message.
+- **Consistency.** On what runs today, the evidence wins: a CI job or a packaged
+  test that exists on main outranks a prose summary. If this document,
+  [todos.md](engagement/todos.md) or [decisions.md](engagement/decisions.md)
+  disagree about evidence, check the code and fix the prose. todos.md is a queue
+  snapshot, not a status register, and decisions.md records decisions rather than
+  proof, so neither is the tie-breaker for the table above.
