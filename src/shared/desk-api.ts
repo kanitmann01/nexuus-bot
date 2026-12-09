@@ -24,6 +24,7 @@ import type {
   UpdateFeedResult,
   UpdateStateResult,
   WorkbookDeltaIpcResult,
+  WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
 
@@ -58,4 +59,5 @@ export interface DeskApi {
   setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelResult>
   getUpdateFeed(): Promise<UpdateFeedResult>
   rollbackUpdate(): Promise<UpdateStateResult>
+  getWorkView(): Promise<WorkViewIpcResult>
 }

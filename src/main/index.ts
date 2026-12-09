@@ -27,6 +27,7 @@ import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
 import { createUpdater } from './updater/updater'
+import { composeWorkView } from './work/work-view'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
@@ -165,6 +166,8 @@ void app.whenReady().then(() => {
         now,
       })
     },
+    readWorkView: () =>
+      composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
     model: createSettingsModelClient(opened, electronSecretCipher),
     updater: createUpdater(autoUpdater, {

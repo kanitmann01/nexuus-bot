@@ -1,12 +1,16 @@
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
+import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
+import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 
 /** Local read failures a context gather may tolerate; anything else is a bug and must surface. */
 export const isAskContextError = (error: unknown): boolean =>
-  error instanceof WorkbookDeltaError || error instanceof Database.SqliteError
+  error instanceof WorkbookDeltaError ||
+  error instanceof CalendarFileError ||
+  error instanceof Database.SqliteError
 
 /**
  * Maximum UTF-8 bytes of one workbook row line or one inbox body in the ask prompt.
@@ -93,6 +97,25 @@ export const gatherAskContext = ({
   } catch (error) {
     if (!isAskContextError(error)) throw error
     // An unsuccessful workbook read is not a consumed source.
+  }
+
+  try {
+    const calendarPath = getCalendarPath(database)
+    if (calendarPath !== null) {
+      const events = readCalendarEvents({ path: calendarPath, now: Date.now(), limit: 20 })
+      for (const event of events) {
+        const at = new Date(event.startsAt).toISOString().slice(0, 16).replace('T', ' ')
+        lines.push(
+          truncateBytes(`${at} | ${event.summary}${event.location ? ` @ ${event.location}` : ''}`),
+        )
+      }
+      if (events.length) {
+        addSource(`calendar:${resolve(calendarPath)}`, basename(calendarPath) || 'Calendar')
+      }
+    }
+  } catch (error) {
+    if (!isAskContextError(error)) throw error
+    // An unreadable calendar is not a consumed source.
   }
 
   try {

@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
 import { readWorkbookDelta } from '../workbook/workbook-delta-service'
@@ -346,4 +347,56 @@ it('an ask does not advance the saved baseline, so a later brief still sees the 
   expect(brief.delta.changed).toHaveLength(1)
   // The desk brief path is the one that captures.
   expect(saved()).toHaveLength(before.length + 1)
+})
+
+const icsAt = (ms: number): string =>
+  new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z')
+
+const writeCalendar = (dir: string, events: string[]): string => {
+  const path = join(dir, 'calendar.ics')
+  writeFileSync(path, ['BEGIN:VCALENDAR', ...events, 'END:VCALENDAR'].join('\r\n'))
+  return path
+}
+
+describe('ask context: calendar', () => {
+  it('adds upcoming events and names the calendar file as a source', () => {
+    const { db, dir } = setup()
+    const start = Date.now() + 3_600_000
+    setCalendarPath(
+      db,
+      writeCalendar(dir, [
+        [
+          'BEGIN:VEVENT',
+          'UID:événement-日本語',
+          'SUMMARY:Réunion budget 日本語',
+          `DTSTART:${icsAt(start)}`,
+          'LOCATION:Salle 2',
+          'END:VEVENT',
+        ].join('\r\n'),
+      ]),
+    )
+    const context = gatherAskContext({ database: db, dataSourcePath: dir })
+    expect(context.text).toContain('Réunion budget 日本語 @ Salle 2')
+    expect(context.sources).toEqual([{ name: 'calendar.ics' }])
+  })
+
+  it('a missing calendar file contributes nothing', () => {
+    const { db, dir } = setup()
+    setCalendarPath(db, join(dir, 'gone.ics'))
+    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
+
+  it('an unreadable calendar contributes nothing', () => {
+    const { db, dir } = setup()
+    setCalendarPath(db, writeCalendar(dir, ['not an event']))
+    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
+
+  it('no calendar path contributes nothing', () => {
+    const { db, dir } = setup()
+    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+  })
 })

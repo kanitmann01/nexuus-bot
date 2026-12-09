@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   updateSetChannel: 'update:set-channel',
   updateGetFeed: 'update:get-feed',
   updateRollback: 'update:rollback',
+  workViewGet: 'work-view:get',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

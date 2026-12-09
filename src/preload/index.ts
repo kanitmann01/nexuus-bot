@@ -51,6 +51,7 @@ const deskApi: DeskApi = {
   setUpdateChannel: (channel) => ipcRenderer.invoke(IPC_CHANNELS.updateSetChannel, { channel }),
   getUpdateFeed: () => ipcRenderer.invoke(IPC_CHANNELS.updateGetFeed),
   rollbackUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateRollback),
+  getWorkView: () => ipcRenderer.invoke(IPC_CHANNELS.workViewGet, {}),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

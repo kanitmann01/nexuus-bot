@@ -6,9 +6,11 @@ import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
+import { WorkView } from './work-view'
 
 const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
+  today: { label: 'Today', hint: 'Workbook, calendar and mail in one view' },
   inbox: { label: 'Inbox', hint: 'Messages and requests' },
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
@@ -17,7 +19,7 @@ const VIEWS = {
 
 type ViewId = keyof typeof VIEWS
 
-const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'settings']
+const VIEW_ORDER: readonly ViewId[] = ['desk', 'today', 'inbox', 'calendar', 'memory', 'settings']
 
 const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
@@ -84,6 +86,11 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
+            <AskView store={conversation} />
+          </>
+        ) : active === 'today' ? (
+          <>
+            <WorkView />
             <AskView store={conversation} />
           </>
         ) : active === 'inbox' ? (

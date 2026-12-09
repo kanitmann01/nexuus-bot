@@ -79,6 +79,9 @@ const registerWorkbookHandler = (
     readBrief: () => {
       throw new Error('the workbook:delta tests never ask for the brief')
     },
+    readWorkView: () => {
+      throw new Error('the workbook:delta tests never ask for the combined view')
+    },
     updater: {
       getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),

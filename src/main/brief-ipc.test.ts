@@ -179,6 +179,9 @@ const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
       throw new Error('the brief must not go through the workbook:delta dependency')
     },
     readBrief,
+    readWorkView: () => {
+      throw new Error('the brief must not go through the combined-view dependency')
+    },
     updater: {
       getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),

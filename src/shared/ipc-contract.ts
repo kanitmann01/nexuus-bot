@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { briefSchema } from './brief'
 import { modelReplySchema } from './model'
+import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
 
 /**
@@ -235,3 +236,8 @@ export const updateFeedSchema = z.object({
 export type UpdateFeed = z.infer<typeof updateFeedSchema>
 export const updateFeedResultSchema = ipcResultSchema(updateFeedSchema)
 export type UpdateFeedResult = z.infer<typeof updateFeedResultSchema>
+
+/** The combined workbook, calendar and mail view. It takes no arguments. */
+export const workViewGetRequestSchema = z.strictObject({})
+export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
+export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
