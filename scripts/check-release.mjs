@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 
 const repo = 'kanitmann01/nexuus-bot'
 const legacyRepo = 'kanitmann01/agent-desk'
-const tag = 'v0.2.0-alpha.1'
+const tag = `v${JSON.parse(readFileSync('package.json', 'utf8')).version}`
 let failed = false
 
 function fail(message) {
