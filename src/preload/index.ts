@@ -58,6 +58,8 @@ const deskApi: DeskApi = {
   correctMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, request),
   forgetMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, request),
   getWorkView: () => ipcRenderer.invoke(IPC_CHANNELS.workViewGet, {}),
+  listPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.pluginList),
+  runPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginRun, request),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

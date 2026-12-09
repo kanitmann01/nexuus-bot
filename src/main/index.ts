@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+﻿import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -24,6 +24,9 @@ import { registerIpcHandlers } from './ipc'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createPluginHost } from './plugins/plugin-service'
+import { loadIndex } from './plugins/registry'
+import { TrustStore } from './plugins/trust'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
@@ -129,7 +132,35 @@ void app.whenReady().then(() => {
   // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
-  const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
+  const appDataDir = resolveDataDirectory()
+  const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
+  // Plugins live under the app data directory; the trust store is optional and
+  // its absence is fail-closed (the default policy requires a signature).
+  const pluginRoot = join(appDataDir, 'plugins')
+  const marketplaceDir = join(appDataDir, 'marketplace')
+  const pluginRiskTiers = (): Record<string, string> => {
+    try {
+      const index = loadIndex(readFileSync(join(pluginRoot, 'index.json')))
+      return Object.fromEntries(index.plugins.map((plugin) => [plugin.id, plugin.risk]))
+    } catch {
+      return {}
+    }
+  }
+  const pluginTrust = ((): TrustStore | undefined => {
+    try {
+      return TrustStore.fromDirectory(join(pluginRoot, 'trust'))
+    } catch {
+      return undefined
+    }
+  })()
+  const pluginHost = createPluginHost({
+    installRoot: pluginRoot,
+    marketplaceDir,
+    workspaceDir: () => dataSource.get().path,
+    trust: pluginTrust,
+    riskTiers: pluginRiskTiers,
+  })
+
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   const briefSnapshots = new Map<
@@ -204,6 +235,8 @@ void app.whenReady().then(() => {
       setChannel: (channel) => setUpdateChannel(opened, channel),
       getPreviousVersion: () => getRollbackTarget(opened, app.getVersion()),
     }),
+    listPlugins: () => pluginHost.list(),
+    runPlugin: (pluginId) => pluginHost.run(pluginId),
   })
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))

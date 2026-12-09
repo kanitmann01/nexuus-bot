@@ -35,6 +35,8 @@ export const IPC_CHANNELS = {
   memoryCorrect: 'memory:correct',
   memoryForget: 'memory:forget',
   workViewGet: 'work-view:get',
+  pluginList: 'plugin:list',
+  pluginRun: 'plugin:run',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

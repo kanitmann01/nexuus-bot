@@ -21,6 +21,8 @@ import type {
   MemoryForgetRequest,
   MemoryListRequest,
   ModelChatResult,
+  PluginListIpcResult,
+  PluginRunIpcResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -33,6 +35,7 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
+import type { PluginRunRequest } from './plugins'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -71,4 +74,6 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getWorkView(): Promise<WorkViewIpcResult>
+  listPlugins(): Promise<PluginListIpcResult>
+  runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
 }
