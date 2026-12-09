@@ -9,9 +9,9 @@
 // What is stubbed: only the final launch step of an install (`quitAndInstall`).
 // It is replaced from Playwright's main-process evaluate with a recorder that
 // writes the version electron-updater selected, the installer path and its
-// verified sha512, then returns. The test closes the app and relaunches the
-// prepared copy of that version. Nothing is installed over any real app, and no
-// real NSIS installer runs.
+// verified sha512, then returns. For the failure check it instead throws, to
+// verify the typed UI error and the still-running version. The test closes the
+// app and relaunches a prepared copy. No real NSIS installer runs.
 import type { ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -312,6 +312,35 @@ test('statement 8: an update shows its diff, the updater selects and verifies it
       await second.panel.getByRole('button', { name: `Roll back to ${NEXT}` }).count(),
     )
 
+    // A synchronous install-launch failure must propagate through IPC while the
+    // same B process remains alive. No prepared version is swapped at this point.
+    const secondPid = second.child.pid
+    await second.app.evaluate(() => {
+      const main = process.mainModule
+      if (!main) throw new Error('main module is unavailable')
+      const path = main.require('node:path') as typeof import('node:path')
+      const { autoUpdater } = main.require(
+        path.join(process.resourcesPath, 'app.asar', 'node_modules', 'electron-updater'),
+      ) as { autoUpdater: { quitAndInstall: () => void } }
+      autoUpdater.quitAndInstall = () => {
+        throw new Error('simulated installer launch failure')
+      }
+    })
+    await second.panel.getByRole('button', { name: `Roll back to ${CURRENT}` }).click()
+    const failure = second.panel.getByRole('alert')
+    await expect(failure).toHaveAttribute('data-error-code', 'ROLLBACK_FAILED')
+    await expect(second.panel.getByText(`Version ${NEXT}`)).toBeVisible()
+    const runningVersion = await second.app.evaluate(({ app }) => app.getVersion())
+    assert(
+      'failed rollback surfaces a typed error',
+      'ROLLBACK_FAILED',
+      await failure.getAttribute('data-error-code'),
+    )
+    assert('failed rollback keeps the current main process alive', secondPid, second.child.pid)
+    assert('failed rollback keeps the running version', NEXT, runningVersion)
+    expect(second.child.exitCode).toBeNull()
+    expect(second.child.signalCode).toBeNull()
+
     const secondMarker = testInfo.outputPath('statement-8-install-rollback.json')
     await stubFinalLaunch(second.app, secondMarker)
     await second.panel
@@ -367,7 +396,9 @@ test('statement 8: an update shows its diff, the updater selects and verifies it
     assert(
       'the feed only ever served metadata and artifacts over the HTTPS stub',
       true,
-      stubFeed.requests.every((path) => path.endsWith('.yml') || path.endsWith('.exe')),
+      stubFeed.requests.every((path) =>
+        ['.yml', '.exe', '.blockmap'].some((suffix) => path.endsWith(suffix)),
+      ),
     )
     expect(steps.filter((step) => !step.ok)).toEqual([])
   } finally {
@@ -389,7 +420,7 @@ test('statement 8: an update shows its diff, the updater selects and verifies it
         'UpdatePanel UI and its typed IPC path',
       ],
       stubbed: [
-        'quitAndInstall (the final launch of the installer): recorded instead; the test closed the app and relaunched the prepared copy of the selected version',
+        'quitAndInstall (the final launch of the installer): throws for the failure check, then is recorded instead; the test closed the app and relaunched the prepared copy of the selected version',
         'no NSIS installer ran and no installed app was touched',
       ],
       steps,

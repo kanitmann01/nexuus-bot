@@ -4,7 +4,9 @@
 // goes further: it builds two real NSIS installers, installs version A, runs the
 // packaged app, lets the real electron-updater download and verify version B
 // from the HTTPS stub feed, runs B's real NSIS installer, and then launches the
-// installed app and reads `Version B` from the Update panel.
+// installed app and reads `Version B` from the Update panel, then performs a
+// real rollback to A and checks the installed and running versions. This is
+// Windows-only evidence: neither the stubbed packaged spec nor macOS proves NSIS.
 //
 // Hermeticity: the installers are built with a test-only appId (separate
 // registry keys from a real Nexuus Bot install), desktop/start-menu shortcuts
@@ -353,24 +355,32 @@ const main = async (): Promise<void> => {
     installerPath = installerB
     record('built installers', true, `${CURRENT} and ${NEXT}`)
 
+    const artifactA = readFileSync(installerA)
     const artifactB = readFileSync(installerB)
     const artifactName = `Nexuus-Setup-${NEXT}.exe`
-    const metadata = [
-      `version: ${NEXT}`,
-      'releaseNotes: |-',
-      ...NEXT_NOTES.split('\n').map((line) => `  ${line}`),
-      'releaseDate: 2026-12-09T00:00:00Z',
-      'files:',
-      `  - url: ${artifactName}`,
-      `    sha512: ${sha512(artifactB)}`,
-      `    size: ${artifactB.length}`,
-      `path: ${artifactName}`,
-      `sha512: ${sha512(artifactB)}`,
-      '',
-    ].join('\n')
+    const rollbackArtifactName = `Nexuus-Setup-${CURRENT}.exe`
+    const metadata = (version: string, name: string, artifact: Buffer, notes: string): Buffer =>
+      Buffer.from(
+        [
+          `version: ${version}`,
+          'releaseNotes: |-',
+          ...notes.split('\n').map((line) => `  ${line}`),
+          'releaseDate: 2026-12-09T00:00:00Z',
+          'files:',
+          `  - url: ${name}`,
+          `    sha512: ${sha512(artifact)}`,
+          `    size: ${artifact.length}`,
+          `path: ${name}`,
+          `sha512: ${sha512(artifact)}`,
+          '',
+        ].join('\n'),
+      )
     feed = await startHttpsStub((path) => {
-      if (path === '/alpha.yml') return Buffer.from(metadata)
+      if (path === '/alpha.yml') return metadata(NEXT, artifactName, artifactB, NEXT_NOTES)
       if (path === `/${artifactName}`) return artifactB
+      if (path === `/${CURRENT}/alpha.yml`)
+        return metadata(CURRENT, rollbackArtifactName, artifactA, 'Previous working release')
+      if (path === `/${CURRENT}/${rollbackArtifactName}`) return artifactA
       return undefined
     })
 
@@ -497,6 +507,87 @@ const main = async (): Promise<void> => {
       CURRENT,
       readSetting(databasePath, 'update_last_known_good_version'),
     )
+
+    // Exercise the real rollback installer, not a prepared app copy. The silent
+    // wrapper only supplies NSIS arguments; it still invokes quitAndInstall.
+    await second.app.evaluate(() => {
+      const main = process.mainModule
+      if (!main) throw new Error('main module is unavailable')
+      const path = main.require('node:path') as typeof import('node:path')
+      const { autoUpdater } = main.require(
+        path.join(process.resourcesPath, 'app.asar', 'node_modules', 'electron-updater'),
+      ) as { autoUpdater: { quitAndInstall: (silent?: boolean, forceRun?: boolean) => void } }
+      const realQuitAndInstall = autoUpdater.quitAndInstall.bind(autoUpdater)
+      autoUpdater.quitAndInstall = () => realQuitAndInstall(true, false)
+    })
+    const rollbackExited = new Promise<void>((done) => {
+      const child = second.app.process()
+      if (child.exitCode !== null || child.signalCode !== null) return done()
+      child.once('exit', () => done())
+    })
+    await second.panel
+      .getByRole('button', { name: `Roll back to ${CURRENT}` })
+      .click({ timeout: 5_000 })
+      .catch(() => {})
+    let rollbackTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        rollbackExited,
+        new Promise((_, reject) => {
+          rollbackTimer = setTimeout(
+            () => reject(new Error('the app did not quit for the rollback installer')),
+            60_000,
+          )
+        }),
+      ])
+    } finally {
+      if (rollbackTimer) clearTimeout(rollbackTimer)
+    }
+    relaunched = undefined
+    record('the B app quit for the real rollback installer', true)
+    killProcessesUnder(installDir)
+    let rollbackStableSince = 0
+    await waitFor(
+      'rollback installer A to replace the app files',
+      () => {
+        if (asarVersion(installDir) !== CURRENT) {
+          rollbackStableSince = 0
+          return null
+        }
+        rollbackStableSince ||= Date.now()
+        return Date.now() - rollbackStableSince >= 3_000 ? true : null
+      },
+      180_000,
+    )
+    await waitFor(
+      'the rollback installer to exit',
+      () => (processPathsUnder(localAppDataDir).length === 0 ? true : null),
+      120_000,
+    )
+    check('the real rollback installer restored A on disk', CURRENT, asarVersion(installDir))
+    check(
+      'rollback requested the pinned A feed',
+      true,
+      feed.requests.includes(`/${CURRENT}/alpha.yml`),
+    )
+    check(
+      'rollback downloaded the A installer',
+      true,
+      feed.requests.includes(`/${CURRENT}/${rollbackArtifactName}`),
+    )
+    const restored = await launch()
+    relaunched = restored.app
+    check(
+      'the relaunched installed app reports version A after rollback',
+      CURRENT,
+      await shownVersion(restored.panel),
+    )
+    check(
+      'the running app reports version A after rollback',
+      CURRENT,
+      await restored.app.evaluate(({ app }) => app.getVersion()),
+    )
+    check('the installed app remains version A after relaunch', CURRENT, asarVersion(installDir))
   } catch (error) {
     failure = error
   } finally {
