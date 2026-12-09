@@ -1,0 +1,14 @@
+{"id":"calendar-checks-empty","target":"calendar.get-checks","input":{"eventId":"evt-empty"}}
+{"id":"calendar-checks-basic","target":"calendar.set-get-checks","input":{"eventId":"evt-1","checks":[[0,true],[1,false],[0,false]]}}
+{"id":"calendar-checks-unicode","target":"calendar.set-get-checks","input":{"eventId":"événement-日本語-👍","checks":[[0,true]]}}
+{"id":"calendar-checks-large-index","target":"calendar.set-get-checks","input":{"eventId":"evt-large","checks":[[{"$type":"int","value":"9007199254740993"},true],[9007199254740991,false]]}}
+{"id":"calendar-breakdown-empty","target":"calendar.cached-breakdown","input":{"cacheKey":"missing"}}
+{"id":"calendar-breakdown-unicode","target":"calendar.save-cached-breakdown","input":{"cacheKey":"evt-1:fr","payloads":[{"subtasks":["Prépare le budget","日本語"],"followups":[]}]}}
+{"id":"calendar-breakdown-replace","target":"calendar.save-cached-breakdown","input":{"cacheKey":"evt-1","payloads":[{"v":1},{"v":2,"nested":{"a":[true,null]}}]}}
+{"id":"calendar-breakdown-large-numbers","target":"calendar.save-cached-breakdown","input":{"cacheKey":"numbers","payloads":[{"big":9007199254740991,"exponent":1e21,"small":1e-7}]}}
+{"id":"calendar-flag-empty","target":"calendar.get-flag","input":{"key":"calendar_first_detected"}}
+{"id":"calendar-flag-unicode","target":"calendar.set-get-flag","input":{"key":"note","values":["réunion à 14h 👍"]}}
+{"id":"calendar-flag-replace","target":"calendar.set-get-flag","input":{"key":"calendar_first_detected","values":["yes","no"]}}
+{"id":"calendar-path-empty","target":"calendar.get-path","input":{}}
+{"id":"calendar-path-unicode","target":"calendar.set-get-path","input":{"path":"C:/Calendars/日本語.ics"}}
+{"id":"calendar-path-clear","target":"calendar.clear-path","input":{"path":"C:/calendar.ics","otherKey":"calendar_first_detected","otherValue":"yes"}}

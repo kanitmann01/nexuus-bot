@@ -1,0 +1,13 @@
+{
+  "case": "calendar-breakdown-replace",
+  "status": "ok",
+  "value": {
+    "nested": {
+      "a": [
+        true,
+        null
+      ]
+    },
+    "v": 2
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "case": "calendar-checks-basic",
+  "status": "ok",
+  "value": {
+    "0": false,
+    "1": false
+  }
+}

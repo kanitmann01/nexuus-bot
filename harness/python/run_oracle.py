@@ -97,6 +97,7 @@ class Oracle:
     keys_store: type
     mask_key: Callable[[str], str]
     settings_store: type
+    calendar_store: Any
 
 
 def load_oracle(repo: Path) -> Oracle:
@@ -110,6 +111,7 @@ def load_oracle(repo: Path) -> Oracle:
     from nexuusbot.inbox.store import InboxStore  # noqa: PLC0415
     from nexuusbot.keys.store import KeysStore, mask_key  # noqa: PLC0415
     from nexuusbot.settings import SettingsStore  # noqa: PLC0415
+    from nexuusbot.calendar import store as calendar_store  # noqa: PLC0415
 
     return Oracle(
         card=Card,
@@ -117,6 +119,7 @@ def load_oracle(repo: Path) -> Oracle:
         keys_store=KeysStore,
         mask_key=mask_key,
         settings_store=SettingsStore,
+        calendar_store=calendar_store,
     )
 
 
@@ -180,6 +183,11 @@ def _meta_get(data_dir: Path | None, key: str) -> str | None:
         return None if row is None else row[0]
     finally:
         connection.close()
+
+
+def _checks_json(checks: dict[int, bool]) -> dict[str, bool]:
+    """The store's int-keyed checks as the string-keyed mapping the bridge exposes."""
+    return {str(idx): checked for idx, checked in checks.items()}
 
 
 def run_target(oracle: Oracle, target: str, case: dict[str, Any], data_dir: Path | None = None) -> Any:
@@ -264,6 +272,54 @@ def run_target(oracle: Oracle, target: str, case: dict[str, Any], data_dir: Path
         try:
             store = oracle.settings_store(connection, lambda: clock)
             return store.get(payload["key"])
+        finally:
+            connection.close()
+
+    if target in {
+        "calendar.get-checks",
+        "calendar.set-get-checks",
+        "calendar.cached-breakdown",
+        "calendar.save-cached-breakdown",
+        "calendar.get-flag",
+        "calendar.set-get-flag",
+        "calendar.get-path",
+        "calendar.set-get-path",
+        "calendar.clear-path",
+    }:
+        connection = _memory_connection()
+        try:
+            store = oracle.calendar_store
+            store.ensure_schema(connection)
+            if target == "calendar.get-checks":
+                return _checks_json(store.get_checks(connection, payload["eventId"]))
+            if target == "calendar.set-get-checks":
+                for idx, checked in payload["checks"]:
+                    store.set_check(connection, payload["eventId"], idx, checked)
+                return _checks_json(store.get_checks(connection, payload["eventId"]))
+            if target == "calendar.cached-breakdown":
+                return store.cached_breakdown(connection, payload["cacheKey"])
+            if target == "calendar.save-cached-breakdown":
+                for item in payload["payloads"]:
+                    store.save_breakdown(connection, payload["cacheKey"], item)
+                return store.cached_breakdown(connection, payload["cacheKey"])
+            if target == "calendar.get-flag":
+                return store.get_flag(connection, payload["key"])
+            if target == "calendar.set-get-flag":
+                for value in payload["values"]:
+                    store.set_flag(connection, payload["key"], value)
+                return store.get_flag(connection, payload["key"])
+            if target == "calendar.get-path":
+                return store.get_calendar_path(connection)
+            if target == "calendar.set-get-path":
+                store.set_calendar_path(connection, payload["path"])
+                return store.get_calendar_path(connection)
+            store.set_calendar_path(connection, payload["path"])
+            store.set_flag(connection, payload["otherKey"], payload["otherValue"])
+            store.clear_calendar_path(connection)
+            return {
+                "path": store.get_calendar_path(connection),
+                "other": store.get_flag(connection, payload["otherKey"]),
+            }
         finally:
             connection.close()
 

@@ -1,0 +1,11 @@
+{
+  "case": "calendar-breakdown-unicode",
+  "status": "ok",
+  "value": {
+    "followups": [],
+    "subtasks": [
+      "Prépare le budget",
+      "日本語"
+    ]
+  }
+}

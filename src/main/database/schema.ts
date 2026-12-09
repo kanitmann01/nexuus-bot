@@ -82,6 +82,40 @@ export const memories = sqliteTable(
   ],
 )
 
+/**
+ * The calendar bridge's checkbox state, one row per subtask position. Ports the
+ * legacy Python store's `checks` table: `idx` is the subtask's position, so the
+ * state follows position when a breakdown is regenerated in a different order.
+ */
+export const calendarChecks = sqliteTable(
+  'calendar_checks',
+  {
+    eventId: text('event_id').notNull(),
+    idx: integer('idx').notNull(),
+    checked: integer('checked', { mode: 'boolean' }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.eventId, table.idx] })],
+)
+
+/**
+ * The calendar breakdown cache, one JSON payload per cache key, so a poll never
+ * re-asks the model for a breakdown it already has.
+ */
+export const calendarBreakdowns = sqliteTable('calendar_breakdowns', {
+  cacheKey: text('cache_key').primaryKey(),
+  payload: text('payload').notNull(),
+})
+
+/**
+ * The calendar bridge's small pieces of state (the chosen calendar file and the
+ * one-shot arrival flag). Separate from the app's `meta` settings table because
+ * the legacy store owned its own key/value file.
+ */
+export const calendarMeta = sqliteTable('calendar_meta', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect

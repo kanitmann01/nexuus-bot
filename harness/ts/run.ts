@@ -1,8 +1,9 @@
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createCalendarTargets } from './calendar-targets.ts'
 import { HarnessError } from './corpus.ts'
 import { isUtcDate } from './known-diffs.ts'
-import { formatReport, runHarness } from './runner.ts'
+import { formatReport, runHarness, targets } from './runner.ts'
 
 /**
  * `pnpm harness:diff`: replay the shared corpus against the TypeScript port and
@@ -77,6 +78,7 @@ const main = (argv: readonly string[]): number => {
     corpusDir: options.corpusDir,
     goldenDir: options.goldenDir,
     knownDiffsPath: options.knownDiffsPath,
+    registry: { ...targets, ...createCalendarTargets() },
     ...(options.today === undefined ? {} : { today: options.today }),
   })
   console.log(formatReport(report))

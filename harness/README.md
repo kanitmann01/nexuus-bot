@@ -131,6 +131,15 @@ never be mistaken for one.
 | `settings.get` | `SettingsStore(:memory:).get(key)` | the effective value |
 | `settings.set-get` | `SettingsStore(:memory:).set(key, value)` then `get(key)` | the effective value |
 | `settings.saved` | optional `set`, then `saved(key)` | the stored text or `null` |
+| `calendar.get-checks` | `calendar_store.get_checks(eventId)` | the checked positions as a string-keyed object |
+| `calendar.set-get-checks` | `set_check` for each `[idx, checked]`, then `get_checks` | the checked positions as a string-keyed object |
+| `calendar.cached-breakdown` | `cached_breakdown(cacheKey)` | the decoded payload or `null` |
+| `calendar.save-cached-breakdown` | `save_breakdown` for each payload, then `cached_breakdown` | the last decoded payload |
+| `calendar.get-flag` | `get_flag(key)` | the stored text or `null` |
+| `calendar.set-get-flag` | `set_flag` for each value, then `get_flag` | the last stored text |
+| `calendar.get-path` | `get_calendar_path()` | the chosen file or `null` |
+| `calendar.set-get-path` | `set_calendar_path(path)`, then `get_calendar_path()` | the chosen file |
+| `calendar.clear-path` | set a path and another flag, then `clear_calendar_path()` | `{path, other}` after the clear |
 
 Store cases use a fresh in-memory SQLite database and the fixed clock, and
 `inbox.add` cases pass an explicit `card_id`, so nothing random can leak into a
