@@ -162,7 +162,7 @@ describe('the brand row carries the face', () => {
 })
 
 describe('the rest of the rail is unchanged', () => {
-  it('keeps the navigation with its five view buttons, Desk current', async () => {
+  it('keeps the navigation with its six view buttons, Desk current', async () => {
     await renderApp()
     const nav = screen.getByRole('navigation', { name: 'Desk navigation' })
     const buttons = within(nav).getAllByRole('button')
@@ -171,6 +171,7 @@ describe('the rest of the rail is unchanged', () => {
       'Inbox',
       'Calendar',
       'Memory',
+      'Ledger',
       'Settings',
     ])
     expect(buttons[0]).toHaveAttribute('aria-current', 'page')

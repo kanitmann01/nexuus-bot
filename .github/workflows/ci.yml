@@ -61,6 +61,15 @@ jobs:
             trap '\''rm -f "$APPIMAGE"'\'' EXIT
             pnpm test:e2e --reporter=list,github
           '
+      # Keep the outbound ledger proof even when the packaged tests pass.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: statement-7-evidence-linux
+          path: |
+            test-results/**/statement-7*.json
+            test-results/**/statement-7*.png
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

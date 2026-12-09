@@ -4,6 +4,7 @@ import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
+import { LedgerView } from './ledger-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
@@ -13,12 +14,13 @@ const VIEWS = {
   inbox: { label: 'Inbox', hint: 'Messages and requests' },
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
+  ledger: { label: 'Ledger', hint: 'Model call history' },
   settings: { label: 'Settings', hint: 'Local data and models' },
 } as const
 
 type ViewId = keyof typeof VIEWS
 
-const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'settings']
+const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'ledger', 'settings']
 
 const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
@@ -92,6 +94,8 @@ export function App(): JSX.Element {
           <div aria-live="polite">
             <InboxView />
           </div>
+        ) : active === 'ledger' ? (
+          <LedgerView />
         ) : active === 'settings' ? (
           <UpdatePanel
             dismissedUpdateVersion={dismissedUpdateVersion}

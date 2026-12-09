@@ -33,6 +33,7 @@ const deskApi: DeskApi = {
   dismissAction: (request) => ipcRenderer.invoke(IPC_CHANNELS.actionDismiss, request),
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
   listInbox: () => ipcRenderer.invoke(IPC_CHANNELS.inboxList),
+  listLedger: () => ipcRenderer.invoke(IPC_CHANNELS.ledgerList),
   getDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourceGet),
   setDataSource: (path) => ipcRenderer.invoke(IPC_CHANNELS.dataSourceSet, { path }),
   pickDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourcePick),

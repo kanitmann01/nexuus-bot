@@ -14,6 +14,7 @@ import type {
   DataSourceSetResult,
   InboxListResult,
   IpcResult,
+  LedgerListResult,
   MemoryCorrectRequest,
   MemoryEntry,
   MemoryForgetRequest,
@@ -45,6 +46,7 @@ export interface DeskApi {
   dismissAction(request: DismissActionRequest): Promise<IpcResult<DismissActionData>>
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
+  listLedger(): Promise<LedgerListResult>
   getDataSource(): Promise<DataSourceGetResult>
   setDataSource(path: string | null): Promise<DataSourceSetResult>
   pickDataSource(): Promise<DataSourcePickResult>
