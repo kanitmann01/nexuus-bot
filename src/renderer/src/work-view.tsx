@@ -18,10 +18,12 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
       data-source-status={source.status}
       className="flex gap-3 text-xs leading-[1.5]"
     >
-      <span className="w-[68px] shrink-0 font-medium text-[#a7a49d]">
+      <span className="w-[68px] shrink-0 font-medium text-[var(--text-2)]">
         {SOURCE_LABEL[source.id]}
       </span>
-      <span className={source.status === 'unavailable' ? 'text-[#d8a48f]' : 'text-[#8f8c86]'}>
+      <span
+        className={source.status === 'unavailable' ? 'text-[var(--bad)]' : 'text-[var(--muted)]'}
+      >
         {source.status === 'unavailable' ? <span className="sr-only">Unavailable: </span> : null}
         {source.note}
       </span>
@@ -53,7 +55,7 @@ export function WorkView({
 
   if (view.status === 'loading') {
     return (
-      <p role="status" className="m-0 text-sm text-[#8f8c86]">
+      <p role="status" className="m-0 text-sm text-[var(--muted)]">
         Gathering your work…
       </p>
     )
@@ -66,7 +68,7 @@ export function WorkView({
         data-work-state="error"
         className="max-w-[620px] text-sm leading-relaxed"
       >
-        <p role="alert" data-error-code={view.error.code} className="m-0 text-[#d8a48f]">
+        <p role="alert" data-error-code={view.error.code} className="m-0 text-[var(--bad)]">
           The combined view could not be loaded. {view.error.message}
         </p>
         <button type="button" onClick={retry} className="mt-3">
@@ -90,7 +92,7 @@ export function WorkView({
       className="max-w-[620px] text-sm leading-relaxed"
     >
       <h2 className="mt-0 mb-2 text-base font-semibold">In one view</h2>
-      <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">{note}</p>
+      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{note}</p>
 
       <ul
         aria-label="Sources"
@@ -109,31 +111,33 @@ export function WorkView({
       ) : null}
 
       {items.length === 0 ? (
-        <p className="mt-5 mb-0 text-sm text-[#8f8c86]">
+        <p className="mt-5 mb-0 text-sm text-[var(--muted)]">
           Nothing is waiting. When your workbook changes, a calendar event comes up, or mail
           arrives, it lands here together.
         </p>
       ) : visible.length === 0 ? (
-        <p className="mt-5 mb-0 text-sm text-[#8f8c86]">Nothing beyond your opening brief yet.</p>
+        <p className="mt-5 mb-0 text-sm text-[var(--muted)]">
+          Nothing beyond your opening brief yet.
+        </p>
       ) : (
         <ul aria-label="Pooled items" className="mt-5 mb-0 flex list-none flex-col gap-4 p-0">
           {visible.map((item) => (
             <li key={item.key} data-source={item.source} className="flex flex-col gap-0.5">
               <div className="flex items-baseline justify-between gap-3">
-                <p className="m-0 text-sm font-medium text-[#e8e6e1]">{item.title}</p>
+                <p className="m-0 text-sm font-medium text-[var(--text)]">{item.title}</p>
                 {item.allDay ? (
-                  <span className="shrink-0 text-xs text-[#8f8c86]">All day</span>
+                  <span className="shrink-0 text-xs text-[var(--muted)]">All day</span>
                 ) : item.at === null ? null : (
                   <time
                     dateTime={new Date(item.at).toISOString()}
-                    className="shrink-0 text-xs text-[#8f8c86]"
+                    className="shrink-0 text-xs text-[var(--muted)]"
                   >
                     {formatAt(item.at)}
                   </time>
                 )}
               </div>
-              <p className="m-0 text-xs leading-[1.5] text-[#8f8c86]">
-                <span className="text-[#a7a49d]">
+              <p className="m-0 text-xs leading-[1.5] text-[var(--muted)]">
+                <span className="text-[var(--text-2)]">
                   {SOURCE_LABEL[item.source]}
                   {item.detail ? ' · ' : null}
                 </span>
