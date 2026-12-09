@@ -1,24 +1,25 @@
-// First-party replacement: upstream ships no licence text.
+// Memoize even nullish results; only a successful call fills the slot.
 class Lazy {
+  #state
+
   constructor(creator) {
-    this._value = null
-    this.creator = creator
+    this.#state = { ready: false, create: creator }
   }
 
   get hasValue() {
-    return this.creator == null
+    return this.#state.ready
   }
 
   get value() {
-    if (this.creator == null) return this._value
-    const result = this.creator()
-    this.value = result
-    return result
+    if (!this.#state.ready) {
+      const value = this.#state.create()
+      this.#state = { ready: true, value }
+    }
+    return this.#state.value
   }
 
   set value(value) {
-    this._value = value
-    this.creator = null
+    this.#state = { ready: true, value }
   }
 }
 
