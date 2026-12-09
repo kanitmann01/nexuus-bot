@@ -1,6 +1,6 @@
 # Todos / dispatch list
 
-Last updated 2026-12-08 ~23:0x, after the wave-4 docs merge and decisions D78-D81.
+Last updated 2026-12-09, after the owner's North Star amendment (D85).
 
 ## Closed waves
 
@@ -18,16 +18,18 @@ Last updated 2026-12-08 ~23:0x, after the wave-4 docs merge and decisions D78-D8
 
 - **#40** source names in answers - branch `ticket/40-source-names`, RED tests committed (`1eab204`). Scope changed since the RED tests were written: D78 adds one bounded context reader, without which #40 could only ship `sources: []`. No open PR.
 - #41 and #42 have worktrees prepared at base; neither has started.
+- **North Star §7 states Hermes-style learning** (`docs/alpha-transition-plan.md` §7, D85): statements 2-5 now state what the agent has - its own brief, tools it chooses when and why to use, memory through the gate, and memory/beliefs/skills that change continuously from Kanit's interactions and its own runs while the weights stay fixed - plus the hard limits, with no prescribed loop, schedule or phase sequence; the test standard is behaviour on the real model, with deterministic tests only for the limits. **PR #138 awaits owner merge**; **#126 stays folded into #55** and the deterministic brief is reversed. **#43 does not start before #138 lands.** #40/#41/#42 are unaffected - conversation plumbing, not learning.
 
 ## Queue (order matters)
 
 #40 -> #41 -> #42 -> #43..#46 (#8) -> #47..#49 (#9) -> #50/#51 (#10) -> #55..#58 (#11); **#126** (model-written narrative) is closed as not planned and folded into #55 as a note.
 
+- **The learning chain is owner-gated.** #43-#49 and #55 have been rewritten in place for D85; nothing in that chain starts before the owner approves the §7 amendment and the rewritten tickets, and #43 does not start before #138 lands. #40 -> #41 -> #42 still run first and in series, unaffected.
 - **#40 then #41, in series.** They are sequential writers on `ask-service.ts` and `ask-view.tsx`, and both add variants to the same discriminated union in `shared/ipc-contract` - exactly where two independently green PRs drift when combined.
 - **#40** ships `src/main/ask/ask-context.ts` -> `gatherAskContext({ database, dataSourcePath })` per D78: at most 50 changed workbook rows and 20 unread inbox items newest-first, main-only identities, display names only, `Source name unavailable` fallback, first-consumption order, per-request snapshot. No migration, no dependency, no new goldens. It also absorbs #133: one deadline owner in `ask-service.ts` (keeping `model-stream.ts`'s abort-race handling), and the `createRawModelClient` seams tidied - it has two call sites, so it is not a D64 single-caller seam.
 - **#41** uses an injected `confirm` seam, not a native modal (D79), publishes `action:proposed` only after the terminal `end`, carries `{ proposalId }` only, appends `ACTION_UNAVAILABLE` (D75), keeps proposals session-only in memory, and refetches the Inbox and brief after a successful approve.
 - **#42** asserts the shipped DOM (`Ask a question` / `Ask` / `data-answer-state` / `data-error-code`, no `data-message-role`, no `data-answer-text`) and the `model_calls` ledger, never a `webRequest` "no network" claim (D76, D80). It must not assert source names or a card until #40 and #41 merge.
-- **Migrations are strictly sequential.** 0005 (`model_calls`, D66/D72) is merged. **0006 is reserved for D69** (conversation persistence) and must not be started for any other reason; nothing in the queue needs a migration.
+- **Migrations are strictly sequential.** 0005 (`model_calls`, D66/D72) is merged. **0006 is reassigned to memory storage pending owner approval**; D69's conversation persistence moves later, and nothing else in the queue needs a migration.
 
 ## Follow-ups still open (all `needs-triage`, none blocking)
 
