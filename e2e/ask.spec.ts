@@ -11,6 +11,8 @@ import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './pa
 /** One model request the stub answered; the count is the real call count. */
 interface StubCall {
   readonly question: string
+  /** Every message the app sent, so context assertions see the workbook delta. */
+  readonly prompt: string
 }
 
 /** The two inbox items the run acts on: one approved, one dismissed. */
@@ -87,8 +89,9 @@ const startModelStub = async (): Promise<ModelStub> => {
   const server = createServer((request, response) => {
     void readBody(request).then((body) => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
-      const question = parsed.messages?.[0]?.content ?? ''
-      calls.push({ question })
+      const messages = parsed.messages ?? []
+      const question = messages[0]?.content ?? ''
+      calls.push({ question, prompt: messages.map((message) => message.content ?? '').join('\n') })
       if (question.includes('E2E-APPROVE')) answer(response, APPROVE_ITEM)
       else if (question.includes('E2E-DISMISS')) answer(response, DISMISS_ITEM)
       else {
@@ -239,9 +242,11 @@ test('packaged ask: streams an answer with a source, then approves one action an
       stub.release()
       await expect(firstAnswer).toHaveAttribute('data-answer-state', 'complete')
       await expect(firstAnswer).toContainText('Looking at your desk now.')
-      const sourceNames = await firstAnswer.locator('ul li').allTextContents()
-      expect(sourceNames.length).toBeGreaterThan(0)
-      expect(sourceNames).toContain(APPROVE_TITLE)
+      const sourceNames = firstAnswer.locator('ul li')
+      await expect(sourceNames).not.toHaveCount(0)
+      await expect(sourceNames.filter({ hasText: APPROVE_TITLE })).toHaveCount(1)
+      // The workbook v2 row reached the model, proving the context reader end to end.
+      expect(stub.calls[0]?.prompt).toContain('inv-b | New row | $12.50')
 
       // Statement 2: the streamed proposal arrives as an approval card.
       const approveCard = window.getByRole('region', { name: 'Proposed action' })
@@ -261,7 +266,7 @@ test('packaged ask: streams an answer with a source, then approves one action an
       await askButton.click()
       const secondAnswer = answers.last()
       await expect(secondAnswer).toHaveAttribute('data-answer-state', 'complete')
-      const dismissCard = window.getByRole('region', { name: 'Proposed action' })
+      const dismissCard = secondAnswer.getByRole('region', { name: 'Proposed action' })
       await expect(dismissCard).toContainText(DISMISS_TITLE)
       await dismissCard.getByRole('button', { name: 'Dismiss' }).click()
       await expect(dismissCard.getByText('Dismissed; nothing changed')).toBeVisible()
