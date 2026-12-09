@@ -32,6 +32,9 @@
 }
 :root {
   --r-card: 8px;
+  --r-field: 10px;
+  --r-panel: 14px;
+  --r-modal: 18px;
   --r-control: 6px;
   --r-inner: 4px;
   --r-pill: 6px;
@@ -41,6 +44,11 @@
   --font-mono: "Geist Mono", "Consolas", monospace;
   --shadow-card: none;
   --shadow-card-hover: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 /* ---- Agent face -------------------------------------------------------- */
@@ -114,6 +122,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
   .face-box,
   .face-eye {
     transition: none !important;

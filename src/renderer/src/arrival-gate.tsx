@@ -32,7 +32,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   if (key.status === 'loading') {
     return (
       <main className="flex min-h-full items-center justify-center px-6">
-        <p role="status" className="m-0 text-sm text-[#8f8c86]">
+        <p role="status" className="m-0 text-sm text-[var(--muted)]">
           Opening your desk…
         </p>
       </main>
@@ -43,12 +43,16 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     return (
       <main className="flex min-h-full items-center justify-center px-6">
         <div className="flex max-w-[420px] flex-col items-start gap-3">
-          <p role="alert" data-error-code={key.error.code} className="m-0 text-sm text-[#d8a48f]">
+          <p
+            role="alert"
+            data-error-code={key.error.code}
+            className="m-0 text-sm text-[var(--bad)]"
+          >
             {key.error.message}
           </p>
           <button
             type="button"
-            className="cursor-pointer rounded-md border border-[#2c2f35] bg-transparent px-2.5 py-1 text-xs text-[#c9c6bf] hover:border-[#3a3e46] hover:text-[#f4f2ed]"
+            className="cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] hover:border-[var(--rule-strong)] hover:text-[var(--text)]"
             onClick={() => setAttempt((value) => value + 1)}
           >
             Try again

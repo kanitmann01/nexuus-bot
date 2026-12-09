@@ -23,8 +23,8 @@ type ViewId = keyof typeof VIEWS
 const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'ledger', 'settings']
 
 const RAIL_ITEM =
-  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[#a7a49d] transition-colors hover:bg-[#17191d] hover:text-[#e8e6e1]'
-const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
+  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
+const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
@@ -40,7 +40,7 @@ export function App(): JSX.Element {
 
   return (
     <div className="grid h-full grid-cols-[232px_1fr]">
-      <aside className="flex flex-col gap-6 border-r border-[#23252a] bg-[#0b0c0e] px-3.5 py-5">
+      <aside className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5">
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
           <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
@@ -60,13 +60,13 @@ export function App(): JSX.Element {
           ))}
         </nav>
 
-        <div className="mx-2.5 mt-auto flex flex-col gap-1 text-xs leading-relaxed text-[#6c6a65]">
+        <div className="mx-2.5 mt-auto flex flex-col gap-1 text-xs leading-relaxed text-[var(--muted)]">
           <p className="m-0">Local only. Nothing leaves this machine.</p>
           {version.status === 'success' ? (
             <p className="m-0">Version {version.data.version}</p>
           ) : null}
           {version.status === 'error' ? (
-            <p role="alert" data-error-code={version.error.code} className="m-0 text-[#d8a48f]">
+            <p role="alert" data-error-code={version.error.code} className="m-0 text-[var(--bad)]">
               {version.error.message}
             </p>
           ) : null}
@@ -77,9 +77,9 @@ export function App(): JSX.Element {
         <header className="flex items-start justify-between gap-4">
           <div>
             <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
-            <p className="mt-1.5 mb-0 text-sm text-[#8f8c86]">{view.hint}</p>
+            <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
           </div>
-          <span className="rounded-full border border-[#2c2f35] px-2.5 py-1 text-xs text-[#9aa38f]">
+          <span className="rounded-full border border-[var(--rule)] px-2.5 py-1 text-xs text-[var(--muted)]">
             Ready
           </span>
         </header>
@@ -103,11 +103,11 @@ export function App(): JSX.Element {
           />
         ) : (
           <section
-            className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]"
+            className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
             aria-live="polite"
           >
             <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is yours to shape</h2>
-            <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">
+            <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
               This is the desk shell: a rail for the places you work and a content area for each
               one. Every feature lands here as its own view.
             </p>

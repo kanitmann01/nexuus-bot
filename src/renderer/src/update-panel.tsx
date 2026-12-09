@@ -107,7 +107,7 @@ export function UpdatePanel({
     <section
       data-update-state={displayState}
       aria-label="Updates"
-      className="max-w-[620px] rounded-[14px] border border-[#23252a] bg-[#16181c] px-6 py-[22px]"
+      className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
     >
       <h2>Updates</h2>
       {version && <p>Version {version.version}</p>}

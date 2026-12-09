@@ -34,11 +34,11 @@ type TitleLookup =
   | { status: 'miss' }
 
 const CARD =
-  'flex max-w-[620px] flex-col gap-2 rounded-[14px] border border-[#23252a] bg-[#121316] px-6 py-[22px]'
+  'flex max-w-[620px] flex-col gap-2 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
 const BUTTON =
-  'cursor-pointer rounded-lg border border-[#2c2f35] bg-[#1d2025] px-3 py-1.5 text-sm text-[#e8e6e1] disabled:cursor-not-allowed disabled:opacity-50'
+  'cursor-pointer rounded-lg border border-[var(--rule)] bg-[var(--surface-3)] px-3 py-1.5 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const QUIET_BUTTON =
-  'cursor-pointer rounded-lg border border-[#2c2f35] bg-transparent px-3 py-1.5 text-sm text-[#a7a49d] disabled:cursor-not-allowed disabled:opacity-50'
+  'cursor-pointer rounded-lg border border-[var(--rule)] bg-transparent px-3 py-1.5 text-sm text-[var(--text-2)] disabled:cursor-not-allowed disabled:opacity-50'
 
 /**
  * One proposed action. The card is never authority: Approve only asks main for
@@ -135,23 +135,28 @@ export function AskApprovalCard({
 
   return (
     <section aria-label="Proposed action" aria-busy={busy} className={CARD}>
-      <p className="m-0 text-sm font-semibold text-[#f4f2ed]">{ACTION_LABELS[proposal.action]}</p>
+      <p className="m-0 text-sm font-semibold text-[var(--text)]">
+        {ACTION_LABELS[proposal.action]}
+      </p>
       {/* The protocol id and target id stay in the DOM as inert metadata: the #41
           locked contract pins them, while the human label above is what users read. */}
       {titleLookup.status === 'hit' ? (
-        <p className="m-0 text-sm text-[#a7a49d]">{titleLookup.title}</p>
+        <p className="m-0 text-sm text-[var(--text-2)]">{titleLookup.title}</p>
       ) : titleLookup.status === 'loading' ? (
-        <p aria-hidden="true" className="m-0 h-4 w-40 animate-pulse rounded bg-[#23252a]" />
+        <p
+          aria-hidden="true"
+          className="m-0 h-4 w-40 animate-pulse motion-reduce:animate-none rounded bg-[var(--rule)]"
+        />
       ) : titleLookup.status === 'miss' ? (
-        <p className="m-0 text-sm text-[#a7a49d]">This item is no longer in your inbox</p>
+        <p className="m-0 text-sm text-[var(--text-2)]">This item is no longer in your inbox</p>
       ) : (
-        <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[#6c6a65]">
+        <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[var(--muted)]">
           <code>{proposal.action}</code>
           <span>Item ID: {itemId}</span>
         </p>
       )}
       {busy ? (
-        <p role="status" className="m-0 text-sm text-[#a7a49d]">
+        <p role="status" className="m-0 text-sm text-[var(--text-2)]">
           Waiting for confirmation…
         </p>
       ) : null}
@@ -170,7 +175,7 @@ export function AskApprovalCard({
           </button>
         </div>
       ) : (
-        <p role="status" className="m-0 text-sm text-[#a7a49d]">
+        <p role="status" className="m-0 text-sm text-[var(--text-2)]">
           {COPY[state]}
         </p>
       )}

@@ -2,11 +2,11 @@ import { type FormEvent, type JSX, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { useIpcResult } from './use-ipc-result'
 
-const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[#8f8c86] uppercase'
+const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
 const TEXT_BUTTON =
-  'cursor-pointer rounded-md border border-[#2c2f35] bg-transparent px-2.5 py-1 text-xs text-[#c9c6bf] transition-colors hover:border-[#3a3e46] hover:text-[#f4f2ed] disabled:cursor-not-allowed disabled:opacity-50'
+  'cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--rule-strong)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const KEY_INPUT =
-  'w-full rounded-[10px] border border-[#2c2f35] bg-[#0b0c0e] px-3.5 py-2.5 text-sm text-[#f4f2ed] outline-none transition-colors placeholder:text-[#5f5d58] focus:border-[#7c6a4f]'
+  'w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]'
 
 const AI_KEY_INPUT_ID = 'ai-key'
 const AI_KEY_ERROR_ID = 'ai-key-error'
@@ -125,15 +125,15 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         onSubmit={handleSubmit}
         noValidate
         aria-label="Arrival"
-        className="flex w-full max-w-[520px] flex-col gap-7 rounded-[18px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#101114)] px-8 py-9"
+        className="flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
       >
         <header className="flex flex-col gap-2">
           <span
-            className="mb-1 size-[26px] rounded-[8px] bg-[radial-gradient(circle_at_30%_30%,#d9c8a9,#7c6a4f_70%)]"
+            className="mb-1 size-[26px] rounded-[var(--r-card)] bg-[var(--accent)]"
             aria-hidden="true"
           />
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">Arrival</h1>
-          <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">
+          <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
             Two things and your desk is ready: the key that powers the agent and the data it should
             read.
           </p>
@@ -156,11 +156,11 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             className={KEY_INPUT}
           />
           {validationError ? (
-            <p id={AI_KEY_ERROR_ID} role="alert" className="m-0 text-xs text-[#d8a48f]">
+            <p id={AI_KEY_ERROR_ID} role="alert" className="m-0 text-xs text-[var(--bad)]">
               {validationError}
             </p>
           ) : (
-            <p className="m-0 text-xs text-[#6c6a65]">
+            <p className="m-0 text-xs text-[var(--muted)]">
               Stored encrypted on this machine. It is never written in plaintext.
             </p>
           )}
@@ -170,7 +170,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
           <span className={FIELD_LABEL}>Data source</span>
 
           {dataSource.status === 'loading' ? (
-            <p role="status" className="m-0 text-sm text-[#8f8c86]">
+            <p role="status" className="m-0 text-sm text-[var(--muted)]">
               Reading the data source…
             </p>
           ) : null}
@@ -180,7 +180,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
               <p
                 role="alert"
                 data-error-code={dataSource.error.code}
-                className="m-0 text-sm text-[#d8a48f]"
+                className="m-0 text-sm text-[var(--bad)]"
               >
                 {dataSource.error.message}
               </p>
@@ -196,9 +196,9 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
 
           {dataSource.status === 'success' ? (
             <>
-              <div className="flex items-center gap-3 rounded-[10px] border border-[#2c2f35] bg-[#0b0c0e] px-3.5 py-2.5">
+              <div className="flex items-center gap-3 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5">
                 <p
-                  className="m-0 min-w-0 flex-1 truncate text-sm text-[#c9c6bf]"
+                  className="m-0 min-w-0 flex-1 truncate text-sm text-[var(--text-2)]"
                   title={currentSource ?? ''}
                 >
                   {sourceChoice.kind === 'default'
@@ -210,7 +210,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                 </button>
               </div>
               {usingDefault ? (
-                <p className="m-0 text-xs text-[#6c6a65]">
+                <p className="m-0 text-xs text-[var(--muted)]">
                   The default keeps everything in Nexuus.
                 </p>
               ) : (
@@ -227,7 +227,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         </div>
 
         {formError ? (
-          <p role="alert" className="m-0 text-sm text-[#d8a48f]">
+          <p role="alert" className="m-0 text-sm text-[var(--bad)]">
             {formError}
           </p>
         ) : null}
@@ -235,7 +235,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         <button
           type="submit"
           disabled={submitting || !sourceReady}
-          className="cursor-pointer rounded-[10px] border-0 bg-[#d9c8a9] px-4 py-2.5 text-sm font-semibold text-[#191a1c] transition-colors hover:bg-[#e8dcc6] disabled:cursor-not-allowed disabled:opacity-60"
+          className="cursor-pointer rounded-[var(--r-field)] border-0 bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] transition-colors motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? 'Saving…' : 'Enter the desk'}
         </button>
