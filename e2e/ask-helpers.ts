@@ -69,14 +69,17 @@ export const startModelStub = async (options?: {
     void readBody(request).then((body) => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
       const messages = parsed.messages ?? []
-      const question = withoutCarriedEvidence(messages[0]?.content ?? '')
+      const asked = messages[0]?.content ?? ''
+      // Carried evidence is stripped for question matching; scripted replies see the whole ask,
+      // because a tool round appends its result to the question and the reply must see it.
+      const question = withoutCarriedEvidence(asked)
       options?.onRequest?.()
       calls.push({
         question,
         prompt: messages.map((message) => message.content ?? '').join('\n'),
         requestBytes: Buffer.byteLength(body, 'utf8'),
       })
-      const reply = options?.reply?.(question)
+      const reply = options?.reply?.(asked)
       if (reply !== undefined) {
         response.writeHead(200, {
           'Content-Type': 'text/event-stream',
