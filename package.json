@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@electron/asar": "3.4.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "8.0.0",
