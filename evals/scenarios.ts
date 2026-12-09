@@ -338,7 +338,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
   ),
   learningCase(
     'skill-reused-on-later-launch',
-    'plumbing: a repeated task becomes a reusable skill that a later launch reflects on, reads and explains',
+    'plumbing only: a seeded skill survives a later launch and is reflected on, read and explained',
     async (runtime) => {
       const id = runtime.keepSkill(
         'Ask before marking read',

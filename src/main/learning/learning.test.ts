@@ -206,7 +206,7 @@ describe('owner events and agent beliefs', () => {
 
 describe('reusable skills and reflection', () => {
   it('retrieves a skill and a belief on a later launch and explains both', () => {
-    // pins: reset between launches and non-reusable repeated-task learning
+    // pins: the reset between launches, and that skill reuse is wiring, not learning
     const event = learning.feedback.record('accepted', target('p1'))
     const belief = record(
       learning.keep({
