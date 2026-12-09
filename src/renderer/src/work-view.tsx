@@ -22,6 +22,7 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
         {SOURCE_LABEL[source.id]}
       </span>
       <span className={source.status === 'unavailable' ? 'text-[#d8a48f]' : 'text-[#8f8c86]'}>
+        {source.status === 'unavailable' ? <span className="sr-only">Unavailable: </span> : null}
         {source.note}
       </span>
     </li>
@@ -69,7 +70,7 @@ export function WorkView({
           The combined view could not be loaded. {view.error.message}
         </p>
         <button type="button" onClick={retry} className="mt-3">
-          Retry
+          Try again
         </button>
       </section>
     )
@@ -79,6 +80,9 @@ export function WorkView({
   // The opening brief already owns some sources on the Desk; each entry is
   // rendered once, by exactly one view.
   const visible = items.filter((item) => !omitSources.includes(item.source))
+  // A partial view is retryable: an unavailable source may just be a file that
+  // is temporarily gone, and the note alone would leave the reader stuck.
+  const partial = sources.some((source) => source.status === 'unavailable')
   return (
     <section
       aria-label="Combined view"
@@ -88,11 +92,21 @@ export function WorkView({
       <h2 className="mt-0 mb-2 text-base font-semibold">In one view</h2>
       <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">{note}</p>
 
-      <ul aria-label="Sources" className="mt-4 mb-0 flex list-none flex-col gap-1 p-0">
+      <ul
+        aria-label="Sources"
+        aria-live="polite"
+        className="mt-4 mb-0 flex list-none flex-col gap-1 p-0"
+      >
         {sources.map((source) => (
           <SourceLine key={source.id} source={source} />
         ))}
       </ul>
+
+      {partial ? (
+        <button type="button" onClick={retry} className="mt-3">
+          Try again
+        </button>
+      ) : null}
 
       {items.length === 0 ? (
         <p className="mt-5 mb-0 text-sm text-[#8f8c86]">
