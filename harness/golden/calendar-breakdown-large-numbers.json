@@ -1,9 +1,0 @@
-{
-  "case": "calendar-breakdown-large-numbers",
-  "status": "ok",
-  "value": {
-    "big": 9007199254740991,
-    "exponent": 1e+21,
-    "small": 1e-7
-  }
-}

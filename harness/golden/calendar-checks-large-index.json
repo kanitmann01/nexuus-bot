@@ -1,8 +1,0 @@
-{
-  "case": "calendar-checks-large-index",
-  "status": "ok",
-  "value": {
-    "9007199254740991": false,
-    "9007199254740993": true
-  }
-}

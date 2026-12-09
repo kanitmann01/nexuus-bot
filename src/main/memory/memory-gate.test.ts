@@ -295,8 +295,13 @@ describe('memory migration 0006', () => {
       old.exec(
         'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
       )
+      // A database exactly at 0007: every migration up to 0007 by timestamp.
+      // 0006 was appended after 0007, and #50's 0008 is later still, so filtering
+      // by tag alone would leave a later migration recorded and make the
+      // migrator skip 0006.
+      const receipt = journal.entries.find((item) => item.tag === '0007_wooden_brother_voodoo')
       const existing = journal.entries
-        .filter((item) => item.tag !== '0006_memory_gate')
+        .filter((item) => receipt === undefined || item.when <= receipt.when)
         .toSorted((a, b) => a.when - b.when)
       const migrations = join(import.meta.dirname, '..', 'database', 'migrations')
       for (const item of existing) {
