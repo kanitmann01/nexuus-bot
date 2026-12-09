@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 
 /**
  * Reads upcoming events from the calendar file the user chose (an iCalendar
  * `.ics`). Only what one view needs is understood: VEVENT, SUMMARY, DTSTART,
  * DTEND and LOCATION. Recurrence rules are not expanded, so a repeating event
- * appears once, at its master start.
+ * appears once, at its master start. Nested components (a VALARM inside a
+ * VEVENT) are skipped whole, so their properties never overwrite the event's.
  */
 
 /** Maximum calendar file size in bytes; a calendar is small, so this is generous. */
@@ -44,7 +46,8 @@ const DATE_TIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/
 /**
  * Parse an iCalendar date or date-time to UTC epoch milliseconds.
  *
- * A trailing `Z` is UTC; a date-only value is a calendar day (UTC midnight); a
+ * A trailing `Z` is UTC; a date-only value is a whole calendar day, read as the
+ * user's local midnight so an all-day event lasts through its local day; a
  * floating date-time is the user's local wall clock, which is what it means on
  * the one machine this app runs on. Returns null for anything unrecognized.
  */
@@ -53,7 +56,7 @@ export const parseCalendarDate = (value: string): number | null => {
   const date = DATE.exec(text)
   if (date) {
     const [, year, month, day] = date
-    return Date.UTC(Number(year), Number(month) - 1, Number(day))
+    return new Date(Number(year), Number(month) - 1, Number(day)).getTime()
   }
   const dateTime = DATE_TIME.exec(text)
   if (!dateTime) return null
@@ -70,6 +73,12 @@ export const parseCalendarDate = (value: string): number | null => {
     return Date.UTC(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5])
   }
   return new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]).getTime()
+}
+
+/** The next local midnight after a local-midnight timestamp, across DST too. */
+const nextLocalMidnight = (at: number): number => {
+  const date = new Date(at)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()
 }
 
 interface RawEvent {
@@ -89,42 +98,17 @@ const splitLine = (line: string): { name: string; value: string } | null => {
   return name ? { name, value: line.slice(colon + 1) } : null
 }
 
-/**
- * Read upcoming events from `path`.
- *
- * `now` is injected so the window is deterministic. Events that have already
- * ended are dropped, and the window runs to `horizonMs` ahead. Results are
- * sorted by start time (ties by summary) and capped at `limit`.
- */
-export const readCalendarEvents = ({
-  path,
-  now,
-  horizonMs = 7 * ONE_DAY_MS,
-  limit = 50,
-}: {
-  path: string
-  now: number
-  horizonMs?: number
-  limit?: number
-}): CalendarEvent[] => {
-  let content: string
-  try {
-    if (statSync(path).size > MAX_CALENDAR_FILE_BYTES) {
-      throw new CalendarFileError('file_too_large', 'The calendar file is too large.')
-    }
-    content = readFileSync(path, 'utf8')
-  } catch (error) {
-    if (error instanceof CalendarFileError) throw error
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error.code === 'ENOENT' || error.code === 'EISDIR' || error.code === 'ENOTDIR')
-    ) {
-      throw new CalendarFileError('file_missing', 'The calendar file was not found.')
-    }
-    throw new CalendarFileError('unreadable', 'The calendar file could not be read.')
-  }
+interface CalendarBounds {
+  readonly now: number
+  readonly horizonMs: number
+  readonly limit: number
+}
 
+/** The pure part: parse already-read text into the bounded upcoming list. */
+const parseCalendarEvents = (
+  content: string,
+  { now, horizonMs, limit }: CalendarBounds,
+): CalendarEvent[] => {
   // Unfold: a newline followed by a space or tab continues the previous line.
   const lines = content
     .replace(/\r\n?/g, '\n')
@@ -134,14 +118,20 @@ export const readCalendarEvents = ({
   const events: CalendarEvent[] = []
   const horizonEnd = now + horizonMs
   let current: RawEvent | null = null
+  let nested = 0
 
   const flush = (): void => {
     if (!current) return
     const event = current
     current = null
-    const startsAt = event.starts === null ? null : parseCalendarDate(event.starts)
+    const startsRaw = event.starts?.trim() ?? null
+    const startsAt = startsRaw === null ? null : parseCalendarDate(startsRaw)
     if (startsAt === null) return
-    const endsAt = event.ends === null ? null : parseCalendarDate(event.ends)
+    let endsAt = event.ends === null ? null : parseCalendarDate(event.ends)
+    // A whole-day event with no end lasts until the next local midnight.
+    if (endsAt === null && startsRaw !== null && DATE.test(startsRaw)) {
+      endsAt = nextLocalMidnight(startsAt)
+    }
     const effectiveEnd = endsAt ?? startsAt
     if (effectiveEnd < now || startsAt > horizonEnd) return
     const summary = event.summary?.trim() || 'Untitled event'
@@ -158,16 +148,25 @@ export const readCalendarEvents = ({
     const property = splitLine(line)
     if (!property) continue
     const { name, value } = property
-    if (name === 'BEGIN' && value.trim().toUpperCase() === 'VEVENT') {
-      flush()
-      current = { uid: null, summary: null, starts: null, ends: null, location: null }
+    const component = value.trim().toUpperCase()
+    if (name === 'BEGIN') {
+      if (component === 'VEVENT' && nested === 0) {
+        flush()
+        current = { uid: null, summary: null, starts: null, ends: null, location: null }
+      } else if (current) {
+        nested++
+      }
       continue
     }
-    if (name === 'END' && value.trim().toUpperCase() === 'VEVENT') {
-      flush()
+    if (name === 'END') {
+      if (nested > 0) {
+        nested--
+      } else if (component === 'VEVENT') {
+        flush()
+      }
       continue
     }
-    if (!current) continue
+    if (!current || nested > 0) continue
     switch (name) {
       case 'UID':
         current.uid = value
@@ -195,4 +194,75 @@ export const readCalendarEvents = ({
         a.startsAt - b.startsAt || (a.summary < b.summary ? -1 : a.summary > b.summary ? 1 : 0),
     )
     .slice(0, limit)
+}
+
+/** Turn a filesystem failure into the typed error a caller can show. */
+const calendarReadError = (error: unknown): never => {
+  if (error instanceof CalendarFileError) throw error
+  if (
+    error instanceof Error &&
+    'code' in error &&
+    (error.code === 'ENOENT' || error.code === 'EISDIR' || error.code === 'ENOTDIR')
+  ) {
+    throw new CalendarFileError('file_missing', 'The calendar file was not found.')
+  }
+  throw new CalendarFileError('unreadable', 'The calendar file could not be read.')
+}
+
+/**
+ * Read upcoming events from `path` off the main thread.
+ *
+ * `now` is injected so the window is deterministic. Events that have already
+ * ended are dropped, and the window runs to `horizonMs` ahead. Results are
+ * sorted by start time (ties by summary) and capped at `limit`.
+ */
+export const readCalendarEvents = async ({
+  path,
+  now,
+  horizonMs = 7 * ONE_DAY_MS,
+  limit = 50,
+}: {
+  path: string
+  now: number
+  horizonMs?: number
+  limit?: number
+}): Promise<CalendarEvent[]> => {
+  let content = ''
+  try {
+    if ((await stat(path)).size > MAX_CALENDAR_FILE_BYTES) {
+      throw new CalendarFileError('file_too_large', 'The calendar file is too large.')
+    }
+    content = await readFile(path, 'utf8')
+  } catch (error) {
+    calendarReadError(error)
+  }
+  return parseCalendarEvents(content, { now, horizonMs, limit })
+}
+
+/**
+ * The blocking twin, for the ask path that already gathers its context
+ * synchronously (it parses the workbook CSV on the same thread). New
+ * main-process surfaces should use `readCalendarEvents`.
+ */
+export const readCalendarEventsSync = ({
+  path,
+  now,
+  horizonMs = 7 * ONE_DAY_MS,
+  limit = 50,
+}: {
+  path: string
+  now: number
+  horizonMs?: number
+  limit?: number
+}): CalendarEvent[] => {
+  let content = ''
+  try {
+    if (statSync(path).size > MAX_CALENDAR_FILE_BYTES) {
+      throw new CalendarFileError('file_too_large', 'The calendar file is too large.')
+    }
+    content = readFileSync(path, 'utf8')
+  } catch (error) {
+    calendarReadError(error)
+  }
+  return parseCalendarEvents(content, { now, horizonMs, limit })
 }

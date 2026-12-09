@@ -114,7 +114,7 @@ const readWorkbook = (
         : `${plural(count, 'workbook change')}.`
     return {
       state: { id: 'workbook', status: count === 0 ? 'quiet' : 'ready', count, note },
-      items: rows.slice(0, MAX_ITEMS_PER_SOURCE),
+      items: rows,
     }
   } catch (error) {
     if (!tolerated(error)) throw error
@@ -126,7 +126,7 @@ const readWorkbook = (
   }
 }
 
-const readCalendar = (database: DatabaseHandle, now: number): SourceReading => {
+const readCalendar = async (database: DatabaseHandle, now: number): Promise<SourceReading> => {
   try {
     const path = getCalendarPath(database)
     if (path === null) {
@@ -140,8 +140,8 @@ const readCalendar = (database: DatabaseHandle, now: number): SourceReading => {
         items: [],
       }
     }
-    const events = readCalendarEvents({ path, now })
-    const items: WorkItem[] = events.slice(0, MAX_ITEMS_PER_SOURCE).map((event) => ({
+    const events = await readCalendarEvents({ path, now })
+    const items: WorkItem[] = events.map((event) => ({
       key: `calendar:${event.uid}`,
       source: 'calendar' as const,
       title: event.summary,
@@ -178,7 +178,7 @@ const readMail = (database: DatabaseHandle): SourceReading => {
       (item) => !handledThreads.has(item.id) && !handledThreads.has(item.source),
     )
     const setAside = unreadItems.length - unread.length
-    const items: WorkItem[] = unread.slice(0, MAX_ITEMS_PER_SOURCE).map((item) => ({
+    const items: WorkItem[] = unread.map((item) => ({
       key: `mail:${item.id}`,
       source: 'mail' as const,
       title: item.title,
@@ -208,11 +208,12 @@ const readMail = (database: DatabaseHandle): SourceReading => {
  * Pools the workbook, calendar and mail into one view.
  *
  * Every source is read in isolation: one failing source becomes a visible
- * `unavailable` state and never hides the others. Entries are ordered newest
- * first (an entry without a time sorts last) and capped, so the view stays a
- * glance rather than a list of everything.
+ * `unavailable` state and never hides the others. Entries are ordered by how
+ * close they are to now - the newest past entry and the soonest upcoming event
+ * first - then capped per source and overall, so the view stays a glance rather
+ * than a list of everything.
  */
-export const composeWorkView = ({
+export const composeWorkView = async ({
   database,
   dataSourcePath,
   now,
@@ -220,22 +221,32 @@ export const composeWorkView = ({
   database: DatabaseHandle
   dataSourcePath: string
   now: number
-}): WorkView => {
+}): Promise<WorkView> => {
   const readings = [
     readWorkbook(database, dataSourcePath, now),
-    readCalendar(database, now),
+    await readCalendar(database, now),
     readMail(database),
   ]
   const sources = readings.map((reading) => reading.state)
-  const items = readings
+  const distance = (at: number): number => Math.abs(at - now)
+  const sorted = readings
     .flatMap((reading) => reading.items)
     .sort((a, b) => {
       if (a.at === null && b.at === null) return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
       if (a.at === null) return 1
       if (b.at === null) return -1
-      return b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+      return distance(a.at) - distance(b.at) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
     })
-    .slice(0, MAX_WORK_ITEMS)
+  // Cut only after the sort, so a source's newer rows can never be dropped first.
+  const perSource = new Map<WorkSourceId, number>()
+  const items: WorkItem[] = []
+  for (const item of sorted) {
+    const used = perSource.get(item.source) ?? 0
+    if (used >= MAX_ITEMS_PER_SOURCE) continue
+    perSource.set(item.source, used + 1)
+    items.push(item)
+    if (items.length === MAX_WORK_ITEMS) break
+  }
   const ready = sources.filter((source) => source.status === 'ready')
   const missing = sources.filter((source) => source.status === 'unavailable')
   const total = ready.reduce((sum, source) => sum + source.count, 0)

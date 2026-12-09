@@ -62,7 +62,7 @@ const seedInbox = (db: DatabaseHandle, items: ReturnType<typeof item>[]) => {
   db.orm.insert(inboxItems).values(items).run()
 }
 
-it('caps, orders, dedupes and names both readers safely', () => {
+it('caps, orders, dedupes and names both readers safely', async () => {
   const { db, dir } = setup()
   const before = Array.from({ length: 60 }, (_, i) => row(`r${i + 1}`, 'before', '1250'))
   seedWorkbook(
@@ -83,7 +83,7 @@ it('caps, orders, dedupes and names both readers safely', () => {
     ...specials.map(([id, title], i) => item(id, title, T0 + 20 + i)),
     item('read', 'Already read', T0 + 1000, true),
   ])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   const names = context.sources.map((source) => source.name)
   expect(context.text.match(/r\d+/g)).toHaveLength(50)
   expect(context.text).toContain('$12.50')
@@ -289,27 +289,27 @@ it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] 
       expect(JSON.stringify(context.sources)).not.toContain('abc-123')
     },
   ],
-])('%s', (_name, fixture, check) => {
+])('%s', async (_name, fixture, check) => {
   const { db, dir } = fixture()
-  check(gatherAskContext({ database: db, dataSourcePath: dir }))
+  check(await gatherAskContext({ database: db, dataSourcePath: dir }))
 })
 
-it('formats money from the decimal string without losing precision', () => {
+it('formats money from the decimal string without losing precision', async () => {
   const { db, dir } = setup()
   seedWorkbook(db, dir, [row('r1', 'before', '0')], [row('r1', 'after', '9007199254740993')])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   expect(context.text).toContain('$90071992547409.93')
   // Number('9007199254740993') rounds down, so this is what a float conversion would print.
   expect(context.text).not.toContain('$90071992547409.92')
 })
 
-it('caps one entry at the byte limit and leaves one exactly at it unchanged', () => {
+it('caps one entry at the byte limit and leaves one exactly at it unchanged', async () => {
   const { db, dir } = setup()
   seedInbox(db, [
     item('exact', 'Exact', T0, false, 'x'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES)),
     item('over', 'Over', T0 + 1, false, 'y'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1)),
   ])
-  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
   const body = (title: string): string =>
     context.text
       .split('\n')
@@ -321,7 +321,7 @@ it('caps one entry at the byte limit and leaves one exactly at it unchanged', ()
   expect(body('Over').endsWith('…')).toBe(true)
 })
 
-it('caps a workbook row line as well as an inbox body', () => {
+it('caps a workbook row line as well as an inbox body', async () => {
   const { db, dir } = setup()
   seedWorkbook(
     db,
@@ -329,18 +329,18 @@ it('caps a workbook row line as well as an inbox body', () => {
     [row('r1', 'before')],
     [row('r1', 'z'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1))],
   )
-  const [line] = gatherAskContext({ database: db, dataSourcePath: dir }).text.split('\n')
+  const [line] = (await gatherAskContext({ database: db, dataSourcePath: dir })).text.split('\n')
   expect(Buffer.byteLength(line ?? '')).toBeLessThanOrEqual(MAX_ASK_CONTEXT_ENTRY_BYTES)
   expect(line?.endsWith('…')).toBe(true)
 })
 
-it('an ask does not advance the saved baseline, so a later brief still sees the delta', () => {
+it('an ask does not advance the saved baseline, so a later brief still sees the delta', async () => {
   const { db, dir } = setup()
   seedWorkbook(db, dir, [row('r1', 'before', '100')], [row('r1', 'after', '100')])
   const saved = () => db.orm.select().from(workbookSnapshots).all()
   const before = saved()
 
-  expect(gatherAskContext({ database: db, dataSourcePath: dir }).text).toContain('after')
+  expect((await gatherAskContext({ database: db, dataSourcePath: dir })).text).toContain('after')
   expect(saved()).toEqual(before)
 
   const brief = readWorkbookDelta({ db, dataSourcePath: dir, now: Date.now() })
@@ -362,7 +362,7 @@ const writeCalendar = (dir: string, events: string[]): string => {
 }
 
 describe('ask context: calendar', () => {
-  it('adds upcoming events and names the calendar file as a source', () => {
+  it('adds upcoming events and names the calendar file as a source', async () => {
     const { db, dir } = setup()
     const start = Date.now() + 3_600_000
     setCalendarPath(
@@ -378,25 +378,25 @@ describe('ask context: calendar', () => {
         ].join('\r\n'),
       ]),
     )
-    const context = gatherAskContext({ database: db, dataSourcePath: dir })
+    const context = await gatherAskContext({ database: db, dataSourcePath: dir })
     expect(context.text).toContain('Réunion budget 日本語 @ Salle 2')
     expect(context.sources).toEqual([{ name: 'calendar.ics' }])
   })
 
-  it('a missing calendar file contributes nothing', () => {
+  it('a missing calendar file contributes nothing', async () => {
     const { db, dir } = setup()
     setCalendarPath(db, join(dir, 'gone.ics'))
-    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
   })
 
-  it('an unreadable calendar contributes nothing', () => {
+  it('an unreadable calendar contributes nothing', async () => {
     const { db, dir } = setup()
     setCalendarPath(db, writeCalendar(dir, ['not an event']))
-    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
   })
 
-  it('no calendar path contributes nothing', () => {
+  it('no calendar path contributes nothing', async () => {
     const { db, dir } = setup()
-    expect(gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
+    expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
   })
 })

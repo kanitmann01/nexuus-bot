@@ -22,6 +22,9 @@ const install = (opts: {
     installUpdate: vi.fn(() => ok({ status: opts.status, version: '2.0.0' })),
     setUpdateChannel: vi.fn(),
     listInbox: vi.fn(() => ok([])),
+    getWorkView: vi.fn(() =>
+      ok({ generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] }),
+    ),
   }
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk

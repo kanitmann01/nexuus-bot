@@ -31,9 +31,10 @@ const ics = (...events: string[]): string =>
 const event = (lines: string[]): string => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'].join('\r\n')
 
 describe('parseCalendarDate', () => {
-  it('reads UTC date-times, dates and floating local times', () => {
+  it('reads UTC date-times, whole local days and floating local times', () => {
     expect(parseCalendarDate('20260401T093000Z')).toBe(Date.UTC(2026, 3, 1, 9, 30))
-    expect(parseCalendarDate('20260401')).toBe(Date.UTC(2026, 3, 1))
+    // A date-only value is a local day, not UTC midnight.
+    expect(parseCalendarDate('20260401')).toBe(new Date(2026, 3, 1).getTime())
     expect(parseCalendarDate('20260401T093000')).toBe(new Date(2026, 3, 1, 9, 30).getTime())
   })
 
@@ -49,7 +50,7 @@ describe('parseCalendarDate', () => {
 })
 
 describe('readCalendarEvents', () => {
-  it('reads upcoming events, sorted by start and within the horizon', () => {
+  it('reads upcoming events, sorted by start and within the horizon', async () => {
     const path = calendarFile(
       ics(
         event(['UID:later', 'SUMMARY:Later', 'DTSTART:20260402T100000Z', 'DTEND:20260402T110000Z']),
@@ -63,12 +64,12 @@ describe('readCalendarEvents', () => {
         event(['UID:sooner', 'SUMMARY:Sooner', 'DTSTART:20260401T120000Z', 'LOCATION:Room 4']),
       ),
     )
-    expect(readCalendarEvents({ path, now: NOW }).map((entry) => entry.uid)).toEqual([
+    expect((await readCalendarEvents({ path, now: NOW })).map((entry) => entry.uid)).toEqual([
       'ongoing',
       'sooner',
       'later',
     ])
-    expect(readCalendarEvents({ path, now: NOW })[1]).toMatchObject({
+    expect((await readCalendarEvents({ path, now: NOW }))[1]).toMatchObject({
       summary: 'Sooner',
       startsAt: Date.UTC(2026, 3, 1, 12),
       endsAt: null,
@@ -76,7 +77,7 @@ describe('readCalendarEvents', () => {
     })
   })
 
-  it('unfolds wrapped lines and decodes text escapes, keeping unicode', () => {
+  it('unfolds wrapped lines and decodes text escapes, keeping unicode', async () => {
     const path = calendarFile(
       ics(
         event([
@@ -88,20 +89,59 @@ describe('readCalendarEvents', () => {
         ]),
       ),
     )
-    const [entry] = readCalendarEvents({ path, now: NOW })
+    const [entry] = await readCalendarEvents({ path, now: NOW })
     expect(entry?.summary).toBe('Réunion budget, 日本語 and a folded tail')
     expect(entry?.location).toBe('Salle 2; bâtiment A')
     expect(entry?.uid).toBe('événement-日本語-👍')
   })
 
-  it('names an untitled event and skips one with no start', () => {
+  it('does not let a nested VALARM overwrite its VEVENT', async () => {
+    const path = calendarFile(
+      ics(
+        event([
+          'UID:parent',
+          'SUMMARY:Parent event',
+          'DTSTART:20260401T120000Z',
+          'BEGIN:VALARM',
+          'UID:alarm',
+          'SUMMARY:Alarm!',
+          'DTSTART:20260401T110000Z',
+          'END:VALARM',
+        ]),
+      ),
+    )
+    expect(await readCalendarEvents({ path, now: NOW })).toEqual([
+      {
+        uid: 'parent',
+        summary: 'Parent event',
+        startsAt: Date.UTC(2026, 3, 1, 12),
+        endsAt: null,
+        location: null,
+      },
+    ])
+  })
+
+  it('keeps a whole-day event through its local day, ending at the next local midnight', async () => {
+    const today = new Date()
+    const ymd = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
+    const evening = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 19).getTime()
+    const path = calendarFile(ics(event(['UID:all-day', `DTSTART:${ymd}`, 'SUMMARY:All day'])))
+
+    const [entry] = await readCalendarEvents({ path, now: evening })
+    expect(entry?.uid).toBe('all-day')
+    expect(entry?.endsAt).toBe(
+      new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime(),
+    )
+  })
+
+  it('names an untitled event and skips one with no start', async () => {
     const path = calendarFile(
       ics(
         event(['UID:no-start', 'SUMMARY:No start']),
         event(['UID:untitled', 'DTSTART:20260401T120000Z']),
       ),
     )
-    expect(readCalendarEvents({ path, now: NOW })).toEqual([
+    expect(await readCalendarEvents({ path, now: NOW })).toEqual([
       {
         uid: 'untitled',
         summary: 'Untitled event',
@@ -112,7 +152,7 @@ describe('readCalendarEvents', () => {
     ])
   })
 
-  it('caps the result at the limit', () => {
+  it('caps the result at the limit', async () => {
     const many = Array.from({ length: 8 }, (_, index) =>
       event([
         `UID:e${index}`,
@@ -121,11 +161,11 @@ describe('readCalendarEvents', () => {
       ]),
     )
     expect(
-      readCalendarEvents({ path: calendarFile(ics(...many)), now: NOW, limit: 3 }),
+      await readCalendarEvents({ path: calendarFile(ics(...many)), now: NOW, limit: 3 }),
     ).toHaveLength(3)
   })
 
-  it('survives junk lines and an unclosed event', () => {
+  it('survives junk lines and an unclosed event', async () => {
     const path = calendarFile(
       ics(
         'not a property',
@@ -134,27 +174,22 @@ describe('readCalendarEvents', () => {
         'SUMMARY:Truncated',
       ),
     )
-    expect(readCalendarEvents({ path, now: NOW }).map((entry) => entry.uid)).toEqual(['ok'])
+    expect((await readCalendarEvents({ path, now: NOW })).map((entry) => entry.uid)).toEqual(['ok'])
   })
 
-  it('reports a missing file as a typed error', () => {
+  it('reports a missing file as a typed error', async () => {
     const path = join(tmpdir(), 'nexuus-does-not-exist', 'calendar.ics')
-    try {
-      readCalendarEvents({ path, now: NOW })
-      throw new Error('expected the read to throw')
-    } catch (error) {
-      expect(error).toBeInstanceOf(CalendarFileError)
-      expect((error as CalendarFileError).code).toBe('file_missing')
-    }
+    await expect(readCalendarEvents({ path, now: NOW })).rejects.toMatchObject({
+      name: 'CalendarFileError',
+      code: 'file_missing',
+    })
   })
 
-  it('refuses a file over the size cap', () => {
+  it('refuses a file over the size cap', async () => {
     const path = calendarFile('x'.repeat(MAX_CALENDAR_FILE_BYTES + 1))
-    try {
-      readCalendarEvents({ path, now: NOW })
-      throw new Error('expected the read to throw')
-    } catch (error) {
-      expect((error as CalendarFileError).code).toBe('file_too_large')
-    }
+    await expect(readCalendarEvents({ path, now: NOW })).rejects.toBeInstanceOf(CalendarFileError)
+    await expect(readCalendarEvents({ path, now: NOW })).rejects.toMatchObject({
+      code: 'file_too_large',
+    })
   })
 })

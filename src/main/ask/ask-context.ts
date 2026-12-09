@@ -1,6 +1,6 @@
 import { basename, join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
-import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
+import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
@@ -102,7 +102,7 @@ export const gatherAskContext = ({
   try {
     const calendarPath = getCalendarPath(database)
     if (calendarPath !== null) {
-      const events = readCalendarEvents({ path: calendarPath, now: Date.now(), limit: 20 })
+      const events = readCalendarEventsSync({ path: calendarPath, now: Date.now(), limit: 20 })
       for (const event of events) {
         const at = new Date(event.startsAt).toISOString().slice(0, 16).replace('T', ' ')
         lines.push(

@@ -116,7 +116,7 @@ export interface IpcHandlerOptions {
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief
-  readonly readWorkView: () => WorkView
+  readonly readWorkView: () => Promise<WorkView>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
@@ -402,19 +402,19 @@ export const handleBriefRequest = (input: {
 }
 
 /** Trust and validate before reading any local source for the combined view. */
-export const handleWorkViewRequest = (input: {
+export const handleWorkViewRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readWorkView: () => WorkView
-}): WorkViewIpcResult => {
+  readonly readWorkView: () => Promise<WorkView>
+}): Promise<WorkViewIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
   if (!workViewGetRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
-  return { ok: true, data: workViewSchema.parse(input.readWorkView()) }
+  return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
 }
 
 type UpdateAction =
@@ -548,7 +548,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
   ipcMain.handle(IPC_CHANNELS.workViewGet, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleWorkViewRequest({
         senderUrl: event.senderFrame?.url ?? null,
         payload,

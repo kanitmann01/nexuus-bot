@@ -55,6 +55,15 @@ beforeEach(() => {
     value: {
       getVersion,
       getBrief: vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF),
+      getWorkView: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          generatedAt: 1,
+          note: 'Nothing is waiting.',
+          sources: [],
+          items: [],
+        },
+      })),
       listInbox: vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] })),
     },
   })
@@ -153,13 +162,12 @@ describe('the brand row carries the face', () => {
 })
 
 describe('the rest of the rail is unchanged', () => {
-  it('keeps the navigation with its six view buttons, Desk current', async () => {
+  it('keeps the navigation with its five view buttons, Desk current', async () => {
     await renderApp()
     const nav = screen.getByRole('navigation', { name: 'Desk navigation' })
     const buttons = within(nav).getAllByRole('button')
     expect(buttons.map((button) => button.textContent)).toEqual([
       'Desk',
-      'Today',
       'Inbox',
       'Calendar',
       'Memory',

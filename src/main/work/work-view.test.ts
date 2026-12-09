@@ -91,9 +91,9 @@ const event = (uid: string, summary: string, start: string, end?: string): strin
   ].join('\r\n')
 
 describe('composeWorkView: one view of three sources', () => {
-  it('shows every unavailable source instead of hiding it', () => {
+  it('shows every unavailable source instead of hiding it', async () => {
     const { db, dir } = setup()
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
 
     expect(view.sources.map((source) => [source.id, source.status])).toEqual([
       ['workbook', 'unavailable'],
@@ -107,7 +107,7 @@ describe('composeWorkView: one view of three sources', () => {
     expect(view.items).toEqual([])
   })
 
-  it('pools workbook changes, unread mail and upcoming calendar events', () => {
+  it('pools workbook changes, unread mail and upcoming calendar events', async () => {
     const { db, dir } = setup()
     seedWorkbook(
       db,
@@ -118,44 +118,47 @@ describe('composeWorkView: one view of three sources', () => {
     seedMail(db, [{ id: 'm1', title: 'Renewal', at: NOW - 1000 }])
     setCalendarPath(db, calendarFile(dir, [event('c1', 'Budget review', '20260401T120000Z')]))
 
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.map((source) => [source.id, source.status, source.count])).toEqual([
       ['workbook', 'ready', 1],
       ['calendar', 'ready', 1],
       ['mail', 'ready', 1],
     ])
-    expect(view.items.map((item) => item.source).sort()).toEqual(['calendar', 'mail', 'workbook'])
-    expect(view.items[0]).toMatchObject({ source: 'calendar', title: 'Budget review' })
+    // Closest to now first: a fresh message, then tomorrow's event, then an old row.
+    expect(view.items.map((item) => item.source)).toEqual(['mail', 'calendar', 'workbook'])
+    expect(view.items.find((item) => item.source === 'calendar')).toMatchObject({
+      title: 'Budget review',
+    })
     expect(view.note).toBe('3 things waiting across 3 sources.')
   })
 
-  it('lets each source fail independently: a broken workbook hides nothing else', () => {
+  it('lets each source fail independently: a broken workbook hides nothing else', async () => {
     const { db, dir } = setup()
     seedWorkbook(db, dir, [row('r1', 'before')])
     writeFileSync(join(dir, 'workbook.csv'), 'id,text\na,b\n')
     seedMail(db, [{ id: 'm1', title: 'Still here', at: NOW }])
     setCalendarPath(db, calendarFile(dir, [event('c1', 'Still here too', '20260401T120000Z')]))
 
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.map((source) => source.status)).toEqual(['unavailable', 'ready', 'ready'])
     expect(view.items.map((item) => item.source).sort()).toEqual(['calendar', 'mail'])
   })
 
-  it('keeps a connected calendar with a missing file visible as unavailable', () => {
+  it('keeps a connected calendar with a missing file visible as unavailable', async () => {
     const { db, dir } = setup()
     setCalendarPath(db, join(dir, 'gone.ics'))
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.find((source) => source.id === 'calendar')).toMatchObject({
       status: 'unavailable',
       note: 'The calendar file was not found.',
     })
   })
 
-  it('is quiet, not unavailable, when a source is connected but has nothing', () => {
+  it('is quiet, not unavailable, when a source is connected but has nothing', async () => {
     const { db, dir } = setup()
     seedWorkbook(db, dir, [row('r1', 'same')], [row('r1', 'same')])
     setCalendarPath(db, calendarFile(dir, []))
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.map((source) => source.status)).toEqual(['quiet', 'quiet', 'quiet'])
     expect(view.note).toBe('Nothing is waiting.')
     expect(view.sources.find((source) => source.id === 'calendar')?.note).toBe(
@@ -163,7 +166,7 @@ describe('composeWorkView: one view of three sources', () => {
     )
   })
 
-  it('keeps every digit of a large amount instead of rounding it', () => {
+  it('keeps every digit of a large amount instead of rounding it', async () => {
     const { db, dir } = setup()
     seedWorkbook(
       db,
@@ -171,11 +174,11 @@ describe('composeWorkView: one view of three sources', () => {
       [row('r1', 'big', '1')],
       [row('r1', 'big', '900719925474099300', '2026-03-02T00:00:00Z')],
     )
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.items[0]?.detail).toBe('Changed · $0.01 → $9007199254740993.00')
   })
 
-  it('keeps unicode titles and caps the pooled list', () => {
+  it('keeps unicode titles and caps the pooled list', async () => {
     const { db, dir } = setup()
     seedMail(
       db,
@@ -185,7 +188,7 @@ describe('composeWorkView: one view of three sources', () => {
         at: NOW - index,
       })),
     )
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.find((source) => source.id === 'mail')?.count).toBe(15)
     expect(view.items).toHaveLength(10)
     expect(view.items.length).toBeLessThanOrEqual(MAX_WORK_ITEMS)
@@ -193,7 +196,7 @@ describe('composeWorkView: one view of three sources', () => {
     expect(view.items.filter((item) => item.source === 'mail')).toHaveLength(10)
   })
 
-  it('sets a handled thread aside using the mail store, by source or by id', () => {
+  it('sets a handled thread aside using the mail store, by source or by id', async () => {
     const { db, dir } = setup()
     markHandled(db, 'thread-a', () => 10)
     markHandled(db, 'm3', () => 11)
@@ -203,12 +206,53 @@ describe('composeWorkView: one view of three sources', () => {
       { id: 'm3', title: 'Handled by id', at: NOW - 2 },
     ])
 
-    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     const mail = view.sources.find((source) => source.id === 'mail')
     expect(mail?.count).toBe(1)
     expect(mail?.note).toBe('1 unread message. 2 handled threads set aside.')
     expect(view.items.filter((item) => item.source === 'mail').map((item) => item.title)).toEqual([
       'Still open',
     ])
+  })
+
+  it('puts the soonest upcoming event first, not the furthest', async () => {
+    const { db, dir } = setup()
+    const at = (ms: number): string =>
+      new Date(ms)
+        .toISOString()
+        .replace(/[-:]/g, '')
+        .replace(/\.\d{3}Z$/, 'Z')
+    setCalendarPath(
+      db,
+      calendarFile(dir, [
+        event('far', 'Far away', at(NOW + 6 * 86_400_000)),
+        event('soon', 'In ten minutes', at(NOW + 10 * 60_000)),
+      ]),
+    )
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(
+      view.items.filter((item) => item.source === 'calendar').map((item) => item.title),
+    ).toEqual(['In ten minutes', 'Far away'])
+  })
+
+  it("sorts before cutting, so a source's newest row is not dropped", async () => {
+    const { db, dir } = setup()
+    const ids = Array.from({ length: 11 }, (_, index) => `r${String(index).padStart(2, '0')}`)
+    seedWorkbook(
+      db,
+      dir,
+      ids.map((id) => row(id, 'before')),
+      ids.map((id, index) =>
+        row(id, 'after', '1', new Date(Date.UTC(2026, 2, 1, 0, index)).toISOString()),
+      ),
+    )
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const keys = view.items.map((item) => item.key)
+    expect(view.items).toHaveLength(10)
+    // r10 is the newest but last in CSV order: a pre-sort cut would have dropped it.
+    expect(keys).toContain('workbook:changed:r10')
+    expect(keys).not.toContain('workbook:changed:r00')
   })
 })

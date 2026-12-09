@@ -18,31 +18,31 @@ const sample: WorkView = {
 }
 
 describe('handleWorkViewRequest', () => {
-  it('answers a trusted sender with the combined view', () => {
-    const result = handleWorkViewRequest({
+  it('answers a trusted sender with the combined view', async () => {
+    const result = await handleWorkViewRequest({
       senderUrl: APP_URL,
       payload: {},
       navigationTargets,
-      readWorkView: () => sample,
+      readWorkView: async () => sample,
     })
     expect(result).toEqual({ ok: true, data: sample })
   })
 
-  it('rejects a foreign or missing sender before reading anything', () => {
-    const readWorkView = vi.fn(() => sample)
+  it('rejects a foreign or missing sender before reading anything', async () => {
+    const readWorkView = vi.fn(async () => sample)
     const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
     for (const senderUrl of ['https://evil.example/', null]) {
       expect(
-        handleWorkViewRequest({ senderUrl, payload: {}, navigationTargets, readWorkView }),
+        await handleWorkViewRequest({ senderUrl, payload: {}, navigationTargets, readWorkView }),
       ).toEqual(expected)
     }
     expect(readWorkView).not.toHaveBeenCalled()
   })
 
-  it('rejects a payload the contract does not describe', () => {
-    const readWorkView = vi.fn(() => sample)
+  it('rejects a payload the contract does not describe', async () => {
+    const readWorkView = vi.fn(async () => sample)
     expect(
-      handleWorkViewRequest({
+      await handleWorkViewRequest({
         senderUrl: APP_URL,
         payload: { path: 'C:/secret' },
         navigationTargets,
@@ -52,14 +52,14 @@ describe('handleWorkViewRequest', () => {
     expect(readWorkView).not.toHaveBeenCalled()
   })
 
-  it('refuses to hand the renderer a view that breaks its schema', () => {
-    expect(() =>
+  it('refuses to hand the renderer a view that breaks its schema', async () => {
+    await expect(
       handleWorkViewRequest({
         senderUrl: APP_URL,
         payload: {},
         navigationTargets,
-        readWorkView: () => ({ ...sample, items: [{ key: '' }] }) as never,
+        readWorkView: async () => ({ ...sample, items: [{ key: '' }] }) as never,
       }),
-    ).toThrow()
+    ).rejects.toThrow()
   })
 })
