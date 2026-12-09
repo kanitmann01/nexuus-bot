@@ -36,7 +36,11 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
  * It is a desk note, not a dashboard: one lead sentence, a short margin of
  * source states, then the pooled entries in plain lines.
  */
-export function WorkView(): JSX.Element {
+export function WorkView({
+  omitSources = [],
+}: {
+  omitSources?: readonly WorkSourceId[]
+} = {}): JSX.Element {
   const [revision, setRevision] = useState(0)
   const getWorkView = useCallback(() => {
     // `revision` is read on purpose: retry must change the callback identity.
@@ -72,6 +76,9 @@ export function WorkView(): JSX.Element {
   }
 
   const { note, sources, items } = view.data
+  // The opening brief already owns some sources on the Desk; each entry is
+  // rendered once, by exactly one view.
+  const visible = items.filter((item) => !omitSources.includes(item.source))
   return (
     <section
       aria-label="Combined view"
@@ -92,24 +99,29 @@ export function WorkView(): JSX.Element {
           Nothing is waiting. When your workbook changes, a calendar event comes up, or mail
           arrives, it lands here together.
         </p>
-      ) : (
+      ) : visible.length === 0 ? null : (
         <ul aria-label="Pooled items" className="mt-5 mb-0 flex list-none flex-col gap-4 p-0">
-          {items.map((item) => (
+          {visible.map((item) => (
             <li key={item.key} data-source={item.source} className="flex flex-col gap-0.5">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="m-0 text-sm font-medium text-[#e8e6e1]">{item.title}</p>
-                {item.at === null ? null : (
+                {item.allDay ? (
+                  <span className="shrink-0 text-xs text-[#8f8c86]">All day</span>
+                ) : item.at === null ? null : (
                   <time
                     dateTime={new Date(item.at).toISOString()}
-                    className="shrink-0 text-xs text-[#6c6a65]"
+                    className="shrink-0 text-xs text-[#8f8c86]"
                   >
                     {formatAt(item.at)}
                   </time>
                 )}
               </div>
               <p className="m-0 text-xs leading-[1.5] text-[#8f8c86]">
-                <span className="text-[#6c6a65]">{SOURCE_LABEL[item.source]} · </span>
-                {item.detail}
+                <span className="text-[#a7a49d]">
+                  {SOURCE_LABEL[item.source]}
+                  {item.detail ? ' · ' : null}
+                </span>
+                {item.detail ? <span>{item.detail}</span> : null}
               </p>
             </li>
           ))}

@@ -255,4 +255,23 @@ describe('composeWorkView: one view of three sources', () => {
     expect(keys).toContain('workbook:changed:r10')
     expect(keys).not.toContain('workbook:changed:r00')
   })
+  it('ranks an ongoing event by its end, not by how long ago it started', async () => {
+    const { db, dir } = setup()
+    const at = (ms: number): string =>
+      new Date(ms)
+        .toISOString()
+        .replace(/[-:]/g, '')
+        .replace(/\.\d{3}Z$/, 'Z')
+    const fiveHoursAgo = NOW - 5 * 3_600_000
+    setCalendarPath(
+      db,
+      calendarFile(dir, [
+        event('ongoing', 'Ongoing', at(fiveHoursAgo), at(NOW + 30 * 60_000)),
+        event('later', 'Later today', at(NOW + 2 * 3_600_000)),
+      ]),
+    )
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(view.items.map((item) => item.title)).toEqual(['Ongoing', 'Later today'])
+  })
 })

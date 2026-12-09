@@ -88,6 +88,8 @@ const readWorkbook = (
         title: `${after.id} · ${after.text}`,
         detail: `Changed · ${money(before.amountCents)} → ${money(after.amountCents)}`,
         at: parseTime(after.updatedAt),
+        endsAt: null,
+        allDay: false,
       })),
       ...result.delta.added.map((row) => ({
         key: `workbook:added:${row.id}`,
@@ -95,6 +97,8 @@ const readWorkbook = (
         title: `${row.id} · ${row.text}`,
         detail: `Added · ${money(row.amountCents)}`,
         at: parseTime(row.updatedAt),
+        endsAt: null,
+        allDay: false,
       })),
       ...result.delta.removed.map((row) => ({
         key: `workbook:removed:${row.id}`,
@@ -102,6 +106,8 @@ const readWorkbook = (
         title: `${row.id} · ${row.text}`,
         detail: `Removed · ${money(row.amountCents)}`,
         at: parseTime(row.updatedAt),
+        endsAt: null,
+        allDay: false,
       })),
     ]
     const count =
@@ -145,8 +151,12 @@ const readCalendar = async (database: DatabaseHandle, now: number): Promise<Sour
       key: `calendar:${event.uid}`,
       source: 'calendar' as const,
       title: event.summary,
-      detail: `${when(event.startsAt)}${event.location ? ` · ${event.location}` : ''}`,
+      detail: event.allDay
+        ? (event.location ?? '')
+        : `${when(event.startsAt)}${event.location ? ` · ${event.location}` : ''}`,
       at: event.startsAt,
+      endsAt: event.endsAt,
+      allDay: event.allDay,
     }))
     return {
       state: {
@@ -184,6 +194,8 @@ const readMail = (database: DatabaseHandle): SourceReading => {
       title: item.title,
       detail: truncate(item.body, 140),
       at: item.receivedAt,
+      endsAt: null,
+      allDay: false,
     }))
     const aside = setAside === 0 ? '' : ` ${plural(setAside, 'handled thread')} set aside.`
     return {
@@ -228,14 +240,22 @@ export const composeWorkView = async ({
     readMail(database),
   ]
   const sources = readings.map((reading) => reading.state)
-  const distance = (at: number): number => Math.abs(at - now)
+  // An ongoing event is ranked by when it ends, not when it started, so one that
+  // began hours ago does not sink below later events.
+  const anchor = (item: WorkItem): number | null =>
+    item.at === null
+      ? null
+      : item.endsAt !== null && item.at <= now && item.endsAt >= now
+        ? item.endsAt
+        : item.at
+  const distance = (item: WorkItem): number => Math.abs((anchor(item) ?? now) - now)
   const sorted = readings
     .flatMap((reading) => reading.items)
     .sort((a, b) => {
       if (a.at === null && b.at === null) return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
       if (a.at === null) return 1
       if (b.at === null) return -1
-      return distance(a.at) - distance(b.at) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+      return distance(a) - distance(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
     })
   // Cut only after the sort, so a source's newer rows can never be dropped first.
   const perSource = new Map<WorkSourceId, number>()

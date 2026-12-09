@@ -19,6 +19,8 @@ const view: WorkViewData = {
       title: 'Renewal · 日本語',
       detail: 'body of the message 👍',
       at: 1_772_611_000_000,
+      endsAt: null,
+      allDay: false,
     },
   ],
 }
@@ -52,6 +54,56 @@ describe('WorkView', () => {
     const calendar = screen.getByText('Calendar').closest('li')
     expect(calendar).toHaveAttribute('data-source-status', 'unavailable')
     expect(screen.getByText('No calendar is connected.')).toBeInTheDocument()
+  })
+
+  it('shows an all-day entry as All day, without repeating a midnight timestamp', async () => {
+    const midnight = new Date(2026, 11, 9).getTime()
+    getWorkView.mockResolvedValue({
+      ok: true,
+      data: {
+        ...view,
+        items: [
+          {
+            key: 'calendar:evt',
+            source: 'calendar',
+            title: 'Holiday',
+            detail: 'Salle 2',
+            at: midnight,
+            endsAt: midnight + 86_400_000,
+            allDay: true,
+          },
+        ],
+      },
+    })
+    render(<WorkView />)
+    expect(await screen.findByText('Holiday')).toBeInTheDocument()
+    expect(screen.getByText('All day')).toBeInTheDocument()
+    expect(screen.queryByText(/12:00 AM/)).not.toBeInTheDocument()
+  })
+
+  it('lets the Desk omit a source the opening brief already lists, keeping its state', async () => {
+    getWorkView.mockResolvedValue({
+      ok: true,
+      data: {
+        ...view,
+        items: [
+          ...view.items,
+          {
+            key: 'workbook:changed:r1',
+            source: 'workbook',
+            title: 'Only in the brief',
+            detail: 'Changed · $1.00 → $2.00',
+            at: 1_772_611_100_000,
+            endsAt: null,
+            allDay: false,
+          },
+        ],
+      },
+    })
+    render(<WorkView omitSources={['workbook']} />)
+    expect(await screen.findByText('Renewal · 日本語')).toBeInTheDocument()
+    expect(screen.queryByText('Only in the brief')).not.toBeInTheDocument()
+    expect(screen.getByText('No workbook changes.')).toBeInTheDocument()
   })
 
   it('says plainly when there is nothing waiting', async () => {

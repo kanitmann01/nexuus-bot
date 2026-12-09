@@ -24,6 +24,10 @@ export const workItemSchema = z.strictObject({
   title: z.string(),
   detail: z.string(),
   at: z.number().int().safe().nullable(),
+  /** When an event ends, so an ongoing one can be ranked by its end. */
+  endsAt: z.number().int().safe().nullable(),
+  /** A whole-day entry shows "All day" instead of a midnight timestamp. */
+  allDay: z.boolean(),
 })
 export type WorkItem = z.infer<typeof workItemSchema>
 

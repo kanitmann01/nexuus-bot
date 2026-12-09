@@ -30,6 +30,8 @@ export interface CalendarEvent {
   readonly startsAt: number
   readonly endsAt: number | null
   readonly location: string | null
+  /** True when DTSTART was a date, not a time. */
+  readonly allDay: boolean
 }
 
 const ONE_DAY_MS = 86_400_000
@@ -49,7 +51,9 @@ const DATE_TIME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/
  * A trailing `Z` is UTC; a date-only value is a whole calendar day, read as the
  * user's local midnight so an all-day event lasts through its local day; a
  * floating date-time is the user's local wall clock, which is what it means on
- * the one machine this app runs on. Returns null for anything unrecognized.
+ * the one machine this app runs on. A TZID parameter is not applied yet; times
+ * are read as UTC (trailing Z) or the local wall clock. Returns null for
+ * anything unrecognized.
  */
 export const parseCalendarDate = (value: string): number | null => {
   const text = value.trim()
@@ -141,6 +145,7 @@ const parseCalendarEvents = (
       startsAt,
       endsAt,
       location: event.location?.trim() || null,
+      allDay: startsRaw !== null && DATE.test(startsRaw),
     })
   }
 

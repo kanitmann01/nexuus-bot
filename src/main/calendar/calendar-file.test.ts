@@ -117,6 +117,7 @@ describe('readCalendarEvents', () => {
         startsAt: Date.UTC(2026, 3, 1, 12),
         endsAt: null,
         location: null,
+        allDay: false,
       },
     ])
   })
@@ -129,6 +130,7 @@ describe('readCalendarEvents', () => {
 
     const [entry] = await readCalendarEvents({ path, now: evening })
     expect(entry?.uid).toBe('all-day')
+    expect(entry?.allDay).toBe(true)
     expect(entry?.endsAt).toBe(
       new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime(),
     )
@@ -148,6 +150,7 @@ describe('readCalendarEvents', () => {
         startsAt: Date.UTC(2026, 3, 1, 12),
         endsAt: null,
         location: null,
+        allDay: false,
       },
     ])
   })
