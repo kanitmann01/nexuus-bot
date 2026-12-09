@@ -6,6 +6,13 @@
 // the ask stream and source names, the model-call ledger and the renderer UI.
 // What is stubbed: only the model endpoint (a local SSE server). The stub proves
 // wiring and safety mechanics; it never proves learning.
+//
+// The initial preference row is seeded directly in SQLite as the
+// already-recorded state. The packaged memory IPC exposes reads, corrections and
+// forgetting, but no "remember" operation; capturing a preference the user
+// states is the agent's memory tool (#47/#48). So this spec proves recall,
+// correction, forgetting and their wiring - not that a stated preference is
+// captured end to end.
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'

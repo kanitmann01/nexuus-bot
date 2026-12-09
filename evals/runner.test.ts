@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ModelClient } from '../src/main/model/model-client'
-import { assertion, runSuite } from './runner.ts'
+import { type Assertion, assertion, runSuite } from './runner.ts'
 import { createStubModel } from './stub-model.ts'
 import { runLearningSuite } from './suite.ts'
 
@@ -73,6 +73,41 @@ describe('the shared eval runner', () => {
       passed: false,
     })
     expect(report.passed).toBe(false)
+  })
+
+  it('does not accept a throw or an unrelated failure as control evidence', async () => {
+    const makeCase = (id: string, underControl: () => Assertion[]) => ({
+      id,
+      kind: 'learning' as const,
+      description: 'a control must break the named claim',
+      learningAssertions: ['learning'],
+      run: async (context: { control?: string }) =>
+        context.control ? underControl() : [assertion('learning', true)],
+    })
+    const report = await runSuite<{ control?: string }>({
+      cases: [
+        makeCase('throws', () => {
+          throw new Error('transient')
+        }),
+        makeCase('unrelated', () => [assertion('learning', true), assertion('unrelated', false)]),
+        makeCase('named', () => [assertion('learning', false)]),
+      ],
+      controls: [{ id: 'control', description: 'breaks only the named claim' }],
+      createContext: async (controlId) => ({
+        context: controlId === undefined ? {} : { control: controlId },
+        dispose: () => {},
+      }),
+      outFile: 'test-results/eval/runner-test-controls.json',
+    })
+    expect(report.controls.find((run) => run.case === 'throws')).toMatchObject({ passed: false })
+    expect(report.controls.find((run) => run.case === 'unrelated')).toMatchObject({
+      passed: false,
+      otherFailures: ['unrelated'],
+    })
+    expect(report.controls.find((run) => run.case === 'named')).toMatchObject({
+      passed: true,
+      failedLearningAssertions: ['learning'],
+    })
   })
 
   it('records a thrown case as one failed assertion instead of aborting the suite', async () => {

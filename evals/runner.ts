@@ -8,8 +8,8 @@ import { dirname } from 'node:path'
 export interface Assertion {
   readonly id: string
   readonly ok: boolean
-  readonly expected?: unknown
-  readonly actual?: unknown
+  readonly expected: unknown
+  readonly actual: unknown
 }
 
 export type CaseKind = 'mechanics' | 'learning'
@@ -18,6 +18,8 @@ export interface EvalCase<Context> {
   readonly id: string
   readonly kind: CaseKind
   readonly description: string
+  /** Assertion ids that carry the learning claim a control must break. */
+  readonly learningAssertions?: readonly string[]
   run(context: Context): Promise<readonly Assertion[]>
 }
 
@@ -51,10 +53,15 @@ export interface CaseRun {
 export interface ControlRun {
   readonly control: string
   readonly case: string
-  /** True when the control made the case fail, which is what a control must do. */
+  /**
+   * True only when a named learning assertion failed and nothing else did. A
+   * throw or an unrelated failure does not prove the control.
+   */
   readonly passed: boolean
   /** Whether the case passed under the control (an unexpected pass breaks it). */
   readonly observed: boolean
+  readonly failedLearningAssertions: readonly string[]
+  readonly otherFailures: readonly string[]
 }
 
 export interface SuiteReport {
@@ -67,21 +74,9 @@ export interface SuiteReport {
 export const assertion = (
   id: string,
   ok: boolean,
-  expected?: unknown,
-  actual?: unknown,
-): Assertion =>
-  ok
-    ? { id, ok }
-    : {
-        id,
-        ok,
-        ...(expected === undefined ? {} : { expected }),
-        ...(actual === undefined ? {} : { actual }),
-      }
-
-/** Structural equality, so a list order or a nested value is part of the pin. */
-export const equals = (id: string, expected: unknown, actual: unknown): Assertion =>
-  assertion(id, JSON.stringify(expected) === JSON.stringify(actual), expected, actual)
+  expected: unknown = null,
+  actual: unknown = null,
+): Assertion => ({ id, ok, expected, actual })
 
 const passed = (assertions: readonly Assertion[]): boolean =>
   assertions.length > 0 && assertions.every((item) => item.ok)
@@ -99,6 +94,7 @@ const runOnce = async <Context>(
       {
         id: `${evalCase.id}:threw`,
         ok: false,
+        expected: 'no throw',
         actual: error instanceof Error ? error.message : String(error),
       },
     ]
@@ -135,11 +131,17 @@ export const runSuite = async <Context>(
       const lease = await options.createContext(control.id)
       try {
         const run = await runOnce(evalCase, lease, control.id)
+        const learning = new Set(evalCase.learningAssertions ?? [])
+        const failures = run.assertions.filter((item) => !item.ok)
+        const failedLearningAssertions = failures.filter((item) => learning.has(item.id))
+        const otherFailures = failures.filter((item) => !learning.has(item.id))
         controls.push({
           control: control.id,
           case: evalCase.id,
-          passed: !run.passed,
+          passed: failedLearningAssertions.length > 0 && otherFailures.length === 0,
           observed: run.passed,
+          failedLearningAssertions: failedLearningAssertions.map((item) => item.id),
+          otherFailures: otherFailures.map((item) => item.id),
         })
       } finally {
         await lease.dispose()

@@ -7,6 +7,7 @@ export default defineConfig({
     environment: 'node',
     include: ['evals/**/*.eval.ts'],
     fileParallelism: false,
-    testTimeout: 180_000,
+    // One case runs up to 13 sequential asks; each real call may take 60s.
+    testTimeout: 900_000,
   },
 })

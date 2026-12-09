@@ -34,8 +34,9 @@ and nothing is spent. The JSON report goes to
 - `runs[].kind = "learning"` covers feedback generalisation to a new question,
   reuse across a relaunch of the same profile, and explaining a correction.
 - `controls` re-runs every learning case with an empty store and with memory
-  disabled. A control passes only when the learning case fails; an unexpected
-  pass is reported as a broken control.
+  disabled. A control passes only when a named learning assertion fails and no
+  other assertion does; a throw, an unrelated failure or an unexpected pass is
+  reported as a broken control.
 - Nothing is re-run to green: one run per case and control.
 
 A local stub (`stub-model.ts`, exercised by `runner.test.ts`) proves the

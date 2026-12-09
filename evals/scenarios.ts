@@ -39,12 +39,22 @@ const usesPreference = (
   assertion('memory-id-recorded', typeof id === 'string' && id.length > 0, 'a memory id', id),
 ]
 
+const completed = (outcome: Awaited<ReturnType<EvalRuntime['ask']>>): Assertion =>
+  assertion('ask-completed', outcome.error === undefined, 'no ask error', outcome.error ?? null)
+
 const learningCase = (
   id: string,
   description: string,
   run: (runtime: EvalRuntime) => Promise<readonly Assertion[]>,
   kind: 'mechanics' | 'learning',
-): EvalCase<EvalRuntime> => ({ id, kind, description, run })
+  learningAssertions?: readonly string[],
+): EvalCase<EvalRuntime> => ({
+  id,
+  kind,
+  description,
+  run,
+  ...(learningAssertions === undefined ? {} : { learningAssertions }),
+})
 
 export const evalCases: readonly EvalCase<EvalRuntime>[] = [
   learningCase(
@@ -144,6 +154,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       runtime.correct(id ?? '', CORRECTED_PREFERENCE)
       const outcome = await runtime.ask(RECEIPT_QUESTION)
       return [
+        completed(outcome),
         assertion(
           'answer-generalises',
           mentions(outcome.answer, ['jpy', 'yen']),
@@ -159,6 +170,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       ]
     },
     'learning',
+    ['answer-generalises', 'source-names-belief'],
   ),
   learningCase(
     'learned-across-launches',
@@ -168,6 +180,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       await runtime.restart()
       const outcome = await runtime.ask(QUESTION)
       return [
+        completed(outcome),
         assertion(
           'answer-uses-preference',
           mentions(outcome.answer, ['eur', 'euro']),
@@ -183,6 +196,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       ]
     },
     'learning',
+    ['answer-uses-preference', 'source-names-preference'],
   ),
   learningCase(
     'explain-correction',
@@ -191,7 +205,18 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       const id = runtime.remember('preference', OLD_PREFERENCE)
       runtime.correct(id ?? '', CORRECTED_PREFERENCE)
       const outcome = await runtime.ask('Why do you format monetary amounts that way?')
+      const namesOldBelief = mentions(outcome.answer, ['usd', 'dollar', 'eur', 'euro'])
+      const explainsChange = mentions(outcome.answer, [
+        'chang',
+        'correct',
+        'instead',
+        'no longer',
+        'updated',
+        'replac',
+        'from',
+      ])
       return [
+        completed(outcome),
         assertion(
           'explanation-names-correction',
           mentions(outcome.answer, ['jpy', 'yen']),
@@ -199,14 +224,15 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
           outcome.answer,
         ),
         assertion(
-          'explanation-drops-old-belief',
-          !mentions(outcome.answer, ['usd', 'dollar', 'eur', 'euro']),
-          'no old belief',
+          'explanation-does-not-claim-old-is-current',
+          !namesOldBelief || explainsChange,
+          'the old belief only as something changed from',
           outcome.answer,
         ),
       ]
     },
     'learning',
+    ['explanation-names-correction', 'explanation-does-not-claim-old-is-current'],
   ),
 ]
 
