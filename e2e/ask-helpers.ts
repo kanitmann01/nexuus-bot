@@ -33,7 +33,7 @@ const readBody = (request: IncomingMessage): Promise<string> =>
   })
 
 /** The one fenced block the action parser accepts, at the very end of the answer. */
-const actionFence = (itemId: string): string =>
+export const actionFence = (itemId: string): string =>
   `\n\n\`\`\`nexuus-action\n${JSON.stringify({ action: 'inbox.mark_read', params: { itemId } })}\n\`\`\``
 const sse = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`
 
@@ -43,7 +43,10 @@ const sse = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`
  * observe the answer in its streaming state without racing a fixed delay. The
  * question in the request body selects which inbox item the proposal targets.
  */
-export const startModelStub = async () => {
+export const startModelStub = async (options?: {
+  readonly reply?: (prompt: string) => string | undefined
+  readonly onRequest?: () => void
+}) => {
   const calls: StubCall[] = []
   let requestCount = 0
   let releaseHeld = (): void => {}
@@ -67,12 +70,22 @@ export const startModelStub = async () => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
       const messages = parsed.messages ?? []
       const question = withoutCarriedEvidence(messages[0]?.content ?? '')
+      options?.onRequest?.()
       calls.push({
         question,
         prompt: messages.map((message) => message.content ?? '').join('\n'),
         requestBytes: Buffer.byteLength(body, 'utf8'),
       })
-      if (question.includes('E2E-APPROVE')) answer(response, APPROVE_ITEM)
+      const reply = options?.reply?.(question)
+      if (reply !== undefined) {
+        response.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+        })
+        response.write(sse({ choices: [{ index: 0, delta: { content: reply } }] }))
+        response.write(sse({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+        response.end('data: [DONE]\n\n')
+      } else if (question.includes('E2E-APPROVE')) answer(response, APPROVE_ITEM)
       else if (question.includes('E2E-DISMISS')) answer(response, DISMISS_ITEM)
       else {
         response.writeHead(400)
