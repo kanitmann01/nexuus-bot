@@ -76,6 +76,16 @@ describe('memory gate limits', () => {
     expect(rows()).toBe(0)
   })
 
+  it('lets the user origin forget but never create', () => {
+    const saved = record(remember('a belief'))
+    expect(
+      gate.request({ op: 'remember', actor: 'user', kind: 'belief', content: 'x', reason: 'r' }),
+    ).toMatchObject({ ok: false, error: { code: 'USER_DENIED' } })
+    expect(gate.request({ op: 'forget', actor: 'user', id: saved.id, reason: 'r' })).toMatchObject({
+      ok: true,
+    })
+  })
+
   it('rejects a bad proposal with an explainable code and no extra row', () => {
     // pins: rejected write and opaque rejection
     remember('the only belief')

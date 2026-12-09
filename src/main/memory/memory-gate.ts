@@ -5,8 +5,11 @@ import { type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
 
 export type MemoryKind = 'belief' | 'fact' | 'preference'
-/** The renderer may read, but only the agent may change memory. */
-export type MemoryActor = 'agent' | 'renderer'
+/**
+ * Who asks. The agent may create, correct and forget; the renderer may only
+ * read; the user (the owner acting in the app) may only correct or forget.
+ */
+export type MemoryActor = 'agent' | 'renderer' | 'user'
 
 type Base = { readonly actor: MemoryActor; readonly reason: string }
 
@@ -123,8 +126,10 @@ export const createMemoryGate = ({
       const row = find(input.id)
       return row ? { ok: true, data: row } : failure('NOT_FOUND', 'That memory does not exist.')
     }
-    if (input.actor !== 'agent')
+    if (input.actor === 'renderer')
       return failure('RENDERER_DENIED', 'Only the agent may change memory.')
+    if (input.actor === 'user' && input.op === 'remember')
+      return failure('USER_DENIED', 'The user origin may only correct or forget memory.')
     const now = Date.now()
     if (input.op === 'forget') return forget(input.id, reason, now)
     const text = bounded(input.content, 2000)
