@@ -310,16 +310,21 @@ describe('ask answer state from an event sequence', () => {
         : null
 
     it.each<[string, Ev[]]>([
-      // pins: a false empty state, or an invented "no sources" claim, on an answer that read nothing
+      // pins: an empty list is a claim, so it appears only after a complete end
       ['empty chunk then complete', [c(0, 'answer'), end(1, 'complete')]],
       ['complete with no chunk', [end(0, 'complete')]],
-    ])('an empty source list (%s) renders nothing', async (_name, events) => {
+    ])('an empty source list (%s) says so without a list', async (_name, events) => {
       await mount()
       await ask('q')
-      for (const event of events) await emit(1, event)
+      for (const event of events.slice(0, -1)) await emit(1, event)
+      if (events.length > 1) {
+        expect(heading()).toBeNull()
+        expect(answers()[0]?.textContent).not.toMatch(/no sources|sources read/i)
+      }
+      await emit(1, events.at(-1) as Ev)
       expect(state()).toBe('complete')
-      expect(answers()[0]?.textContent).not.toMatch(/no sources|sources read/i)
-      expect(heading()).toBeNull()
+      expect(heading()).not.toBeNull()
+      expect(answers()[0]?.textContent).toContain('No sources read.')
       expect(answers()[0]?.querySelector('ul')).toBeNull()
       expect(listOf()).toEqual([])
     })
@@ -345,6 +350,7 @@ describe('ask answer state from an event sequence', () => {
       for (const event of events) await emit(1, event)
       expect(state()).not.toBe('complete')
       expect(answers()[0]?.textContent).toContain('partial')
+      expect(answers()[0]?.textContent).not.toMatch(/no sources|sources read/i)
       expect(heading()).toBeNull()
       expect(answers()[0]?.querySelector('ul')).toBeNull()
     })

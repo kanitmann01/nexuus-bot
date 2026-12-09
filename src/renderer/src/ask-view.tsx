@@ -190,15 +190,19 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
           <p>{answer.question}</p>
           <div data-answer-state={answer.state} data-error-code={answer.error?.code}>
             <p>{answer.text}</p>
-            {answer.state === 'complete' && answer.sources?.length ? (
+            {answer.state === 'complete' ? (
               <section>
                 <h3>Sources</h3>
-                <ul>
-                  {answer.sources.map((source, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
-                    <li key={index}>{source.name}</li>
-                  ))}
-                </ul>
+                {answer.sources?.length ? (
+                  <ul>
+                    {answer.sources.map((source, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
+                      <li key={index}>{source.name}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No sources read.</p>
+                )}
               </section>
             ) : null}
             {answer.state === 'failed' || answer.state === 'cancelled' ? (
