@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
-import type { ModelCallLedger } from './model-call-ledger'
+import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 
 /** The endpoint details one call resolves from settings and the secret store. */
@@ -23,8 +23,13 @@ export interface ModelClientDependencies {
   readonly ledger?: ModelCallLedger
 }
 
+export type ModelCallRequest = ModelChatRequest & {
+  readonly purpose?: ModelCallPurpose
+  readonly callId?: string
+}
+
 export interface ModelClient {
-  chat(request: ModelChatRequest): Promise<ModelChatOutcome>
+  chat(request: ModelCallRequest): Promise<ModelChatOutcome>
   stream?(
     question: string,
     signal: AbortSignal,
@@ -214,7 +219,11 @@ export const createModelClient = (
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || !config.apiKey?.trim())
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
-    const finish = dependencies.ledger?.begin(endpoint, 'model_chat')
+    const finish = dependencies.ledger?.begin(
+      endpoint,
+      request.purpose ?? 'model_chat',
+      request.callId,
+    )
     const requestBytes = Buffer.byteLength(chatRequestBody(config, request.prompt))
     try {
       const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(

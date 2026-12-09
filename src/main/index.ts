@@ -7,7 +7,8 @@ import type { AppInfo } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
-import { captureWorkbook, composeBrief } from './brief/compose-brief'
+import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
+import { captureWorkbook } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -129,6 +130,8 @@ void app.whenReady().then(() => {
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
+  const model = createSettingsModelClient(opened, electronSecretCipher)
+  const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
   // The updater has a dedicated Electron network session. Enforce HTTPS for
   // metadata, artifact URLs and redirects, not just the configured feed URL.
@@ -144,7 +147,7 @@ void app.whenReady().then(() => {
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
-    memory: createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) }),
+    memory,
     confirm: createActionConfirm({
       // Parent the native confirmation to the owning window so it is modal
       // rather than leaving the app interactive underneath it. D79 keeps the
@@ -159,17 +162,19 @@ void app.whenReady().then(() => {
     readBrief: () => {
       const now = Date.now()
       const dataSourcePath = dataSource.get().path
-      return composeBrief({
+      return generateBrief({
         workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
         inbox: listInboxItems(opened),
         dataSourcePath,
         now,
+        model,
+        knowledge: readBriefKnowledge(memory),
       })
     },
     readWorkView: () =>
       composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
-    model: createSettingsModelClient(opened, electronSecretCipher),
+    model,
     updater: createUpdater(autoUpdater, {
       feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
       installSupported: isInstallSupported(process.platform),

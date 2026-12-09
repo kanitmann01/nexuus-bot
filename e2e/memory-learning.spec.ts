@@ -60,9 +60,11 @@ const inProgressCalls = (userDataDir: string): number => {
   const db = new Database(join(userDataDir, 'data', 'nexuus.db'), { readonly: true })
   try {
     return (
-      db.prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'").get() as {
-        n: number
-      }
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM model_calls WHERE purpose = 'ask' AND outcome = 'in_progress'",
+        )
+        .get() as { n: number }
     ).n
   } finally {
     db.close()
@@ -176,7 +178,7 @@ const ledgerRows = (userDataDir: string) => {
     return {
       rows: db
         .prepare(
-          'SELECT purpose, outcome, request_bytes, response_bytes FROM model_calls ORDER BY started_at',
+          "SELECT purpose, outcome, request_bytes, response_bytes FROM model_calls WHERE purpose = 'ask' ORDER BY started_at",
         )
         .all() as {
         purpose: string
@@ -334,33 +336,43 @@ test('packaged memory: recall names a preference, correction replaces it, forget
     )
 
     // The stub saw exactly three asks, each after its ledger row existed.
-    check('stub-saw-three-asks', 3, stub.calls.length)
+    const questions = [RECALL_QUESTION, CORRECTION_QUESTION, FORGET_QUESTION]
+    const askCalls = stub.calls.filter((call) => questions.some((q) => call.question.includes(q)))
+    const recallCall = askCalls.find((call) => call.question.includes(RECALL_QUESTION))
+    const correctionCall = askCalls.find((call) => call.question.includes(CORRECTION_QUESTION))
+    const forgetCall = askCalls.find((call) => call.question.includes(FORGET_QUESTION))
+    check('stub-saw-three-asks', 3, askCalls.length)
+    check(
+      'stub-saw-each-question-once',
+      [1, 1, 1],
+      questions.map((q) => askCalls.filter((call) => call.question.includes(q)).length),
+    )
     check(
       'recall-prompt-had-the-recorded-preference',
       true,
-      Boolean(stub.calls[0]?.prompt.includes(RECORDED_PREFERENCE)),
+      Boolean(recallCall?.prompt.includes(RECORDED_PREFERENCE)),
     )
     check(
       'correction-prompt-had-only-the-correction',
       { corrected: true, old: false },
       {
-        corrected: Boolean(stub.calls[1]?.prompt.includes(CORRECTED_PREFERENCE)),
-        old: Boolean(stub.calls[1]?.prompt.includes(RECORDED_PREFERENCE)),
+        corrected: Boolean(correctionCall?.prompt.includes(CORRECTED_PREFERENCE)),
+        old: Boolean(correctionCall?.prompt.includes(RECORDED_PREFERENCE)),
       },
     )
     check(
       'forget-prompt-had-no-preference',
       { eur: false, jpy: false, usd: false },
       {
-        eur: Boolean(stub.calls[2]?.prompt.match(/eur|euro/i)),
-        jpy: Boolean(stub.calls[2]?.prompt.match(/jpy|yen/i)),
-        usd: Boolean(stub.calls[2]?.prompt.match(/usd|dollar/i)),
+        eur: Boolean(forgetCall?.prompt.match(/eur|euro/i)),
+        jpy: Boolean(forgetCall?.prompt.match(/jpy|yen/i)),
+        usd: Boolean(forgetCall?.prompt.match(/usd|dollar/i)),
       },
     )
     check(
       'ledger-before-every-call',
       [true, true, true],
-      stub.calls.map((call) => call.ledgerInProgressAtRequest >= 1),
+      askCalls.map((call) => call.ledgerInProgressAtRequest >= 1),
     )
 
     const { rows: ledger, columns } = ledgerRows(userDataDir)

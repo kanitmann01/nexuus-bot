@@ -13,16 +13,23 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
   const userDataDir = makeUserDataDir()
   let seenAuth = ''
   const server = createServer((req, res) => {
-    seenAuth = String(req.headers.authorization)
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    const d = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`
-    res.write(d({ choices: [{ index: 0, delta: { content: 'Hello ' } }] }))
-    setTimeout(() => {
-      res.write(': ping\n\n')
-      res.write(d({ choices: [{ index: 0, delta: { content: 'wörld' } }] }))
-      res.write(d({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
-      res.end('data: [DONE]\n\n')
-    }, 200)
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      if (body.includes('SECRETQUESTION')) seenAuth = String(req.headers.authorization)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const d = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`
+      res.write(d({ choices: [{ index: 0, delta: { content: 'Hello ' } }] }))
+      setTimeout(() => {
+        res.write(': ping\n\n')
+        res.write(d({ choices: [{ index: 0, delta: { content: 'wörld' } }] }))
+        res.write(d({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+        res.end('data: [DONE]\n\n')
+      }, 200)
+    })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const port = (server.address() as { port: number }).port
@@ -51,9 +58,18 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
     const events = await window.evaluate(async () => {
       const g = globalThis as G
       const ev: AskEvent[] = []
-      g.desk.onAskEvent((e) => ev.push(e))
       const requestId = crypto.randomUUID()
+      let off = () => {}
+      const ended = new Promise<void>((resolve) => {
+        off = g.desk.onAskEvent((e) => {
+          if (e.requestId !== requestId) return
+          ev.push(e)
+          if (e.type === 'end') resolve()
+        })
+      })
       const started = await g.desk.startAsk({ requestId, question: 'SECRETQUESTION hi?' })
+      if (started.ok) await ended
+      off()
       return { started, ev }
     })
     expect(events.started.ok).toBe(true)
@@ -68,7 +84,10 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
     await app.close()
 
     const check = new Database(join(userDataDir, 'data', 'nexuus.db'), { readonly: true })
-    const rows = check.prepare('SELECT * FROM model_calls').all() as Record<string, unknown>[]
+    const rows = check.prepare("SELECT * FROM model_calls WHERE purpose = 'ask'").all() as Record<
+      string,
+      unknown
+    >[]
     console.log('ROWS', JSON.stringify(rows))
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
