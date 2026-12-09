@@ -27,7 +27,7 @@ import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/a
 import type { DatabaseHandle } from '../database/database'
 import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
-import { createFeedbackLedger } from '../learning/learning'
+import { createFeedbackLedger, createLearning } from '../learning/learning'
 import type { MemoryGate } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
@@ -147,6 +147,21 @@ export const createAskService = ({
   const proposals = new Map<string, PendingProposal>()
   // What Kanit decided is durable; a decided action is never proposed again.
   const feedback = database ? createFeedbackLedger({ database }) : undefined
+  const learning = database && memory ? createLearning({ database, memory }) : undefined
+  /** Records the decision and folds it into one belief; never changes the action result. */
+  const settle = (kind: 'accepted' | 'dismissed', pending: PendingProposal): void => {
+    try {
+      feedback?.record(kind, {
+        action: pending.action,
+        itemId: pending.params.itemId,
+        proposalId: pending.proposalId,
+      })
+      const belief = learning?.conclude()
+      if (belief) learning?.keep(belief)
+    } catch {
+      // The receipt (or dismissal) already settled the action; learning is best effort.
+    }
+  }
   const consume = (pending: PendingProposal): void => {
     pending.consumed = true
     pending.inFlight = false
@@ -486,12 +501,7 @@ export const createAskService = ({
           itemId: pending.params.itemId,
           executedAt: new Date(),
         })
-        if (outcome === 'executed')
-          feedback?.record('accepted', {
-            action: pending.action,
-            itemId: pending.params.itemId,
-            proposalId: pending.proposalId,
-          })
+        if (outcome === 'executed') settle('accepted', pending)
         consume(pending)
         if (outcome !== 'executed') return unavailable()
         return { ok: true, data: { proposalId: pending.proposalId, status: 'executed' } }
@@ -515,11 +525,7 @@ export const createAskService = ({
         pending.payloadHash !== parsed.data.payloadHash
       )
         return unavailable()
-      feedback?.record('dismissed', {
-        action: pending.action,
-        itemId: pending.params.itemId,
-        proposalId: pending.proposalId,
-      })
+      settle('dismissed', pending)
       consume(pending)
       return { ok: true, data: { proposalId: pending.proposalId, status: 'dismissed' } }
     },

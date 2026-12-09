@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
+import { createMemoryGate } from '../memory/memory-gate'
+import { createModelCallLedger } from '../model/model-call-ledger'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -94,6 +96,7 @@ beforeEach(() => {
     navigationTargets,
     database: db,
     confirm: async () => true,
+    memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
   })
 })
 afterEach(() => {
@@ -122,5 +125,20 @@ describe('accept/dismiss changes the next run', () => {
     ).toBe(1)
     await ask()
     expect(proposals()).toHaveLength(1)
+  })
+
+  it('folds a second decision into one belief the next run reads', async () => {
+    // pins: learning that never leaves the feedback ledger
+    await ask()
+    await decide('dismiss')
+    nextItem = 'second'
+    await ask()
+    await decide('dismiss')
+    const beliefs = db.sqlite
+      .prepare("SELECT content, evidence FROM memories WHERE kind = 'belief' AND status = 'active'")
+      .all() as { content: string; evidence: string }[]
+    expect(beliefs).toHaveLength(1)
+    expect(beliefs[0]?.content).toContain('dismissed')
+    expect(JSON.parse(beliefs[0]?.evidence ?? '[]')).toHaveLength(2)
   })
 })

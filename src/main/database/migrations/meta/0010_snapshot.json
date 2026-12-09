@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1f29c180-8420-48e2-b7e9-60db77215b64",
+  "id": "2e8b767f-bbec-4605-b995-a5990ddfbe7f",
   "prevId": "ab3bfc46-120a-4ed5-b3e0-48224296743a",
   "tables": {
     "action_receipts": {
@@ -168,7 +168,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "feedback_events_action_item_idx": {
+          "name": "feedback_events_action_item_idx",
+          "columns": [
+            "action",
+            "item_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

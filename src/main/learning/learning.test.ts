@@ -86,7 +86,11 @@ describe('owner events and agent beliefs', () => {
   it('rejects a belief whose evidence does not exist and leaves zero rows', () => {
     // pins: rejected-write and opaque-rejection regressions
     expect(
-      learning.keep({ statement: 'Kanit likes this', evidence: ['not-a-stored-event'] }),
+      learning.keep({
+        action: 'inbox.mark_read',
+        statement: 'Kanit likes this',
+        evidence: ['not-a-stored-event'],
+      }),
     ).toMatchObject({
       ok: false,
       error: {
@@ -95,6 +99,27 @@ describe('owner events and agent beliefs', () => {
       },
     })
     expect(rows()).toBe(0)
+  })
+
+  it('rejects a correction whose evidence does not exist and leaves the belief unchanged', () => {
+    // pins: the gate validates evidence on correction too, with no partial write
+    learning.feedback.record('accepted', target('p1'))
+    learning.feedback.record('accepted', target('p2'))
+    const belief = record(learning.keep())
+    expect(
+      memory.request({
+        op: 'correct',
+        actor: 'agent',
+        id: belief.id,
+        content: 'a different belief',
+        reason: 'owner changed it',
+        evidence: ['not-a-stored-event'],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNGROUNDED_EVIDENCE' } })
+    expect(rows()).toBe(1)
+    expect(
+      memory.request({ op: 'explain', actor: 'agent', reason: 'unchanged', id: belief.id }),
+    ).toMatchObject({ ok: true, data: { content: belief.content, status: 'active' } })
   })
 
   it('requires a stated reason and only the gate writes', () => {
@@ -160,6 +185,7 @@ describe('conclusion limits', () => {
   it('needs repetition and cites every event it used', () => {
     expect(concludeFromFeedback([event('a', 'accepted')])).toBeNull()
     expect(concludeFromFeedback([event('a', 'accepted'), event('b', 'accepted')])).toEqual({
+      action: 'inbox.mark_read',
       statement: 'Kanit has accepted inbox.mark_read 2 times; it is a safe default.',
       evidence: ['a', 'b'],
     })

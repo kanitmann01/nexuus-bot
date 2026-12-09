@@ -20,6 +20,7 @@ export type FeedbackTarget = Pick<FeedbackEvent, 'action' | 'itemId' | 'proposal
 
 /** A stated conclusion plus the interaction ids it was generalised from. */
 export interface BeliefProposal {
+  readonly action: string
   readonly statement: string
   readonly evidence: readonly string[]
 }
@@ -86,6 +87,7 @@ export const concludeFromFeedback = (events: readonly FeedbackEvent[]): BeliefPr
     if (group.length < MIN_REPEATS) continue
     const accepted = group.filter((event) => event.kind === 'accepted').length
     return {
+      action,
       statement: statementFor(action, accepted, group.length - accepted),
       evidence: group.map((event) => event.id),
     }
@@ -110,12 +112,33 @@ export const createLearning = ({
         ok: false,
         error: { code: 'NO_CONCLUSION', message: 'Not enough repeated feedback for a belief.' },
       }
+    const reason = `generalised from ${belief.evidence.length} owner decisions`
+    const recalled = memory.request({
+      op: 'recall',
+      actor: 'agent',
+      reason: 'check for an earlier belief about this action',
+      query: belief.action,
+    })
+    const prior =
+      recalled.ok && Array.isArray(recalled.data)
+        ? recalled.data.find((row) => row.kind === 'belief' && row.content.includes(belief.action))
+        : undefined
+    if (prior?.content === belief.statement) return { ok: true, data: prior }
+    if (prior)
+      return memory.request({
+        op: 'correct',
+        actor: 'agent',
+        id: prior.id,
+        content: belief.statement,
+        reason,
+        evidence: belief.evidence,
+      })
     return memory.request({
       op: 'remember',
       actor: 'agent',
       kind: 'belief',
       content: belief.statement,
-      reason: `generalised from ${belief.evidence.length} owner decisions`,
+      reason,
       evidence: belief.evidence,
     })
   }

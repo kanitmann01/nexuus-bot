@@ -7,4 +7,5 @@ CREATE TABLE `feedback_events` (
 	`created_at` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE INDEX `feedback_events_action_item_idx` ON `feedback_events` (`action`,`item_id`);--> statement-breakpoint
 ALTER TABLE `memories` ADD `evidence` text;

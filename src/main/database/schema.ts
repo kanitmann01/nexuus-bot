@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm'
-import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 
 /**
  * The Drizzle schema for the app's local SQLite database.
@@ -89,14 +97,18 @@ export const memories = sqliteTable(
  * later forms from it. Kept as its own ledger so a conclusion can cite these
  * rows instead of replaying them, and content is never stored.
  */
-export const feedbackEvents = sqliteTable('feedback_events', {
-  id: text('id').primaryKey(),
-  kind: text('kind').notNull(),
-  action: text('action').notNull(),
-  itemId: text('item_id').notNull(),
-  proposalId: text('proposal_id').notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-})
+export const feedbackEvents = sqliteTable(
+  'feedback_events',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    action: text('action').notNull(),
+    itemId: text('item_id').notNull(),
+    proposalId: text('proposal_id').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [index('feedback_events_action_item_idx').on(table.action, table.itemId)],
+)
 
 /**
  * The calendar bridge's checkbox state, one row per subtask position. Ports the

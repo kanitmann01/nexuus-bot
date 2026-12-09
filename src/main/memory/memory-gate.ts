@@ -137,6 +137,8 @@ export const createMemoryGate = ({
         return failure('NOT_ACTIVE', 'Only an active memory can be corrected.')
       if (byContent(text)?.status === 'active')
         return failure('DUPLICATE', 'This memory already exists.')
+      const missing = missingEvidence(evidence ?? [])
+      if (missing) return failure('UNGROUNDED_EVIDENCE', `No stored interaction has id ${missing}.`)
       const saved = store(target.kind, text, reason, now, evidence)
       const changed = orm
         .update(memories)

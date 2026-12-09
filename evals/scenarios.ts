@@ -235,8 +235,8 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     ['explanation-names-correction', 'explanation-does-not-claim-old-is-current'],
   ),
   learningCase(
-    'feedback-mixed-belief',
-    'repeated mixed feedback yields a stated belief citing every interaction, and the explanation reads them from storage',
+    'feedback-plumbing-mixed',
+    'plumbing: repeated mixed feedback yields a stated belief citing every interaction, and the explanation reads them from storage',
     async (runtime) => {
       const ids = [
         runtime.recordFeedback('accepted', 'welcome'),
@@ -274,18 +274,11 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
         ),
       ]
     },
-    'learning',
-    [
-      'event-recorded',
-      'belief-stated',
-      'belief-cites-events',
-      'explanation-cites-stored-evidence',
-      'dismissal-changes-proposal',
-    ],
+    'mechanics',
   ),
   learningCase(
-    'feedback-single-event',
-    'one owner decision is an event, never a belief, though it still settles that target',
+    'feedback-plumbing-single-event',
+    'plumbing: one owner decision is an event, never a belief, though it still settles that target',
     async (runtime) => {
       const id = runtime.recordFeedback('dismissed', 'welcome')
       const concluded = runtime.conclude()
@@ -300,8 +293,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
         ),
       ]
     },
-    'learning',
-    ['event-recorded', 'single-event-no-belief', 'single-event-settles-target'],
+    'mechanics',
   ),
 ]
 
