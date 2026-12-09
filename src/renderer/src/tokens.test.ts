@@ -204,6 +204,25 @@ describe('geometry block', () => {
   })
 })
 
+// Radius tokens added after the v0.1.2 extraction (#109): the renderer's field, panel and modal
+// radii had no token, so they were hard-coded as rounded-[10|14|18px]. They are NOT in
+// tokens-parity.json on purpose: that fixture is the generator output pinned to `sourceSha`, its
+// header says never hand-edit, and a hand-added key would make the provenance claim false. The
+// guard above stays untouched; this map is the additive expected-values entry.
+const addedAfterExtraction = { '--r-field': '10px', '--r-panel': '14px', '--r-modal': '18px' }
+
+describe('radius tokens added after the v0.1.2 extraction', () => {
+  for (const [name, value] of Object.entries(addedAfterExtraction)) {
+    it(`${name} is ${value}`, () => {
+      expect(rootVars[name]).toBe(canon(value))
+    })
+
+    it(`${name} is not smuggled into the extracted fixture`, () => {
+      expect(Object.keys(tokens.geometry)).not.toContain(name)
+    })
+  }
+})
+
 describe('face rules', () => {
   const byExact = (selector: string) =>
     rules.filter((r) => r.within === null && r.selector === selector)
