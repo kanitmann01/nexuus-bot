@@ -68,10 +68,9 @@ adds the header outside this repository.
   `feedback-list`, then `keep-belief` with its own statement and a reason, and
   the next answer reflects the stored belief. It is not run here without an
   endpoint, so run `pnpm eval` with credentials before claiming it.
-- `skill-reused-on-later-launch` is the #48 model-behaviour case: after a
-  repeated task is written as a skill, a restart must still reflect on it, read
-  it and state why it exists. Like the case above it needs an endpoint and is not
-  run here without one.
+- `skill-reused-on-later-launch` is the #48 mechanics case: after a repeated
+  task is written as a skill, a restart must still reflect on it, read it and
+  state why it exists. It makes no model call, so it runs here with the stub.
 - `controls` re-runs every learning case with an empty store and with memory
   disabled. A control passes only when a named learning assertion fails and no
   other assertion does; a throw, an unrelated failure or an unexpected pass is

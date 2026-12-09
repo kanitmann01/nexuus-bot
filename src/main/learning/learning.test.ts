@@ -252,6 +252,44 @@ describe('reusable skills and reflection', () => {
     expect(rows()).toBe(1)
   })
 
+  it('reflects skills even when other memories fill the gate recall window', () => {
+    // pins: global-limit starvation hiding stored learning from reflection
+    for (let index = 0; index < 60; index++)
+      record(
+        memory.request({
+          op: 'remember',
+          actor: 'agent',
+          kind: 'fact',
+          content: `fact ${index}`,
+          reason: 'many facts',
+        }),
+      )
+    const skill = record(
+      learning.keepSkill({ name: 'Survivor', steps: 'Still here.', reason: 'repeated' }),
+    )
+    expect(learning.reflect()).toContain(`skill ${skill.id}`)
+  })
+
+  it('never reads a corrected or forgotten skill', () => {
+    // pins: a tombstoned skill still being reused by id
+    const skill = record(
+      learning.keepSkill({ name: 'Old', steps: 'Old steps.', reason: 'repeated' }),
+    )
+    const corrected = record(
+      memory.request({
+        op: 'correct',
+        actor: 'agent',
+        reason: 'better wording',
+        id: skill.id,
+        content: 'New\nNew steps.',
+      }),
+    )
+    expect(learning.readSkill(skill.id)).toBeNull()
+    expect(learning.readSkill(corrected.id)?.content).toBe('New\nNew steps.')
+    memory.request({ op: 'forget', actor: 'agent', reason: 'no longer needed', id: corrected.id })
+    expect(learning.readSkill(corrected.id)).toBeNull()
+  })
+
   it('bounds reflection and one skill so stored learning cannot grow context without limit', () => {
     // pins: unbounded context growth from accumulated learning
     const kept = Array.from({ length: MAX_REFLECTION_ENTRIES + 8 }, (_, index) =>

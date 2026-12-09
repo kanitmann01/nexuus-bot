@@ -22,7 +22,7 @@ export type MemoryRequest =
   | (Base & { readonly op: 'remember'; readonly kind: MemoryKind; readonly content: string })
   | (Base & { readonly op: 'correct'; readonly id: string; readonly content: string })
   | (Base & { readonly op: 'forget'; readonly id: string })
-  | (Base & { readonly op: 'recall'; readonly query?: string })
+  | (Base & { readonly op: 'recall'; readonly query?: string; readonly kind?: MemoryKind })
   | (Base & { readonly op: 'explain'; readonly id: string })
 
 export type MemoryRecord = MemoryRow
@@ -69,11 +69,17 @@ export const createMemoryGate = ({
   // 'active' sorts first alphabetically, so a tombstone never masks a live row.
   const byContent = (text: string): MemoryRecord | undefined =>
     orm.select().from(memories).where(eq(memories.content, text)).orderBy(memories.status).get()
-  const recall = (query?: string): readonly MemoryRecord[] =>
+  const recall = (query?: string, kind?: MemoryKind): readonly MemoryRecord[] =>
     orm
       .select()
       .from(memories)
-      .where(and(eq(memories.status, 'active'), like(memories.content, `%${query ?? ''}%`)))
+      .where(
+        and(
+          eq(memories.status, 'active'),
+          like(memories.content, `%${query ?? ''}%`),
+          kind ? eq(memories.kind, kind) : undefined,
+        ),
+      )
       .orderBy(desc(memories.updatedAt))
       .limit(50)
       .all()
@@ -178,7 +184,7 @@ export const createMemoryGate = ({
   const request = (input: MemoryRequest): MemoryResult => {
     const reason = bounded(input.reason, 500)
     if (!reason) return failure('REASON_REQUIRED', 'Memory needs a stated reason.')
-    if (input.op === 'recall') return { ok: true, data: recall(input.query?.trim()) }
+    if (input.op === 'recall') return { ok: true, data: recall(input.query?.trim(), input.kind) }
     if (input.op === 'explain') {
       const row = find(input.id)
       return row ? { ok: true, data: row } : failure('NOT_FOUND', 'That memory does not exist.')

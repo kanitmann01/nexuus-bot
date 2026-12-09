@@ -54,7 +54,8 @@ export type ToolRequest = z.infer<typeof toolRequestSchema>
 /** Reflection is bounded: a fixed number of one-line entries, each clipped. */
 export const MAX_REFLECTION_ENTRIES = 12
 export const MAX_REFLECTION_ENTRY_CHARS = 200
-export const MAX_REFLECTION_CHARS = MAX_REFLECTION_ENTRIES * MAX_REFLECTION_ENTRY_CHARS
+export const MAX_REFLECTION_CHARS =
+  MAX_REFLECTION_ENTRIES * MAX_REFLECTION_ENTRY_CHARS + (MAX_REFLECTION_ENTRIES - 1)
 
 /** One bounded line, cut by code point so a multi-byte character is never split. */
 const oneLine = (value: string, max: number): string => {
@@ -189,18 +190,22 @@ export const createLearning = ({
   }
   /** Reads what I already learned through the gate; it never invents an entry. */
   const reflect = (): string => {
-    const recalled = memory.request({
-      op: 'recall',
-      actor: 'agent',
-      reason: 'reflect on what I learned',
-    })
-    const rows = recalled.ok && Array.isArray(recalled.data) ? recalled.data : []
-    const lines = rows.flatMap((row) => {
-      if (row.kind === 'belief') return [`belief ${row.id}: ${row.content} (why: ${row.reason})`]
-      if (row.kind === 'skill')
-        return [`skill ${row.id}: ${row.content.split('\n')[0] ?? ''} (why: ${row.reason})`]
-      return []
-    })
+    const readKind = (kind: 'belief' | 'skill'): readonly MemoryRecord[] => {
+      const result = memory.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'reflect on what I learned',
+        kind,
+      })
+      return result.ok && Array.isArray(result.data) ? result.data : []
+    }
+    // Per kind before slicing: many facts or preferences cannot push skills out.
+    const lines = [
+      ...readKind('belief').map((row) => `belief ${row.id}: ${row.content} (why: ${row.reason})`),
+      ...readKind('skill').map(
+        (row) => `skill ${row.id}: ${row.content.split('\n')[0] ?? ''} (why: ${row.reason})`,
+      ),
+    ]
     if (lines.length === 0) return 'No stored beliefs or skills yet.'
     return lines
       .slice(0, MAX_REFLECTION_ENTRIES)
@@ -229,7 +234,7 @@ export const createLearning = ({
     })
     if (!result.ok || Array.isArray(result.data)) return null
     const skill = result.data as MemoryRecord
-    return skill.kind === 'skill' ? skill : null
+    return skill.kind === 'skill' && skill.status === 'active' ? skill : null
   }
   return { feedback, list: feedback.list, keep, explain, reflect, keepSkill, readSkill }
 }
