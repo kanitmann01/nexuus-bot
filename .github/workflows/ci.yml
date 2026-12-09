@@ -91,6 +91,15 @@ jobs:
             test-results/**/arrival.json
             test-results/**/arrival.png
           retention-days: 7
+      # Statement 8 is win32-only, and this is the Windows packaged job.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: statement-8-evidence
+          path: |
+            test-results/**/statement-8*.json
+            test-results/**/statement-8*.png
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

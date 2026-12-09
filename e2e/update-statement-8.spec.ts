@@ -1,5 +1,5 @@
 // Statement 8, proven in the packaged app: an update shows its new version and
-// what changed, installing it moves the app forward, and rollback returns to the
+// what changed, the updater selects and verifies it, and rollback selects the
 // previous working version shown by the panel.
 //
 // What is real: the packaged Electron app (launched from a throwaway copy), the
@@ -8,11 +8,11 @@
 // SQLite last-known-good marker, the UpdatePanel UI and its IPC path.
 // What is stubbed: only the final launch step of an install (`quitAndInstall`).
 // It is replaced from Playwright's main-process evaluate with a recorder that
-// writes the version electron-updater selected and exits the app; the test then
-// relaunches the prepared copy of that version. Nothing is installed over any
-// real app, and no real NSIS installer runs.
+// writes the version electron-updater selected, the installer path and its
+// verified sha512, then returns. The test closes the app and relaunches the
+// prepared copy of that version. Nothing is installed over any real app, and no
+// real NSIS installer runs.
 import type { ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,7 +25,13 @@ import {
   test,
 } from '@playwright/test'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
-import { prepareVersionedApp, startStubFeed } from './update-fixtures'
+import { haveOpenssl, sha512 } from './update-feed-stub'
+import {
+  prepareVersionedApp,
+  type StubFeed,
+  startStubFeed,
+  type VersionedApp,
+} from './update-fixtures'
 
 const CURRENT = '2.0.0'
 const NEXT = '2.0.1'
@@ -40,7 +46,6 @@ const CURRENT_ARTIFACT = {
   name: 'Nexuus-Setup-2.0.0.exe',
   bytes: Buffer.from('previous artifact 2.0.0'),
 }
-const sha512 = (data: Buffer): string => createHash('sha512').update(data).digest('base64')
 
 interface Step {
   readonly step: string
@@ -83,7 +88,7 @@ const closeQuietly = async (app: ElectronApplication, child: ChildProcess): Prom
   try {
     await app.close()
   } catch {
-    // The install stub already exited the app.
+    // The app is already closed.
   }
   if (child.exitCode === null && child.signalCode === null) {
     await new Promise<void>((exited) => child.once('exit', () => exited()))
@@ -111,8 +116,8 @@ const readMarker = (
 
 /**
  * Replaces only `autoUpdater.quitAndInstall`. It records what electron-updater
- * actually selected (version, installer path, verified sha512) and exits, so no
- * installer is spawned. Reached through the app's real main process, not a
+ * actually selected (version, installer path, verified sha512) and returns, so
+ * no installer is spawned. Reached through the app's real main process, not a
  * production test seam.
  */
 const stubFinalLaunch = async (app: ElectronApplication, markerPath: string): Promise<void> => {
@@ -156,16 +161,18 @@ const stubFinalLaunch = async (app: ElectronApplication, markerPath: string): Pr
 }
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
-test('statement 8: an update shows its diff, installs, and rollback restores the previous version', async ({}, testInfo) => {
+test('statement 8: an update shows its diff, the updater selects and verifies it, and rollback selects the previous version', async ({}, testInfo) => {
   test.skip(
     process.platform !== 'win32',
     'The install + rollback proof needs Windows: macOS unsigned installs are refused (D22) and Linux is out of scope (AGENTS.md).',
   )
+  test.skip(!haveOpenssl, 'openssl is not available')
   const steps: Step[] = []
   const assert = (step: string, expected: unknown, actual: unknown): void => {
     steps.push({ step, expected, actual, ok: JSON.stringify(expected) === JSON.stringify(actual) })
   }
   const installs: unknown[] = []
+  const launched: { app: ElectronApplication; child: ChildProcess }[] = []
   let userDataDir = makeUserDataDir()
   // Each launch gets a profile copied from the previous one, so exactly one
   // Electron instance ever opens a profile and it can be removed after close.
@@ -183,40 +190,44 @@ test('statement 8: an update shows its diff, installs, and rollback restores the
   // profile. Point it at a temp dir so the fake pending installer never lands in
   // the real updater cache (a later real launch could try to install it).
   const updaterCacheDir = mkdtempSync(join(tmpdir(), 'nexuus-updater-cache-'))
-  const versioned = await prepareVersionedApp([CURRENT, NEXT])
-  const feed = await startStubFeed(
-    {
-      version: NEXT,
-      releaseNotes: NEXT_NOTES,
-      artifactName: NEXT_ARTIFACT.name,
-      artifact: NEXT_ARTIFACT.bytes,
-    },
-    {
-      version: CURRENT,
-      releaseNotes: CURRENT_NOTES,
-      artifactName: CURRENT_ARTIFACT.name,
-      artifact: CURRENT_ARTIFACT.bytes,
-    },
-  )
-  const launch = async (version: string) => {
-    versioned.activateVersion(version)
-    const app = await electron.launch({
-      executablePath: versioned.executable,
-      args: [`--user-data-dir=${userDataDir}`, '--ignore-certificate-errors'],
-      env: {
-        ...process.env,
-        NEXUUS_UPDATE_FEED_URL: feed.url,
-        ...(process.platform === 'win32' ? { LOCALAPPDATA: updaterCacheDir } : {}),
-        ...(process.platform === 'linux' ? { XDG_CACHE_HOME: updaterCacheDir } : {}),
-      },
-    })
-    const child = app.process()
-    const window = await app.firstWindow()
-    await enterDesk(window)
-    return { app, child, window, panel: await openUpdatePanel(window) }
-  }
-
+  let versioned: VersionedApp | undefined
+  let feed: StubFeed | undefined
   try {
+    const prepared = await prepareVersionedApp([CURRENT, NEXT])
+    versioned = prepared
+    const stubFeed = await startStubFeed(
+      {
+        version: NEXT,
+        releaseNotes: NEXT_NOTES,
+        artifactName: NEXT_ARTIFACT.name,
+        artifact: NEXT_ARTIFACT.bytes,
+      },
+      {
+        version: CURRENT,
+        releaseNotes: CURRENT_NOTES,
+        artifactName: CURRENT_ARTIFACT.name,
+        artifact: CURRENT_ARTIFACT.bytes,
+      },
+    )
+    feed = stubFeed
+    const launch = async (version: string) => {
+      prepared.activateVersion(version)
+      const app = await electron.launch({
+        executablePath: prepared.executable,
+        args: [`--user-data-dir=${userDataDir}`, '--ignore-certificate-errors'],
+        env: {
+          ...process.env,
+          NEXUUS_UPDATE_FEED_URL: stubFeed.url,
+          LOCALAPPDATA: updaterCacheDir,
+        },
+      })
+      const child = app.process()
+      launched.push({ app, child })
+      const window = await app.firstWindow()
+      await enterDesk(window)
+      return { app, child, window, panel: await openUpdatePanel(window) }
+    }
+
     // --- Run the current version, see the update and its diff, then "install" it.
     const first = await launch(CURRENT)
     await expect(first.panel.getByText(`Version ${CURRENT}`)).toBeVisible()
@@ -274,10 +285,15 @@ test('statement 8: an update shows its diff, installs, and rollback restores the
     await closeQuietly(first.app, first.child)
     rotateProfile()
 
-    // --- Relaunch the updated version: the panel shows it and offers rollback.
+    // --- Relaunch the prepared NEXT copy: the panel shows it and offers rollback.
+    // This is a relaunch of a prepared copy, not the installer's own launch.
     const second = await launch(NEXT)
     await expect(second.panel.getByText(`Version ${NEXT}`)).toBeVisible()
-    assert('updated app reports the new version', NEXT, await shownVersion(second.panel))
+    assert(
+      `relaunched prepared ${NEXT} copy reports the new version (installer launch stubbed)`,
+      NEXT,
+      await shownVersion(second.panel),
+    )
     await expect(second.panel.getByText(`Previous version ${CURRENT} is available.`)).toBeVisible()
     await expect(
       second.panel.getByRole('button', { name: `Roll back to ${CURRENT}` }),
@@ -311,14 +327,20 @@ test('statement 8: an update shows its diff, installs, and rollback restores the
       sha512(CURRENT_ARTIFACT.bytes),
       secondInstall?.installerSha512,
     )
+    assert(
+      `rollback requested the pinned /${CURRENT}/ feed path`,
+      true,
+      stubFeed.requests.includes(`/${CURRENT}/alpha.yml`),
+    )
     await closeQuietly(second.app, second.child)
     rotateProfile()
 
-    // --- Relaunch the restored version: the panel shows the previous version.
+    // --- Relaunch the prepared CURRENT copy: the panel shows the previous version.
+    // Again this is a relaunch of a prepared copy, not the rollback installer's launch.
     const restored = await launch(CURRENT)
     await expect(restored.panel.getByText(`Version ${CURRENT}`)).toBeVisible()
     assert(
-      'rollback returned the app to the previous version',
+      `relaunched prepared ${CURRENT} copy reports the previous version (rollback installer launch stubbed)`,
       CURRENT,
       await shownVersion(restored.panel),
     )
@@ -345,8 +367,15 @@ test('statement 8: an update shows its diff, installs, and rollback restores the
     assert(
       'the feed only ever served metadata and artifacts over the HTTPS stub',
       true,
-      feed.requests.every((path) => path.endsWith('.yml') || path.endsWith('.exe')),
+      stubFeed.requests.every((path) => path.endsWith('.yml') || path.endsWith('.exe')),
     )
+    expect(steps.filter((step) => !step.ok)).toEqual([])
+  } finally {
+    // Close anything still open first, so a failed assertion cannot hang the run
+    // or leave the temp app copy locked.
+    for (const { app, child } of launched.reverse()) {
+      await closeQuietly(app, child)
+    }
     const log: Statement8Log = {
       statement: 8,
       platform: process.platform,
@@ -360,20 +389,18 @@ test('statement 8: an update shows its diff, installs, and rollback restores the
         'UpdatePanel UI and its typed IPC path',
       ],
       stubbed: [
-        'quitAndInstall (the final launch of the installer): recorded and exited instead; the test relaunched the prepared copy of the selected version',
+        'quitAndInstall (the final launch of the installer): recorded instead; the test closed the app and relaunched the prepared copy of the selected version',
         'no NSIS installer ran and no installed app was touched',
       ],
       steps,
-      feedRequests: feed.requests,
+      feedRequests: feed?.requests ?? [],
       installs,
     }
     const logPath = testInfo.outputPath('statement-8.json')
     writeFileSync(logPath, `${JSON.stringify(log, null, 2)}\n`)
     await testInfo.attach('statement-8.json', { path: logPath, contentType: 'application/json' })
-    expect(steps.filter((step) => !step.ok)).toEqual([])
-  } finally {
-    await versioned.cleanup()
-    await feed.close()
+    await versioned?.cleanup()
+    await feed?.close()
     try {
       removeUserDataDir(userDataDir)
     } catch {

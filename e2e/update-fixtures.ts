@@ -2,8 +2,6 @@
 // be swapped, and an HTTPS stub feed with two versions. Nothing here touches the
 // real installed app: every launch runs from a temp copy and a temp profile.
 
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   cpSync,
@@ -13,11 +11,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer, type Server } from 'node:https'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { createPackageWithOptions, extractAll } from '@electron/asar'
 import { packagedExecutablePath } from './packaged-executable'
+import { type HttpsStub, sha512, startHttpsStub } from './update-feed-stub'
 
 export interface VersionedApp {
   /** The executable of the throwaway copy. */
@@ -27,14 +25,6 @@ export interface VersionedApp {
   cleanup(): Promise<void>
 }
 
-const platformUnpackedName = (name: string): boolean =>
-  process.platform === 'darwin' ? name.startsWith('mac') : name.endsWith('-unpacked')
-
-const resourcesAsar = (executable: string): string =>
-  process.platform === 'darwin'
-    ? resolve(dirname(executable), '..', 'Resources', 'app.asar')
-    : resolve(dirname(executable), 'resources', 'app.asar')
-
 /**
  * Copies the packaged app (`pnpm dist:dir` output) to a temp dir and prepares one
  * app.asar per version. The app binary is the real packaged build; only the
@@ -42,7 +32,7 @@ const resourcesAsar = (executable: string): string =>
  * panel read. The source `dist/` is never modified.
  */
 export const prepareVersionedApp = async (versions: readonly string[]): Promise<VersionedApp> => {
-  const unpackedName = readdirSync(resolve('dist')).find(platformUnpackedName)
+  const unpackedName = readdirSync(resolve('dist')).find((name) => name.endsWith('-unpacked'))
   if (!unpackedName) {
     throw new Error('No unpacked build in dist. Run "pnpm dist:dir" first.')
   }
@@ -51,7 +41,7 @@ export const prepareVersionedApp = async (versions: readonly string[]): Promise<
   const appRoot = join(work, 'app')
   cpSync(sourceRoot, appRoot, { recursive: true })
   const executable = join(appRoot, relative(sourceRoot, packagedExecutablePath()))
-  const asarPath = resourcesAsar(executable)
+  const asarPath = resolve(dirname(executable), 'resources', 'app.asar')
   const extracted = join(work, 'asar')
   extractAll(asarPath, extracted)
   const variants = join(work, 'versions')
@@ -93,14 +83,7 @@ export interface FeedVersion {
   readonly artifactName: string
 }
 
-export interface StubFeed {
-  readonly url: string
-  /** Every path the app asked for, in order. */
-  readonly requests: readonly string[]
-  close(): Promise<void>
-}
-
-const sha512 = (data: Buffer): string => createHash('sha512').update(data).digest('base64')
+export type StubFeed = HttpsStub
 
 const metadata = (entry: FeedVersion): string =>
   [
@@ -117,30 +100,6 @@ const metadata = (entry: FeedVersion): string =>
     '',
   ].join('\n')
 
-const makeCertificate = (directory: string): { key: Buffer; cert: Buffer } => {
-  execFileSync('openssl', [
-    'req',
-    '-x509',
-    '-newkey',
-    'rsa:2048',
-    '-nodes',
-    '-days',
-    '1',
-    '-subj',
-    '/CN=127.0.0.1',
-    '-addext',
-    'subjectAltName=IP:127.0.0.1',
-    '-keyout',
-    join(directory, 'key.pem'),
-    '-out',
-    join(directory, 'cert.pem'),
-  ])
-  return {
-    key: readFileSync(join(directory, 'key.pem')),
-    cert: readFileSync(join(directory, 'cert.pem')),
-  }
-}
-
 /**
  * Serves the generic-provider layout the updater asks for:
  * `<feed>/<channel>.yml` for the current release and
@@ -151,36 +110,12 @@ export const startStubFeed = async (
   latest: FeedVersion,
   previous: FeedVersion,
 ): Promise<StubFeed> => {
-  const directory = mkdtempSync(join(tmpdir(), 'nexuus-feed-'))
-  const { key, cert } = makeCertificate(directory)
-  const requests: string[] = []
   const routes = new Map<string, Buffer>()
   const add = (version: FeedVersion, prefix: string) => {
     routes.set(`${prefix}alpha.yml`, Buffer.from(metadata(version)))
-    routes.set(`${prefix}alpha-mac.yml`, Buffer.from(metadata(version)))
     routes.set(`${prefix}${version.artifactName}`, version.artifact)
   }
   add(latest, '/')
   add(previous, `/${previous.version}/`)
-  const server: Server = createServer({ key, cert }, (request, response) => {
-    const path = (request.url ?? '/').split('?')[0] ?? '/'
-    requests.push(path)
-    const body = routes.get(path)
-    if (!body) {
-      response.writeHead(404).end()
-      return
-    }
-    response.writeHead(200, { 'content-length': body.length }).end(body)
-  })
-  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening))
-  const port = (server.address() as { port: number }).port
-  return {
-    url: `https://127.0.0.1:${port}/`,
-    requests,
-    close: () =>
-      new Promise<void>((closed) => {
-        server.close(() => closed())
-        rmSync(directory, { recursive: true, force: true })
-      }),
-  }
+  return startHttpsStub((path) => routes.get(path))
 }
