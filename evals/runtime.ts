@@ -9,7 +9,6 @@ import { join } from 'node:path'
 import { createAskService } from '../src/main/ask/ask-service'
 import { type DatabaseHandle, openDatabase } from '../src/main/database/database'
 import {
-  type BeliefProposal,
   createLearning,
   type FeedbackEvent,
   type FeedbackKind,
@@ -48,9 +47,9 @@ export interface EvalRuntime {
   restart(): Promise<void>
   /** Records one owner decision; a control records nothing. Returns the event id. */
   recordFeedback(kind: FeedbackKind, itemId: string): string | undefined
-  conclude(): BeliefProposal | null
-  /** Writes the conclusion through the gate and returns the belief id. */
-  keepBelief(): string | undefined
+  listFeedback(): readonly FeedbackEvent[]
+  /** Writes the model's own conclusion through the gate and returns the belief id. */
+  keepBelief(statement: string, evidence: readonly string[]): string | undefined
   explainBelief(
     id: string,
   ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
@@ -176,10 +175,10 @@ export const createRuntime = async ({
         proposalId: randomUUID(),
       }).id
     },
-    conclude: () => (learning ? learning.conclude() : null),
-    keepBelief() {
+    listFeedback: () => (learning ? learning.list() : []),
+    keepBelief(statement, evidence) {
       if (!learning) return undefined
-      const result = learning.keep()
+      const result = learning.keep({ statement, evidence })
       if (!result.ok || Array.isArray(result.data)) return undefined
       return (result.data as { id: string }).id
     },

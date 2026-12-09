@@ -27,7 +27,14 @@ import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/a
 import type { DatabaseHandle } from '../database/database'
 import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
-import { createFeedbackLedger, createLearning } from '../learning/learning'
+import {
+  createFeedbackLedger,
+  createLearning,
+  findToolOpener,
+  parseToolRequest,
+  TOOL_FENCE,
+  type ToolRequest,
+} from '../learning/learning'
 import type { MemoryGate } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
@@ -65,6 +72,8 @@ interface Job {
   holdbackLineStart: boolean
   /** True once the proposal fence started: nothing after it is streamed. */
   suppressed: boolean
+  /** True once a tool fence started: the tool block is protocol, not answer. */
+  toolSuppressed: boolean
   timer?: ReturnType<typeof setTimeout> | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
   overallTimer?: ReturnType<typeof setTimeout> | undefined
@@ -119,10 +128,24 @@ const mergeSources = (...groups: readonly { name: string }[][]): { name: string 
   ...new Map(groups.flat().map((source) => [source.name, source])).values(),
 ]
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
-/** Longest suffix of `value` that could still grow into the proposal opener. */
+const MAX_TOOL_ROUNDS = 4
+const TOOL_INSTRUCTIONS = `You have learning tools. To call one, end your answer with exactly one fenced block:
+\`\`\`nexuus-tool
+{"tool":"feedback-list"}
+\`\`\`
+Available tools:
+- feedback-list: the owner's stored accept/dismiss events.
+- keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","evidence":["<event id>"]} writes a belief through the memory gate; it is rejected unless every cited id exists.
+- explain: {"tool":"explain","id":"<belief id>"} returns a stored belief and its evidence.
+You decide whether and when to call them. After a call you see its result and can continue.`
+/** Longest suffix of `value` that could still grow into either protocol opener. */
 const heldSuffix = (value: string): number => {
   const suffix = value.slice(value.lastIndexOf('\n') + 1)
-  const targets = [ACTION_FENCE, `${ACTION_FENCE}\n`, `${ACTION_FENCE}\r\n`]
+  const targets = [ACTION_FENCE, TOOL_FENCE].flatMap((fence) => [
+    fence,
+    `${fence}\n`,
+    `${fence}\r\n`,
+  ])
   return targets.some((target) => target.startsWith(suffix)) ? suffix.length : 0
 }
 
@@ -148,7 +171,7 @@ export const createAskService = ({
   // What Kanit decided is durable; a decided action is never proposed again.
   const feedback = database ? createFeedbackLedger({ database }) : undefined
   const learning = database && memory ? createLearning({ database, memory }) : undefined
-  /** Records the decision and folds it into one belief; never changes the action result. */
+  /** Records the owner's decision; never changes the action result. */
   const settle = (kind: 'accepted' | 'dismissed', pending: PendingProposal): void => {
     try {
       feedback?.record(kind, {
@@ -156,11 +179,31 @@ export const createAskService = ({
         itemId: pending.params.itemId,
         proposalId: pending.proposalId,
       })
-      const belief = learning?.conclude()
-      if (belief) learning?.keep(belief)
     } catch {
-      // The receipt (or dismissal) already settled the action; learning is best effort.
+      // The receipt (or dismissal) already settled the action; the ledger is best effort.
     }
+  }
+  /** Executes one model-chosen tool and returns the text the model sees next. */
+  const runTool = (tool: ToolRequest): string => {
+    if (!learning) return 'Learning tools are unavailable.'
+    if (tool.tool === 'feedback-list') {
+      const events = learning.list()
+      return events.length === 0
+        ? 'No owner decisions are stored.'
+        : events
+            .map((event) => `${event.id} ${event.kind} ${event.action} ${event.itemId}`)
+            .join('\n')
+    }
+    if (tool.tool === 'keep-belief') {
+      const result = learning.keep({ statement: tool.statement, evidence: tool.evidence })
+      return result.ok
+        ? 'Belief stored through the memory gate.'
+        : `Belief rejected: ${result.error.code} - ${result.error.message}`
+    }
+    const found = learning.explain(tool.id)
+    return found
+      ? `${found.belief.content}\nEvidence: ${found.evidence.map((event) => `${event.id} ${event.kind}`).join(', ')}`
+      : 'No stored belief has that id.'
   }
   const consume = (pending: PendingProposal): void => {
     pending.consumed = true
@@ -272,7 +315,7 @@ export const createAskService = ({
       if (job.bytes + size > 1024 * 1024) return false
       job.text += char
       job.bytes += size
-      if (job.suppressed) {
+      if (job.suppressed || job.toolSuppressed) {
         job.holdback += char
         continue
       }
@@ -283,6 +326,13 @@ export const createAskService = ({
         enqueue(doc, job, job.holdback.slice(0, opener))
         job.holdback = job.holdback.slice(opener)
         job.suppressed = true
+        continue
+      }
+      const toolOpener = learning ? findToolOpener(job.holdback, job.holdbackLineStart) : null
+      if (toolOpener !== null) {
+        enqueue(doc, job, job.holdback.slice(0, toolOpener))
+        job.holdback = job.holdback.slice(toolOpener)
+        job.toolSuppressed = true
         continue
       }
       const held = heldSuffix(job.holdback)
@@ -305,7 +355,7 @@ export const createAskService = ({
         enqueue(doc, job, job.holdback)
         enqueue(doc, job, ACTION_NOTICE)
       }
-    } else if (job.holdback) {
+    } else if (!job.toolSuppressed && job.holdback) {
       enqueue(doc, job, job.holdback)
     }
     job.holdback = ''
@@ -332,30 +382,57 @@ export const createAskService = ({
         })
         return
       }
-      for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
-        if (job.terminal) return
-        activity()
-        const parsed = partSchema.safeParse(raw)
-        if (!parsed.success) {
-          end(doc, job, 'error', invalid)
-          return
-        }
-        const part = parsed.data
-        if (part.type === 'text') {
-          if (!append(doc, job, part.text)) {
-            job.controller.abort('invalid-response')
+      let rounds = 0
+      const resetRound = (): void => {
+        job.text = ''
+        job.bytes = 0
+        job.holdback = ''
+        job.lineStart = true
+        job.holdbackLineStart = true
+        job.suppressed = false
+        job.toolSuppressed = false
+      }
+      while (!job.terminal) {
+        let completed = false
+        for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
+          if (job.terminal) return
+          activity()
+          const parsed = partSchema.safeParse(raw)
+          if (!parsed.success) {
             end(doc, job, 'error', invalid)
             return
           }
-        } else if (part.type === 'complete') {
-          end(doc, job, 'complete')
-          return
-        } else {
-          end(doc, job, 'error', { code: codes[part.error.kind], message: part.error.message })
+          const part = parsed.data
+          if (part.type === 'text') {
+            if (!append(doc, job, part.text)) {
+              job.controller.abort('invalid-response')
+              end(doc, job, 'error', invalid)
+              return
+            }
+          } else if (part.type === 'complete') {
+            completed = true
+            break
+          } else {
+            end(doc, job, 'error', { code: codes[part.error.kind], message: part.error.message })
+            return
+          }
+        }
+        if (job.terminal) return
+        if (!completed) {
+          end(doc, job, 'error', invalid)
           return
         }
+        const tool = learning ? parseToolRequest(job.text) : null
+        if (!tool || rounds >= MAX_TOOL_ROUNDS) {
+          end(doc, job, 'complete')
+          return
+        }
+        const result = runTool(tool)
+        job.question = `${job.question}\n\nTool ${tool.tool} result:\n${result}\n\nContinue.`
+        resetRound()
+        rounds += 1
+        activity()
       }
-      if (!job.terminal) end(doc, job, 'error', invalid)
     } catch {
       if (!job.terminal) end(doc, job, 'error', internal)
     }
@@ -415,7 +492,7 @@ export const createAskService = ({
         const candidates = withMemoryCandidates(memory, question)
         doc?.jobs.push({
           id: parsed.data.requestId,
-          question: candidates.text,
+          question: learning ? `${candidates.text}\n\n${TOOL_INSTRUCTIONS}` : candidates.text,
           sources: mergeSources(context.sources, candidates.sources),
           seq: 0,
           controller: new AbortController(),
@@ -428,6 +505,7 @@ export const createAskService = ({
           lineStart: true,
           holdbackLineStart: true,
           suppressed: false,
+          toolSuppressed: false,
           resolve,
         })
         if (doc) runNext(doc)

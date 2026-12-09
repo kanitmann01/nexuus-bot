@@ -32,6 +32,7 @@ let sender: Sender
 let service: ReturnType<typeof createAskService>
 let nextItem: string
 let asks = 0
+let reply: (question: string) => string
 
 const proposals = (): Proposal[] =>
   sender.sent
@@ -41,6 +42,10 @@ const feedback = (): { kind: string }[] =>
   db.sqlite.prepare('SELECT kind FROM feedback_events ORDER BY created_at').all() as {
     kind: string
   }[]
+const beliefs = (): { content: string; evidence: string }[] =>
+  db.sqlite
+    .prepare("SELECT content, evidence FROM memories WHERE kind = 'belief' AND status = 'active'")
+    .all() as { content: string; evidence: string }[]
 const ask = async (): Promise<void> => {
   asks += 1
   await service.start({
@@ -81,13 +86,12 @@ beforeEach(() => {
   sender = new Sender()
   nextItem = 'welcome'
   asks = 0
+  reply = () =>
+    `Here.\n\`\`\`nexuus-action\n{"action":"inbox.mark_read","params":{"itemId":"${nextItem}"}}\n\`\`\`\n`
   const provider = {
     chat: vi.fn(),
-    stream: async function* () {
-      yield {
-        type: 'text',
-        text: `Here.\n\`\`\`nexuus-action\n{"action":"inbox.mark_read","params":{"itemId":"${nextItem}"}}\n\`\`\`\n`,
-      }
+    stream: async function* (question: string) {
+      yield { type: 'text', text: reply(question) }
       yield { type: 'complete' }
     },
   }
@@ -127,18 +131,31 @@ describe('accept/dismiss changes the next run', () => {
     expect(proposals()).toHaveLength(1)
   })
 
-  it('folds a second decision into one belief the next run reads', async () => {
-    // pins: learning that never leaves the feedback ledger
+  it('writes no belief on its own, however many decisions are recorded', async () => {
+    // pins: a fixed rule engine turning feedback into a preference
     await ask()
     await decide('dismiss')
     nextItem = 'second'
     await ask()
     await decide('dismiss')
-    const beliefs = db.sqlite
-      .prepare("SELECT content, evidence FROM memories WHERE kind = 'belief' AND status = 'active'")
-      .all() as { content: string; evidence: string }[]
-    expect(beliefs).toHaveLength(1)
-    expect(beliefs[0]?.content).toContain('dismissed')
-    expect(JSON.parse(beliefs[0]?.evidence ?? '[]')).toHaveLength(2)
+    expect(feedback()).toHaveLength(2)
+    expect(beliefs()).toHaveLength(0)
+  })
+
+  it('executes the model-chosen tools and feeds each result back', async () => {
+    // pins: tools that are declared but never reachable, and an unlogged loop
+    await ask()
+    await decide('dismiss')
+    reply = (question) => {
+      const cited = /([0-9a-f-]{36}) dismissed/.exec(question)?.[1]
+      if (question.includes('Tool keep-belief result')) return 'I will ask first from now on.'
+      if (question.includes('Tool feedback-list result') && cited)
+        return `I see it.\n\`\`\`nexuus-tool\n{"tool":"keep-belief","statement":"Kanit prefers to be asked before marking an item read.","evidence":["${cited}"]}\n\`\`\`\n`
+      return `Checking.\n\`\`\`nexuus-tool\n{"tool":"feedback-list"}\n\`\`\`\n`
+    }
+    await ask()
+    expect(beliefs()).toHaveLength(1)
+    expect(beliefs()[0]?.content).toBe('Kanit prefers to be asked before marking an item read.')
+    expect(JSON.parse(beliefs()[0]?.evidence ?? '[]')).toHaveLength(1)
   })
 })

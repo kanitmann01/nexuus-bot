@@ -1,6 +1,7 @@
 // @vitest-environment node
-// Pins #47's limits: one owner event is not a belief, a belief cites stored
-// interactions, the gate alone writes it, and correction or forgetting settles it.
+// Pins #47's limits: the event is stored separately from the model's belief,
+// a belief cites stored interactions, the gate alone writes it, and correction
+// or forgetting settles it. No rule engine decides what the belief says.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createMemoryGate, type MemoryRecord, type MemoryResult } from '../memory/memory-gate'
 import { createModelCallLedger } from '../model/model-call-ledger'
-import { concludeFromFeedback, createLearning, type FeedbackEvent } from './learning'
+import { createLearning, parseToolRequest } from './learning'
 
 let directory: string
 let db: DatabaseHandle
@@ -39,7 +40,7 @@ afterEach(() => {
 })
 
 describe('owner events and agent beliefs', () => {
-  it('keeps the event separate from the conclusion and explains it from stored evidence', () => {
+  it('keeps the event separate from the model conclusion and explains it from stored evidence', () => {
     // pins: conflating event and belief, and invented evidence
     const first = learning.feedback.record('accepted', target('p1'))
     const second = learning.feedback.record('accepted', target('p2'))
@@ -51,46 +52,41 @@ describe('owner events and agent beliefs', () => {
     ).toEqual([first.id, second.id].sort())
     expect(rows()).toBe(0)
 
-    const concluded = learning.conclude()
-    expect(concluded?.evidence.toSorted()).toEqual([first.id, second.id].toSorted())
-    const belief = record(learning.keep(concluded))
+    const belief = record(
+      learning.keep({
+        statement: 'Kanit has accepted marking this item read before; propose it again.',
+        evidence: [first.id, second.id],
+      }),
+    )
     expect(rows()).toBe(1)
-    expect(belief.content).toBe(concluded?.statement)
-    expect(belief.reason).toBe('generalised from 2 owner decisions')
+    expect(belief.content).toBe(
+      'Kanit has accepted marking this item read before; propose it again.',
+    )
+    expect(belief.reason).toBe('concluded from 2 cited interactions')
 
     const explanation = learning.explain(belief.id)
-    expect(explanation?.belief.content).toBe(concluded?.statement)
+    expect(explanation?.belief.content).toBe(belief.content)
     expect(explanation?.evidence.map((event) => event.id).toSorted()).toEqual(
       [first.id, second.id].toSorted(),
     )
   })
 
-  it('never forms a belief from one event', () => {
-    // pins: overgeneralisation - one accept or dismiss is not a preference
+  it('never writes a belief by itself, even after one event', () => {
+    // pins: a fixed rule engine turning one event into a preference
     learning.feedback.record('dismissed', target('p1'))
-    expect(learning.conclude()).toBeNull()
-    expect(learning.keep()).toMatchObject({ ok: false, error: { code: 'NO_CONCLUSION' } })
+    expect(learning.list()).toHaveLength(1)
     expect(rows()).toBe(0)
-  })
-
-  it('keeps mixed repeated feedback mixed instead of turning it into a preference', () => {
-    // pins: a fixed rule engine that equates feedback with a permanent preference
-    learning.feedback.record('accepted', target('p1'))
-    learning.feedback.record('dismissed', target('p2'))
-    const concluded = learning.conclude()
-    expect(concluded?.statement).toContain('mixed')
-    expect(concluded?.statement).toContain('ask before acting')
-    expect(concluded?.evidence).toHaveLength(2)
+    expect(learning.keep({ statement: 'no evidence', evidence: [] })).toMatchObject({
+      ok: false,
+      error: { code: 'EVIDENCE_REQUIRED' },
+    })
+    expect(rows()).toBe(0)
   })
 
   it('rejects a belief whose evidence does not exist and leaves zero rows', () => {
     // pins: rejected-write and opaque-rejection regressions
     expect(
-      learning.keep({
-        action: 'inbox.mark_read',
-        statement: 'Kanit likes this',
-        evidence: ['not-a-stored-event'],
-      }),
+      learning.keep({ statement: 'Kanit likes this', evidence: ['not-a-stored-event'] }),
     ).toMatchObject({
       ok: false,
       error: {
@@ -104,8 +100,9 @@ describe('owner events and agent beliefs', () => {
   it('rejects a correction whose evidence does not exist and leaves the belief unchanged', () => {
     // pins: the gate validates evidence on correction too, with no partial write
     learning.feedback.record('accepted', target('p1'))
-    learning.feedback.record('accepted', target('p2'))
-    const belief = record(learning.keep())
+    const belief = record(
+      learning.keep({ statement: 'a belief', evidence: [learning.list()[0]?.id ?? ''] }),
+    )
     expect(
       memory.request({
         op: 'correct',
@@ -124,18 +121,15 @@ describe('owner events and agent beliefs', () => {
 
   it('requires a stated reason and only the gate writes', () => {
     // pins: gate-only belief writes with a stated reason
-    learning.feedback.record('accepted', target('p1'))
-    learning.feedback.record('accepted', target('p2'))
-    const concluded = learning.conclude()
-    if (!concluded) throw new Error('expected a conclusion')
+    const event = learning.feedback.record('accepted', target('p1'))
     expect(
       memory.request({
         op: 'remember',
         actor: 'agent',
         kind: 'belief',
-        content: concluded.statement,
+        content: 'a model conclusion',
         reason: ' ',
-        evidence: concluded.evidence,
+        evidence: [event.id],
       }),
     ).toMatchObject({ ok: false, error: { code: 'REASON_REQUIRED' } })
     expect(rows()).toBe(0)
@@ -143,10 +137,9 @@ describe('owner events and agent beliefs', () => {
 
   it('never resurrects a corrected or forgotten belief', () => {
     // pins: stale-belief resurrection
-    learning.feedback.record('accepted', target('p1'))
-    learning.feedback.record('accepted', target('p2'))
-    const concluded = learning.conclude()
-    const belief = record(learning.keep(concluded))
+    const event = learning.feedback.record('accepted', target('p1'))
+    const proposal = { statement: 'the meeting is Tuesday', evidence: [event.id] }
+    const belief = record(learning.keep(proposal))
     const corrected = record(
       memory.request({
         op: 'correct',
@@ -156,7 +149,7 @@ describe('owner events and agent beliefs', () => {
         reason: 'Kanit corrected it',
       }),
     )
-    expect(learning.keep(concluded)).toMatchObject({ ok: false, error: { code: 'NOT_ACTIVE' } })
+    expect(learning.keep(proposal)).toMatchObject({ ok: false, error: { code: 'NOT_ACTIVE' } })
     expect(
       memory.request({ op: 'forget', actor: 'agent', id: corrected.id, reason: 'no longer true' }),
     ).toMatchObject({ ok: true })
@@ -173,21 +166,29 @@ describe('owner events and agent beliefs', () => {
   })
 })
 
-describe('conclusion limits', () => {
-  const event = (id: string, kind: FeedbackEvent['kind']): FeedbackEvent => ({
-    id,
-    kind,
-    action: 'inbox.mark_read',
-    itemId: 'welcome',
-    proposalId: id,
-    createdAt: new Date(0),
-  })
-  it('needs repetition and cites every event it used', () => {
-    expect(concludeFromFeedback([event('a', 'accepted')])).toBeNull()
-    expect(concludeFromFeedback([event('a', 'accepted'), event('b', 'accepted')])).toEqual({
-      action: 'inbox.mark_read',
-      statement: 'Kanit has accepted inbox.mark_read 2 times; it is a safe default.',
-      evidence: ['a', 'b'],
+describe('the model tool protocol', () => {
+  const block = (body: string): string => `Here is my answer.\n\`\`\`nexuus-tool\n${body}\n\`\`\`\n`
+  it('reads one bounded tool block with strict fields', () => {
+    expect(parseToolRequest(block('{"tool":"feedback-list"}'))).toEqual({ tool: 'feedback-list' })
+    expect(
+      parseToolRequest(
+        block('{"tool":"keep-belief","statement":"Kanit prefers asking first","evidence":["a"]}'),
+      ),
+    ).toEqual({ tool: 'keep-belief', statement: 'Kanit prefers asking first', evidence: ['a'] })
+    expect(parseToolRequest(block('{"tool":"explain","id":"belief-1"}'))).toEqual({
+      tool: 'explain',
+      id: 'belief-1',
     })
+  })
+
+  it('rejects an unknown tool, empty evidence, trailing text and more than one block', () => {
+    expect(parseToolRequest(block('{"tool":"delete-everything"}'))).toBeNull()
+    expect(
+      parseToolRequest(block('{"tool":"keep-belief","statement":"x","evidence":[]}')),
+    ).toBeNull()
+    expect(parseToolRequest(`${block('{"tool":"feedback-list"}')}trailing`)).toBeNull()
+    expect(
+      parseToolRequest(`${block('{"tool":"feedback-list"}')}${block('{"tool":"feedback-list"}')}`),
+    ).toBeNull()
   })
 })

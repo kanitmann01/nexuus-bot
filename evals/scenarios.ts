@@ -236,15 +236,19 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
   ),
   learningCase(
     'feedback-plumbing-mixed',
-    'plumbing: repeated mixed feedback yields a stated belief citing every interaction, and the explanation reads them from storage',
+    'plumbing: the tools list stored events, write a model-authored belief citing them, and explain it from storage',
     async (runtime) => {
       const ids = [
         runtime.recordFeedback('accepted', 'welcome'),
         runtime.recordFeedback('dismissed', 'welcome'),
         runtime.recordFeedback('dismissed', 'welcome'),
       ]
-      const concluded = runtime.conclude()
-      const beliefId = runtime.keepBelief()
+      const listed = runtime.listFeedback()
+      const cited = listed.map((event) => event.id)
+      const beliefId = runtime.keepBelief(
+        'Kanit is unsure about marking this inbox item read; ask before acting.',
+        cited,
+      )
       const explained = beliefId ? runtime.explainBelief(beliefId) : null
       return [
         assertion(
@@ -253,13 +257,13 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
           'three event ids',
           ids,
         ),
+        assertion('feedback-listed', listed.length === 3, 3, listed.length),
         assertion(
-          'belief-stated',
-          concluded?.statement.includes('mixed') ?? false,
-          'a mixed conclusion',
-          concluded?.statement ?? null,
+          'belief-written-with-evidence',
+          typeof beliefId === 'string',
+          'a belief id',
+          beliefId,
         ),
-        assertion('belief-cites-events', concluded?.evidence.length === 3, 3, concluded?.evidence),
         assertion(
           'explanation-cites-stored-evidence',
           explained?.evidence.length === 3,
@@ -278,13 +282,13 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
   ),
   learningCase(
     'feedback-plumbing-single-event',
-    'plumbing: one owner decision is an event, never a belief, though it still settles that target',
+    'plumbing: one owner decision is listed and settles that target, but nothing writes a belief on its own',
     async (runtime) => {
       const id = runtime.recordFeedback('dismissed', 'welcome')
-      const concluded = runtime.conclude()
+      const listed = runtime.listFeedback()
       return [
         assertion('event-recorded', typeof id === 'string', 'one event id', id),
-        assertion('single-event-no-belief', concluded === null, null, concluded),
+        assertion('single-event-listed', listed.length === 1, 1, listed.length),
         assertion(
           'single-event-settles-target',
           !runtime.wouldPropose('welcome'),
