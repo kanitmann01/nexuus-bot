@@ -130,6 +130,24 @@ describe('owner events and agent beliefs', () => {
     ).toMatchObject({ ok: true, data: { content: belief.content, status: 'active' } })
   })
 
+  it('keeps the prior evidence when a correction supplies none', () => {
+    // pins: a correction that silently drops what the belief was grounded in
+    const event = learning.feedback.record('accepted', target('p1'))
+    const belief = record(
+      learning.keep({ statement: 'a belief', reason: 'one interaction', evidence: [event.id] }),
+    )
+    const corrected = record(
+      memory.request({
+        op: 'correct',
+        actor: 'agent',
+        id: belief.id,
+        content: 'a corrected belief',
+        reason: 'Kanit corrected the wording',
+      }),
+    )
+    expect(JSON.parse(corrected.evidence ?? '[]')).toEqual([event.id])
+  })
+
   it('requires a stated reason and only the gate writes', () => {
     // pins: gate-only belief writes with a stated reason
     const event = learning.feedback.record('accepted', target('p1'))

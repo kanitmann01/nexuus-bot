@@ -43,6 +43,11 @@ const feedback = (): { kind: string }[] =>
   db.sqlite.prepare('SELECT kind FROM feedback_events ORDER BY created_at').all() as {
     kind: string
   }[]
+const answer = (): string =>
+  sender.sent
+    .filter((entry) => entry.channel === IPC_CHANNELS.askEvent)
+    .map((entry) => (entry.payload as unknown as { text?: string }).text ?? '')
+    .join('')
 const beliefs = (): { content: string; evidence: string }[] =>
   db.sqlite
     .prepare("SELECT content, evidence FROM memories WHERE kind = 'belief' AND status = 'active'")
@@ -158,6 +163,13 @@ describe('accept/dismiss changes the next run', () => {
     expect(beliefs()).toHaveLength(1)
     expect(beliefs()[0]?.content).toBe('Kanit prefers to be asked before marking an item read.')
     expect(JSON.parse(beliefs()[0]?.evidence ?? '[]')).toHaveLength(1)
+  })
+
+  it('stops at the tool limit and says so instead of dropping the block silently', async () => {
+    // pins: a silent MAX_TOOL_ROUNDS termination
+    reply = () => '\n```nexuus-tool\n{"tool":"feedback-list"}\n```\n'
+    await ask()
+    expect(answer()).toContain('I reached the tool limit for this question and stopped.')
   })
 
   it('writes the ledger row before each of the three model rounds', async () => {

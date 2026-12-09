@@ -182,8 +182,10 @@ export const createAskService = ({
         itemId: pending.params.itemId,
         proposalId: pending.proposalId,
       })
-    } catch {
-      // The receipt (or dismissal) already settled the action; the ledger is best effort.
+    } catch (error) {
+      // The receipt (or dismissal) already settled the action, but a lost decision
+      // must not be silent: keep the failure in the main-process log.
+      console.error('Failed to record the owner decision', error)
     }
   }
   /** Executes one model-chosen tool and returns the text the model sees next. */
