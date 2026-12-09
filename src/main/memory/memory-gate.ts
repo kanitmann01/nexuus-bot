@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, like } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { DatabaseHandle } from '../database/database'
 import { feedbackEvents, type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
@@ -76,7 +76,7 @@ export const createMemoryGate = ({
       .where(
         and(
           eq(memories.status, 'active'),
-          like(memories.content, `%${query ?? ''}%`),
+          sql`${memories.content} LIKE ${`%${(query ?? '').replace(/[!%_]/g, '!$&')}%`} ESCAPE '!'`,
           kind ? eq(memories.kind, kind) : undefined,
         ),
       )
