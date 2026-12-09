@@ -102,6 +102,10 @@ describe('Studio IPC handler', () => {
     ['update', { draft: draft() }],
     ['delete', { id: 'studio-demo', revision: 0 }],
     ['publish', { id: 'studio-demo', revision: 1, changelog: 'x', validation }],
+    [
+      'publish',
+      { id: 'studio-demo', revision: 1, changelog: 'x', licenseGrant: false, validation },
+    ],
     ['publication-list', null],
     ['publication-get', { pendingId: '' }],
     [
@@ -150,6 +154,16 @@ describe('Studio IPC handler', () => {
     expect(invoke(store, 'publication-get', { pendingId: 'ghost' })).toEqual(
       refusal('STUDIO_NOT_FOUND'),
     )
+    expect(
+      invoke(store, 'publish', {
+        id: 'studio-demo',
+        revision: 1,
+        changelog: 'One',
+        licenseGrant: true,
+        validation: { ok: false, failures: [{ code: 'manifest:id', message: 'Missing id.' }] },
+      }),
+    ).toEqual(refusal('STUDIO_VALIDATION_FAILED'))
+    expect(store.listPublications()).toEqual([])
   })
 
   it('publishes and decides through the publication channels', () => {

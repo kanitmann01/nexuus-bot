@@ -46,6 +46,7 @@ export const ipcErrorCodeSchema = z.enum([
   'STUDIO_NOT_FOUND',
   'STUDIO_DUPLICATE_ID',
   'STUDIO_REVISION_CONFLICT',
+  'STUDIO_VALIDATION_FAILED',
   'STUDIO_UNAVAILABLE',
 ])
 

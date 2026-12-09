@@ -111,9 +111,9 @@ export const handleStudioRequest = (
     case 'publish': {
       const request = studioPublishRequestSchema.safeParse(payload)
       if (!request.success) return invalidPayload()
-      const { id, revision, changelog, validation } = request.data
+      const { id, revision, changelog, validation, licenseGrant } = request.data
       return run((studio) => ({
-        publication: studio.publish({ id, revision, changelog, validation }),
+        publication: studio.publish({ id, revision, changelog, validation, licenseGrant }),
       }))
     }
     case 'publication-list': {

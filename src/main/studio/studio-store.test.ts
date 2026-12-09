@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -224,6 +224,7 @@ describe('Studio publication store', () => {
       revision: 1,
       changelog: 'First release',
       validation,
+      licenseGrant: true,
     })
 
     expect(publication).toMatchObject({
@@ -231,6 +232,7 @@ describe('Studio publication store', () => {
       status: 'pending-review',
       changelog: 'First release',
       validation,
+      licenseGrant: true,
       revision: 1,
       createdAt: 1000,
       decidedAt: null,
@@ -246,13 +248,23 @@ describe('Studio publication store', () => {
   it('refuses to publish a missing plugin or a stale revision', () => {
     const { store } = freshStore()
     expect(
-      refusal(() => store.publish({ id: 'ghost', revision: 1, changelog: 'x', validation })),
+      refusal(() =>
+        store.publish({ id: 'ghost', revision: 1, changelog: 'x', validation, licenseGrant: true }),
+      ),
     ).toBe('STUDIO_NOT_FOUND')
     expect(store.listPublications()).toEqual([])
 
     store.create(draft())
     expect(
-      refusal(() => store.publish({ id: 'studio-demo', revision: 2, changelog: 'x', validation })),
+      refusal(() =>
+        store.publish({
+          id: 'studio-demo',
+          revision: 2,
+          changelog: 'x',
+          validation,
+          licenseGrant: true,
+        }),
+      ),
     ).toBe('STUDIO_REVISION_CONFLICT')
     expect(store.listPublications()).toEqual([])
   })
@@ -260,24 +272,77 @@ describe('Studio publication store', () => {
   it('refuses a duplicate pending id', () => {
     const { store } = freshStore({ newPendingId: () => 'pub-fixed' })
     store.create(draft())
-    store.publish({ id: 'studio-demo', revision: 1, changelog: 'One', validation })
+    store.publish({
+      id: 'studio-demo',
+      revision: 1,
+      changelog: 'One',
+      validation,
+      licenseGrant: true,
+    })
 
     expect(
       refusal(() =>
-        store.publish({ id: 'studio-demo', revision: 1, changelog: 'Two', validation }),
+        store.publish({
+          id: 'studio-demo',
+          revision: 1,
+          changelog: 'Two',
+          validation,
+          licenseGrant: true,
+        }),
       ),
     ).toBe('STUDIO_DUPLICATE_ID')
     expect(store.listPublications().map((publication) => publication.changelog)).toEqual(['One'])
+  })
+
+  it('refuses to queue a plugin that failed validation and writes nothing', () => {
+    const { store } = freshStore()
+    store.create(draft())
+
+    expect(
+      refusal(() =>
+        store.publish({
+          id: 'studio-demo',
+          revision: 1,
+          changelog: 'One',
+          validation: { ok: false, failures: [{ code: 'manifest:id', message: 'Missing id.' }] },
+          licenseGrant: true,
+        }),
+      ),
+    ).toBe('STUDIO_VALIDATION_FAILED')
+    expect(store.listPublications()).toEqual([])
+  })
+
+  it('reports a failed write as unavailable and keeps the committed document', () => {
+    const { store, directory } = freshStore()
+    store.create(draft())
+    // A directory where the temporary file goes makes the write itself fail,
+    // after the document was read successfully.
+    mkdirSync(join(directory, `${STUDIO_STORE_FILE_NAME}.${process.pid}.tmp`))
+
+    expect(refusal(() => store.create(draft({ id: 'second' })))).toBe('STUDIO_UNAVAILABLE')
+    expect(store.list().map((plugin) => plugin.id)).toEqual(['studio-demo'])
   })
 
   it('lists publications newest first and reads one by id', () => {
     let clock = 1000
     const { store } = freshStore({ now: () => clock })
     store.create(draft())
-    store.publish({ id: 'studio-demo', revision: 1, changelog: 'Older', validation })
+    store.publish({
+      id: 'studio-demo',
+      revision: 1,
+      changelog: 'Older',
+      validation,
+      licenseGrant: true,
+    })
     const older = store.listPublications()[0]
     clock = 2000
-    store.publish({ id: 'studio-demo', revision: 1, changelog: 'Newer', validation })
+    store.publish({
+      id: 'studio-demo',
+      revision: 1,
+      changelog: 'Newer',
+      validation,
+      licenseGrant: true,
+    })
 
     const listed = store.listPublications()
     expect(listed.map((publication) => publication.changelog)).toEqual(['Newer', 'Older'])
@@ -293,6 +358,7 @@ describe('Studio publication store', () => {
       revision: 1,
       changelog: 'One',
       validation,
+      licenseGrant: true,
     })
 
     const decided = store.decidePublication(published.pendingId, 1, { decision: 'approve' })
@@ -313,6 +379,7 @@ describe('Studio publication store', () => {
       revision: 1,
       changelog: 'One',
       validation,
+      licenseGrant: true,
     })
 
     const decided = store.decidePublication(published.pendingId, 1, {
@@ -332,6 +399,7 @@ describe('Studio publication store', () => {
       revision: 1,
       changelog: 'One',
       validation,
+      licenseGrant: true,
     })
 
     expect(

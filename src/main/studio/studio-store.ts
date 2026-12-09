@@ -6,6 +6,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -54,6 +55,7 @@ export type StudioStoreErrorCode =
   | 'STUDIO_NOT_FOUND'
   | 'STUDIO_DUPLICATE_ID'
   | 'STUDIO_REVISION_CONFLICT'
+  | 'STUDIO_VALIDATION_FAILED'
   | 'STUDIO_UNAVAILABLE'
 
 export class StudioStoreError extends Error {
@@ -76,6 +78,8 @@ export interface StudioPublishInput {
   readonly revision: number
   readonly changelog: string
   readonly validation: StudioValidation
+  /** The author's distribution grant; the request schema only admits true. */
+  readonly licenseGrant: true
 }
 
 export interface StudioStore {
@@ -151,25 +155,41 @@ export const createStudioStore = (
   }
 
   const write = (document: StudioDocument): void => {
-    mkdirSync(directory, { recursive: true })
     const temporary = `${path}.${process.pid}.tmp`
-    writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, 'utf8')
-    // Flush the content before the rename publishes it, so a crash leaves the
-    // previous document or the complete new one, never a truncated file.
-    const file = openSync(temporary, 'r+')
     try {
-      fsyncSync(file)
-    } finally {
-      closeSync(file)
-    }
-    renameSync(temporary, path)
-    // Windows cannot open a directory handle; NTFS journals the rename there.
-    if (process.platform !== 'win32') {
-      const folder = openSync(directory, 'r')
+      mkdirSync(directory, { recursive: true })
+      writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, 'utf8')
+      // Flush the content before the rename publishes it, so a crash leaves the
+      // previous document or the complete new one, never a truncated file.
+      const file = openSync(temporary, 'r+')
       try {
-        fsyncSync(folder)
+        fsyncSync(file)
       } finally {
-        closeSync(folder)
+        closeSync(file)
+      }
+      renameSync(temporary, path)
+    } catch {
+      // A full disk or a locked file must arrive as a typed refusal, and a
+      // half-written temporary file must not stay behind.
+      try {
+        unlinkSync(temporary)
+      } catch {
+        // Nothing was written yet, so there is nothing to remove.
+      }
+      throw new StudioStoreError('STUDIO_UNAVAILABLE', 'The Studio store could not be written.')
+    }
+    // Windows cannot open a directory handle; NTFS journals the rename there.
+    // A failure here loses durability, not the document, so it is best effort.
+    if (process.platform !== 'win32') {
+      try {
+        const folder = openSync(directory, 'r')
+        try {
+          fsyncSync(folder)
+        } finally {
+          closeSync(folder)
+        }
+      } catch {
+        // The rename already committed the document; only the entry is unflushed.
       }
     }
   }
@@ -240,6 +260,12 @@ export const createStudioStore = (
     if (plugin.revision !== input.revision) {
       throw revisionConflict(plugin.id, input.revision, plugin.revision)
     }
+    if (!input.validation.ok) {
+      throw new StudioStoreError(
+        'STUDIO_VALIDATION_FAILED',
+        'The plugin did not pass validation, so it was not queued for review.',
+      )
+    }
     const pendingId = newPendingId()
     if (recordAt(document.publications, pendingId) !== undefined) {
       throw new StudioStoreError(
@@ -255,6 +281,7 @@ export const createStudioStore = (
       status: 'pending-review',
       changelog: input.changelog,
       validation: input.validation,
+      licenseGrant: input.licenseGrant,
       revision: 1,
       createdAt: now(),
       decidedAt: null,

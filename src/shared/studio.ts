@@ -101,6 +101,8 @@ export const studioPublicationSchema = z.strictObject({
   status: studioPublicationStatusSchema,
   changelog: z.string().trim().min(1).max(4000),
   validation: studioValidationSchema,
+  /** The author's grant to distribute the submission; only a true grant is queued. */
+  licenseGrant: z.literal(true),
   revision: z.number().int().positive(),
   createdAt: z.number().int().nonnegative(),
   decidedAt: z.number().int().nonnegative().nullable(),
