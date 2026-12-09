@@ -50,29 +50,39 @@ const actionFence = (itemId: string): string =>
 
 const sse = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`
 
+/** A local SSE stub plus the gate that releases its held response. */
+interface ModelStub {
+  readonly url: string
+  readonly calls: StubCall[]
+  /** Sends the rest of the held answer; no timer is involved. */
+  release: () => void
+  close: () => Promise<void>
+}
+
 /**
  * An OpenAI-compatible SSE stub. It streams a first fragment immediately and
- * the rest (plus the proposal fence) after `holdMs`, so the test can observe
- * the answer in its streaming state before it completes. The question in the
- * request body selects which inbox item the trailing proposal targets.
+ * holds the rest (plus the proposal fence) until `release()`, so the test can
+ * observe the answer in its streaming state without racing a fixed delay. The
+ * question in the request body selects which inbox item the proposal targets.
  */
-const startModelStub = async (
-  holdMs: number,
-): Promise<{
-  url: string
-  calls: StubCall[]
-  close: () => Promise<void>
-}> => {
+const startModelStub = async (): Promise<ModelStub> => {
   const calls: StubCall[] = []
+  let releaseHeld = (): void => {}
+  const held = new Promise<void>((resolve) => {
+    releaseHeld = resolve
+  })
   const answer = (res: ServerResponse, itemId: string): void => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
     res.write(sse({ choices: [{ index: 0, delta: { content: 'Looking at ' } }] }))
-    setTimeout(() => {
+    void held.then(() => {
+      if (res.destroyed) {
+        return
+      }
       res.write(sse({ choices: [{ index: 0, delta: { content: 'your desk now.' } }] }))
       res.write(sse({ choices: [{ index: 0, delta: { content: actionFence(itemId) } }] }))
       res.write(sse({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
       res.end('data: [DONE]\n\n')
-    }, holdMs)
+    })
   }
   const server = createServer((request, response) => {
     void readBody(request).then((body) => {
@@ -92,10 +102,54 @@ const startModelStub = async (
   return {
     url: `http://127.0.0.1:${port}/v1`,
     calls,
+    release: releaseHeld,
     close: () =>
-      new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      ),
+      new Promise<void>((resolve, reject) => {
+        // Never leave a held response open: release it, then stop the server.
+        releaseHeld()
+        server.close((error) => (error ? reject(error) : resolve()))
+        server.closeAllConnections()
+      }),
+  }
+}
+
+/**
+ * The only environment the packaged app needs: the platform variables
+ * Electron/Chromium read to start (Windows system dirs and temp, the Linux X
+ * display and keyring session), plus the NEXUUS_* seams this test sets. A
+ * developer's other variables never reach the app under test.
+ */
+const APP_ENV_KEYS = [
+  'SYSTEMROOT',
+  'WINDIR',
+  'TEMP',
+  'TMP',
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'DISPLAY',
+  'XAUTHORITY',
+  'DBUS_SESSION_BUS_ADDRESS',
+  'XDG_RUNTIME_DIR',
+  'XDG_CURRENT_DESKTOP',
+  'LANG',
+  'LC_ALL',
+] as const
+
+const launchEnv = (): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const key of APP_ENV_KEYS) {
+    const value = process.env[key]
+    if (value !== undefined) {
+      env[key] = value
+    }
+  }
+  return {
+    ...env,
+    // Never let a developer override redirect the database out of the profile.
+    NEXUUS_DATA_DIR: '',
+    // The native confirmation is the real dialog; this seam decides it in e2e.
+    NEXUUS_E2E_AUTO_CONFIRM: '1',
   }
 }
 
@@ -104,13 +158,7 @@ const launch = (userDataDir: string) =>
   electron.launch({
     executablePath: packagedExecutablePath(),
     args: [`--user-data-dir=${userDataDir}`],
-    env: {
-      ...(process.env as Record<string, string>),
-      // Never let a developer override redirect the database out of the profile.
-      NEXUUS_DATA_DIR: '',
-      // The native confirmation is the real dialog; this seam decides it in e2e.
-      NEXUUS_E2E_AUTO_CONFIRM: '1',
-    },
+    env: launchEnv(),
   })
 
 /** Writes the connection and the two unread inbox items into the profile's DB. */
@@ -147,7 +195,7 @@ const seedProfile = (userDataDir: string, baseUrl: string): void => {
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
 test('packaged ask: streams an answer with a source, then approves one action and dismisses another', async ({}, testInfo) => {
   const userDataDir = makeUserDataDir()
-  const stub = await startModelStub(2000)
+  const stub = await startModelStub()
 
   try {
     mkdirSync(join(userDataDir, 'data'), { recursive: true })
@@ -186,7 +234,9 @@ test('packaged ask: streams an answer with a source, then approves one action an
       const firstAnswer = answers.first()
       await expect(firstAnswer).toHaveAttribute('data-answer-state', 'streaming')
       await expect(firstAnswer).toContainText('Looking at')
+      // The stub holds the rest, so this is a state assertion, not a timing race.
       await expect(firstAnswer).not.toContainText('your desk now.')
+      stub.release()
       await expect(firstAnswer).toHaveAttribute('data-answer-state', 'complete')
       await expect(firstAnswer).toContainText('Looking at your desk now.')
       const sourceNames = await firstAnswer.locator('ul li').allTextContents()
@@ -232,9 +282,12 @@ test('packaged ask: streams an answer with a source, then approves one action an
       const receipts = db
         .prepare('SELECT proposal_id, item_id FROM action_receipts ORDER BY executed_at')
         .all() as { proposal_id: string; item_id: string }[]
+      // Only the rows this run produced: the stub's origin is unique per run.
       const calls = db
-        .prepare('SELECT purpose, outcome FROM model_calls ORDER BY started_at')
-        .all() as { purpose: string; outcome: string }[]
+        .prepare(
+          'SELECT purpose, outcome FROM model_calls WHERE endpoint = ? AND purpose = ? ORDER BY started_at',
+        )
+        .all(new URL(stub.url).origin, 'ask') as { purpose: string; outcome: string }[]
       const read = (id: string): number => inbox.find((row) => row.id === id)?.read ?? -1
       const approveReceipts = receipts.filter((row) => row.item_id === APPROVE_ITEM)
       const dismissReceipts = receipts.filter((row) => row.item_id === DISMISS_ITEM)
