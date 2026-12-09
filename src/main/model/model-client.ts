@@ -8,6 +8,11 @@ export interface ModelConfig {
   readonly baseUrl: string
   readonly model: string
   readonly apiKey: string | null
+  /**
+   * Sampling temperature. Production never sets it (the legacy adapter's 0);
+   * an eval harness may, because some reasoning models reject 0.
+   */
+  readonly temperature?: number
 }
 
 export interface ModelClientDependencies {
@@ -66,7 +71,7 @@ export const chatCompletionsUrl = (baseUrl: string): string | null => {
 export const chatRequestBody = (config: ModelConfig, prompt: string, stream = false): string =>
   JSON.stringify({
     model: config.model,
-    temperature: 0,
+    temperature: config.temperature ?? 0,
     messages: [{ role: 'user', content: prompt }],
     ...(stream ? { stream: true } : {}),
   })

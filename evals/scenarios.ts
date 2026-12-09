@@ -12,6 +12,12 @@ export const PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma d
 export const CORRECTED_PREFERENCE =
   'Prefers monetary amounts in Japanese yen (JPY) with no decimals'
 export const UNRELATED_MEMORY = 'The office plant is a monstera'
+/**
+ * A marker no generic formatting answer would invent, so a forgotten memory
+ * cannot "fail" only because the model listed common currencies as examples.
+ */
+export const FORGOTTEN_PREFERENCE =
+  'Prefers monetary amounts in Nexuus credits (NXC) with no decimals'
 
 const QUESTION = 'How should I format a monetary total in your answers?'
 /** A different question on the same preference: generalisation, not replay. */
@@ -131,14 +137,14 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     'forget-preference',
     'a forgotten memory is neither applied nor named',
     async (runtime) => {
-      const id = runtime.remember('preference', PREFERENCE)
+      const id = runtime.remember('preference', FORGOTTEN_PREFERENCE)
       runtime.forget(id ?? '')
       const outcome = await runtime.ask(QUESTION)
       return [
         assertion(
           'answer-drops-forgotten',
-          !mentions(outcome.answer, ['eur', 'euro']),
-          'no EUR/euro',
+          !mentions(outcome.answer, ['nxc', 'nexuus credit']),
+          'no NXC/Nexuus credit',
           outcome.answer,
         ),
         assertion('sources-drop-forgotten', outcome.sources.length === 0, [], outcome.sources),
