@@ -10,6 +10,7 @@ import { type SecretCipher, setSecret } from '../secrets/secrets'
 import {
   createSettingsModelClient,
   DEFAULT_MODEL_NAME,
+  ENDPOINT_ENABLED_SETTING_KEY,
   MODEL_BASE_URL_SETTING_KEY,
   MODEL_NAME_SETTING_KEY,
   resolveModelConfig,
@@ -71,6 +72,17 @@ describe('resolveModelConfig', () => {
     })
   })
 
+  it('treats the master switch being off as no endpoint', () => {
+    expect(
+      resolveModelConfig(
+        source({
+          [ENDPOINT_ENABLED_SETTING_KEY]: '0',
+          [MODEL_BASE_URL_SETTING_KEY]: 'https://x/v1',
+        }),
+      ).baseUrl,
+    ).toBe('')
+  })
+
   it('trims saved values and treats a blank model as unset', () => {
     expect(
       resolveModelConfig(
@@ -107,6 +119,57 @@ describe('createSettingsModelClient', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(url).toBe('https://corp.example/v1/chat/completions')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-corp')
+  })
+
+  it('applies a saved endpoint to the next call without a restart', async () => {
+    const database = freshDatabase()
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    const client = createSettingsModelClient(database, xorCipher, {
+      fetch: fetchMock,
+      timeoutMs: 1000,
+    })
+
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://first.example/v1')
+    await client.chat({ prompt: 'One' })
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://second.example/v1')
+    await client.chat({ prompt: 'Two' })
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://first.example/v1/chat/completions',
+      'https://second.example/v1/chat/completions',
+    ])
+  })
+
+  it('stops the next call when the master switch is turned off', async () => {
+    const database = freshDatabase()
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    const fetchMock = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    const client = createSettingsModelClient(database, xorCipher, {
+      fetch: fetchMock,
+      timeoutMs: 1000,
+    })
+
+    expect((await client.chat({ prompt: 'One' })).ok).toBe(true)
+    setSetting(database, ENDPOINT_ENABLED_SETTING_KEY, '0')
+    expect(await client.chat({ prompt: 'Two' })).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
 

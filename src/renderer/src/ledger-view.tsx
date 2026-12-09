@@ -1,11 +1,14 @@
-import { type JSX, useCallback, useState } from 'react'
+import { type JSX, useCallback, useEffect, useId, useState } from 'react'
 import type { z } from 'zod'
-import type { ledgerEntrySchema } from '../../shared/ipc-contract'
-import { useIpcResult } from './use-ipc-result'
+import type { IpcError, ledgerEntrySchema } from '../../shared/ipc-contract'
+import { useFaceWait } from './face/useFaceWait'
 
 type LedgerEntry = z.infer<typeof ledgerEntrySchema>
 const CARD =
   'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
+const BUTTON =
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-default disabled:opacity-50'
+const PAGE_SIZE = 50
 
 const timestamp = (value: number): string | undefined => {
   const date = new Date(value)
@@ -13,49 +16,122 @@ const timestamp = (value: number): string | undefined => {
 }
 
 /**
- * Lists recent model calls newest first and shows the stored metadata for one.
+ * Lists recorded model calls newest first and shows the stored metadata for
+ * one. Pages of 50 keep the bridge payload bounded while "Show more" reaches
+ * every recorded call; Refresh reads the ledger again so a call that finished
+ * (or was marked interrupted by a relaunch) shows its updated outcome.
  *
  * The ledger carries no prompt or response text, so the detail states that the
  * text is not stored rather than presenting an empty payload.
  */
 export function LedgerView(): JSX.Element {
-  const listLedger = useCallback(() => window.desk.listLedger(), [])
-  const ledger = useIpcResult(listLedger)
+  const [entries, setEntries] = useState<LedgerEntry[] | null>(null)
+  const [error, setError] = useState<IpcError | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<LedgerEntry | null>(null)
+  useFaceWait(useId(), {
+    active: busy,
+    label: 'Reading the ledger',
+    quiet: error !== null,
+    mood: 'working',
+  })
 
-  if (ledger.status === 'loading') return <p role="status">Loading ledger…</p>
-  if (ledger.status === 'error') return <p role="alert">{ledger.error.message}</p>
-  if (ledger.data.length === 0) {
+  const read = useCallback(async (offset: number): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await window.desk.listLedger({ offset, limit: PAGE_SIZE })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setHasMore(result.data.length === PAGE_SIZE)
+      setEntries((previous) => {
+        if (offset === 0) return result.data
+        const seen = new Set((previous ?? []).map((row) => row.id))
+        return [...(previous ?? []), ...result.data.filter((row) => !seen.has(row.id))]
+      })
+    } catch {
+      setError({ code: 'INTERNAL', message: 'The main process did not respond.' })
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void read(0)
+  }, [read])
+
+  if (entries === null && error === null) return <p role="status">Loading ledger…</p>
+  if (entries === null && error) {
     return (
-      <section aria-label="Ledger" className={CARD}>
-        No model calls have been recorded.
-      </section>
+      <p role="alert" data-error-code={error.code}>
+        {error.message}
+      </p>
     )
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <ul aria-label="Model calls" className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0">
-        {ledger.data.map((row) => (
-          <li key={row.id} data-ledger-row>
-            <button
-              type="button"
-              className={`${CARD} w-full cursor-pointer text-left`}
-              onClick={() => setSelected(row)}
-            >
-              <span data-ledger-endpoint>{row.endpoint}</span>
-              {' · '}
-              <time data-ledger-time dateTime={timestamp(row.startedAt)}>
-                {timestamp(row.startedAt) ?? 'Invalid time'}
-              </time>
-              {' · '}
-              <span data-ledger-purpose>{row.purpose}</span>
-              {' · '}
-              {row.outcome}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div className="flex max-w-[620px] items-center justify-between gap-3">
+        <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
+          {entries?.length ?? 0} {entries?.length === 1 ? 'call' : 'calls'} shown
+        </p>
+        <button type="button" className={BUTTON} disabled={busy} onClick={() => void read(0)}>
+          Refresh
+        </button>
+      </div>
+      {error ? (
+        <p
+          role="alert"
+          data-error-code={error.code}
+          className="m-0 max-w-[620px] text-sm text-[var(--bad)]"
+        >
+          {error.message}
+        </p>
+      ) : null}
+      {entries && entries.length === 0 ? (
+        <section aria-label="Ledger" className={CARD}>
+          No model calls have been recorded.
+        </section>
+      ) : null}
+      {entries && entries.length > 0 ? (
+        <ul
+          aria-label="Model calls"
+          className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0"
+        >
+          {entries.map((row) => (
+            <li key={row.id} data-ledger-row>
+              <button
+                type="button"
+                className={`${CARD} w-full cursor-pointer text-left`}
+                onClick={() => setSelected(row)}
+              >
+                <span data-ledger-endpoint>{row.endpoint}</span>
+                {' · '}
+                <time data-ledger-time dateTime={timestamp(row.startedAt)}>
+                  {timestamp(row.startedAt) ?? 'Invalid time'}
+                </time>
+                {' · '}
+                <span data-ledger-purpose>{row.purpose}</span>
+                {' · '}
+                <span data-ledger-outcome>{row.outcome}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {hasMore ? (
+        <button
+          type="button"
+          className={`${BUTTON} max-w-[620px]`}
+          disabled={busy}
+          onClick={() => void read(entries?.length ?? 0)}
+        >
+          Show more
+        </button>
+      ) : null}
       {selected ? (
         <section aria-label="Ledger detail" data-ledger-detail className={CARD}>
           <h2>Call details</h2>
