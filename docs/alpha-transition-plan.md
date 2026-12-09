@@ -208,7 +208,7 @@ The path is the acceptance net. Wording can be refined together; the statements 
 - **Channel:** `alpha` only. GitHub releases marked **prerelease**; `releases/latest` remains v0.1.2 so the old app's download links and site do not move.
 - **Updater:** electron-updater with the alpha channel; the app installs prereleases only when the alpha channel is enabled.
 - **Artifacts:** NSIS (Windows), dmg (macOS), AppImage and/or deb (Linux) — exact formats finalized in Phase 0. Checksums + SBOM attached to every release.
-- **Signing:** none for now; each artifact ships with a short bypass note (SmartScreen "More info → Run anyway", macOS right-click-open / `xattr -d com.apple.quarantine`). Signing and notarization before any external user.
+- **Signing:** none for now; each artifact ships with a short bypass note (SmartScreen "More info → Run anyway", macOS `xattr -dr com.apple.quarantine /Applications/Nexuus\ Bot.app` to clear quarantine). Signing and notarization before any external user.
 - **The old app:** keeps shipping v0.1.x from the current repo untouched during the crossing.
 
 ---
