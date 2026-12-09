@@ -33,12 +33,17 @@ export const memoryDisplayName = (memory: Pick<MemoryRecord, 'id' | 'content'>):
 export const withMemoryCandidates = (
   memory: MemoryGate | undefined,
   question: string,
-): { text: string; sources: { name: string }[] } => {
-  const alone = { text: question, sources: [] }
+  reason = ASK_MEMORY_REASON,
+): {
+  text: string
+  sources: { name: string }[]
+  entries: readonly Pick<MemoryRecord, 'id' | 'kind' | 'content'>[]
+} => {
+  const alone = { text: question, sources: [], entries: [] }
   if (!memory) return alone
   let rows: readonly MemoryRecord[]
   try {
-    const recalled = memory.request({ op: 'recall', actor: 'agent', reason: ASK_MEMORY_REASON })
+    const recalled = memory.request({ op: 'recall', actor: 'agent', reason })
     if (!recalled.ok || !Array.isArray(recalled.data)) return alone
     // A skill is instructions, not a candidate fact: it reaches a prompt only when the model reads it with a tool.
     rows = recalled.data.filter((row) => row.kind !== 'skill')
@@ -46,9 +51,19 @@ export const withMemoryCandidates = (
     if (!(error instanceof Database.SqliteError)) throw error
     return alone
   }
+  return formatMemoryCandidates(rows, question)
+}
+
+/** Format the same bounded candidates for any prompt that uses recalled memory. */
+export const formatMemoryCandidates = (
+  rows: readonly Pick<MemoryRecord, 'id' | 'kind' | 'content'>[],
+  question: string,
+): { text: string; sources: { name: string }[]; entries: typeof rows } => {
+  const alone = { text: question, sources: [], entries: [] }
   const budget = MAX_MEMORY_CANDIDATES_BYTES - HEADER_BYTES
   const lines: string[] = []
   const sources: { name: string }[] = []
+  const entries: (typeof rows)[number][] = []
   let used = 0
   for (const item of rows) {
     const separator = lines.length > 0 ? SEPARATOR_BYTES : 0
@@ -62,9 +77,10 @@ export const withMemoryCandidates = (
     if (bytes > room) break
     lines.push(line)
     sources.push({ name: memoryDisplayName(item) })
+    entries.push(item)
     used += bytes + separator
   }
   return lines.length === 0
     ? alone
-    : { text: `${HEADER}\n${lines.join('\n')}\n\n${question}`, sources }
+    : { text: `${HEADER}\n${lines.join('\n')}\n\n${question}`, sources, entries }
 }

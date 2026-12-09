@@ -8,7 +8,7 @@ import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
-import { captureWorkbook } from './brief/compose-brief'
+import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -132,6 +132,11 @@ void app.whenReady().then(() => {
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
+  const briefSnapshots = new Map<
+    number,
+    { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }
+  >()
+  let lastBriefTime = 0
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
   // The updater has a dedicated Electron network session. Enforce HTTPS for
   // metadata, artifact URLs and redirects, not just the configured feed URL.
@@ -160,16 +165,33 @@ void app.whenReady().then(() => {
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     readBrief: () => {
-      const now = Date.now()
+      const now = Math.max(Date.now(), lastBriefTime + 1)
+      lastBriefTime = now
       const dataSourcePath = dataSource.get().path
-      return generateBrief({
+      const input = {
         workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
         inbox: listInboxItems(opened),
         dataSourcePath,
         now,
+      }
+      const brief = composeBrief(input)
+      briefSnapshots.set(now, { input, brief })
+      if (briefSnapshots.size > 32)
+        briefSnapshots.delete(briefSnapshots.keys().next().value as number)
+      return brief
+    },
+    readBriefNarrative: async (generatedAt) => {
+      const snapshot = briefSnapshots.get(generatedAt)
+      briefSnapshots.delete(generatedAt)
+      if (!snapshot) throw new Error('Brief snapshot unavailable')
+      const result = await generateBrief({
+        ...snapshot.input,
+        brief: snapshot.brief,
         model,
         knowledge: readBriefKnowledge(memory),
       })
+      if (!result.narrative) throw new Error('Brief narrative unavailable')
+      return result.narrative
     },
     readWorkView: () =>
       composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),

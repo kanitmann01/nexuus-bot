@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import type { Brief } from '../../shared/brief'
+import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
@@ -11,10 +11,10 @@ export interface GenerateBriefInput extends ComposeBriefInput {
   readonly model: Pick<ModelClient, 'chat'>
   readonly knowledge?: readonly BriefKnowledge[]
   readonly callId?: string
+  readonly brief?: Brief
 }
 
-const MAX_KNOWLEDGE = 10,
-  MAX_MANIFEST = 20,
+const MAX_MANIFEST = 20,
   MAX_NARRATIVE = 2000
 
 /** Why the brief reads memory; the #43 gate records it with the recall. */
@@ -26,17 +26,7 @@ export const BRIEF_MEMORY_REASON = 'know what matters in the opening brief'
  * A missing gate or a database failure yields an empty list, so the brief still renders.
  */
 export const readBriefKnowledge = (memory: MemoryGate | undefined): readonly BriefKnowledge[] => {
-  if (!memory) return []
-  try {
-    const recalled = memory.request({ op: 'recall', actor: 'agent', reason: BRIEF_MEMORY_REASON })
-    if (!recalled.ok || !Array.isArray(recalled.data)) return []
-    return recalled.data
-      .slice(0, MAX_KNOWLEDGE)
-      .map(({ id, kind, content }) => ({ id, kind, content }))
-  } catch (error) {
-    if (!(error instanceof Database.SqliteError)) throw error
-    return []
-  }
+  return withMemoryCandidates(memory, '', BRIEF_MEMORY_REASON).entries
 }
 
 /**
@@ -58,22 +48,18 @@ export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]
 /**
  * Compose the prompt that asks the model to write the brief.
  *
- * The deterministic brief data and at most ten recalled entries are embedded; nothing else is sent.
+ * The deterministic brief data and the ask path's bounded memory candidates are embedded.
  */
 export const briefPrompt = (brief: Brief, knowledge: readonly BriefKnowledge[]): string =>
-  `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.
+  formatMemoryCandidates(
+    knowledge,
+    `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.
 Lead with what matters most and say why it matters; skip anything that does not change what he should do. No fixed headings, no filler, at most 120 words.
 If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
-You may use the known context below, but do not invent facts about him.
+You may use the known context above, but do not invent facts about him.
 
-Deterministic brief data: ${JSON.stringify(brief)}
-
-Known context about Kanit:
-${
-  knowledge.length === 0
-    ? '(nothing stored yet)'
-    : knowledge.map((entry) => `- [${entry.kind}] ${entry.content}`).join('\n')
-}`
+Deterministic brief data: ${JSON.stringify(brief)}`,
+  ).text
 
 const failed = (
   message: string,
@@ -123,9 +109,10 @@ const narrative = async (
  * Returns the deterministic brief either way; a failed narrative comes back as a retryable error.
  */
 export const generateBrief = async (input: GenerateBriefInput): Promise<Brief> => {
-  const brief = composeBrief(input)
+  const brief = input.brief ?? composeBrief(input)
+  const knowledge = formatMemoryCandidates(input.knowledge ?? [], '').entries
   return {
     ...brief,
-    narrative: await narrative(input, brief, input.knowledge ?? [], input.callId ?? randomUUID()),
+    narrative: await narrative(input, brief, knowledge, input.callId ?? randomUUID()),
   }
 }

@@ -22,6 +22,7 @@ export const IPC_CHANNELS = {
   actionDismiss: 'action:dismiss',
   workbookDelta: 'workbook:delta',
   briefGet: 'brief:get',
+  briefNarrative: 'brief:narrative',
   updateState: 'update:state',
   updateCheck: 'update:check',
   updateDownload: 'update:download',

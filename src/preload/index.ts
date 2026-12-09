@@ -44,6 +44,8 @@ const deskApi: DeskApi = {
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
   getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
   getBrief: () => ipcRenderer.invoke(IPC_CHANNELS.briefGet, {}),
+  getBriefNarrative: (generatedAt) =>
+    ipcRenderer.invoke(IPC_CHANNELS.briefNarrative, { generatedAt }),
   getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.updateState),
   checkForUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateCheck),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateDownload),

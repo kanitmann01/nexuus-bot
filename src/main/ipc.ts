@@ -1,11 +1,13 @@
 import type { IpcMain } from 'electron'
-import { type Brief, briefSchema } from '../shared/brief'
+import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import {
   type AppGetVersionResult,
   type AppInfo,
   appGetVersionRequestSchema,
   type BriefIpcResult,
+  type BriefNarrativeIpcResult,
   briefGetRequestSchema,
+  briefNarrativeRequestSchema,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
@@ -124,6 +126,7 @@ export interface IpcHandlerOptions {
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief | Promise<Brief>
+  readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
@@ -431,6 +434,28 @@ export const handleBriefRequest = async (input: {
   return { ok: true, data: briefSchema.parse(await input.readBrief()) }
 }
 
+/**
+ * Trust and validate before requesting a brief narrative.
+ *
+ * A failed narrative is retryable and must not displace the deterministic brief.
+ */
+export const handleBriefNarrativeRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly readBriefNarrative: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
+}): Promise<BriefNarrativeIpcResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = briefNarrativeRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  return {
+    ok: true,
+    data: briefNarrativeSchema.parse(await input.readBriefNarrative(parsed.data.generatedAt)),
+  }
+}
+
 export const MEMORY_VIEW_REASON = 'show the owner the memories I hold'
 export const MEMORY_CORRECTION_REASON = 'the owner corrected this memory'
 export const MEMORY_FORGET_REASON = 'the owner asked me to forget this memory'
@@ -640,6 +665,20 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readBrief: options.readBrief,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.briefNarrative, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleBriefNarrativeRequest({
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        readBriefNarrative:
+          options.readBriefNarrative ??
+          (async () => {
+            throw new Error('Brief unavailable')
+          }),
       }),
     ),
   )
