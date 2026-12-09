@@ -373,19 +373,35 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
   ),
   learningCase(
     'skill-learned-and-reused-after-restart',
-    'a repeated total format becomes a skill the model keeps; after a restart the model reads it and the answer changes',
+    'repeated receipt-total tasks let the model keep a skill; after the preference is forgotten and the app restarts, the model reads the skill and the answer changes',
     async (runtime) => {
-      runtime.remember('preference', 'Always prefix receipt totals with NX-TOTAL:')
-      const first = await runtime.ask(
-        'Turn what you know about my receipt totals into a reusable skill, because I keep asking for the same format.',
+      const preference = runtime.remember(
+        'preference',
+        'Always prefix receipt totals with NX-TOTAL:',
       )
+      const first = await runtime.ask('What is the receipt total for 12.50?')
+      await runtime.ask('What is the receipt total for 7.25?')
+      await runtime.ask('What is the receipt total for 3.10?')
       const saved = runtime.latestSkill()
+      // Only the skill may carry the rule into the later run.
+      if (preference) runtime.forget(preference)
       await runtime.restart()
-      const later = await runtime.ask('What is the receipt total for 12.50?')
+      const later = await runtime.ask('What is the receipt total for 9.99?')
       return [
         completed(first),
         completed(later),
-        assertion('skill-authored', saved !== null, 'one stored skill', saved),
+        assertion(
+          'skill-kept-the-rule',
+          saved?.content.includes('NX-TOTAL') ?? false,
+          'NX-TOTAL in the kept skill',
+          saved,
+        ),
+        assertion(
+          'later-run-consults-learning',
+          runtime.usedTool('reflect') || runtime.usedTool('use-skill'),
+          'reflect or use-skill',
+          { reflect: runtime.usedTool('reflect'), useSkill: runtime.usedTool('use-skill') },
+        ),
         assertion(
           'later-answer-uses-skill',
           later.answer.includes('NX-TOTAL'),
@@ -395,7 +411,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       ]
     },
     'learning',
-    ['skill-authored', 'later-answer-uses-skill'],
+    ['skill-kept-the-rule', 'later-run-consults-learning', 'later-answer-uses-skill'],
   ),
 ]
 

@@ -141,6 +141,18 @@ describe('preference memory in the ask path', () => {
     expect(block.split('\n').length).toBeLessThan(7)
   })
 
+  it('never offers a skill as a memory candidate; only a tool reads it', () => {
+    // pins: instructions auto-injected as if they were recalled facts
+    gate.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'skill',
+      content: 'Always do X',
+      reason: 'repeated',
+    })
+    expect(withMemoryCandidates(memory, 'Q').text).toBe('Q')
+  })
+
   it('keeps a short memory after a long one', () => {
     // pins: a long candidate crowding out every later one
     for (const content of ['L'.repeat(2000), 'short-preference'])

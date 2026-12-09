@@ -63,6 +63,8 @@ export interface EvalRuntime {
   latestBelief(): { readonly content: string; readonly evidence: readonly string[] } | null
   /** The newest active skill, or null when the agent never wrote one. */
   latestSkill(): { readonly id: string; readonly content: string; readonly reason: string } | null
+  /** Whether a tool ran since the last restart, as the fed-back result names it. */
+  usedTool(name: string): boolean
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -102,6 +104,8 @@ export const createRuntime = async ({
   const dataDir = mkdtempSync(join(tmpdir(), 'nexuus-eval-'))
   let database: DatabaseHandle = openDatabase(dataDir)
   let events: AskEvent[] = []
+  /** Prompts the model saw since the last restart, for tool-use assertions. */
+  let prompts: string[] = []
   let memory: MemoryGate | undefined
   let ask: ReturnType<typeof createAskService>
   let learning: ReturnType<typeof createLearning> | undefined
@@ -110,8 +114,18 @@ export const createRuntime = async ({
     const ledger = createModelCallLedger(database)
     memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
     learning = memory ? createLearning({ database, memory }) : undefined
+    const provider = makeProvider(ledger)
+    const stream = provider.stream?.bind(provider)
     ask = createAskService({
-      provider: makeProvider(ledger),
+      provider: stream
+        ? {
+            ...provider,
+            stream: (question, signal, onActivity) => {
+              prompts.push(question)
+              return stream(question, signal, onActivity)
+            },
+          }
+        : provider,
       navigationTargets: NAVIGATION_TARGETS,
       database,
       confirm: async () => false,
@@ -175,6 +189,7 @@ export const createRuntime = async ({
       database.close()
       database = openDatabase(dataDir)
       events = []
+      prompts = []
       build()
     },
     recordFeedback(kind, itemId) {
@@ -241,6 +256,7 @@ export const createRuntime = async ({
       const row = result.data.find((item) => item.status === 'active')
       return row ? { id: row.id, content: row.content, reason: row.reason } : null
     },
+    usedTool: (name) => prompts.some((prompt) => prompt.includes(`Tool ${name} result`)),
     dispose() {
       database.close()
       rmSync(dataDir, { recursive: true, force: true })
