@@ -22,6 +22,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3'
 import * as schema from '../src/main/database/schema'
 import { createMemoryGate, type MemoryRecord } from '../src/main/memory/memory-gate'
 import { createModelCallLedger } from '../src/main/model/model-call-ledger'
+import { withoutCarriedEvidence } from './ask-helpers'
 import { launch, type RendererGlobal } from './brief-fixtures'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
@@ -91,7 +92,7 @@ const startStub = async (userDataDir: string) => {
     void readBody(request).then((body) => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
       const messages = parsed.messages ?? []
-      const question = messages[0]?.content ?? ''
+      const question = withoutCarriedEvidence(messages[0]?.content ?? '')
       calls.push({
         question,
         prompt: messages.map((message) => message.content ?? '').join('\n'),
