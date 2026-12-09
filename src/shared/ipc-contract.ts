@@ -101,6 +101,21 @@ export const inboxListResultSchema = ipcResultSchema(z.array(inboxItemSchema))
 
 export type InboxListResult = z.infer<typeof inboxListResultSchema>
 
+/** Metadata only: request and response text are never stored. */
+export const ledgerEntrySchema = z.object({
+  id: z.string(),
+  endpoint: z.string(),
+  startedAt: z.number(),
+  purpose: z.string(),
+  outcome: z.string(),
+  durationMs: z.number().nullable(),
+  requestBytes: z.number().nullable(),
+  responseBytes: z.number().nullable(),
+})
+export const ledgerListRequestSchema = z.void()
+export const ledgerListResultSchema = ipcResultSchema(z.array(ledgerEntrySchema))
+export type LedgerListResult = z.infer<typeof ledgerListResultSchema>
+
 /** `inbox:list` takes no arguments. */
 export const inboxListRequestSchema = z.void()
 
