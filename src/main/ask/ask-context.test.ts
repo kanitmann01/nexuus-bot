@@ -6,7 +6,8 @@ import Database from 'better-sqlite3'
 import { afterEach, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
-import { gatherAskContext } from './ask-context'
+import { readWorkbookDelta } from '../workbook/workbook-delta-service'
+import { gatherAskContext, MAX_ASK_CONTEXT_ENTRY_BYTES } from './ask-context'
 
 const T0 = Date.UTC(2026, 3, 1, 9)
 const FALLBACK = 'Source name unavailable'
@@ -48,10 +49,10 @@ const writeWorkbook = (dir: string, rows: ReturnType<typeof row>[]) => {
   const csv = rows.map((r) => `${r.id},${r.text},${r.amountCents},${r.updatedAt}`)
   writeFileSync(join(dir, 'workbook.csv'), `id,text,amount_cents,updated_at\n${csv.join('\n')}\n`)
 }
-const item = (id: string, title: string, at: number, read = false) => ({
+const item = (id: string, title: string, at: number, read = false, body = 'b') => ({
   id,
   title,
-  body: 'b',
+  body,
   source: 'agent',
   receivedAt: new Date(at),
   read,
@@ -213,6 +214,31 @@ it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] 
     },
   ],
   [
+    'a failing workbook read contributes nothing but keeps the inbox',
+    () => {
+      const s = setup()
+      seedInbox(s.db, [item('abc', 'Renewal', T0)])
+      writeWorkbook(s.dir, [row('r1', 'x')])
+      const broken = new Proxy(s.db, {
+        get: (target, key) =>
+          key === 'orm'
+            ? new Proxy(target.orm, {
+                get: (orm, method) => {
+                  if (method === 'transaction')
+                    return () => {
+                      throw new Database.SqliteError('workbook unavailable', 'SQLITE_ERROR')
+                    }
+                  const value = Reflect.get(orm, method)
+                  return typeof value === 'function' ? value.bind(orm) : value
+                },
+              })
+            : Reflect.get(target, key),
+      })
+      return { db: broken, dir: s.dir }
+    },
+    (context) => expect(context.sources).toEqual([{ name: 'Renewal' }]),
+  ],
+  [
     'a failing inbox read contributes nothing but keeps the workbook',
     () => {
       const s = setup()
@@ -265,4 +291,59 @@ it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] 
 ])('%s', (_name, fixture, check) => {
   const { db, dir } = fixture()
   check(gatherAskContext({ database: db, dataSourcePath: dir }))
+})
+
+it('formats money from the decimal string without losing precision', () => {
+  const { db, dir } = setup()
+  seedWorkbook(db, dir, [row('r1', 'before', '0')], [row('r1', 'after', '9007199254740993')])
+  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  expect(context.text).toContain('$90071992547409.93')
+  // Number('9007199254740993') rounds down, so this is what a float conversion would print.
+  expect(context.text).not.toContain('$90071992547409.92')
+})
+
+it('caps one entry at the byte limit and leaves one exactly at it unchanged', () => {
+  const { db, dir } = setup()
+  seedInbox(db, [
+    item('exact', 'Exact', T0, false, 'x'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES)),
+    item('over', 'Over', T0 + 1, false, 'y'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1)),
+  ])
+  const context = gatherAskContext({ database: db, dataSourcePath: dir })
+  const body = (title: string): string =>
+    context.text
+      .split('\n')
+      .find((line) => line.startsWith(`${title} - `))
+      ?.slice(`${title} - `.length) ?? ''
+  expect(Buffer.byteLength(body('Exact'))).toBe(MAX_ASK_CONTEXT_ENTRY_BYTES)
+  expect(body('Exact')).toBe('x'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES))
+  expect(Buffer.byteLength(body('Over'))).toBeLessThanOrEqual(MAX_ASK_CONTEXT_ENTRY_BYTES)
+  expect(body('Over').endsWith('…')).toBe(true)
+})
+
+it('caps a workbook row line as well as an inbox body', () => {
+  const { db, dir } = setup()
+  seedWorkbook(
+    db,
+    dir,
+    [row('r1', 'before')],
+    [row('r1', 'z'.repeat(MAX_ASK_CONTEXT_ENTRY_BYTES + 1))],
+  )
+  const [line] = gatherAskContext({ database: db, dataSourcePath: dir }).text.split('\n')
+  expect(Buffer.byteLength(line ?? '')).toBeLessThanOrEqual(MAX_ASK_CONTEXT_ENTRY_BYTES)
+  expect(line?.endsWith('…')).toBe(true)
+})
+
+it('an ask does not advance the saved baseline, so a later brief still sees the delta', () => {
+  const { db, dir } = setup()
+  seedWorkbook(db, dir, [row('r1', 'before', '100')], [row('r1', 'after', '100')])
+  const saved = () => db.orm.select().from(workbookSnapshots).all()
+  const before = saved()
+
+  expect(gatherAskContext({ database: db, dataSourcePath: dir }).text).toContain('after')
+  expect(saved()).toEqual(before)
+
+  const brief = readWorkbookDelta({ db, dataSourcePath: dir, now: Date.now() })
+  expect(brief.delta.changed).toHaveLength(1)
+  // The desk brief path is the one that captures.
+  expect(saved()).toHaveLength(before.length + 1)
 })

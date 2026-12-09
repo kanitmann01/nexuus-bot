@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { WorkbookDeltaError } from '../workbook/workbook-delta-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 const KEY = 'sk-live-SECRET-KEY'
@@ -76,6 +77,10 @@ let service: any
 // biome-ignore lint/suspicious/noExplicitAny: as above.
 let model: any
 let sender: FakeSender
+let gather: () => { text: string; sources: { name: string }[] }
+let gatherCalls: number
+let log: string[]
+let prompts: string[]
 
 const ledgerTable = (): string => {
   const t = db.sqlite
@@ -136,6 +141,10 @@ beforeEach(async () => {
   apiKey = KEY
   fakeFetch.mockClear()
   sender = new FakeSender()
+  gather = () => ({ text: '', sources: [] })
+  gatherCalls = 0
+  log = []
+  prompts = []
   const { createModelClient } = await import('../model/model-client')
   const { createModelCallLedger } = await mod('../model/model-call-ledger')
   const { createAskService } = await mod('./ask-service')
@@ -146,8 +155,20 @@ beforeEach(async () => {
     ledger: createModelCallLedger(db),
   } as never)
   service = createAskService({
-    provider: model,
+    provider: {
+      chat: (request: unknown) => model.chat(request),
+      stream: (question: string, signal: AbortSignal, activity?: () => void) => {
+        log.push('stream')
+        prompts.push(question)
+        return model.stream(question, signal, activity)
+      },
+    },
     navigationTargets: { appFileUrl: APP_URL, devServerUrl: undefined },
+    gatherContext: () => {
+      log.push('gather')
+      gatherCalls++
+      return gather()
+    },
   })
 })
 
@@ -556,5 +577,127 @@ describe('model call ledger (D66, migration 0005)', () => {
     await play([])
     expect(fakeFetch).not.toHaveBeenCalled()
     expect(endsOf()[0]?.reason).toBe('error')
+  })
+})
+
+describe('ask context sources', () => {
+  it('puts each block before its question and gathers once per request', async () => {
+    const contexts = [
+      { text: 'first', sources: [{ name: 'workbook.csv' }] },
+      { text: 'second', sources: [{ name: 'Renewal' }] },
+    ]
+    gather = () => contexts.shift() ?? { text: '', sources: [] }
+    start(1)
+    start(2)
+    await settle()
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    ups[1]?.push(delta('B') + finish() + DONE)
+    await settle(60)
+    expect(gatherCalls).toBe(2)
+    expect(prompts).toEqual([`first\n\n${QUESTION}`, `second\n\n${QUESTION}`])
+    expect(endsOf(1)[0]?.sources).toEqual([{ name: 'workbook.csv' }])
+    expect(endsOf(2)[0]?.sources).toEqual([{ name: 'Renewal' }])
+  })
+
+  it('never fails the answer when the gatherer throws a context read error', async () => {
+    gather = () => {
+      throw new WorkbookDeltaError('invalid_csv', 'unavailable')
+    }
+    start(1)
+    await settle()
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    expect(prompts).toEqual([QUESTION])
+    expect(endsOf(1)[0]).toMatchObject({ reason: 'complete', sources: [] })
+  })
+
+  it.each([
+    ['an invalid payload', { payload: { requestId: 'nope', question: '' } }],
+    ['an untrusted sender', { url: 'https://evil.example/' }],
+  ])('%s never calls the gatherer', async (_name, over) => {
+    await start(1, over).promise
+    await settle(60)
+    expect(gatherCalls).toBe(0)
+  })
+
+  it('a duplicate request id never calls the gatherer again', async () => {
+    start(1)
+    await settle()
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    expect(gatherCalls).toBe(1)
+    await start(1).promise
+    expect(gatherCalls).toBe(1)
+  })
+
+  it('a queue-full rejection never calls the gatherer', async () => {
+    start(1)
+    for (let n = 2; n <= 11; n++) start(n)
+    await settle()
+    expect(gatherCalls).toBe(11)
+    const rejected = await start(12).promise
+    expect(rejected).toMatchObject({ ok: false })
+    expect(gatherCalls).toBe(11)
+  })
+
+  it('gathers before the stream starts, once per accepted request, never again at run time', async () => {
+    start(1)
+    start(2)
+    expect(log).toEqual(['gather', 'stream', 'gather'])
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    expect(log).toEqual(['gather', 'stream', 'gather', 'stream'])
+    expect(endsOf(1)[0]?.reason).toBe('complete')
+    ups[1]?.push(delta('B') + finish() + DONE)
+    await settle(60)
+    expect(endsOf(2)[0]?.reason).toBe('complete')
+  })
+
+  it('a queued request keeps the snapshot taken when it was accepted', async () => {
+    let folder = 'one'
+    gather = () => ({ text: `ctx-${folder}`, sources: [{ name: `source-${folder}` }] })
+    start(1)
+    start(2)
+    folder = 'two'
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    expect(prompts[1]).toBe(`ctx-one\n\n${QUESTION}`)
+    ups[1]?.push(delta('B') + finish() + DONE)
+    await settle(60)
+    expect(endsOf(2)[0]?.sources).toEqual([{ name: 'source-one' }])
+  })
+
+  it('cancelling a queued request neither re-gathers nor reaches the provider', async () => {
+    start(1)
+    start(2)
+    expect((await cancel(2)).data).toEqual({ requestId: id(2), cancelled: true })
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+    expect(gatherCalls).toBe(2)
+    expect(prompts).toHaveLength(1)
+    const cancelled = endsOf(2).find((event) => event.reason === 'cancelled')
+    expect(cancelled).toBeDefined()
+    expect(cancelled).not.toHaveProperty('sources')
+  })
+
+  it.each<[string, 'error' | 'cancelled']>([
+    ['an error end', 'error'],
+    ['a cancelled end', 'cancelled'],
+  ])('%s carries no sources field at all', async (_name, reason) => {
+    gather = () => ({ text: 'ctx', sources: [{ name: 'workbook.csv' }] })
+    if (reason === 'error') {
+      behaviour = 500
+      start(1)
+      await settle(60)
+    } else {
+      start(1)
+      await settle()
+      await cancel(1)
+      await settle(60)
+    }
+    const end = endsOf(1)[0]
+    expect(end?.reason).toBe(reason)
+    expect(end).not.toHaveProperty('sources')
   })
 })

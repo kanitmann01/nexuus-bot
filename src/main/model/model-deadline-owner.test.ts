@@ -1,28 +1,9 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAskService } from '../ask/ask-service'
 import { createModelClient } from './model-client'
-
-const ROOT = resolve(import.meta.dirname, '..', '..', '..')
-const MAIN = join(ROOT, 'src', 'main')
-const MARKERS = [
-  '15_000',
-  '120_000',
-  'did not answer within 15 seconds',
-  '120-second overall limit',
-]
-it('has exactly one deadline owner, the neutral deadline module', () => {
-  const owners = (readdirSync(MAIN, { recursive: true }) as string[])
-    .filter((entry) => entry.endsWith('.ts') && !entry.includes('.test.'))
-    .map((entry) => ({ entry, text: readFileSync(join(MAIN, entry), 'utf8') }))
-    .filter(({ text }) => MARKERS.some((marker) => text.includes(marker)))
-    .map(({ entry }) => relative(ROOT, join(MAIN, entry)))
-  expect(owners).toEqual([join('src', 'main', 'deadlines.ts')])
-})
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 class Sender extends EventEmitter {

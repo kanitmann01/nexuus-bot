@@ -8,11 +8,43 @@ import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delt
 export const isAskContextError = (error: unknown): boolean =>
   error instanceof WorkbookDeltaError || error instanceof Database.SqliteError
 
+/**
+ * Maximum UTF-8 bytes of one workbook row line or one inbox body in the ask prompt.
+ * The row and item caps bound the count; this bounds the size of any single entry so a
+ * 20 MB CSV cell or inbox body cannot blow the prompt on its own.
+ */
+export const MAX_ASK_CONTEXT_ENTRY_BYTES = 4 * 1024
+const ELLIPSIS = '…'
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
+
+/** Deterministically keeps at most `max` UTF-8 bytes, ending a cut entry with an ellipsis. */
+export const truncateBytes = (text: string, max = MAX_ASK_CONTEXT_ENTRY_BYTES): string => {
+  const bytes = encoder.encode(text)
+  if (bytes.length <= max) return text
+  const marker = encoder.encode(ELLIPSIS).length
+  for (let end = max - marker; end > 0; end--) {
+    try {
+      return decoder.decode(bytes.subarray(0, end)) + ELLIPSIS
+    } catch {
+      // The cut landed inside a multi-byte character; back off one byte.
+    }
+  }
+  return ELLIPSIS
+}
+
+/**
+ * Formats decimal integer cents without converting them to a Number, so amounts above
+ * Number.MAX_SAFE_INTEGER keep every digit. Input is validated as /^-?\d+$/ upstream.
+ */
 const money = (cents: string): string => {
-  const value = Number(cents)
-  if (!Number.isFinite(value)) return cents
-  const sign = value < 0 ? '-' : ''
-  return `${sign}$${(Math.abs(value) / 100).toFixed(2)}`
+  if (!/^-?\d+$/.test(cents)) return cents
+  const negative = cents.startsWith('-') && /[1-9]/.test(cents)
+  const digits = cents.replace(/^-/, '').replace(/^0+(?=\d)/, '')
+  const padded = digits.padStart(3, '0')
+  const whole = padded.slice(0, -2)
+  const fraction = padded.slice(-2)
+  return `${negative ? '-' : ''}$${whole}.${fraction}`
 }
 
 export const gatherAskContext = ({
@@ -31,17 +63,26 @@ export const gatherAskContext = ({
     sources.push({ name })
   }
 
+  // Each source is isolated: a tolerated read failure in one must not hide the other.
   try {
-    const workbook = readWorkbookDelta({ db: database, dataSourcePath, now: Date.now() })
+    const workbook = readWorkbookDelta({
+      db: database,
+      dataSourcePath,
+      now: Date.now(),
+      readOnly: true,
+    })
     if (workbook.status === 'ok') {
       const rows = [
-        ...workbook.delta.added.map((row) => `${row.id} | ${row.text} | ${money(row.amountCents)}`),
-        ...workbook.delta.changed.map(
-          (change) =>
-            `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
+        ...workbook.delta.added.map((row) =>
+          truncateBytes(`${row.id} | ${row.text} | ${money(row.amountCents)}`),
         ),
-        ...workbook.delta.removed.map(
-          (row) => `${row.id} | removed | ${row.text} | ${money(row.amountCents)}`,
+        ...workbook.delta.changed.map((change) =>
+          truncateBytes(
+            `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
+          ),
+        ),
+        ...workbook.delta.removed.map((row) =>
+          truncateBytes(`${row.id} | removed | ${row.text} | ${money(row.amountCents)}`),
         ),
       ].slice(0, 50)
       if (rows.length) {
@@ -50,7 +91,7 @@ export const gatherAskContext = ({
       }
     }
   } catch (error) {
-    if (!(error instanceof WorkbookDeltaError)) throw error
+    if (!isAskContextError(error)) throw error
     // An unsuccessful workbook read is not a consumed source.
   }
 
@@ -59,11 +100,11 @@ export const gatherAskContext = ({
       .filter((entry) => !entry.read)
       .slice(0, 20)) {
       const title = item.title.trim()
-      lines.push(`${title} - ${item.body}`)
+      lines.push(`${title} - ${truncateBytes(item.body)}`)
       addSource(`inbox:${item.id}`, title || 'Source name unavailable')
     }
   } catch (error) {
-    if (!(error instanceof Database.SqliteError)) throw error
+    if (!isAskContextError(error)) throw error
     // An unsuccessful inbox read is not a consumed source.
   }
   return { text: lines.join('\n'), sources }

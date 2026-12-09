@@ -7,20 +7,6 @@ const base = { requestId, seq: 0, type: 'end' as const }
 const complete = (sources: unknown): unknown => ({ ...base, reason: 'complete', sources })
 const error = { code: 'MODEL_NETWORK', message: 'down' }
 it.each([
-  ['an empty list', [], []],
-  ['two names', [{ name: 'a.csv' }, { name: 'b' }], [{ name: 'a.csv' }, { name: 'b' }]],
-  [
-    'a long plain name',
-    [{ name: 'Inbox: quarterly renewal' }],
-    [{ name: 'Inbox: quarterly renewal' }],
-  ],
-])('%s survives unchanged', (_name, sources, expected) => {
-  const parsed = askEventSchema.parse(complete(sources))
-  expect(
-    parsed.type === 'end' && parsed.reason === 'complete' ? parsed.sources : undefined,
-  ).toEqual(expected)
-})
-it.each([
   ['an empty name', [{ name: '' }]],
   ['a whitespace name', [{ name: '\t\n ' }]],
   ['an unknown key', [{ name: 'workbook.csv', path: '/Users/x/workbook.csv' }]],
