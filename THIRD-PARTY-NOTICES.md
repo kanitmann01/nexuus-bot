@@ -610,16 +610,6 @@ OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHE
  ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## lazy-val@1.0.5
-
-Declared licence: MIT
-Selected terms: MIT
-Source: https://github.com/develar/lazy-val
-
-Recorded missing licence text: Declared MIT in package.json; no licence file exists in the upstream repository or published tarball, and no copyright holder line is available.
-
-Decision: Owner decision recorded 2026-12-09: ship the MIT declaration without attribution, because no licence text or copyright line exists upstream. Approved by Kanit Mann.
-
 ## lodash.escaperegexp@4.1.2
 
 Declared licence: MIT

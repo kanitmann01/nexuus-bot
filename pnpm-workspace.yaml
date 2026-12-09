@@ -1,3 +1,9 @@
+packages:
+  - 'vendor/*'
+
+overrides:
+  lazy-val: workspace:*
+
 allowBuilds:
   better-sqlite3: true
   electron-winstaller: false
