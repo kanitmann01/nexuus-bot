@@ -41,6 +41,7 @@ const CURRENT = '2.0.0'
 const NEXT = '2.0.1'
 const NEXT_NOTES = 'What changed in 2.0.1:\n- A real NSIS installer replaces the app files'
 const TEST_APP_ID = 'com.nexuus.bot.realinstallcheck'
+const APP_IMAGE_NAME = 'Nexuus Bot.exe'
 const EVIDENCE_DIR = resolve('test-results/real-install')
 
 interface Step {
@@ -93,13 +94,6 @@ const installerName = (dir: string): string => {
 /** Builds one NSIS installer with the test appId and the requested app version. */
 const buildInstaller = (version: string): string => {
   const outputDir = resolve('dist', 'real-install', version)
-  const existing = existsSync(outputDir)
-    ? findFile(outputDir, (name) => name.endsWith('.exe'))
-    : undefined
-  if (existing && process.env.NEXUUS_REAL_INSTALL_REUSE === '1') {
-    log(`reusing ${join(outputDir, existing)}`)
-    return join(outputDir, existing)
-  }
   rmSync(outputDir, { recursive: true, force: true })
   log(`building the NSIS installer for ${version} into ${outputDir}`)
   const result = spawnSync(
@@ -197,33 +191,104 @@ const readSetting = (databasePath: string, key: string): string | null => {
   }
 }
 
-const processPathsUnder = (directory: string): string[] => {
-  const script = [
-    `$root = ${JSON.stringify(directory)}`,
-    'Get-CimInstance Win32_Process |',
-    '  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |',
-    '  ForEach-Object { $_.ExecutablePath }',
-  ].join('\n')
+const powershell = (script: string, capture = false): string => {
   const result = spawnSync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', script],
-    {
-      encoding: 'utf8',
-    },
+    capture ? { encoding: 'utf8' } : { stdio: 'ignore' },
   )
-  return result.stdout.split(/\r?\n/).filter(Boolean)
+  return capture ? String(result.stdout ?? '') : ''
 }
 
-const killProcessesUnder = (directory: string): void => {
+const lines = (output: string): string[] => output.split(/\r?\n/).filter(Boolean)
+
+const processesUnder = (directory: string, action: 'list' | 'kill'): string[] => {
   const script = [
     `$root = ${JSON.stringify(directory)}`,
     'Get-CimInstance Win32_Process |',
     '  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |',
-    '  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+    action === 'list'
+      ? '  ForEach-Object { $_.ExecutablePath }'
+      : '  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
   ].join('\n')
-  spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    stdio: 'ignore',
-  })
+  if (action === 'list') return lines(powershell(script, true))
+  powershell(script)
+  return []
+}
+
+const processPathsUnder = (directory: string): string[] => processesUnder(directory, 'list')
+
+const killProcessesUnder = (directory: string): void => {
+  processesUnder(directory, 'kill')
+}
+
+/** Running Nexuus Bot processes whose executable is outside the throwaway work directory. */
+const appProcessesOutside = (directory: string): string[] => {
+  const script = [
+    `$root = ${JSON.stringify(directory)}`,
+    `$image = ${JSON.stringify(APP_IMAGE_NAME)}`,
+    'Get-CimInstance Win32_Process |',
+    '  Where-Object { $_.Name -eq $image -and (-not $_.ExecutablePath -or -not $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) } |',
+    '  ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }',
+  ].join('\n')
+  return lines(powershell(script, true))
+}
+
+/** HKCU uninstall entries whose InstallLocation is the throwaway install directory. */
+const uninstallRegistryKeys = (installDir: string): string[] => {
+  const script = [
+    `$root = ${JSON.stringify(installDir)}`,
+    "$uninstall = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'",
+    'if (Test-Path $uninstall) {',
+    '  Get-ChildItem $uninstall | Where-Object {',
+    '    $location = (Get-ItemProperty -Path $_.PSPath -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation',
+    '    $location -and $location.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)',
+    '  } | ForEach-Object { $_.Name -replace "^HKEY_CURRENT_USER", "HKCU:" }',
+    '}',
+  ].join('\n')
+  return lines(powershell(script, true))
+}
+
+const removeRegistryKeys = (keys: readonly string[]): void => {
+  const all = new Set(keys)
+  for (const key of keys) {
+    const guid = key.split('\\').pop()
+    if (guid) all.add(`HKCU:\\Software\\${guid}`)
+  }
+  if (all.size === 0) return
+  const literals = [...all].map((key) => `'${key.replace(/'/g, "''")}'`).join(',')
+  powershell(`Remove-Item -LiteralPath ${literals} -Recurse -Force -ErrorAction SilentlyContinue`)
+}
+
+const findDownloaded = (directory: string, name: string): string | undefined => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name)
+    if (entry.isDirectory()) {
+      const found = findDownloaded(full, name)
+      if (found) return found
+    } else if (entry.name === name) {
+      return full
+    }
+  }
+  return undefined
+}
+
+const narrative = (): { real: string[]; notReal: string[] } => {
+  const ran = (step: string): boolean => steps.some((entry) => entry.ok && entry.step === step)
+  return {
+    real: steps.filter((entry) => entry.ok).map((entry) => entry.step),
+    notReal: [
+      ...(ran('the stub feed offered version B')
+        ? ['no update server: the feed is a local self-signed HTTPS stub']
+        : []),
+      ...(ran('built installers')
+        ? ['no code signing: the installers are unsigned, like the alpha builds']
+        : []),
+      ...(ran('the app quit so the real installer could run')
+        ? ['the installer is called with silent mode (true, false) instead of the UI default']
+        : []),
+    ],
+  }
 }
 
 const writeEvidence = (detail: Record<string, unknown>): void => {
@@ -234,19 +299,7 @@ const writeEvidence = (detail: Record<string, unknown>): void => {
       {
         versions: { current: CURRENT, next: NEXT },
         testAppId: TEST_APP_ID,
-        real: [
-          'two real NSIS installers built by electron-builder',
-          'NSIS install of version A into a throwaway directory',
-          'electron-updater check, HTTPS download and sha512 verification of B',
-          "the real quitAndInstall path spawning B's NSIS installer",
-          "B's NSIS installer replacing the installed app files",
-          'launching the installed app and reading the Update panel',
-        ],
-        notReal: [
-          'no update server: the feed is a local self-signed HTTPS stub',
-          'no code signing: the installers are unsigned, like the alpha builds',
-          'the installer is called with silent mode (true, false) instead of the UI default',
-        ],
+        ...narrative(),
         steps,
         ...detail,
       },
@@ -282,8 +335,19 @@ const main = async (): Promise<void> => {
   let relaunched: ElectronApplication | undefined
   let feed: Awaited<ReturnType<typeof startHttpsStub>> | undefined
   let installerPath: string | undefined
+  let failure: unknown = null
 
   try {
+    const outsiders = appProcessesOutside(work)
+    if (outsiders.length > 0) {
+      record('no Nexuus Bot process outside the work directory', false, outsiders.join(', '))
+      throw new Error(
+        `refusing to run: a Nexuus Bot process is running outside ${work}: ${outsiders.join(', ')}. ` +
+          'NSIS can taskkill it by image name, so close it first.',
+      )
+    }
+    record('no Nexuus Bot process outside the work directory', true)
+
     const installerA = buildInstaller(CURRENT)
     const installerB = buildInstaller(NEXT)
     installerPath = installerB
@@ -342,7 +406,15 @@ const main = async (): Promise<void> => {
 
     await first.panel.getByRole('button', { name: 'Download' }).click()
     await expect(first.panel.getByText(`Update ${NEXT} downloaded.`)).toBeVisible()
-    record('electron-updater downloaded and verified B', true, `sha512 ${sha512(artifactB)}`)
+    const downloaded = findDownloaded(localAppDataDir, artifactName)
+    if (!downloaded) {
+      throw new Error(`the updater cache under ${localAppDataDir} has no ${artifactName}`)
+    }
+    record(
+      'electron-updater downloaded and verified B',
+      true,
+      `UI "Update ${NEXT} downloaded."; ${downloaded} sha512 ${sha512(readFileSync(downloaded))}`,
+    )
 
     // Configure the real install call: silent + no auto-run. This does not
     // replace quitAndInstall; it calls the real implementation with arguments.
@@ -368,12 +440,20 @@ const main = async (): Promise<void> => {
       .click({ timeout: 5_000 })
       .catch(() => {})
     app = undefined
-    await Promise.race([
-      exited,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('the app did not quit for the installer')), 30_000),
-      ),
-    ])
+    let quitTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        exited,
+        new Promise((_, reject) => {
+          quitTimer = setTimeout(
+            () => reject(new Error('the app did not quit for the installer')),
+            30_000,
+          )
+        }),
+      ])
+    } finally {
+      if (quitTimer) clearTimeout(quitTimer)
+    }
     record('the app quit so the real installer could run', true)
     // Electron child processes can outlive the main process and make the
     // installer wait on a locked executable. The installer itself lives in the
@@ -417,6 +497,8 @@ const main = async (): Promise<void> => {
       CURRENT,
       readSetting(databasePath, 'update_last_known_good_version'),
     )
+  } catch (error) {
+    failure = error
   } finally {
     for (const running of [relaunched, app]) {
       try {
@@ -426,15 +508,47 @@ const main = async (): Promise<void> => {
       }
     }
     killProcessesUnder(work)
-    const installedVersionNow = existsSync(installDir) ? asarVersion(installDir) : null
-    const uninstaller = existsSync(installDir)
+    const hadInstall = existsSync(installDir)
+    const installedVersionNow = hadInstall ? asarVersion(installDir) : null
+    const uninstaller = hadInstall
       ? findFile(
           installDir,
           (entry) => entry.toLowerCase().startsWith('uninstall') && entry.endsWith('.exe'),
         )
       : undefined
+    let cleanupFailure: unknown = null
     if (uninstaller) {
-      spawnSync(join(installDir, uninstaller), ['/S'], { stdio: 'ignore' })
+      const uninstall = spawnSync(join(installDir, uninstaller), ['/S'], { stdio: 'ignore' })
+      if (uninstall.status !== 0) {
+        cleanupFailure = new Error(`the uninstaller exited with status ${String(uninstall.status)}`)
+      }
+      try {
+        await waitFor(
+          'the uninstaller to remove the install directory',
+          () => (existsSync(installDir) ? null : true),
+          60_000,
+        )
+      } catch (error) {
+        cleanupFailure ??= error
+      }
+    } else if (hadInstall) {
+      log('no uninstaller found; removing the install directory and its registry keys directly')
+      rmSync(installDir, { recursive: true, force: true })
+      removeRegistryKeys(uninstallRegistryKeys(installDir))
+    }
+    const leftoverKeys = uninstallRegistryKeys(installDir)
+    if (hadInstall || leftoverKeys.length > 0) {
+      record(
+        'the uninstaller removed the test appId HKCU uninstall keys',
+        leftoverKeys.length === 0,
+        leftoverKeys.join(', ') || undefined,
+      )
+    }
+    if (leftoverKeys.length > 0) {
+      cleanupFailure ??= new Error(
+        `HKCU uninstall keys remain for ${TEST_APP_ID}: ${leftoverKeys.join(', ')}`,
+      )
+      removeRegistryKeys(leftoverKeys)
     }
     await feed?.close()
     writeEvidence({
@@ -454,8 +568,10 @@ const main = async (): Promise<void> => {
         await new Promise((done) => setTimeout(done, 500))
       }
     }
-    if (removalError) log(`temporary directory not removed: ${String(removalError)}`)
+    cleanupFailure ??= removalError
+    if (failure === null) failure = cleanupFailure
   }
+  if (failure !== null) throw failure
 }
 
 const shownVersionOfUpdate = async (panel: Locator): Promise<string | null> => {

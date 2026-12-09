@@ -85,7 +85,7 @@ jobs:
         env:
           NEXUUS_REAL_INSTALL_CHECK: '1'
         run: pnpm real-install-check
-      - if: failure()
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: real-install-results
