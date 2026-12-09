@@ -27,10 +27,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm check:licenses
+      - run: pnpm check:docstrings
       # Replays the shared corpus against the TS port and diffs the goldens.
       # Part of the required "check" job, so a new unaccepted diff blocks the merge.
       - run: pnpm harness:diff
-      - run: pnpm build
 
   linux-e2e:
     name: linux-e2e
@@ -45,6 +46,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm dist:dir
+      - run: pnpm check:packaged-licenses dist/linux-unpacked/resources/app.asar
       # Test-only desktop services: safeStorage needs a keychain and getFileIcon a theme.
       - run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring libsecret-1-0 adwaita-icon-theme
       # Playwright's Electron launcher supplies --no-sandbox on Linux by default.

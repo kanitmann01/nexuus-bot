@@ -1,0 +1,49 @@
+[
+  {
+    "name": "lightningcss",
+    "platformPackages": [
+      "lightningcss-android-arm64",
+      "lightningcss-darwin-arm64",
+      "lightningcss-darwin-x64",
+      "lightningcss-freebsd-x64",
+      "lightningcss-linux-arm-gnueabihf",
+      "lightningcss-linux-arm64-gnu",
+      "lightningcss-linux-arm64-musl",
+      "lightningcss-linux-x64-gnu",
+      "lightningcss-linux-x64-musl",
+      "lightningcss-win32-arm64-msvc",
+      "lightningcss-win32-x64-msvc"
+    ],
+    "version": "1.33.0",
+    "license": "MPL-2.0",
+    "scope": "development-only",
+    "approvedBy": "Kanit Mann",
+    "rationale": "Owner-approved build-only Tailwind 4 and Vite CSS compiler; neither it nor its native platform packages may be distributed."
+  },
+  {
+    "name": "caniuse-lite",
+    "version": "1.0.30001830",
+    "license": "CC-BY-4.0",
+    "scope": "development-only",
+    "approvedBy": "Kanit Mann",
+    "rationale": "Owner-approved browser compatibility data used only by development tools; it may not be distributed."
+  },
+  {
+    "name": "truncate-utf8-bytes",
+    "version": "1.0.2",
+    "license": "WTFPL",
+    "scope": "development-only",
+    "approvedBy": "Kanit Mann",
+    "rationale": "Existing transitive filename-sanitization utility of the packaging toolchain; not a runtime dependency."
+  },
+  {
+    "kind": "asset-preapproval",
+    "name": "Geist and Geist Mono",
+    "upstream": "https://github.com/vercel/geist-font",
+    "license": "OFL-1.1",
+    "approvedBy": "Kanit Mann",
+    "rationale": "Owner pre-approves OFL-1.1 only for Geist and Geist Mono, not other OFL fonts. CSS tokens currently reference these family names with system fallbacks; no Geist font binaries or npm font package are present, and none is in the packaged app. If added, the upstream OFL licence text and a per-file source note must travel with each font file.",
+    "packages": [],
+    "files": []
+  }
+]
