@@ -1,4 +1,5 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 /**
  * The Drizzle schema for the app's local SQLite database.
@@ -62,9 +63,29 @@ export const actionReceipts = sqliteTable('action_receipts', {
   executedAt: integer('executed_at', { mode: 'timestamp_ms' }).notNull(),
 })
 
+export const memories = sqliteTable(
+  'memories',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    content: text('content').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('active'),
+    supersededBy: text('superseded_by'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('memories_content_active_unique')
+      .on(table.content)
+      .where(sql`${table.status} = 'active'`),
+  ],
+)
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
 export type NewInboxItemRow = typeof inboxItems.$inferInsert
 export type SecretRow = typeof secrets.$inferSelect
 export type NewSecretRow = typeof secrets.$inferInsert
+export type MemoryRow = typeof memories.$inferSelect
