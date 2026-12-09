@@ -219,11 +219,12 @@ export const createModelClient = (
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || !config.apiKey?.trim())
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
-    const finish = dependencies.ledger?.begin(
-      endpoint,
-      request.purpose ?? 'model_chat',
-      request.callId,
-    )
+    let finish: ReturnType<ModelCallLedger['begin']> | undefined
+    try {
+      finish = dependencies.ledger?.begin(endpoint, request.purpose ?? 'model_chat', request.callId)
+    } catch {
+      return failure('provider-error', 'The AI call could not be recorded; no request was sent.')
+    }
     const requestBytes = Buffer.byteLength(chatRequestBody(config, request.prompt))
     try {
       const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(
