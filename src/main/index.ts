@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
+import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
@@ -47,6 +48,8 @@ const pickDataSourceFolder = async (): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
+let mainWindow: BrowserWindow | null = null
+
 const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
   const { devServerUrl } = targets
@@ -77,6 +80,11 @@ const createWindow = (onReady?: () => void): void => {
     window.show()
     onReady?.()
   })
+
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
+  })
+  mainWindow = window
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isHttpUrl(url)) {
@@ -132,6 +140,16 @@ void app.whenReady().then(() => {
     dataSource,
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
+    database: opened,
+    confirm: createActionConfirm({
+      // Parent the native confirmation to the owning window so it is modal
+      // rather than leaving the app interactive underneath it. D79 keeps the
+      // seam injectable; a vanished window still gets a (non-modal) fallback.
+      showMessageBox: (options) =>
+        mainWindow && !mainWindow.isDestroyed()
+          ? dialog.showMessageBox(mainWindow, options)
+          : dialog.showMessageBox(options),
+    }).confirm,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     readBrief: () => {

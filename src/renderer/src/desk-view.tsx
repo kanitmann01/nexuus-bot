@@ -2,6 +2,7 @@ import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
 import { useFaceWait } from './face/useFaceWait'
+import { subscribeInboxChanged } from './inbox-refresh'
 
 type State =
   | { status: 'loading' }
@@ -107,6 +108,8 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
 export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [inboxRevision, setInboxRevision] = useState(0)
+  useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
   useFaceWait(useId(), {
     active: state.status === 'loading',
     label: 'Reading your desk',
@@ -138,7 +141,7 @@ export function DeskView(): JSX.Element {
     return () => {
       active = false
     }
-  }, [attempt])
+  }, [attempt, inboxRevision])
 
   const retry = (): void => {
     setState({ status: 'loading' })

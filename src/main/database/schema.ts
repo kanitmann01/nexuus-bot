@@ -55,6 +55,13 @@ export const modelCalls = sqliteTable('model_calls', {
   responseBytes: integer('response_bytes'),
 })
 
+/** One committed execution per approved proposal; a replay tombstone, not a ledger. */
+export const actionReceipts = sqliteTable('action_receipts', {
+  proposalId: text('proposal_id').primaryKey(),
+  itemId: text('item_id').notNull(),
+  executedAt: integer('executed_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect

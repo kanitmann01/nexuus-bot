@@ -6,6 +6,9 @@ import { type InboxItemRow, inboxItems, type NewInboxItemRow } from './schema'
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type InboxDatabase = Pick<DatabaseHandle, 'orm'>
 
+/** The synchronous connection the conditional update runs on. */
+export type InboxSqlite = Pick<DatabaseHandle, 'sqlite'>
+
 const toInboxItem = (row: InboxItemRow): InboxItem => ({
   id: row.id,
   title: row.title,
@@ -23,6 +26,55 @@ export const listInboxItems = (database: InboxDatabase): InboxItem[] =>
     .orderBy(desc(inboxItems.receivedAt), desc(inboxItems.id))
     .all()
     .map(toInboxItem)
+
+/**
+ * Marks one unread item read in a single conditional statement. Returns the
+ * number of changed rows: 1 means this call executed the change, 0 means the
+ * item was missing or already read. A failing statement throws and leaves the
+ * row untouched, so a caller never sees a partial effect.
+ */
+export const markInboxItemRead = (database: InboxSqlite, itemId: string): number =>
+  database.sqlite.prepare('UPDATE inbox_items SET read = 1 WHERE id = ? AND read = 0').run(itemId)
+    .changes
+
+export interface ActionReceipt {
+  readonly proposalId: string
+  readonly itemId: string
+  readonly executedAt: Date
+}
+
+/** `executed` only after the receipt and the read flag committed together. */
+export type ActionExecution = 'executed' | 'unavailable'
+
+class RefusedExecution extends Error {}
+const refusedExecution = new RefusedExecution('action execution refused')
+
+/**
+ * Executes one approved proposal in one synchronous SQLite transaction: insert
+ * its unique receipt, then mark the stored item read only if it is still
+ * unread. A duplicate receipt or a missing/already-read target rolls the whole
+ * transaction back and reports `unavailable`; an unexpected database error is
+ * rethrown so the caller can report `INTERNAL`. There is no async gap inside.
+ */
+export const executeMarkRead = (database: InboxSqlite, receipt: ActionReceipt): ActionExecution => {
+  const { sqlite } = database
+  const findReceipt = sqlite.prepare('SELECT 1 FROM action_receipts WHERE proposal_id = ?')
+  const insertReceipt = sqlite.prepare(
+    'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
+  )
+
+  try {
+    return sqlite.transaction((): ActionExecution => {
+      if (findReceipt.get(receipt.proposalId) !== undefined) return 'unavailable'
+      insertReceipt.run(receipt.proposalId, receipt.itemId, receipt.executedAt.getTime())
+      if (markInboxItemRead(database, receipt.itemId) !== 1) throw refusedExecution
+      return 'executed'
+    })()
+  } catch (error) {
+    if (error === refusedExecution) return 'unavailable'
+    throw error
+  }
+}
 
 const starterItems = (now: Date): NewInboxItemRow[] => [
   {

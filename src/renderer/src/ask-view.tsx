@@ -7,8 +7,10 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { type Proposal, proposalSchema } from '../../shared/action'
 import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
+import { AskApprovalCard, type CardState } from './ask-approval-card'
 import { useFaceWait } from './face/useFaceWait'
 
 type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
@@ -30,9 +32,14 @@ interface Request {
 }
 const transportError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
-/** Renderer-lifetime conversation. Requests are disposed when the view leaves. */
+/** Renderer-lifetime conversation. Requests are disposed when the owning view leaves. */
 export function createConversationStore() {
   let answers: Answer[] = []
+  let proposal: Proposal | null = null
+  let stopProposal: (() => void) | null = null
+  // Terminal card outcomes live here, not in the card, so a consumed proposal
+  // still shows its outcome after the view remounts and never re-offers buttons.
+  let cardStates: Record<string, CardState> = {}
   const requests = new Map<string, Request>()
   const subscribers = new Set<() => void>()
   const notify = (): void => {
@@ -80,6 +87,28 @@ export function createConversationStore() {
       return () => subscribers.delete(listener)
     },
     snapshot: () => answers,
+    proposal: () => proposal,
+    cardState: (proposalId: string): CardState => cardStates[proposalId] ?? 'idle',
+    setCardState(proposalId: string, state: CardState): void {
+      cardStates = { ...cardStates, [proposalId]: state }
+      notify()
+    },
+    /** Keeps the proposal subscription alive for the store's owner (the app window). */
+    start() {
+      if (stopProposal) return
+      const subscribe = window.desk?.onActionProposed
+      if (!subscribe) return
+      stopProposal = subscribe((event) => {
+        const parsed = proposalSchema.safeParse(event)
+        if (!parsed.success) return
+        proposal = parsed.data
+        notify()
+      })
+    },
+    stop() {
+      stopProposal?.()
+      stopProposal = null
+    },
     submit(question: string) {
       const id = crypto.randomUUID()
       const request: Request = { seq: 0, terminal: false, off: () => {} }
@@ -163,6 +192,10 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
   const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
+  const proposal = useSyncExternalStore(conversation.subscribe, conversation.proposal)
+  const cardState = useSyncExternalStore(conversation.subscribe, () =>
+    conversation.cardState(proposal?.proposalId ?? ''),
+  )
   const [question, setQuestion] = useState('')
   const active = answers.some((a) => a.state === 'streaming')
   const last = answers.at(-1)
@@ -172,7 +205,14 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
     mood: 'working',
     quiet: last?.state === 'failed' || last?.state === 'cancelled',
   })
-  useEffect(() => () => conversation.dispose(), [conversation])
+  useEffect(() => {
+    conversation.start()
+    return () => {
+      if (store) return
+      conversation.stop()
+      conversation.dispose()
+    }
+  }, [conversation, store])
   const submit = (event: FormEvent): void => {
     event.preventDefault()
     const trimmed = question.trim()
@@ -210,6 +250,16 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
                 Incomplete
                 {answer.error?.message === 'The answer was truncated.' ? ' — Truncated' : ''}
               </p>
+            ) : null}
+            {answer.state === 'complete' &&
+            proposal &&
+            proposal.requestId === answer.id &&
+            answer.id === last?.id ? (
+              <AskApprovalCard
+                proposal={proposal}
+                state={cardState}
+                onStateChange={(state) => conversation.setCardState(proposal.proposalId, state)}
+              />
             ) : null}
             {answer.error ? <p>{answer.error.message}</p> : null}
             {answer.state === 'streaming' ? (

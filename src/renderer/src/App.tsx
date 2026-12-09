@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useState } from 'react'
+import { type JSX, useCallback, useEffect, useState } from 'react'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
@@ -26,6 +26,10 @@ const RAIL_ITEM_ACTIVE = 'bg-[#1d2025] font-semibold text-[#f4f2ed]'
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [conversation] = useState(createConversationStore)
+  useEffect(() => {
+    conversation.start()
+    return () => conversation.stop()
+  }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])

@@ -295,7 +295,7 @@ describe('migration 0004 and upgrade from 0003', () => {
     const file = readdirSync(MIGRATIONS_DIR).find((f) => /^0004_.*\.sql$/.test(f))
     expect(readFileSync(join(MIGRATIONS_DIR, file ?? 'missing'), 'utf8')).toMatch(/^--.*discard/im)
     expect(readdirSync(join(MIGRATIONS_DIR, 'meta'))).toContain('0004_snapshot.json')
-    // #39 added migration 0005 (model_calls), so the journal now has 6 entries, not 5.
-    expect(journal.entries).toHaveLength(6)
+    // #39 added 0005 (model_calls) and #41 added 0007 (action_receipts); 0006 stays reserved.
+    expect(journal.entries).toHaveLength(7)
   })
 })
