@@ -5,6 +5,7 @@
 import { expect, test } from 'vitest'
 import { createModelClient } from '../src/main/model/model-client'
 import { DEFAULT_MODEL_NAME } from '../src/main/model/model-settings'
+import { evalFetch, gatewayHeaderName } from './gateway-fetch.ts'
 import { runLearningSuite } from './suite.ts'
 
 const evalTemperature = (): number => {
@@ -31,11 +32,12 @@ test.skipIf(!configured)('real-model learning scenarios', async () => {
       endpoint: config.baseUrl,
       model: config.model,
       temperature: config.temperature,
+      ...(gatewayHeaderName() ? { gatewayHeader: gatewayHeaderName() } : {}),
     },
     makeProvider: (ledger) =>
       createModelClient({
         readConfig: () => config,
-        fetch,
+        fetch: evalFetch,
         timeoutMs: 60_000,
         ledger,
       }),

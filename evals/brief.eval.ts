@@ -5,6 +5,7 @@ import { generateBrief } from '../src/main/brief/agent-brief'
 import { createModelClient } from '../src/main/model/model-client'
 import { DEFAULT_MODEL_NAME } from '../src/main/model/model-settings'
 import type { WorkbookDeltaResult } from '../src/shared/workbook'
+import { evalFetch } from './gateway-fetch.ts'
 
 const config = {
   baseUrl: process.env.NEXUUS_EVAL_BASE_URL?.trim() ?? '',
@@ -12,7 +13,7 @@ const config = {
   model: process.env.NEXUUS_EVAL_MODEL?.trim() || DEFAULT_MODEL_NAME,
 }
 const NOW = 1_772_611_200_000
-const model = createModelClient({ readConfig: () => config, fetch, timeoutMs: 60_000 })
+const model = createModelClient({ readConfig: () => config, fetch: evalFetch, timeoutMs: 60_000 })
 const workbook = (text: string, amount: string): WorkbookDeltaResult => ({
   status: 'ok',
   baselineCapturedAt: NOW - 3_600_000,
