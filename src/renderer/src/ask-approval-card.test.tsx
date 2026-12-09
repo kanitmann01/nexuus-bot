@@ -56,7 +56,9 @@ const defer = <T,>(): { promise: Promise<T>; resolve(value: T): void } => {
 
 const approveAction = vi.fn<(request: unknown) => Promise<Envelope>>()
 const dismissAction = vi.fn<(request: unknown) => Promise<Envelope>>()
-const startAsk = vi.fn(() => new Promise(() => {}))
+const startAsk = vi.fn<(r: { requestId: string; question: string }) => Promise<unknown>>(
+  () => new Promise(() => {}),
+)
 const cancelAsk = vi.fn(async () => ({ ok: true, data: { requestId: uuid, cancelled: true } }))
 const askListeners = new Set<(event: unknown) => void>()
 const proposalListeners = new Set<(event: unknown) => void>()
@@ -173,6 +175,7 @@ const ask = async (question: string) => {
   fireEvent.change(input, { target: { value: question } })
   await act(async () => void fireEvent.submit(input.closest('form') as HTMLFormElement))
 }
+const idOf = (n: number) => startAsk.mock.calls[n - 1]?.[0].requestId as string
 const emitAsk = async (requestId: string, event: Record<string, unknown>) =>
   act(async () => {
     for (const listener of [...askListeners]) listener({ requestId, ...event })
@@ -187,8 +190,8 @@ describe('AskView integration', () => {
     // pins: an ordinary answer never shows an action affordance
     render(<AskView />)
     await ask('q')
-    await emitAsk(uuid, { seq: 0, type: 'chunk', text: 'plain answer' })
-    await emitAsk(uuid, { seq: 1, type: 'end', reason: 'complete', sources: [] })
+    await emitAsk(idOf(1), { seq: 0, type: 'chunk', text: 'plain answer' })
+    await emitAsk(idOf(1), { seq: 1, type: 'end', reason: 'complete', sources: [] })
     expect(answers()).toHaveLength(1)
     expect(hasCard(0)).toBe(false)
   })
@@ -197,22 +200,22 @@ describe('AskView integration', () => {
     // pins: a proposal cannot appear while the answer is still streaming
     render(<AskView />)
     await ask('q')
-    await emitAsk(uuid, { seq: 0, type: 'chunk', text: 'answer' })
-    await emitProposal(proposal())
+    await emitAsk(idOf(1), { seq: 0, type: 'chunk', text: 'answer' })
+    await emitProposal(proposal({ requestId: idOf(1) }))
     expect(hasCard(0)).toBe(false)
-    await emitAsk(uuid, { seq: 1, type: 'end', reason: 'complete', sources: [] })
-    await emitProposal(proposal())
+    await emitAsk(idOf(1), { seq: 1, type: 'end', reason: 'complete', sources: [] })
+    await emitProposal(proposal({ requestId: idOf(1) }))
     expect(hasCard(0)).toBe(true)
   })
 
   it('never renders a proposal for a different request id in this answer', async () => {
     // pins: a stale proposal cannot resurrect a card after a newer invocation
-    const first = uuid
-    const second = '00000000-0000-4000-8000-000000000002'
     render(<AskView />)
     await ask('first')
+    const first = idOf(1)
     await emitAsk(first, { seq: 0, type: 'end', reason: 'complete', sources: [] })
     await ask('second')
+    const second = idOf(2)
     await emitAsk(second, { seq: 0, type: 'end', reason: 'complete', sources: [] })
     expect(answers()).toHaveLength(2)
     await emitProposal(proposal({ requestId: first }))

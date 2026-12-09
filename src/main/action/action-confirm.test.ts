@@ -41,9 +41,7 @@ type Service = {
 
 const modulePath = './action-confirm'
 const create = async (): Promise<(options: ConfirmOptions) => ActionConfirm> =>
-  (await import(/* @vite-ignore */ modulePath)) as unknown as (
-    options: ConfirmOptions,
-  ) => ActionConfirm
+  (await import(/* @vite-ignore */ modulePath)).createActionConfirm
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
