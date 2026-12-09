@@ -25,7 +25,7 @@ import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
 import { parseActionProposal } from '../action/action-proposal'
 import type { DatabaseHandle } from '../database/database'
-import { markInboxItemRead } from '../database/inbox-repository'
+import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
@@ -461,9 +461,13 @@ export const createAskService = ({
         return unavailable()
       }
       try {
-        const changes = markInboxItemRead(database, pending.params.itemId)
+        const outcome = executeMarkRead(database, {
+          proposalId: pending.proposalId,
+          itemId: pending.params.itemId,
+          executedAt: new Date(),
+        })
         consume(pending)
-        if (changes !== 1) return unavailable()
+        if (outcome !== 'executed') return unavailable()
         return { ok: true, data: { proposalId: pending.proposalId, status: 'executed' } }
       } catch {
         consume(pending)

@@ -37,6 +37,46 @@ export const markInboxItemRead = (database: InboxSqlite, itemId: string): number
   database.sqlite.prepare('UPDATE inbox_items SET read = 1 WHERE id = ? AND read = 0').run(itemId)
     .changes
 
+export interface ActionReceipt {
+  readonly proposalId: string
+  readonly itemId: string
+  readonly executedAt: Date
+}
+
+/** `executed` only after the receipt and the read flag committed together. */
+export type ActionExecution = 'executed' | 'unavailable'
+
+class RefusedExecution extends Error {}
+const refusedExecution = new RefusedExecution('action execution refused')
+
+/**
+ * Executes one approved proposal in one synchronous SQLite transaction: insert
+ * its unique receipt, then mark the stored item read only if it is still
+ * unread. A duplicate receipt or a missing/already-read target rolls the whole
+ * transaction back and reports `unavailable`; an unexpected database error is
+ * rethrown so the caller can report `INTERNAL`. There is no async gap inside.
+ */
+export const executeMarkRead = (database: InboxSqlite, receipt: ActionReceipt): ActionExecution => {
+  const { sqlite } = database
+  const findReceipt = sqlite.prepare('SELECT 1 FROM action_receipts WHERE proposal_id = ?')
+  const insertReceipt = sqlite.prepare(
+    'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
+  )
+  const markRead = sqlite.prepare('UPDATE inbox_items SET read = 1 WHERE id = ? AND read = 0')
+
+  try {
+    return sqlite.transaction((): ActionExecution => {
+      if (findReceipt.get(receipt.proposalId) !== undefined) return 'unavailable'
+      insertReceipt.run(receipt.proposalId, receipt.itemId, receipt.executedAt.getTime())
+      if (markRead.run(receipt.itemId).changes !== 1) throw refusedExecution
+      return 'executed'
+    })()
+  } catch (error) {
+    if (error === refusedExecution) return 'unavailable'
+    throw error
+  }
+}
+
 const starterItems = (now: Date): NewInboxItemRow[] => [
   {
     id: 'welcome',
