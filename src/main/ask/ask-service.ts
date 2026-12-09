@@ -54,6 +54,10 @@ interface Job {
   bytes: number
   /** The full accumulated answer, kept to parse the trailing proposal block. */
   text: string
+  /** Visible text held back because it may be the start of the proposal fence. */
+  holdback: string
+  /** True once the proposal fence started: nothing after it is streamed. */
+  suppressed: boolean
   timer?: ReturnType<typeof setTimeout> | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
   overallTimer?: ReturnType<typeof setTimeout> | undefined
@@ -103,6 +107,14 @@ const partSchema = z.union([
   z.strictObject({ type: z.literal('error'), error: modelErrorSchema.strict() }),
 ])
 const encoder = new TextEncoder()
+const ACTION_OPENER = '```nexuus-action'
+/** Longest suffix of `value` that could still grow into the proposal opener. */
+const heldSuffix = (value: string): number => {
+  for (let size = Math.min(value.length, ACTION_OPENER.length - 1); size > 0; size--) {
+    if (value.endsWith(ACTION_OPENER.slice(0, size))) return size
+  }
+  return 0
+}
 
 export const createAskService = ({
   provider,
@@ -196,6 +208,7 @@ export const createAskService = ({
     if (reason === 'cancelled') job.controller.abort()
     else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
     try {
+      releaseHoldback(doc, job)
       flush(doc, job)
       if (reason === 'complete') {
         emit(doc, job, { type: 'end', reason, sources: job.sources })
@@ -211,22 +224,44 @@ export const createAskService = ({
     runNext(doc)
     return true
   }
-  const append = (doc: DocumentState, job: Job, text: string): boolean => {
+  const enqueue = (doc: DocumentState, job: Job, text: string): void => {
     for (const char of text) {
       const size = encoder.encode(char).length
-      if (job.bytes + size > 1024 * 1024) return false
       if (job.bufferBytes + size > 4096) flush(doc, job)
       job.buffer += char
-      job.text += char
-      job.bytes += size
       job.bufferBytes += size
-      if (job.bufferBytes === 4096) flush(doc, job)
     }
     if (job.buffer && !job.timer)
       job.timer = setTimeout(() => {
         if (!job.terminal) flush(doc, job)
       }, 50)
+  }
+  const append = (doc: DocumentState, job: Job, text: string): boolean => {
+    for (const char of text) {
+      const size = encoder.encode(char).length
+      if (job.bytes + size > 1024 * 1024) return false
+      job.text += char
+      job.bytes += size
+      if (job.suppressed) continue
+      job.holdback += char
+      const opener = job.holdback.indexOf(ACTION_OPENER)
+      if (opener >= 0) {
+        enqueue(doc, job, job.holdback.slice(0, opener))
+        job.holdback = ''
+        job.suppressed = true
+        continue
+      }
+      const held = heldSuffix(job.holdback)
+      if (job.holdback.length > held) {
+        enqueue(doc, job, job.holdback.slice(0, job.holdback.length - held))
+        job.holdback = job.holdback.slice(job.holdback.length - held)
+      }
+    }
     return true
+  }
+  const releaseHoldback = (doc: DocumentState, job: Job): void => {
+    if (!job.suppressed && job.holdback) enqueue(doc, job, job.holdback)
+    job.holdback = ''
   }
   const run = async (doc: DocumentState, job: Job): Promise<void> => {
     const timeout = (overall: boolean): void => {
@@ -340,6 +375,8 @@ export const createAskService = ({
           bufferBytes: 0,
           bytes: 0,
           text: '',
+          holdback: '',
+          suppressed: false,
           resolve,
         })
         if (doc) runNext(doc)
