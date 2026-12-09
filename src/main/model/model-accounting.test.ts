@@ -44,8 +44,12 @@ describe('model-call byte accounting', () => {
             : new Response(delta + ending, { headers: { 'Content-Type': 'text/event-stream' } })
         },
       })
+      const before = Date.now()
       if (mode === 'chat') await model.chat({ prompt: question })
       else for await (const part of model.stream(question, new AbortController().signal)) void part
+      const after = Date.now()
+      expect(row().started_at).toBeGreaterThanOrEqual(before)
+      expect(row().started_at).toBeLessThanOrEqual(after)
       expect(row()).toMatchObject({
         endpoint: 'https://example.test',
         purpose: mode === 'chat' ? 'model_chat' : 'ask',
@@ -57,6 +61,19 @@ describe('model-call byte accounting', () => {
       expect(JSON.stringify(row())).not.toContain(answer)
     },
   )
+
+  it('returns a failure without egress when a one-shot ledger insert fails', async () => {
+    const ledger = createModelCallLedger(db)
+    db.sqlite.exec('DROP TABLE model_calls')
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const model = createModelClient({ readConfig: () => config, ledger, timeoutMs: 1000, fetch })
+
+    await expect(model.chat({ prompt: question })).resolves.toEqual({
+      ok: false,
+      error: { kind: 'provider-error', message: expect.any(String) },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
 
   it('finalizes partial answer byte counts on cancellation', async () => {
     const signal = new AbortController()
