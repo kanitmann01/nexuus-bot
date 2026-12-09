@@ -103,11 +103,12 @@ to search it.
   CI smoke job. Linux has packaged end-to-end tests but no updater or install
   path, and the real Linux icon contract is a follow-up. Recorded in
   [todos.md](engagement/todos.md).
-- **Calendar file selection gap.** TODO: confirm the tracker issue and its
-  current state. It blocks part of statement 6.
-- **Missing model-endpoint editor.** TODO: confirm the tracker issue and its
-  current state. Without it, the owner cannot configure the endpoint from the app,
-  which blocks the real-model evals in statements 2 to 5.
+- **Calendar file selection gap.** The main process reads an iCalendar file, but
+  the app has no way to choose one yet, so only seeded or test profiles show
+  calendar events. It blocks part of statement 6.
+- **Missing model-endpoint editor.** Settings has no model-connection editor, so
+  the base URL has to be set outside the app. A fresh install therefore cannot
+  answer, and it blocks the real-model evals in statements 2 to 5.
 
 ## 6. How this document stays honest
 
