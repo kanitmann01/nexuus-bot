@@ -5,6 +5,7 @@
       "src/**",
       "!src/main/database/migrations",
       "e2e/**",
+      "evals/**",
       "harness/**/*.ts",
       "*.ts",
       "*.mts",
