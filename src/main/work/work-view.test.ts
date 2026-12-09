@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
@@ -255,6 +255,69 @@ describe('composeWorkView: one view of three sources', () => {
     expect(keys).toContain('workbook:changed:r10')
     expect(keys).not.toContain('workbook:changed:r00')
   })
+  it('lets the calendar fail alone: the workbook and mail stay readable', async () => {
+    const { db, dir } = setup()
+    seedWorkbook(
+      db,
+      dir,
+      [row('r1', 'before')],
+      [row('r1', 'after', '250', '2026-03-02T00:00:00Z')],
+    )
+    seedMail(db, [{ id: 'm1', title: 'Still here', at: NOW }])
+    setCalendarPath(db, join(dir, 'gone.ics'))
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(view.sources.map((source) => source.status)).toEqual(['ready', 'unavailable', 'ready'])
+    expect(view.items.map((item) => item.source).sort()).toEqual(['mail', 'workbook'])
+    expect(view.sources.find((source) => source.id === 'calendar')?.note).toBe(
+      'The calendar file was not found.',
+    )
+  })
+
+  it('lets mail fail alone: a broken inbox table hides nothing else', async () => {
+    const { db, dir } = setup()
+    seedWorkbook(
+      db,
+      dir,
+      [row('r1', 'before')],
+      [row('r1', 'after', '250', '2026-03-02T00:00:00Z')],
+    )
+    setCalendarPath(db, calendarFile(dir, [event('c1', 'Budget review', '20260401T120000Z')]))
+    // Corrupt only the mail store's source table, as a damaged profile could.
+    db.sqlite.exec('DROP TABLE inbox_items')
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(view.sources.map((source) => source.status)).toEqual(['ready', 'ready', 'unavailable'])
+    expect(view.items.map((item) => item.source).sort()).toEqual(['calendar', 'workbook'])
+    expect(view.sources.find((source) => source.id === 'mail')?.note).toBe(
+      'Mail could not be read.',
+    )
+  })
+
+  it('keeps an unexpected source failure to that source, and logs it', async () => {
+    const { db, dir } = setup()
+    seedMail(db, [{ id: 'm1', title: 'Still here', at: NOW }])
+    setCalendarPath(db, calendarFile(dir, [event('c1', 'Budget review', '20260401T120000Z')]))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    // A NUL byte in the path makes the workbook reader throw a plain TypeError.
+    const view = await composeWorkView({
+      database: db,
+      dataSourcePath: `${dir}\0`,
+      now: NOW,
+    })
+
+    expect(view.sources.map((source) => source.status)).toEqual(['unavailable', 'ready', 'ready'])
+    expect(view.items.map((item) => item.source).sort()).toEqual(['calendar', 'mail'])
+    expect(view.sources.find((source) => source.id === 'workbook')?.note).toBe(
+      'The workbook could not be read.',
+    )
+    expect(logged).toHaveBeenCalledWith(
+      '[work-view] workbook could not be read',
+      expect.any(TypeError),
+    )
+  })
+
   it('ranks an ongoing event by its end, not by how long ago it started', async () => {
     const { db, dir } = setup()
     const at = (ms: number): string =>

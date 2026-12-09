@@ -22,6 +22,7 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
         {SOURCE_LABEL[source.id]}
       </span>
       <span className={source.status === 'unavailable' ? 'text-[#d8a48f]' : 'text-[#8f8c86]'}>
+        {source.status === 'unavailable' ? <span className="sr-only">Unavailable: </span> : null}
         {source.note}
       </span>
     </li>
@@ -79,6 +80,9 @@ export function WorkView({
   // The opening brief already owns some sources on the Desk; each entry is
   // rendered once, by exactly one view.
   const visible = items.filter((item) => !omitSources.includes(item.source))
+  // A partial view is retryable: an unavailable source may just be a file that
+  // is temporarily gone, and the note alone would leave the reader stuck.
+  const partial = sources.some((source) => source.status === 'unavailable')
   return (
     <section
       aria-label="Combined view"
@@ -93,6 +97,12 @@ export function WorkView({
           <SourceLine key={source.id} source={source} />
         ))}
       </ul>
+
+      {partial ? (
+        <button type="button" onClick={retry} className="mt-3">
+          Retry
+        </button>
+      ) : null}
 
       {items.length === 0 ? (
         <p className="mt-5 mb-0 text-sm text-[#8f8c86]">

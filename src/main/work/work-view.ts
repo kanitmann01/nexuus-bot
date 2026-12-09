@@ -63,6 +63,34 @@ interface SourceReading {
   readonly items: WorkItem[]
 }
 
+/** The plain note one source shows when it fails for a reason it did not name. */
+const UNEXPECTED_NOTE: Record<WorkSourceId, string> = {
+  workbook: 'The workbook could not be read.',
+  calendar: 'The calendar could not be read.',
+  mail: 'Mail could not be read.',
+}
+
+/**
+ * Reads one source so that it can fail alone. A reader already turns known
+ * local failures into an unavailable state; anything left is unexpected, and
+ * is still kept to this source - logged for diagnosis, shown as unavailable -
+ * so one broken source never blanks the other two.
+ */
+const isolate = async (
+  id: WorkSourceId,
+  read: () => SourceReading | Promise<SourceReading>,
+): Promise<SourceReading> => {
+  try {
+    return await read()
+  } catch (error) {
+    console.error(`[work-view] ${id} could not be read`, error)
+    return {
+      state: { id, status: 'unavailable', count: 0, note: UNEXPECTED_NOTE[id] },
+      items: [],
+    }
+  }
+}
+
 const readWorkbook = (
   database: DatabaseHandle,
   dataSourcePath: string,
@@ -234,11 +262,11 @@ export const composeWorkView = async ({
   dataSourcePath: string
   now: number
 }): Promise<WorkView> => {
-  const readings = [
-    readWorkbook(database, dataSourcePath, now),
-    await readCalendar(database, now),
-    readMail(database),
-  ]
+  const readings = await Promise.all([
+    isolate('workbook', () => readWorkbook(database, dataSourcePath, now)),
+    isolate('calendar', () => readCalendar(database, now)),
+    isolate('mail', () => readMail(database)),
+  ])
   const sources = readings.map((reading) => reading.state)
   // An ongoing event is ranked by when it ends, not when it started, so one that
   // began hours ago does not sink below later events.

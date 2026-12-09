@@ -54,6 +54,17 @@ describe('WorkView', () => {
     const calendar = screen.getByText('Calendar').closest('li')
     expect(calendar).toHaveAttribute('data-source-status', 'unavailable')
     expect(screen.getByText('No calendar is connected.')).toBeInTheDocument()
+    // Degradation is announced, not carried by colour alone.
+    expect(screen.getByText('Unavailable:')).toBeInTheDocument()
+  })
+
+  it('offers a retry while a source is unavailable, and refetches', async () => {
+    getWorkView.mockResolvedValue({ ok: true, data: view })
+    render(<WorkView />)
+
+    await screen.findByText('In one view')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(getWorkView).toHaveBeenCalledTimes(2))
   })
 
   it('shows an all-day entry as All day, without repeating a midnight timestamp', async () => {
@@ -118,6 +129,7 @@ describe('WorkView', () => {
     })
     render(<WorkView />)
     expect(await screen.findByText(/Nothing is waiting/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
   it('surfaces a typed IPC error and retries on request', async () => {
