@@ -25,13 +25,15 @@ const WORKBOOK_V1 = [CSV_HEADER, 'e2e-a,Baseline row,1000,2026-03-01T00:00:00Z',
 const WORKBOOK_V2 = [
   CSV_HEADER,
   'e2e-a,Baseline row,1000,2026-03-01T00:00:00Z',
-  'e2e-b,Statement six row,1250,2026-03-02T00:00:00Z',
+  'e2e-b,Acme renewal invoice,1250,2026-03-02T00:00:00Z',
   '',
 ].join('\n')
-const WORKBOOK_ROW_TEXT = 'Statement six row'
-const EVENT_SUMMARY = 'Statement six review'
-const MAIL_TITLE = 'Statement six mail'
-const MAIL_BODY = 'A message the combined view and the ask context both read.'
+const WORKBOOK_ROW_TEXT = 'Acme renewal invoice'
+const EVENT_SUMMARY = 'Acme renewal review'
+const MAIL_TITLE = 'Acme renewal mail'
+const MAIL_BODY = 'The client asks about the Acme renewal.'
+/** One subject the three sources all speak about, so the view can be judged on meaning. */
+const SHARED_SUBJECT = 'Acme renewal'
 
 interface Step {
   readonly step: string
@@ -75,7 +77,7 @@ const answerFor = (prompt: string): string => {
     prompt.includes(EVENT_SUMMARY) ? `calendar: ${EVENT_SUMMARY}` : null,
     prompt.includes(MAIL_TITLE) ? `mail: ${MAIL_TITLE}` : null,
   ].filter((line): line is string => line !== null)
-  return found.length ? `On your desk: ${found.join('; ')}.` : 'Nothing was read.'
+  return found.length ? `${SHARED_SUBJECT}: ${found.join('; ')}.` : 'Nothing was read.'
 }
 
 interface ModelStub {
@@ -98,12 +100,18 @@ const startModelStub = async (): Promise<ModelStub> => {
     res.end('data: [DONE]\n\n')
   }
   const server = createServer((request, response) => {
-    void readBody(request).then((body) => {
-      const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
-      const prompt = (parsed.messages ?? []).map((message) => message.content ?? '').join('\n')
-      prompts.push(prompt)
-      answer(response, prompt)
-    })
+    void readBody(request)
+      .then((body) => {
+        const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
+        const prompt = (parsed.messages ?? []).map((message) => message.content ?? '').join('\n')
+        prompts.push(prompt)
+        answer(response, prompt)
+      })
+      // A malformed request must fail fast, not leave the ask waiting for an answer.
+      .catch(() => {
+        if (!response.headersSent) response.writeHead(500, { 'Content-Type': 'text/plain' })
+        response.end('bad model request')
+      })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as { port: number }
@@ -162,6 +170,9 @@ const seedProfile = (userDataDir: string, modelBase: string, calendarPath: strin
     db.prepare(
       'INSERT OR REPLACE INTO inbox_items (id, title, body, source, received_at, read) VALUES (?, ?, ?, ?, ?, 0)',
     ).run('e2e-statement-six-mail', MAIL_TITLE, MAIL_BODY, 'E2E', Date.now())
+    // The starter inbox items are not part of this statement; marking them read
+    // keeps the ask's source list exactly the three sources under test.
+    db.prepare("UPDATE inbox_items SET read = 1 WHERE id IN ('welcome', 'inbox-first-run')").run()
   } finally {
     db.close()
   }
@@ -258,8 +269,8 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
       contentType: 'image/png',
     })
 
-    // --- Acceptance 2: a question asked in that view is answered from the sources.
-    await window.getByLabel('Ask a question').fill('What is on my desk from all three sources?')
+    // --- Acceptance 2: a question about the shared subject is answered from the sources.
+    await window.getByLabel('Ask a question').fill(`What do I have on the ${SHARED_SUBJECT}?`)
     await window.getByRole('button', { name: 'Ask' }).click()
     const answer = window.locator('[data-answer-state]').first()
     await expect(answer).toHaveAttribute('data-answer-state', 'complete')
@@ -271,7 +282,6 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
     )
     askSourceNames = await answer.locator('section ul li').allTextContents()
     const expectedNames = ['workbook.csv', basename(calendarPath), MAIL_TITLE]
-    const namedInSources = expectedNames.filter((name) => askSourceNames.includes(name))
     assertStep(
       'the model prompt carried the workbook entry',
       true,
@@ -280,19 +290,19 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
     assertStep('the model prompt carried the calendar entry', true, prompt.includes(EVENT_SUMMARY))
     assertStep('the model prompt carried the mail entry', true, prompt.includes(MAIL_TITLE))
     assertStep(
-      'the answer names entries from at least two of the three sources',
-      true,
-      namedInText.length >= 2,
+      'the answer names all three entries about the shared subject',
+      [WORKBOOK_ROW_TEXT, EVENT_SUMMARY, MAIL_TITLE],
+      namedInText,
     )
     assertStep(
-      'the answer sources name at least two of the three sources',
+      'the answer ties them to the shared subject',
       true,
-      namedInSources.length >= 2,
+      answerText.includes(SHARED_SUBJECT),
     )
     assertStep(
-      'the answer sources name every source that informed it',
+      'the answer sources are exactly the three sources, no extras',
       expectedNames.toSorted(),
-      namedInSources.toSorted(),
+      askSourceNames.toSorted(),
     )
 
     // --- Acceptance 3: one source unavailable is labelled, the others still show.
