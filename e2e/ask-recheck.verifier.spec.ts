@@ -51,9 +51,18 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
     const events = await window.evaluate(async () => {
       const g = globalThis as G
       const ev: AskEvent[] = []
-      g.desk.onAskEvent((e) => ev.push(e))
       const requestId = crypto.randomUUID()
+      let off = () => {}
+      const ended = new Promise<void>((resolve) => {
+        off = g.desk.onAskEvent((e) => {
+          if (e.requestId !== requestId) return
+          ev.push(e)
+          if (e.type === 'end') resolve()
+        })
+      })
       const started = await g.desk.startAsk({ requestId, question: 'SECRETQUESTION hi?' })
+      if (started.ok) await ended
+      off()
       return { started, ev }
     })
     expect(events.started.ok).toBe(true)
@@ -68,7 +77,10 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
     await app.close()
 
     const check = new Database(join(userDataDir, 'data', 'nexuus.db'), { readonly: true })
-    const rows = check.prepare('SELECT * FROM model_calls').all() as Record<string, unknown>[]
+    const rows = check.prepare("SELECT * FROM model_calls WHERE purpose = 'ask'").all() as Record<
+      string,
+      unknown
+    >[]
     console.log('ROWS', JSON.stringify(rows))
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({

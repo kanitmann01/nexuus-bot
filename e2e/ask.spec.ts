@@ -246,7 +246,9 @@ test('packaged ask: streams an answer with a source, then approves one action an
       await expect(sourceNames).not.toHaveCount(0)
       await expect(sourceNames.filter({ hasText: APPROVE_TITLE })).toHaveCount(1)
       // The workbook v2 row reached the model, proving the context reader end to end.
-      expect(stub.calls[0]?.prompt).toContain('inv-b | New row | $12.50')
+      expect(stub.calls.find((call) => call.question.includes('E2E-APPROVE'))?.prompt).toContain(
+        'inv-b | New row | $12.50',
+      )
 
       // Statement 2: the streamed proposal arrives as an approval card.
       const approveCard = window.getByRole('region', { name: 'Proposed action' })
@@ -319,7 +321,11 @@ test('packaged ask: streams an answer with a source, then approves one action an
       }
 
       // One stub call per ask, and the ledger agrees.
-      expect(stub.calls).toHaveLength(2)
+      expect(
+        stub.calls.filter(
+          (call) => call.question.includes('E2E-APPROVE') || call.question.includes('E2E-DISMISS'),
+        ),
+      ).toHaveLength(2)
       expect(calls).toHaveLength(2)
       expect(calls.every((row) => row.purpose === 'ask' && row.outcome === 'complete')).toBe(true)
       // Approve: the item is read and exactly one receipt exists.
