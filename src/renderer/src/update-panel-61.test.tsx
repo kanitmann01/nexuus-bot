@@ -5,14 +5,19 @@ import { UpdatePanel } from './update-panel'
 const ok = (data: unknown) => Promise.resolve({ ok: true as const, data })
 
 const setup = (
-  options: { previous?: string; platform?: string; rollback?: ReturnType<typeof vi.fn> } = {},
+  options: {
+    previous?: string
+    platform?: string
+    rollback?: ReturnType<typeof vi.fn>
+    state?: object
+  } = {},
 ) => {
   const desk = {
     getVersion: vi.fn(() =>
       Promise.resolve(ok({ version: '2.0.0', platform: options.platform ?? 'win32' })),
     ),
     getUpdateChannel: vi.fn(() => ok({ channel: 'alpha' })),
-    getUpdateState: vi.fn(() => ok({ status: 'idle', version: null })),
+    getUpdateState: vi.fn(() => ok(options.state ?? { status: 'idle', version: null })),
     getUpdateFeed: vi.fn(() =>
       ok({
         configured: true,
@@ -62,4 +67,16 @@ it('shows a typed code when the rollback fails and keeps the panel usable', asyn
 it('disables rollback on platforms where installs are unsupported', async () => {
   setup({ previous: '1.0.0', platform: 'darwin' })
   expect(await screen.findByRole('button', { name: 'Roll back to 1.0.0' })).toBeDisabled()
+})
+
+it('explains an unsupported install once when install and rollback are both offered', async () => {
+  setup({
+    previous: '1.0.0',
+    platform: 'darwin',
+    state: { status: 'downloaded', version: '2.0.0' },
+  })
+  await screen.findByRole('button', { name: 'Install and restart' })
+  expect(
+    screen.getAllByText('Installing updates is not supported on this build yet.'),
+  ).toHaveLength(1)
 })

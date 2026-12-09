@@ -11,7 +11,8 @@ import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import {
-  getPreviousVersion,
+  confirmRunningVersion,
+  getRollbackTarget,
   getUpdateChannel,
   recordRunningVersion,
   setUpdateChannel,
@@ -45,7 +46,7 @@ const pickDataSourceFolder = async (): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
-const createWindow = (): void => {
+const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
   const { devServerUrl } = targets
   const iconPath = app.isPackaged
@@ -73,6 +74,7 @@ const createWindow = (): void => {
 
   window.on('ready-to-show', () => {
     window.show()
+    onReady?.()
   })
 
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -102,7 +104,6 @@ void app.whenReady().then(() => {
   try {
     opened = openDatabase(resolveDataDirectory())
     database = opened
-    recordRunningVersion(opened, app.getVersion())
     seedInboxIfEmpty(opened)
   } catch (error) {
     dialog.showErrorBox(
@@ -112,6 +113,8 @@ void app.whenReady().then(() => {
     app.quit()
     return
   }
+  // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
+  const previousRun = recordRunningVersion(opened, app.getVersion())
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
@@ -145,10 +148,11 @@ void app.whenReady().then(() => {
       installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
-      getPreviousVersion: () => getPreviousVersion(opened),
+      getPreviousVersion: () => getRollbackTarget(opened, app.getVersion()),
     }),
   })
-  createWindow()
+  // The upgraded-from version becomes last known good only once a window loads.
+  createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -88,12 +88,20 @@ export interface UpdaterOptions {
   getPreviousVersion?(): string | null
 }
 
+/** Strict semver shape: no path separators, no empty or dot-only segments. */
+const VERSION_SHAPE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+const safeVersion = (value: string | null): string | null =>
+  value && VERSION_SHAPE.test(value) ? value : null
+
 /**
  * Pins a feed to one version so a rollback can fetch that version's metadata and
  * artifact from the same server with `allowDowngrade` on. The release layout is
  * `<feed>/<version>/<channel>.yml` next to the artifacts it names.
  */
 export const versionedFeedUrl = (feedUrl: string, version: string): string => {
+  if (!safeVersion(version))
+    throw new UpdaterError('NO_ROLLBACK_AVAILABLE', 'No previous working version is recorded')
   const url = new URL(feedUrl)
   const base = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
   url.pathname = `${base}${encodeURIComponent(version)}/`
@@ -108,13 +116,13 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
   engine.autoDownload = false
   engine.autoInstallOnAppQuit = false
   let state: UpdateState = { status: 'idle', version: null }
-  let allowDowngrade = false
-  let rollbackTarget: string | null = null
+  // Single owner of rollback mode: non-null implies a pinned feed and allowDowngrade.
+  let rollbackFeed: string | null = null
 
   const api: Updater = {
     getState: () => state,
     getFeed: () => {
-      const previousVersion = options.getPreviousVersion?.() ?? null
+      const previousVersion = safeVersion(options.getPreviousVersion?.() ?? null)
       const recorded = previousVersion ? { previousVersion } : {}
       try {
         if (!options.feedUrl) return { configured: false, host: null, ...recorded }
@@ -134,8 +142,8 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (state.status === 'downloaded') return state
       const feedUrl =
-        rollbackTarget && options.feedUrl
-          ? versionedFeedUrl(options.feedUrl, rollbackTarget)
+        rollbackFeed && options.feedUrl
+          ? versionedFeedUrl(options.feedUrl, rollbackFeed)
           : options.feedUrl
       if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
       let url: URL
@@ -163,7 +171,7 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       try {
         engine.allowPrerelease = channel === 'alpha'
         engine.channel = channel === 'alpha' ? 'alpha' : 'latest'
-        engine.allowDowngrade = allowDowngrade
+        engine.allowDowngrade = rollbackFeed !== null
         engine.setFeedURL(url.toString())
         const result = await engine.checkForUpdates()
         if (!result) throw new Error('Updater is inactive')
@@ -209,15 +217,14 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       state = { status: 'idle', version: null }
     },
     rollback: async () => {
-      const previous = options.getPreviousVersion?.() ?? null
+      const previous = safeVersion(options.getPreviousVersion?.() ?? null)
       if (!previous)
         throw new UpdaterError('NO_ROLLBACK_AVAILABLE', 'No previous working version is recorded')
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (!(options.installSupported ?? true))
         throw new UpdaterError('UPDATE_INSTALL_UNSUPPORTED', 'Installing updates is unsupported')
       const before = state
-      rollbackTarget = previous
-      allowDowngrade = true
+      rollbackFeed = previous
       state = { status: 'idle', version: null }
       try {
         await api.check()
@@ -229,8 +236,7 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
         if (error instanceof UpdaterError) throw error
         throw wrap('ROLLBACK_FAILED', error)
       } finally {
-        rollbackTarget = null
-        allowDowngrade = false
+        rollbackFeed = null
         engine.allowDowngrade = false
       }
     },

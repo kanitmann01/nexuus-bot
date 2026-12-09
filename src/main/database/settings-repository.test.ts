@@ -6,9 +6,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database'
 import { meta } from './schema'
 import {
-  getPreviousVersion,
+  compareVersions,
+  confirmRunningVersion,
+  getRollbackTarget,
   getSetting,
   getUpdateChannel,
+  LAST_KNOWN_GOOD_VERSION_SETTING_KEY,
   recordRunningVersion,
   setSetting,
   setUpdateChannel,
@@ -80,20 +83,42 @@ describe('settings repository', () => {
     expect(getSetting(database, 'other')).toBe('value')
   })
 
-  it('records the previous working version only after a version change', () => {
+  it('records the running version only when it changes and returns the one it replaced', () => {
     const database = freshDatabase()
-    expect(getPreviousVersion(database)).toBeNull()
+    expect(recordRunningVersion(database, '0.2.0-alpha.1')).toBeNull()
+    expect(recordRunningVersion(database, '0.2.0-alpha.1')).toBe('0.2.0-alpha.1')
+    expect(recordRunningVersion(database, '0.2.0-alpha.2')).toBe('0.2.0-alpha.1')
+    expect(database.orm.select().from(meta).all()).toHaveLength(1)
+  })
 
-    recordRunningVersion(database, '0.2.0-alpha.1')
-    expect(getPreviousVersion(database)).toBeNull()
+  it('never lets version bookkeeping break startup', () => {
+    const broken = {
+      orm: {
+        select: () => {
+          throw new Error('disk gone')
+        },
+      },
+    } as never
+    expect(recordRunningVersion(broken, '1.0.0')).toBeNull()
+  })
 
-    recordRunningVersion(database, '0.2.0-alpha.1')
-    expect(getPreviousVersion(database)).toBeNull()
+  it('promotes the upgraded-from version after a load, but never on a rollback', () => {
+    const database = freshDatabase()
+    confirmRunningVersion(database, '1.0.0', '2.0.0')
+    expect(getRollbackTarget(database, '2.0.0')).toBe('1.0.0')
+    confirmRunningVersion(database, '2.0.0', '1.0.0')
+    expect(getSetting(database, LAST_KNOWN_GOOD_VERSION_SETTING_KEY)).toBe('1.0.0')
+    expect(getRollbackTarget(database, '1.0.0')).toBeNull()
+    expect(getRollbackTarget(database, '0.9.0')).toBeNull()
+  })
 
-    recordRunningVersion(database, '0.2.0-alpha.2')
-    expect(getPreviousVersion(database)).toBe('0.2.0-alpha.1')
-
-    recordRunningVersion(database, '0.2.0-alpha.1')
-    expect(getPreviousVersion(database)).toBe('0.2.0-alpha.2')
+  it.each([
+    ['1.0.0-alpha.1', '1.0.0-alpha.2', -1],
+    ['1.0.0-alpha.2', '1.0.0', -1],
+    ['1.0.0', '1.0.0', 0],
+    ['1.10.0', '1.9.0', 1],
+    ['1.0.0+build', '1.0.0', 0],
+  ])('orders %s against %s as %i', (a, b, expected) => {
+    expect(Math.sign(compareVersions(a, b))).toBe(expected)
   })
 })

@@ -228,7 +228,7 @@ export type UpdateChannelResult = z.infer<typeof updateChannelResultSchema>
 export const updateFeedSchema = z.object({
   configured: z.boolean(),
   host: z.string().nullable(),
-  /** The recorded previous working version, omitted when there is none. */
+  /** The one-way last-known-good rollback target, omitted when none is older. */
   previousVersion: z.string().optional(),
 })
 export type UpdateFeed = z.infer<typeof updateFeedSchema>

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // #61: rollback to the previous working version against a two-version feed stub.
 import { describe, expect, it, vi } from 'vitest'
-import { createUpdater, versionedFeedUrl } from './updater'
+import { createUpdater, UpdaterError, versionedFeedUrl } from './updater'
 
 const FEED = 'https://updates.example.com/'
 const VERSIONS: Record<string, string> = {
@@ -73,6 +73,13 @@ describe('rollback feed address', () => {
   ])('pins %s to %s', (feed, version, expected) => {
     expect(versionedFeedUrl(feed, version)).toBe(expected)
   })
+
+  it.each(['..', '../2.0.0', '1.0.0/../..', '1.0.0/2.0.0', 'latest'])(
+    'refuses %s as a path',
+    (version) => {
+      expect(() => versionedFeedUrl(FEED, version)).toThrow(UpdaterError)
+    },
+  )
 })
 
 describe('rollback', () => {
@@ -102,6 +109,13 @@ describe('rollback', () => {
     await expect(updater.rollback()).rejects.toMatchObject({ code: 'NO_ROLLBACK_AVAILABLE' })
     expect(engine.checkForUpdates).not.toHaveBeenCalled()
     expect(engine.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('refuses an unsafe recorded version before touching the feed', async () => {
+    const { updater, engine } = setup({ previous: '../2.0.0' })
+    expect(updater.getFeed()).toEqual({ configured: true, host: 'updates.example.com' })
+    await expect(updater.rollback()).rejects.toMatchObject({ code: 'NO_ROLLBACK_AVAILABLE' })
+    expect(engine.setFeedURL).not.toHaveBeenCalled()
   })
 
   it('refuses rollback when installs are unsupported (unsigned macOS)', async () => {
