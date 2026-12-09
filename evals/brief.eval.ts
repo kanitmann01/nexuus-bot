@@ -44,7 +44,12 @@ const brief = async (change: string, amount: string, item: string, known: string
 test.skipIf(config.baseUrl === '' || config.apiKey === '')(
   'the brief follows the data and what the agent knows',
   async () => {
-    const rent = await brief('Rent', '180000', 'Lease renewal', 'Kanit is budgeting for a house')
+    const rent = await brief(
+      'Rent for March',
+      '180000',
+      'Lease renewal from Priya',
+      'Kanit is budgeting for a house',
+    )
     const travel = await brief(
       'Conference ticket',
       '90000',
@@ -52,8 +57,15 @@ test.skipIf(config.baseUrl === '' || config.apiKey === '')(
       'Kanit dislikes unnecessary travel',
     )
 
-    expect(rent).toMatch(/rent|lease|house/)
-    expect(travel).toMatch(/conference|ticket|dentist|travel/)
+    // Two distinct specifics per case, and the amount is explained rather than echoed as raw cents.
+    expect(rent).toMatch(/rent/i)
+    expect(rent).toMatch(/lease|priya/i)
+    expect(rent).not.toContain('180000')
+    expect(travel).toMatch(/conference|ticket/i)
+    expect(travel).toMatch(/dentist/i)
+    expect(travel).not.toContain('90000')
+    // The focus follows the data instead of staying on one template.
+    expect(travel).not.toMatch(/rent|lease|priya/i)
     expect(travel).not.toBe(rent)
     expect(rent).not.toContain('opening brief:')
   },

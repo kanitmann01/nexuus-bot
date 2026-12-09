@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
-import type { ModelCallLedger } from './model-call-ledger'
+import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 
 /** The endpoint details one call resolves from settings and the secret store. */
@@ -18,9 +18,8 @@ export interface ModelClientDependencies {
   readonly ledger?: ModelCallLedger
 }
 
-export interface ModelCallRequest extends ModelChatRequest {
-  /** Internal classification for the ledger; the renderer IPC schema never accepts it. */
-  readonly purpose?: 'model_chat' | 'brief'
+export type ModelCallRequest = ModelChatRequest & {
+  readonly purpose?: ModelCallPurpose
   readonly callId?: string
 }
 

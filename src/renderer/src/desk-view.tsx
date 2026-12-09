@@ -110,13 +110,10 @@ function NarrativeSection({
 }: {
   narrative: NonNullable<Brief['narrative']>
 }): JSX.Element {
+  const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
-      {narrative.status === 'error' ? (
-        <p role={narrative.call ? 'alert' : undefined}>{narrative.message}</p>
-      ) : (
-        <p>{narrative.text}</p>
-      )}
+      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
       <details>
         <summary>What I used</summary>
         <ul>

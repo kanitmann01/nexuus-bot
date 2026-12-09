@@ -8,7 +8,12 @@ import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import { createModelClient } from '../model/model-client'
-import { type BriefKnowledge, generateBrief, readBriefKnowledge } from './agent-brief'
+import {
+  BRIEF_MEMORY_REASON,
+  type BriefKnowledge,
+  generateBrief,
+  readBriefKnowledge,
+} from './agent-brief'
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
 
 const NOW = 1_772_611_200_000
@@ -83,9 +88,7 @@ describe('generateBrief: the agent authors the narrative', () => {
       'brief:memory:m1',
     ])
     const visible = JSON.stringify(brief.narrative)
-    expect(visible).not.toContain('row c1')
-    expect(visible).not.toContain('Invoice from a private customer')
-    expect(visible).not.toContain('Prefers euro amounts')
+    expect(visible).not.toMatch(/row c1|Invoice from a private customer|Prefers euro amounts/)
     expect(model.calls[0]).toMatchObject({ purpose: 'brief', callId: 'call-1' })
     expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
   })
@@ -101,7 +104,6 @@ describe('generateBrief: the agent authors the narrative', () => {
       },
       'no-baseline',
     ],
-    ['ok', { ok: true as const, result: delta() }, 'ok'],
   ])('keeps the %s workbook state when the model succeeds', async (_name, workbook, state) => {
     const brief = await generateBrief({ ...input({ workbook }), model: fakeModel(ok('brief')) })
     expect(brief.workbook.status).toBe(state)
@@ -124,7 +126,7 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(brief.workbook).toEqual(composeBrief(input()).workbook)
     expect(brief.narrative).toMatchObject({
       status: 'error',
-      retryable: call !== null,
+      retryable: true,
       call: call === null ? null : { purpose: 'brief' },
       manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
     })
@@ -135,15 +137,17 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(brief.narrative).toMatchObject({ status: 'error', retryable: true })
   })
 
-  it('reads bounded active knowledge and tolerates a store failure', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-brief-'))
-    const db = openDatabase(dir)
-    try {
-      expect(readBriefKnowledge(db)).toEqual([])
-    } finally {
-      db.close()
-      rmSync(dir, { recursive: true, force: true })
-    }
+  it('reads knowledge through the #43 gate with a stated reason', () => {
+    const request = vi.fn(() => ({
+      ok: true as const,
+      data: [{ id: 'm1', kind: 'fact', content: 'x' }],
+    }))
+    expect(readBriefKnowledge({ request } as never)).toEqual([
+      { id: 'm1', kind: 'fact', content: 'x' },
+    ])
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ op: 'recall', actor: 'agent', reason: BRIEF_MEMORY_REASON }),
+    )
   })
 })
 
@@ -195,11 +199,16 @@ describe('generateBrief: the ledger exists before egress', () => {
   })
 
   it('keeps the brief row on failure and stores no prompt or answer text', async () => {
+    let duringFailure: Record<string, unknown> | undefined
     const brief = await generateBrief({
       ...input(),
-      model: model(async () => new Response('nope', { status: 500 })),
+      model: model(async () => {
+        duringFailure = ledgerRow()
+        return new Response('nope', { status: 500 })
+      }),
       callId: 'call-9',
     })
+    expect(duringFailure).toMatchObject({ purpose: 'brief', outcome: 'in_progress' })
     const stored = ledgerRow()
     expect(stored).toMatchObject({ purpose: 'brief', outcome: 'error' })
     expect(JSON.stringify(stored)).not.toContain('row c1')

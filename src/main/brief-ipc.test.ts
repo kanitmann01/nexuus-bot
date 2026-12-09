@@ -12,7 +12,7 @@ import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
-import { guardIpcHandlerAsync, handleBriefRequest, registerIpcHandlers } from './ipc'
+import { guardIpcHandler, handleBriefRequest, registerIpcHandlers } from './ipc'
 import type { ModelClient } from './model/model-client'
 import type { SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
@@ -63,36 +63,36 @@ const request = (overrides: {
   })
 
 describe('handleBriefRequest', () => {
-  it('returns the brief for the trusted app file sender', async () => {
-    expect(await request({})).toEqual({ ok: true, data: sampleBrief })
+  it('returns the brief for the trusted app file sender', () => {
+    expect(request({})).toEqual({ ok: true, data: sampleBrief })
   })
 
-  it('returns the brief for a page on the dev server origin', async () => {
-    expect(await request({ senderUrl: `${devServerUrl}/src/index.html` })).toEqual({
+  it('returns the brief for a page on the dev server origin', () => {
+    expect(request({ senderUrl: `${devServerUrl}/src/index.html` })).toEqual({
       ok: true,
       data: sampleBrief,
     })
   })
 
-  it('calls readBrief once and without arguments', async () => {
+  it('calls readBrief once and without arguments', () => {
     const readBrief = vi.fn(() => sampleBrief)
 
-    await request({ readBrief })
+    request({ readBrief })
 
     expect(readBrief).toHaveBeenCalledTimes(1)
     expect(readBrief.mock.calls[0]).toEqual([])
   })
 
-  it('rejects a foreign sender before looking at the payload or reading anything', async () => {
+  it('rejects a foreign sender before looking at the payload or reading anything', () => {
     const readBrief = vi.fn(() => sampleBrief)
     const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
 
     expect(
-      await request({ senderUrl: 'https://evil.example/', payload: { injected: true }, readBrief }),
+      request({ senderUrl: 'https://evil.example/', payload: { injected: true }, readBrief }),
     ).toEqual(expected)
-    expect(await request({ senderUrl: 'https://evil.example/', readBrief })).toEqual(expected)
-    expect(await request({ senderUrl: null, readBrief })).toEqual(expected)
-    expect(await request({ senderUrl: '', readBrief })).toEqual(expected)
+    expect(request({ senderUrl: 'https://evil.example/', readBrief })).toEqual(expected)
+    expect(request({ senderUrl: null, readBrief })).toEqual(expected)
+    expect(request({ senderUrl: '', readBrief })).toEqual(expected)
     expect(readBrief).not.toHaveBeenCalled()
   })
 
@@ -103,21 +103,21 @@ describe('handleBriefRequest', () => {
     ['a number', 42],
     ['an array', []],
     ['null', null],
-  ])('rejects a non-empty request (%s) before reading anything', async (_name, payload) => {
+  ])('rejects a non-empty request (%s) before reading anything', (_name, payload) => {
     const readBrief = vi.fn(() => sampleBrief)
 
-    expect(await request({ payload, readBrief })).toEqual({
+    expect(request({ payload, readBrief })).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
     })
     expect(readBrief).not.toHaveBeenCalled()
   })
 
-  it('rejects a missing payload (undefined): the preload always sends {}', async () => {
+  it('rejects a missing payload (undefined): the preload always sends {}', () => {
     const readBrief = vi.fn(() => sampleBrief)
 
     expect(
-      await handleBriefRequest({
+      handleBriefRequest({
         senderUrl: appFileUrl,
         payload: undefined,
         navigationTargets,
@@ -130,10 +130,10 @@ describe('handleBriefRequest', () => {
     expect(readBrief).not.toHaveBeenCalled()
   })
 
-  it('turns an unexpected throw into an INTERNAL envelope through guardIpcHandlerAsync', async () => {
+  it('turns an unexpected throw into an INTERNAL envelope through guardIpcHandler', () => {
     const leak = 'C:/private/nexuus.db: disk I/O error'
 
-    const result = await guardIpcHandlerAsync(() =>
+    const result = guardIpcHandler(() =>
       request({
         readBrief: () => {
           throw new Error(leak)
@@ -151,7 +151,7 @@ describe('handleBriefRequest', () => {
 
 type Listener = (event: { senderFrame: { url: string } | null }, payload?: unknown) => unknown
 
-const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Listener> => {
+const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
     handle: (channel: string, listener: Listener) => {
@@ -197,7 +197,7 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
 }
 
 const registerBriefHandler = (
-  readBrief: () => Brief | Promise<Brief>,
+  readBrief: () => Brief,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listener = registerAll(readBrief).get(IPC_CHANNELS.briefGet)
   if (!listener) {
@@ -257,22 +257,6 @@ describe('brief:get through registerIpcHandlers', () => {
 
     const result = await invoke(appFileUrl, {})
 
-    expect(result).toEqual({
-      ok: false,
-      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
-    })
-    expect(JSON.stringify(result)).not.toContain(leak)
-  })
-
-  it('awaits an async brief and turns its rejection into INTERNAL without leaking it', async () => {
-    const invoke = registerBriefHandler(async () => sampleBrief)
-    expect(await invoke(appFileUrl, {})).toEqual({ ok: true, data: sampleBrief })
-
-    const leak = 'C:/private/nexuus.db: disk I/O error'
-    const failed = registerBriefHandler(async () => {
-      throw new Error(leak)
-    })
-    const result = await failed(appFileUrl, {})
     expect(result).toEqual({
       ok: false,
       error: { code: 'INTERNAL', message: 'The app could not complete the request.' },

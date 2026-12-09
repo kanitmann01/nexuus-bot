@@ -70,4 +70,3 @@ export const briefSchema = z.strictObject({
   narrative: briefNarrativeSchema.optional(),
 })
 export type Brief = z.infer<typeof briefSchema>
-export type BriefNarrative = z.infer<typeof briefNarrativeSchema>

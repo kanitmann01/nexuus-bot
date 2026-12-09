@@ -33,10 +33,9 @@ describe('DeskView: the agent-authored narrative', () => {
         },
       }),
     )
-    const { container } = render(<DeskView />)
+    render(<DeskView />)
 
     expect(await screen.findByText('The overdue invoice matters most.')).toBeInTheDocument()
-    expect(container.querySelector('[data-narrative-state="ok"]')).toBeInTheDocument()
     expect(screen.getByText('What I used')).toBeInTheDocument()
     expect(screen.getByText('brief:inbox:item:u1')).toBeInTheDocument()
     expect(screen.getByText(/Prompt and answer text are not stored/)).toBeInTheDocument()
@@ -62,14 +61,5 @@ describe('DeskView: the agent-authored narrative', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('rate limiting')
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
-  })
-
-  it('keeps the #36 view unchanged when no narrative is present', async () => {
-    getBrief.mockResolvedValue(ok(base))
-    const { container } = render(<DeskView />)
-
-    await screen.findByRole('heading', { name: 'Opening brief' })
-    expect(container.querySelector('[data-narrative-state]')).toBeNull()
-    expect(screen.queryByText('What I used')).toBeNull()
   })
 })

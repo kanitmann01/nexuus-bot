@@ -8,10 +8,12 @@ export interface ModelCallBytes {
   responseBytes: number | null
 }
 
+export type ModelCallPurpose = 'ask' | 'model_chat' | 'memory' | 'brief'
+
 export interface ModelCallLedger {
   begin(
     endpoint: string,
-    purpose: 'ask' | 'model_chat' | 'memory' | 'brief',
+    purpose: ModelCallPurpose,
     callId?: string,
   ): (outcome: 'complete' | 'error' | 'cancelled', bytes?: ModelCallBytes) => void
 }

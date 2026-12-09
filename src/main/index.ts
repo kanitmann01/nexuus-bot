@@ -131,6 +131,7 @@ void app.whenReady().then(() => {
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
   const model = createSettingsModelClient(opened, electronSecretCipher)
+  const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
   // The updater has a dedicated Electron network session. Enforce HTTPS for
   // metadata, artifact URLs and redirects, not just the configured feed URL.
@@ -146,7 +147,7 @@ void app.whenReady().then(() => {
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
-    memory: createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) }),
+    memory,
     confirm: createActionConfirm({
       // Parent the native confirmation to the owning window so it is modal
       // rather than leaving the app interactive underneath it. D79 keeps the
@@ -167,7 +168,7 @@ void app.whenReady().then(() => {
         dataSourcePath,
         now,
         model,
-        knowledge: readBriefKnowledge(opened),
+        knowledge: readBriefKnowledge(memory),
       })
     },
     readWorkView: () =>

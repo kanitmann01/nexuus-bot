@@ -53,7 +53,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(
         root.getByRole('button', { name: /folder|choose|pick|change|source/i }),
       ).toHaveCount(0)
-      await expect(window.getByRole('alert')).toHaveCount(0)
+      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
     } finally {
       await first.close()
     }
@@ -98,7 +98,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       expect(text).toContain('+1.50')
       expect(text).toContain('12.50')
       expect(text).toContain('-45.50')
-      await expect(window.getByRole('alert')).toHaveCount(0)
+      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
 
       const screenshotPath = testInfo.outputPath('brief.png')
       await window.screenshot({ path: screenshotPath })
