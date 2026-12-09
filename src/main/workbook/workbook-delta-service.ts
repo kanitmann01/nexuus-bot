@@ -9,13 +9,26 @@ import {
 } from '../database/workbook-snapshot-repository'
 import { parseWorkbookCsv, WorkbookParseError } from './csv-workbook'
 import { computeDelta, selectBaseline } from './delta'
+import { parseWorkbookXlsx } from './xlsx-workbook'
 
-/** Maximum workbook.csv size in bytes; symlinks are followed to their target. */
-export const MAX_WORKBOOK_CSV_BYTES = 20 * 1024 * 1024
+/** Maximum workbook file size in bytes, CSV or XLSX; symlinks are followed to their target. */
+export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024
+
+/** Accepted workbook files, in precedence order when a folder holds more than one. */
+const WORKBOOK_FILES = [
+  { name: 'workbook.csv', parse: (data: Buffer) => parseWorkbookCsv(data.toString('utf8')) },
+  { name: 'workbook.xlsx', parse: (data: Buffer) => parseWorkbookXlsx(data) },
+] as const
+
+const isMissingFile = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'ENOENT' || error.code === 'EISDIR' || error.code === 'ENOTDIR')
 
 export type WorkbookDeltaErrorCode =
   | 'no_data_source'
   | 'file_missing'
+  // Kept from the CSV-only reader: either format failed to parse.
   | 'invalid_csv'
   | 'file_too_large'
 export class WorkbookDeltaError extends Error {
@@ -47,30 +60,28 @@ export const readWorkbookDelta = ({
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
-  let content: string
-  try {
-    const path = join(sourcePath, 'workbook.csv')
-    if (statSync(path).size > MAX_WORKBOOK_CSV_BYTES)
-      throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
-    content = readFileSync(path, 'utf8')
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      (error.code === 'ENOENT' || error.code === 'EISDIR' || error.code === 'ENOTDIR')
-    ) {
-      throw new WorkbookDeltaError('file_missing', 'Workbook file not found.')
+  let rows: WorkbookRow[] | null = null
+  for (const candidate of WORKBOOK_FILES) {
+    const path = join(sourcePath, candidate.name)
+    try {
+      if (statSync(path).size > MAX_WORKBOOK_BYTES)
+        throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+      const data = readFileSync(path)
+      try {
+        rows = candidate.parse(data)
+      } catch (error) {
+        if (error instanceof WorkbookParseError)
+          throw new WorkbookDeltaError('invalid_csv', `Workbook ${candidate.name} is invalid.`)
+        throw error
+      }
+      break
+    } catch (error) {
+      if (error instanceof WorkbookDeltaError) throw error
+      if (isMissingFile(error)) continue
+      throw error
     }
-    throw error
   }
-  let rows: WorkbookRow[]
-  try {
-    rows = parseWorkbookCsv(content)
-  } catch (error) {
-    if (error instanceof WorkbookParseError)
-      throw new WorkbookDeltaError('invalid_csv', 'Workbook CSV is invalid.')
-    throw error
-  }
+  if (rows === null) throw new WorkbookDeltaError('file_missing', 'Workbook file not found.')
   const result = (snapshots: Snapshot[], first = snapshots.length === 0): WorkbookDeltaResult => {
     if (first)
       return {

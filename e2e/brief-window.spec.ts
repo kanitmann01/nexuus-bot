@@ -14,7 +14,7 @@ import {
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-/** One byte over the reader's 20 MiB cap (MAX_WORKBOOK_CSV_BYTES); sparse where the OS allows. */
+/** One byte over the reader's 20 MiB cap (MAX_WORKBOOK_BYTES); sparse where the OS allows. */
 const OVERSIZE_BYTES = 20 * 1024 * 1024 + 1
 
 const writeOversize = (path: string): void => {

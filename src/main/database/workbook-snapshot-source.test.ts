@@ -15,7 +15,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorkbookRow } from '../../shared/workbook'
 import {
-  MAX_WORKBOOK_CSV_BYTES,
+  MAX_WORKBOOK_BYTES,
   readWorkbookDelta,
   type WorkbookDeltaError,
 } from '../workbook/workbook-delta-service'
@@ -173,7 +173,8 @@ describe('readWorkbookDelta: switching folders', () => {
 
   // Identity is path.resolve(): realpath would throw for a folder the user is still choosing.
   const link = (dir: string, scratch: string): string => {
-    symlinkSync(dir, join(scratch, 'link'))
+    // A junction on Windows needs no symlink privilege; the type is ignored elsewhere.
+    symlinkSync(dir, join(scratch, 'link'), 'junction')
     return join(scratch, 'link')
   }
   it.each<[string, (dir: string, scratch: string) => string, string]>([
@@ -205,7 +206,7 @@ describe('readWorkbookDelta: switching folders', () => {
   }
   const tooLarge = (dir: string): string => {
     const file = join(put(dir), 'workbook.csv')
-    truncateSync(file, MAX_WORKBOOK_CSV_BYTES + 1)
+    truncateSync(file, MAX_WORKBOOK_BYTES + 1)
     return dir
   }
   // Errors are unchanged and write nothing for the failing source or any other.
