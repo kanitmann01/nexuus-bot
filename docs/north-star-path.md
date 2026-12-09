@@ -11,6 +11,8 @@ This document does not restate it. It records **what is proven today**, not the
 target. Where a statement is not proven, the table says so and says what is
 missing.
 
+See the [platform evidence record](north-star-evidence.md) for the current CI coverage and artifacts.
+
 ## 2. The proof standard
 
 A statement counts as proven only when all of the following hold:

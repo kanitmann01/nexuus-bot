@@ -61,6 +61,13 @@ jobs:
             trap '\''rm -f "$APPIMAGE"'\'' EXIT
             pnpm test:e2e --reporter=list,github
           '
+      # Retain all successful spec evidence, including screenshots and JSON.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-e2e-evidence-linux
+          path: test-results/
+          retention-days: 7
       # Keep the outbound ledger proof even when the packaged tests pass.
       - if: success()
         uses: actions/upload-artifact@v4
@@ -74,6 +81,36 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-results-linux
+          path: test-results/
+          retention-days: 7
+
+  macos-e2e:
+    name: macos-e2e
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm dist:dir
+      - run: node scripts/check-packaged-licenses.mjs dist/mac*/"Nexuus Bot.app"/Contents/Resources/app.asar
+      - run: pnpm test:e2e
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-e2e-evidence-macos
+          path: test-results/
+          retention-days: 7
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results-macos
           path: test-results/
           retention-days: 7
 
@@ -120,6 +157,13 @@ jobs:
       - run: pnpm dist:dir
       - run: node scripts/check-packaged-licenses.mjs dist/win-unpacked/resources/app.asar
       - run: pnpm test:e2e
+      # Retain the other successful spec evidence without changing the smoke assertions.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-e2e-evidence-windows
+          path: test-results/
+          retention-days: 7
       # The arrival proof (screenshot + JSON) is kept even when every test passes.
       - if: success()
         uses: actions/upload-artifact@v4
