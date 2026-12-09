@@ -1,7 +1,13 @@
 import { type JSX, useCallback, useEffect, useId, useState } from 'react'
 import type { IpcError, SettingEntry } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
-import { choiceLabel, SETTING_HINTS, SETTING_LABELS, SETTINGS_GROUPS } from './settings-meta'
+import {
+  choiceLabel,
+  SETTING_HINTS,
+  SETTING_LABELS,
+  SETTINGS_GROUPS,
+  SETTINGS_IN_EFFECT,
+} from './settings-meta'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -14,12 +20,20 @@ const BUTTON =
 const labelFor = (key: string): string => SETTING_LABELS[key] ?? key
 
 type SaveValue = (key: string, value: boolean | number | string) => Promise<void>
-type SaveSecret = (entry: SettingEntry, value: string) => Promise<void>
+type SaveSecret = (entry: SettingEntry, value: string) => Promise<boolean>
 
 const Hint = ({ setting }: { setting: string }): JSX.Element | null => {
   const hint = SETTING_HINTS[setting]
   return hint ? <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">{hint}</p> : null
 }
+
+/** Says plainly when a stored value is not read by this build yet. */
+const EffectNote = ({ setting }: { setting: string }): JSX.Element | null =>
+  SETTINGS_IN_EFFECT.has(setting) ? null : (
+    <p className="m-0 text-xs leading-relaxed text-[var(--muted)]" data-setting-inert>
+      Stored for parity; this build does not read it yet.
+    </p>
+  )
 
 function ToggleRow({ entry, onSave }: { entry: SettingEntry; onSave: SaveValue }): JSX.Element {
   const id = useId()
@@ -39,6 +53,7 @@ function ToggleRow({ entry, onSave }: { entry: SettingEntry; onSave: SaveValue }
         {labelFor(entry.key)}
       </label>
       <Hint setting={entry.key} />
+      <EffectNote setting={entry.key} />
     </div>
   )
 }
@@ -71,6 +86,7 @@ function ChoiceRow({ entry, onSave }: { entry: SettingEntry; onSave: SaveValue }
         ))}
       </select>
       <Hint setting={entry.key} />
+      <EffectNote setting={entry.key} />
     </div>
   )
 }
@@ -110,6 +126,7 @@ function TextRow({ entry, onSave }: { entry: SettingEntry; onSave: SaveValue }):
         </button>
       </div>
       <Hint setting={entry.key} />
+      <EffectNote setting={entry.key} />
     </div>
   )
 }
@@ -151,13 +168,16 @@ function SecretRow({
           disabled={!draft || !secretName}
           onClick={() => {
             if (!secretName) return
-            void onSaveSecret(entry, draft).then(() => setDraft(''))
+            void onSaveSecret(entry, draft).then((saved) => {
+              if (saved) setDraft('')
+            })
           }}
         >
           Save
         </button>
       </div>
       <Hint setting={entry.key} />
+      <EffectNote setting={entry.key} />
     </div>
   )
 }
@@ -195,17 +215,19 @@ export function SettingsView(): JSX.Element {
     setSaveError(null)
     setNotice(null)
     const secretName = settingDefinition(entry.key)?.secretName
-    if (!secretName) return
+    if (!secretName) return false
     try {
       const result = await window.desk.setSecret(secretName, value)
       if (!result.ok) {
         setSaveError(result.error)
-        return
+        return false
       }
       setSaved((previous) => ({ ...previous, [entry.key]: { ...entry, hasValue: true } }))
       setNotice(`${labelFor(entry.key)} saved.`)
+      return true
     } catch {
       setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })
+      return false
     }
   }, [])
 
@@ -230,7 +252,8 @@ export function SettingsView(): JSX.Element {
       <section className={CARD}>
         <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-          Every preference the desk kept in 0.1.2. A change applies to the next action.
+          Every preference the desk kept in 0.1.2, stored locally. The AI connection and update
+          channel apply at once; rows marked stored-only are kept for parity.
         </p>
         {notice ? (
           <p role="status" className="mt-3 mb-0 text-sm text-[var(--good)]">

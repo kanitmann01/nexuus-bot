@@ -40,6 +40,13 @@ export async function* createModelStream(
     }
     return
   }
+  if (config.disabled) {
+    yield {
+      type: 'error',
+      error: { kind: 'not-configured', message: 'AI calls are turned off in settings.' },
+    }
+    return
+  }
   const endpoint = chatCompletionsUrl(config.baseUrl)
   if (!endpoint || !config.apiKey?.trim()) {
     yield {

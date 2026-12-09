@@ -37,14 +37,15 @@ export interface ModelSettingsSource {
 export type ResolvedModelConfig = ModelConfig
 
 /** Reads the connection settings, resolving an empty model to the default. */
-export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelConfig => ({
-  baseUrl:
-    source.getSetting(ENDPOINT_ENABLED_SETTING_KEY) === '0'
-      ? ''
-      : (source.getSetting(MODEL_BASE_URL_SETTING_KEY) ?? '').trim(),
-  model: (source.getSetting(MODEL_NAME_SETTING_KEY) ?? '').trim() || DEFAULT_MODEL_NAME,
-  apiKey: source.getSecret(AI_KEY_SECRET_NAME),
-})
+export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelConfig => {
+  const disabled = source.getSetting(ENDPOINT_ENABLED_SETTING_KEY) === '0'
+  return {
+    baseUrl: disabled ? '' : (source.getSetting(MODEL_BASE_URL_SETTING_KEY) ?? '').trim(),
+    model: (source.getSetting(MODEL_NAME_SETTING_KEY) ?? '').trim() || DEFAULT_MODEL_NAME,
+    apiKey: source.getSecret(AI_KEY_SECRET_NAME),
+    disabled,
+  }
+}
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type ModelDatabase = Pick<DatabaseHandle, 'orm'>

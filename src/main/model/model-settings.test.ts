@@ -61,7 +61,12 @@ describe('resolveModelConfig', () => {
           { [AI_KEY_SECRET_NAME]: 'sk-corp' },
         ),
       ),
-    ).toEqual({ baseUrl: 'https://llm.example/v1', model: 'corp-large', apiKey: 'sk-corp' })
+    ).toEqual({
+      baseUrl: 'https://llm.example/v1',
+      model: 'corp-large',
+      apiKey: 'sk-corp',
+      disabled: false,
+    })
   })
 
   it('defaults the model and leaves the endpoint unconfigured', () => {
@@ -69,6 +74,7 @@ describe('resolveModelConfig', () => {
       baseUrl: '',
       model: DEFAULT_MODEL_NAME,
       apiKey: null,
+      disabled: false,
     })
   })
 
@@ -91,7 +97,12 @@ describe('resolveModelConfig', () => {
           [MODEL_NAME_SETTING_KEY]: '   ',
         }),
       ),
-    ).toEqual({ baseUrl: 'https://llm.example/v1', model: DEFAULT_MODEL_NAME, apiKey: null })
+    ).toEqual({
+      baseUrl: 'https://llm.example/v1',
+      model: DEFAULT_MODEL_NAME,
+      apiKey: null,
+      disabled: false,
+    })
   })
 })
 
@@ -167,7 +178,7 @@ describe('createSettingsModelClient', () => {
     setSetting(database, ENDPOINT_ENABLED_SETTING_KEY, '0')
     expect(await client.chat({ prompt: 'Two' })).toEqual({
       ok: false,
-      error: { kind: 'not-configured', message: expect.any(String) },
+      error: { kind: 'not-configured', message: 'AI calls are turned off in settings.' },
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })

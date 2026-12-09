@@ -42,12 +42,13 @@ export interface ModelCallLedger {
 
 /** Metadata only: never record prompts, responses, credentials or URL parameters. */
 export const createModelCallLedger = (db: DatabaseHandle): ModelCallLedger => {
-  const now = Date.now()
+  // A call left in progress by a previous run has no honest duration: the
+  // time since it started includes the app being closed, so it stays NULL.
   db.sqlite
     .prepare(
-      "UPDATE model_calls SET outcome = 'interrupted', duration_ms = max(0, ? - started_at) WHERE outcome = 'in_progress'",
+      "UPDATE model_calls SET outcome = 'interrupted', duration_ms = NULL WHERE outcome = 'in_progress'",
     )
-    .run(now)
+    .run()
   return {
     begin(endpoint, purpose, callId) {
       const origin = new URL(endpoint).origin

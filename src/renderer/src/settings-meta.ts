@@ -83,6 +83,19 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   { title: 'Advanced', keys: ['registry_path', 'extra_allowed_hosts'] },
 ]
 
+/**
+ * The keys this build actually reads. Everything else is stored for parity and
+ * is marked as such in the UI, so a toggle never promises behaviour that is not
+ * wired yet. `update_channel` is read by the updater (and shown in Updates).
+ */
+export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
+  'endpoint_enabled',
+  'llm_base',
+  'llm_model',
+  'llm_key',
+  'update_channel',
+])
+
 export const SETTING_LABELS: Readonly<Record<string, string>> = {
   excel_enabled: 'Sales workbook watching',
   calendar_enabled: 'Calendar reading',
@@ -195,6 +208,5 @@ export const choiceLabel = (key: string, option: boolean | number | string): str
     return `${option} minutes`
   }
   if (key === 'recommend_horizon_days') return `${option} days`
-  if (key === 'update_channel') return option === 'stable' ? 'Stable' : 'Alpha'
   return String(option)
 }

@@ -58,16 +58,6 @@ export const listSettingEntries = (
 ): SettingEntry[] =>
   SETTING_DEFINITIONS.map((definition) => entryFor(database, definition, secrets))
 
-/** One setting, or null for a key v0.1.2 never had. */
-export const getSettingEntry = (
-  database: SettingsDatabase,
-  key: string,
-  secrets?: SecretPresence,
-): SettingEntry | null => {
-  const definition = settingDefinition(key)
-  return definition ? entryFor(database, definition, secrets) : null
-}
-
 export type SettingsWrite =
   | { readonly ok: true; readonly entry: SettingEntry }
   | { readonly ok: false; readonly message: string }

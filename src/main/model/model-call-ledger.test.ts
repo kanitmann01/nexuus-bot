@@ -67,7 +67,19 @@ describe('the model-call ledger', () => {
     createModelCallLedger(database)
 
     expect(list(database)).toMatchObject([
-      { id: 'stale', outcome: 'interrupted', durationMs: expect.any(Number) },
+      { id: 'stale', outcome: 'interrupted', durationMs: null },
     ])
+  })
+
+  it('leaves a call that already finished untouched at startup', () => {
+    const ledger = createModelCallLedger(database)
+    const finish = ledger.begin('https://example.test', 'ask', 'done')
+    finish('complete', { requestBytes: 3, responseBytes: 4 })
+    const before = list(database)
+
+    createModelCallLedger(database)
+
+    expect(list(database)).toEqual(before)
+    expect(list(database)).toMatchObject([{ id: 'done', outcome: 'complete', requestBytes: 3 }])
   })
 })

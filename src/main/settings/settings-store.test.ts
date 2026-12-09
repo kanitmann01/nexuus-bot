@@ -10,12 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { SETTING_DEFINITIONS } from '../../shared/settings'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { meta } from '../database/schema'
-import {
-  getSettingEntry,
-  listSettingEntries,
-  type SecretPresence,
-  setSettingEntry,
-} from './settings-store'
+import { listSettingEntries, type SecretPresence, setSettingEntry } from './settings-store'
 
 const ORACLE_TOGGLES: Record<string, boolean> = {
   excel_enabled: true,
@@ -92,6 +87,8 @@ afterEach(() => {
 })
 
 const noSecrets: SecretPresence = { has: () => false }
+const readValue = (database: DatabaseHandle, key: string) =>
+  listSettingEntries(database).find((entry) => entry.key === key)?.value
 
 describe('the v0.1.2 settings surface', () => {
   it('has exactly the oracle keys, each with its oracle default', () => {
@@ -184,13 +181,13 @@ describe('the v0.1.2 settings surface', () => {
     const database = open(freshDirectory())
     setSettingEntry(database, 'daily_cap', 1)
     database.sqlite.prepare("UPDATE meta SET value = '99' WHERE key = 'daily_cap'").run()
-    expect(getSettingEntry(database, 'daily_cap')?.value).toBe(3)
+    expect(readValue(database, 'daily_cap')).toBe(3)
   })
 
   it('applies a change to the next read with no cached snapshot', () => {
     const database = open(freshDirectory())
-    expect(getSettingEntry(database, 'llm_base')?.value).toBe('')
+    expect(readValue(database, 'llm_base')).toBe('')
     setSettingEntry(database, 'llm_base', 'https://next.example/v1')
-    expect(getSettingEntry(database, 'llm_base')?.value).toBe('https://next.example/v1')
+    expect(readValue(database, 'llm_base')).toBe('https://next.example/v1')
   })
 })

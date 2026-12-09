@@ -8,6 +8,8 @@ export interface ModelConfig {
   readonly baseUrl: string
   readonly model: string
   readonly apiKey: string | null
+  /** True when the user turned AI calls off; nothing may be sent. */
+  readonly disabled?: boolean
   /**
    * Sampling temperature. Production never sets it (the legacy adapter's 0);
    * an eval harness may, because some reasoning models reject 0.
@@ -141,6 +143,9 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
       return failure('not-configured', 'The AI connection could not be read.')
     }
 
+    if (config.disabled) {
+      return failure('not-configured', 'AI calls are turned off in settings.')
+    }
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (endpoint === null) {
       return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')

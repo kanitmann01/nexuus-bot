@@ -73,6 +73,20 @@ describe('SettingsView', () => {
     expect(screen.getByRole('checkbox', { name: 'Sales workbook watching' })).not.toBeChecked()
   })
 
+  it('saves a choice at once and shows the stored value', async () => {
+    const desk = install()
+    render(<SettingsView />)
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Notifications per day' }), {
+      target: { value: '1' },
+    })
+
+    await waitFor(() =>
+      expect(desk.setSetting).toHaveBeenCalledWith({ key: 'daily_cap', value: 1 }),
+    )
+    expect(screen.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('1')
+  })
+
   it('saves a text value only from its own row action', async () => {
     const desk = install()
     render(<SettingsView />)
@@ -90,6 +104,23 @@ describe('SettingsView', () => {
     )
   })
 
+  it('keeps a failed text save visible instead of dropping the draft', async () => {
+    install({
+      setSetting: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INVALID_PAYLOAD', message: 'llm_base must be text.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText('AI endpoint')
+    fireEvent.change(field, { target: { value: 'not a url' } })
+    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('llm_base must be text.')
+    expect(field).toHaveValue('not a url')
+  })
+
   it('sends a secret through the encrypted store and never through settings', async () => {
     const desk = install()
     render(<SettingsView />)
@@ -101,6 +132,24 @@ describe('SettingsView', () => {
     await waitFor(() => expect(desk.setSecret).toHaveBeenCalledWith('ai-provider-key', 'sk-new'))
     expect(desk.setSetting).not.toHaveBeenCalled()
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('keeps a failed secret draft so the key can be retried', async () => {
+    install({
+      setSecret: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INTERNAL', message: 'The key could not be saved.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText(/^AI key/)
+    fireEvent.change(field, { target: { value: 'sk-retry' } })
+    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The key could not be saved.')
+    expect(field).toHaveValue('sk-retry')
+    expect(screen.getByText('Not saved')).toBeInTheDocument()
   })
 
   it('shows a typed failure instead of pretending the change was saved', async () => {
