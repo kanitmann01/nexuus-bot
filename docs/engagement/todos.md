@@ -18,7 +18,7 @@ Last updated 2026-12-08 ~23:1x, after the owner's North Star amendment (D82).
 
 - **#40** source names in answers - branch `ticket/40-source-names`, RED tests committed (`1eab204`). Scope changed since the RED tests were written: D78 adds one bounded context reader, without which #40 could only ship `sources: []`. No open PR.
 - #41 and #42 have worktrees prepared at base; neither has started.
-- **North Star §7 amended to agentic learning** (`docs/alpha-transition-plan.md` §7, D82): statements 2-5 now describe an agent that writes its own brief, runs a loop, calls memory as a tool and generalises into stated beliefs; a test-standard paragraph is added under the statements. The rewrite of **#43-#49 and #55 in place** (no new tickets) is in flight; **#126 stays folded into #55** and the deterministic brief is reversed. **#43 does not start until the owner approves the docs and the rewritten tickets.** #40/#41/#42 are unaffected - conversation plumbing, not learning.
+- **North Star §7 states Hermes-style learning** (`docs/alpha-transition-plan.md` §7, D82): statements 2-5 now state what the agent has - its own brief, tools it chooses when and why to use, memory through the gate, and memory/beliefs/skills that change continuously from Kanit's interactions and its own runs while the weights stay fixed - plus the hard limits, with no prescribed loop, schedule or phase sequence; the test standard is behaviour on the real model, with deterministic tests only for the limits. **PR #138 awaits owner merge**; **#126 stays folded into #55** and the deterministic brief is reversed. **#43 does not start before #138 lands.** #40/#41/#42 are unaffected - conversation plumbing, not learning.
 
 ## Queue (order matters)
 
