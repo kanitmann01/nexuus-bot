@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 /**
  * The Drizzle schema for the app's local SQLite database.
@@ -114,6 +114,16 @@ export const calendarBreakdowns = sqliteTable('calendar_breakdowns', {
 export const calendarMeta = sqliteTable('calendar_meta', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
+})
+
+/**
+ * The mail store's handled-thread markers, one row per thread. Ports the legacy
+ * mail store's `handled_threads` table: only the marker and when it was decided
+ * are kept, because messages are re-read from their source on every poll.
+ */
+export const mailHandledThreads = sqliteTable('mail_handled_threads', {
+  thread: text('thread').primaryKey(),
+  handledTs: real('handled_ts').notNull(),
 })
 
 export type Meta = typeof meta.$inferSelect
