@@ -97,6 +97,9 @@ export function UpdatePanel({
   }
   const hidden = state.status === 'available' && state.version === dismissedUpdateVersion
   const displayState = error ? 'error' : feed && !feed.configured ? 'not-configured' : state.status
+  const previousVersion = feed?.previousVersion ?? null
+  const feedConfigured = feed?.configured ?? false
+  const installUnsupported = !version || !isInstallSupported(version.platform)
   const showCheck =
     state.status !== 'downloaded' && state.status !== 'downloading' && state.status !== 'checking'
 
@@ -174,12 +177,9 @@ export function UpdatePanel({
         <div>
           <p>Update {state.version} downloaded.</p>
           <p>This is an unsigned build; use caution when installing updates.</p>
-          {!version || !isInstallSupported(version.platform) ? (
-            <p>Installing updates is not supported on this build yet.</p>
-          ) : null}
           <button
             type="button"
-            disabled={busy || !version || !isInstallSupported(version.platform)}
+            disabled={busy || installUnsupported}
             onClick={() => {
               void run(
                 () => window.desk.installUpdate(),
@@ -190,6 +190,28 @@ export function UpdatePanel({
             Install and restart
           </button>
         </div>
+      )}
+      {previousVersion && (
+        <div>
+          <p>Previous version {previousVersion} is available.</p>
+          <button
+            type="button"
+            disabled={busy || installUnsupported || !feedConfigured}
+            onClick={() => {
+              const previous = state
+              void run(
+                () => window.desk.rollbackUpdate(),
+                setState,
+                () => setState(previous),
+              )
+            }}
+          >
+            Roll back to {previousVersion}
+          </button>
+        </div>
+      )}
+      {(state.status === 'downloaded' || previousVersion) && installUnsupported && (
+        <p>Installing updates is not supported on this build yet.</p>
       )}
       {showCheck && (
         <button

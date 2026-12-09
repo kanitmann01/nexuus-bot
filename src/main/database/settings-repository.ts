@@ -37,3 +37,89 @@ export const getUpdateChannel = (database: SettingsDatabase): UpdateChannel =>
 export const setUpdateChannel = (database: SettingsDatabase, channel: UpdateChannel): void => {
   setSetting(database, UPDATE_CHANNEL_SETTING_KEY, channel)
 }
+
+/** The version that started last time; only used to know what we upgraded from. */
+export const LAST_RUN_VERSION_SETTING_KEY = 'update_last_run_version'
+/**
+ * The last version that proved good by loading a window. It is a one-way marker:
+ * a rollback startup never overwrites it with the version being rolled back from.
+ */
+export const LAST_KNOWN_GOOD_VERSION_SETTING_KEY = 'update_last_known_good_version'
+
+const versionParts = (version: string): { core: number[]; pre: string[] } => {
+  const [main = ''] = version.split('+')
+  const dash = main.indexOf('-')
+  return {
+    core: (dash < 0 ? main : main.slice(0, dash)).split('.').map(Number),
+    pre: dash < 0 ? [] : main.slice(dash + 1).split('.'),
+  }
+}
+
+/** Semver precedence ignoring build metadata; negative when `a` is older than `b`. */
+export const compareVersions = (a: string, b: string): number => {
+  const left = versionParts(a)
+  const right = versionParts(b)
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (left.core[i] ?? 0) - (right.core[i] ?? 0)
+    if (diff !== 0) return Math.sign(diff)
+  }
+  if (!left.pre.length || !right.pre.length) {
+    return left.pre.length === right.pre.length ? 0 : left.pre.length ? -1 : 1
+  }
+  for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i += 1) {
+    const x = left.pre[i]
+    const y = right.pre[i]
+    if (x === undefined) return -1
+    if (y === undefined) return 1
+    const diff = /^\d+$/.test(x) && /^\d+$/.test(y) ? Number(x) - Number(y) : x.localeCompare(y)
+    if (diff !== 0) return Math.sign(diff)
+  }
+  return 0
+}
+
+/** Writes bookkeeping only when it changes and never lets a storage error escape. */
+const remember = (database: SettingsDatabase, key: string, value: string): void => {
+  try {
+    if (getSetting(database, key) !== value) setSetting(database, key, value)
+  } catch {
+    // Version bookkeeping must never break startup or shutdown.
+  }
+}
+
+/**
+ * Records the version that just started and returns the one that ran before it.
+ * Best effort: a storage failure returns null instead of failing startup.
+ */
+export const recordRunningVersion = (
+  database: SettingsDatabase,
+  version: string,
+): string | null => {
+  try {
+    const previous = getSetting(database, LAST_RUN_VERSION_SETTING_KEY)
+    if (previous !== version) setSetting(database, LAST_RUN_VERSION_SETTING_KEY, version)
+    return previous
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Called once the running version has loaded a window. The version it upgraded
+ * from is known good, so it becomes the rollback target. A rollback startup
+ * (previous newer than current) is ignored, which keeps the marker one-way.
+ */
+export const confirmRunningVersion = (
+  database: SettingsDatabase,
+  previous: string | null,
+  current: string,
+): void => {
+  if (previous && compareVersions(previous, current) < 0) {
+    remember(database, LAST_KNOWN_GOOD_VERSION_SETTING_KEY, previous)
+  }
+}
+
+/** The rollback target, or null when the marker is missing, equal or newer. */
+export const getRollbackTarget = (database: SettingsDatabase, current: string): string | null => {
+  const knownGood = getSetting(database, LAST_KNOWN_GOOD_VERSION_SETTING_KEY)
+  return knownGood && compareVersions(knownGood, current) < 0 ? knownGood : null
+}

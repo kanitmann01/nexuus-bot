@@ -77,6 +77,8 @@ describe('contract (verifier #60)', () => {
         'UPDATE_CHECK_FAILED',
         'UPDATE_DOWNLOAD_FAILED',
         'UPDATE_INSTALL_UNSUPPORTED',
+        'NO_ROLLBACK_AVAILABLE',
+        'ROLLBACK_FAILED',
       ].sort(),
     )
     expect(new Set(options).size).toBe(options.length)
