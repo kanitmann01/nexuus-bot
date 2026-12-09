@@ -120,7 +120,7 @@ export interface IpcHandlerOptions {
   readonly secrets: SecretStore
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
-  readonly readBrief: () => Brief
+  readonly readBrief: () => Brief | Promise<Brief>
   readonly readWorkView: () => Promise<WorkView>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
@@ -391,19 +391,19 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
   }
 }
 
-export const handleBriefRequest = (input: {
+export const handleBriefRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readBrief: () => Brief
-}): BriefIpcResult => {
+  readonly readBrief: () => Brief | Promise<Brief>
+}): Promise<BriefIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
   if (!briefGetRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
-  return { ok: true, data: briefSchema.parse(input.readBrief()) }
+  return { ok: true, data: briefSchema.parse(await input.readBrief()) }
 }
 
 export const MEMORY_VIEW_REASON = 'show the owner the memories I hold'
@@ -609,7 +609,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
   ipcMain.handle(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleBriefRequest({
         senderUrl: event.senderFrame?.url ?? null,
         payload,

@@ -105,6 +105,31 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   )
 }
 
+function NarrativeSection({
+  narrative,
+}: {
+  narrative: NonNullable<Brief['narrative']>
+}): JSX.Element {
+  return (
+    <div data-narrative-state={narrative.status}>
+      {narrative.status === 'error' ? (
+        <p role={narrative.call ? 'alert' : undefined}>{narrative.message}</p>
+      ) : (
+        <p>{narrative.text}</p>
+      )}
+      <details>
+        <summary>What I used</summary>
+        <ul>
+          {narrative.manifest.map((entry) => (
+            <li key={entry}>{entry}</li>
+          ))}
+        </ul>
+        <p>Identifiers only. Prompt and answer text are not stored.</p>
+      </details>
+    </div>
+  )
+}
+
 export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -150,7 +175,9 @@ export function DeskView(): JSX.Element {
   const canRetry =
     state.status === 'error' ||
     (state.status === 'success' &&
-      (state.data.workbook.status === 'missing' || state.data.workbook.status === 'invalid'))
+      (state.data.workbook.status === 'missing' ||
+        state.data.workbook.status === 'invalid' ||
+        (state.data.narrative?.status === 'error' && state.data.narrative.retryable)))
 
   return (
     <section
@@ -175,6 +202,7 @@ export function DeskView(): JSX.Element {
       {state.status === 'success' && (
         <>
           <h2 className="text-base font-semibold">Opening brief</h2>
+          {state.data.narrative ? <NarrativeSection narrative={state.data.narrative} /> : null}
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}

@@ -18,8 +18,14 @@ export interface ModelClientDependencies {
   readonly ledger?: ModelCallLedger
 }
 
+export interface ModelCallRequest extends ModelChatRequest {
+  /** Internal classification for the ledger; the renderer IPC schema never accepts it. */
+  readonly purpose?: 'model_chat' | 'brief'
+  readonly callId?: string
+}
+
 export interface ModelClient {
-  chat(request: ModelChatRequest): Promise<ModelChatOutcome>
+  chat(request: ModelCallRequest): Promise<ModelChatOutcome>
   stream?(
     question: string,
     signal: AbortSignal,
@@ -209,7 +215,11 @@ export const createModelClient = (
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || !config.apiKey?.trim())
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
-    const finish = dependencies.ledger?.begin(endpoint, 'model_chat')
+    const finish = dependencies.ledger?.begin(
+      endpoint,
+      request.purpose ?? 'model_chat',
+      request.callId,
+    )
     const requestBytes = Buffer.byteLength(chatRequestBody(config, request.prompt))
     try {
       const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(

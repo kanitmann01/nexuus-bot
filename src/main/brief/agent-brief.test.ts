@@ -1,0 +1,209 @@
+// @vitest-environment node
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ModelChatOutcome } from '../../shared/model'
+import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
+import { type DatabaseHandle, openDatabase } from '../database/database'
+import { createModelCallLedger } from '../model/model-call-ledger'
+import { createModelClient } from '../model/model-client'
+import { type BriefKnowledge, generateBrief, readBriefKnowledge } from './agent-brief'
+import { type ComposeBriefInput, composeBrief } from './compose-brief'
+
+const NOW = 1_772_611_200_000
+const BASELINE_AT = 1_772_524_800_000
+const DATA_SOURCE = join('data', 'source')
+const row = (id: string, amountCents: string, text = `row ${id}`): WorkbookRow => ({
+  id,
+  text,
+  amountCents,
+  updatedAt: '2026-03-03T07:00:00Z',
+})
+const delta = (): WorkbookDeltaResult => ({
+  status: 'ok',
+  baselineCapturedAt: BASELINE_AT,
+  windowCovered: true,
+  delta: {
+    added: [row('a1', '10')],
+    removed: [],
+    changed: [{ before: row('c1', '100'), after: row('c1', '350') }],
+  },
+})
+const input = (overrides: Partial<ComposeBriefInput> = {}): ComposeBriefInput => ({
+  workbook: { ok: true, result: delta() },
+  inbox: [
+    {
+      id: 'u1',
+      title: 'Invoice from a private customer',
+      body: 'private body',
+      source: 'mail',
+      receivedAt: NOW - 1000,
+      read: false,
+    },
+  ],
+  dataSourcePath: DATA_SOURCE,
+  now: NOW,
+  ...overrides,
+})
+const knowledge: readonly BriefKnowledge[] = [
+  { id: 'm1', kind: 'preference', content: 'Prefers euro amounts' },
+]
+const ok = (text: string): ModelChatOutcome => ({ ok: true, data: { text, model: 'm' } })
+const fakeModel = (outcome: ModelChatOutcome) => {
+  const calls: Parameters<ReturnType<typeof createModelClient>['chat']>[0][] = []
+  return {
+    calls,
+    chat: vi.fn(async (request: (typeof calls)[number]) => {
+      calls.push(request)
+      return outcome
+    }),
+  }
+}
+
+describe('generateBrief: the agent authors the narrative', () => {
+  it('keeps #36 data and states, links the call, and manifests identifiers only', async () => {
+    const model = fakeModel(ok('The invoice matters most; the large change needs a look.'))
+    const brief = await generateBrief({ ...input(), model, knowledge, callId: 'call-1' })
+    const deterministic = composeBrief(input())
+
+    expect(brief.workbook).toEqual(deterministic.workbook)
+    expect(brief.inbox).toEqual(deterministic.inbox)
+    expect(brief.generatedAt).toBe(NOW)
+    expect(brief.narrative).toMatchObject({
+      status: 'ok',
+      call: { id: 'call-1', purpose: 'brief' },
+    })
+    if (brief.narrative?.status !== 'ok') throw new Error('expected a narrative')
+    expect(brief.narrative.manifest).toEqual([
+      'brief:workbook:ok',
+      'brief:workbook:highlight:changed:c1',
+      'brief:workbook:highlight:added:a1',
+      'brief:inbox:item:u1',
+      'brief:memory:m1',
+    ])
+    const visible = JSON.stringify(brief.narrative)
+    expect(visible).not.toContain('row c1')
+    expect(visible).not.toContain('Invoice from a private customer')
+    expect(visible).not.toContain('Prefers euro amounts')
+    expect(model.calls[0]).toMatchObject({ purpose: 'brief', callId: 'call-1' })
+    expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
+  })
+
+  it.each([
+    ['missing', { ok: false as const, code: 'file_missing' as const }, 'missing'],
+    ['invalid', { ok: false as const, code: 'invalid_csv' as const }, 'invalid'],
+    [
+      'no-baseline',
+      {
+        ok: true as const,
+        result: { ...delta(), status: 'no-baseline' as const, baselineCapturedAt: null },
+      },
+      'no-baseline',
+    ],
+    ['ok', { ok: true as const, result: delta() }, 'ok'],
+  ])('keeps the %s workbook state when the model succeeds', async (_name, workbook, state) => {
+    const brief = await generateBrief({ ...input({ workbook }), model: fakeModel(ok('brief')) })
+    expect(brief.workbook.status).toBe(state)
+    expect(brief.narrative?.status).toBe('ok')
+  })
+
+  it.each([
+    [
+      'a provider failure',
+      { ok: false as const, error: { kind: 'network' as const, message: 'No network.' } },
+      'brief',
+    ],
+    [
+      'no configured connection',
+      { ok: false as const, error: { kind: 'not-configured' as const, message: 'No key.' } },
+      null,
+    ],
+  ])('explains %s and stays retryable with the data intact', async (_name, outcome, call) => {
+    const brief = await generateBrief({ ...input(), model: fakeModel(outcome) })
+    expect(brief.workbook).toEqual(composeBrief(input()).workbook)
+    expect(brief.narrative).toMatchObject({
+      status: 'error',
+      retryable: call !== null,
+      call: call === null ? null : { purpose: 'brief' },
+      manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
+    })
+  })
+
+  it('treats an empty answer as a retryable error, never empty content', async () => {
+    const brief = await generateBrief({ ...input(), model: fakeModel(ok('   ')) })
+    expect(brief.narrative).toMatchObject({ status: 'error', retryable: true })
+  })
+
+  it('reads bounded active knowledge and tolerates a store failure', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-brief-'))
+    const db = openDatabase(dir)
+    try {
+      expect(readBriefKnowledge(db)).toEqual([])
+    } finally {
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('generateBrief: the ledger exists before egress', () => {
+  let dir: string
+  let db: DatabaseHandle
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'agent-brief-ledger-'))
+    db = openDatabase(dir)
+  })
+  afterEach(() => {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const ledgerRow = () =>
+    db.sqlite.prepare('SELECT * FROM model_calls WHERE id = ?').get('call-9') as
+      | Record<string, unknown>
+      | undefined
+  const model = (fetch: typeof globalThis.fetch) =>
+    createModelClient({
+      readConfig: () => ({ baseUrl: 'https://api.example.test/v1', model: 'm', apiKey: 'k' }),
+      fetch,
+      timeoutMs: 1000,
+      ledger: createModelCallLedger(db),
+    })
+
+  it('writes purpose brief before provider invocation and finalizes byte counts', async () => {
+    let duringCall: Record<string, unknown> | undefined
+    const fetch = vi.fn(async () => {
+      duringCall = ledgerRow()
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'done' } }] }))
+    })
+    const brief = await generateBrief({ ...input(), model: model(fetch), callId: 'call-9' })
+
+    expect(duringCall).toMatchObject({
+      endpoint: 'https://api.example.test',
+      purpose: 'brief',
+      outcome: 'in_progress',
+      duration_ms: null,
+    })
+    expect(ledgerRow()).toMatchObject({
+      purpose: 'brief',
+      outcome: 'complete',
+      request_bytes: expect.any(Number),
+      response_bytes: Buffer.byteLength('done'),
+    })
+    expect(JSON.stringify(ledgerRow())).not.toContain('Prefers euro')
+    expect(brief.narrative?.status).toBe('ok')
+  })
+
+  it('keeps the brief row on failure and stores no prompt or answer text', async () => {
+    const brief = await generateBrief({
+      ...input(),
+      model: model(async () => new Response('nope', { status: 500 })),
+      callId: 'call-9',
+    })
+    const stored = ledgerRow()
+    expect(stored).toMatchObject({ purpose: 'brief', outcome: 'error' })
+    expect(JSON.stringify(stored)).not.toContain('row c1')
+    expect(JSON.stringify(stored)).not.toContain('nope')
+    expect(brief.narrative?.status).toBe('error')
+  })
+})

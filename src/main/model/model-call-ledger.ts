@@ -11,7 +11,8 @@ export interface ModelCallBytes {
 export interface ModelCallLedger {
   begin(
     endpoint: string,
-    purpose: 'ask' | 'model_chat' | 'memory',
+    purpose: 'ask' | 'model_chat' | 'memory' | 'brief',
+    callId?: string,
   ): (outcome: 'complete' | 'error' | 'cancelled', bytes?: ModelCallBytes) => void
 }
 
@@ -24,10 +25,10 @@ export const createModelCallLedger = (db: DatabaseHandle): ModelCallLedger => {
     )
     .run(now)
   return {
-    begin(endpoint, purpose) {
+    begin(endpoint, purpose, callId) {
       const origin = new URL(endpoint).origin
       const started = Date.now()
-      const id = randomUUID()
+      const id = callId ?? randomUUID()
       db.sqlite
         .prepare(
           'INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome) VALUES (?, ?, ?, ?, NULL, ?)',
