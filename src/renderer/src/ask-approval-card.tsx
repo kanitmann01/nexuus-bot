@@ -26,6 +26,13 @@ const ACTION_LABELS: Record<Proposal['action'], string> = {
   'inbox.mark_read': 'Mark inbox item as read',
 }
 
+/** The inbox title lookup: the ids are only a fallback when no lookup exists. */
+type TitleLookup =
+  | { status: 'unavailable' }
+  | { status: 'loading' }
+  | { status: 'hit'; title: string }
+  | { status: 'miss' }
+
 const CARD =
   'flex max-w-[620px] flex-col gap-2 rounded-[14px] border border-[#23252a] bg-[#121316] px-6 py-[22px]'
 const BUTTON =
@@ -51,7 +58,11 @@ export function AskApprovalCard({
   onStateChange?: (state: CardState) => void
 }): JSX.Element {
   const [localState, setLocalState] = useState<CardState>('idle')
-  const [itemTitle, setItemTitle] = useState<string | null>(null)
+  const [titleLookup, setTitleLookup] = useState<TitleLookup>(() =>
+    typeof window.desk?.listInbox === 'function'
+      ? { status: 'loading' }
+      : { status: 'unavailable' },
+  )
   const state = ownedState ?? localState
   const setState = (next: CardState): void => {
     if (onStateChange) onStateChange(next)
@@ -66,12 +77,20 @@ export function AskApprovalCard({
     const listInbox = window.desk?.listInbox
     if (typeof listInbox !== 'function') return
     let alive = true
+    setTitleLookup({ status: 'loading' })
     void Promise.resolve(listInbox.call(window.desk))
       .then((result) => {
-        if (!alive || !result.ok) return
-        setItemTitle(result.data.find((item) => item.id === itemId)?.title ?? null)
+        if (!alive) return
+        if (!result.ok) {
+          setTitleLookup({ status: 'unavailable' })
+          return
+        }
+        const item = result.data.find((entry) => entry.id === itemId)
+        setTitleLookup(item ? { status: 'hit', title: item.title } : { status: 'miss' })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (alive) setTitleLookup({ status: 'unavailable' })
+      })
     return () => {
       alive = false
     }
@@ -119,8 +138,12 @@ export function AskApprovalCard({
       <p className="m-0 text-sm font-semibold text-[#f4f2ed]">{ACTION_LABELS[proposal.action]}</p>
       {/* The protocol id and target id stay in the DOM as inert metadata: the #41
           locked contract pins them, while the human label above is what users read. */}
-      {itemTitle ? (
-        <p className="m-0 text-sm text-[#a7a49d]">{itemTitle}</p>
+      {titleLookup.status === 'hit' ? (
+        <p className="m-0 text-sm text-[#a7a49d]">{titleLookup.title}</p>
+      ) : titleLookup.status === 'loading' ? (
+        <p aria-hidden="true" className="m-0 h-4 w-40 animate-pulse rounded bg-[#23252a]" />
+      ) : titleLookup.status === 'miss' ? (
+        <p className="m-0 text-sm text-[#a7a49d]">This item is no longer in your inbox</p>
       ) : (
         <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[#6c6a65]">
           <code>{proposal.action}</code>
