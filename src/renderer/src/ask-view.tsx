@@ -32,9 +32,11 @@ interface Request {
 }
 const transportError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
-/** Renderer-lifetime conversation. Requests are disposed when the view leaves. */
+/** Renderer-lifetime conversation. Requests are disposed when the owning view leaves. */
 export function createConversationStore() {
   let answers: Answer[] = []
+  let proposal: Proposal | null = null
+  let stopProposal: (() => void) | null = null
   const requests = new Map<string, Request>()
   const subscribers = new Set<() => void>()
   const notify = (): void => {
@@ -82,6 +84,23 @@ export function createConversationStore() {
       return () => subscribers.delete(listener)
     },
     snapshot: () => answers,
+    proposal: () => proposal,
+    /** Keeps the proposal subscription alive for the store's owner (the app window). */
+    start() {
+      if (stopProposal) return
+      const subscribe = window.desk?.onActionProposed
+      if (!subscribe) return
+      stopProposal = subscribe((event) => {
+        const parsed = proposalSchema.safeParse(event)
+        if (!parsed.success) return
+        proposal = parsed.data
+        notify()
+      })
+    },
+    stop() {
+      stopProposal?.()
+      stopProposal = null
+    },
     submit(question: string) {
       const id = crypto.randomUUID()
       const request: Request = { seq: 0, terminal: false, off: () => {} }
@@ -165,7 +184,7 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
   const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
-  const [proposal, setProposal] = useState<Proposal | null>(null)
+  const proposal = useSyncExternalStore(conversation.subscribe, conversation.proposal)
   const [question, setQuestion] = useState('')
   const active = answers.some((a) => a.state === 'streaming')
   const last = answers.at(-1)
@@ -175,15 +194,14 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
     mood: 'working',
     quiet: last?.state === 'failed' || last?.state === 'cancelled',
   })
-  useEffect(() => () => conversation.dispose(), [conversation])
   useEffect(() => {
-    const subscribe = window.desk.onActionProposed
-    if (!subscribe) return
-    return subscribe((event) => {
-      const parsed = proposalSchema.safeParse(event)
-      if (parsed.success) setProposal(parsed.data)
-    })
-  }, [])
+    conversation.start()
+    return () => {
+      if (store) return
+      conversation.stop()
+      conversation.dispose()
+    }
+  }, [conversation, store])
   const submit = (event: FormEvent): void => {
     event.preventDefault()
     const trimmed = question.trim()
