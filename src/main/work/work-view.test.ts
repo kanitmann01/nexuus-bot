@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
+import { markHandled } from '../mail/mail-store'
 import { composeWorkView, MAX_WORK_ITEMS } from './work-view'
 
 const NOW = Date.UTC(2026, 3, 1, 9)
@@ -49,7 +50,14 @@ const seedWorkbook = (
 
 const seedMail = (
   db: DatabaseHandle,
-  items: { id: string; title: string; at: number; read?: boolean; body?: string }[],
+  items: {
+    id: string
+    title: string
+    at: number
+    read?: boolean
+    body?: string
+    source?: string
+  }[],
 ): void => {
   db.orm
     .insert(inboxItems)
@@ -58,7 +66,7 @@ const seedMail = (
         id: item.id,
         title: item.title,
         body: item.body ?? 'body',
-        source: 'agent',
+        source: item.source ?? 'agent',
         receivedAt: new Date(item.at),
         read: item.read ?? false,
       })),
@@ -92,7 +100,10 @@ describe('composeWorkView: one view of three sources', () => {
       ['calendar', 'unavailable'],
       ['mail', 'quiet'],
     ])
-    expect(view.note).toContain('No calendar is connected.')
+    expect(view.note).toBe(
+      'Nothing is waiting. The workbook and the calendar are not available, so this is partial.',
+    )
+    expect(view.sources.find((source) => source.id === 'mail')?.note).toBe('No unread messages.')
     expect(view.items).toEqual([])
   })
 
@@ -115,9 +126,7 @@ describe('composeWorkView: one view of three sources', () => {
     ])
     expect(view.items.map((item) => item.source).sort()).toEqual(['calendar', 'mail', 'workbook'])
     expect(view.items[0]).toMatchObject({ source: 'calendar', title: 'Budget review' })
-    expect(view.note).toContain('1 workbook change.')
-    expect(view.note).toContain('1 calendar event ahead.')
-    expect(view.note).toContain('1 unread message.')
+    expect(view.note).toBe('3 things waiting across 3 sources.')
   })
 
   it('lets each source fail independently: a broken workbook hides nothing else', () => {
@@ -148,7 +157,10 @@ describe('composeWorkView: one view of three sources', () => {
     setCalendarPath(db, calendarFile(dir, []))
     const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.sources.map((source) => source.status)).toEqual(['quiet', 'quiet', 'quiet'])
-    expect(view.note).toContain('Nothing on calendar.ics in the next 7 days.')
+    expect(view.note).toBe('Nothing is waiting.')
+    expect(view.sources.find((source) => source.id === 'calendar')?.note).toBe(
+      'Nothing on calendar.ics in the next 7 days.',
+    )
   })
 
   it('keeps every digit of a large amount instead of rounding it', () => {
@@ -179,5 +191,24 @@ describe('composeWorkView: one view of three sources', () => {
     expect(view.items.length).toBeLessThanOrEqual(MAX_WORK_ITEMS)
     expect(view.items[0]?.title).toBe('日本語 0 👍')
     expect(view.items.filter((item) => item.source === 'mail')).toHaveLength(10)
+  })
+
+  it('sets a handled thread aside using the mail store, by source or by id', () => {
+    const { db, dir } = setup()
+    markHandled(db, 'thread-a', () => 10)
+    markHandled(db, 'm3', () => 11)
+    seedMail(db, [
+      { id: 'm1', title: 'Handled by source', at: NOW, source: 'thread-a' },
+      { id: 'm2', title: 'Still open', at: NOW - 1 },
+      { id: 'm3', title: 'Handled by id', at: NOW - 2 },
+    ])
+
+    const view = composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const mail = view.sources.find((source) => source.id === 'mail')
+    expect(mail?.count).toBe(1)
+    expect(mail?.note).toBe('1 unread message. 2 handled threads set aside.')
+    expect(view.items.filter((item) => item.source === 'mail').map((item) => item.title)).toEqual([
+      'Still open',
+    ])
   })
 })

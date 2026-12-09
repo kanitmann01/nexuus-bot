@@ -1,10 +1,11 @@
 import { basename } from 'node:path'
 import Database from 'better-sqlite3'
-import type { WorkItem, WorkSourceState, WorkView } from '../../shared/work-view'
+import type { WorkItem, WorkSourceId, WorkSourceState, WorkView } from '../../shared/work-view'
 import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
+import { handled } from '../mail/mail-store'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 
 /** How many pooled entries one view shows, and how many each source may offer. */
@@ -28,6 +29,13 @@ const truncate = (text: string, max: number): string => {
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
+
+/** How a source is named inside a sentence. */
+const SOURCE_WORD: Record<WorkSourceId, string> = {
+  workbook: 'the workbook',
+  calendar: 'the calendar',
+  mail: 'mail',
+}
 
 const parseTime = (value: string): number | null => {
   const at = Date.parse(value)
@@ -162,7 +170,14 @@ const readCalendar = (database: DatabaseHandle, now: number): SourceReading => {
 
 const readMail = (database: DatabaseHandle): SourceReading => {
   try {
-    const unread = listInboxItems(database).filter((item) => !item.read)
+    // The mail store keeps which threads are handled; messages themselves are
+    // re-read from their source. A handled thread's entries stay off the desk.
+    const handledThreads = handled(database)
+    const unreadItems = listInboxItems(database).filter((item) => !item.read)
+    const unread = unreadItems.filter(
+      (item) => !handledThreads.has(item.id) && !handledThreads.has(item.source),
+    )
+    const setAside = unreadItems.length - unread.length
     const items: WorkItem[] = unread.slice(0, MAX_ITEMS_PER_SOURCE).map((item) => ({
       key: `mail:${item.id}`,
       source: 'mail' as const,
@@ -170,15 +185,13 @@ const readMail = (database: DatabaseHandle): SourceReading => {
       detail: truncate(item.body, 140),
       at: item.receivedAt,
     }))
+    const aside = setAside === 0 ? '' : ` ${plural(setAside, 'handled thread')} set aside.`
     return {
       state: {
         id: 'mail',
         status: unread.length === 0 ? 'quiet' : 'ready',
         count: unread.length,
-        note:
-          unread.length === 0
-            ? 'No unread messages.'
-            : `${plural(unread.length, 'unread message')}.`,
+        note: `${unread.length === 0 ? 'No unread messages.' : `${plural(unread.length, 'unread message')}.`}${aside}`,
       },
       items,
     }
@@ -223,7 +236,16 @@ export const composeWorkView = ({
       return b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
     })
     .slice(0, MAX_WORK_ITEMS)
-  const note =
-    sources.map((source) => source.note).join(' ') || 'Nothing is asking for you right now.'
+  const ready = sources.filter((source) => source.status === 'ready')
+  const missing = sources.filter((source) => source.status === 'unavailable')
+  const total = ready.reduce((sum, source) => sum + source.count, 0)
+  const lead =
+    total === 0
+      ? 'Nothing is waiting.'
+      : `${plural(total, 'thing')} waiting across ${plural(ready.length, 'source')}.`
+  const names = missing.map((source) => SOURCE_WORD[source.id]).join(' and ')
+  const clause = `${names} ${missing.length === 1 ? 'is' : 'are'} not available, so this is partial.`
+  const partial = missing.length === 0 ? '' : ` ${clause[0]?.toUpperCase()}${clause.slice(1)}`
+  const note = `${lead}${partial}`
   return { generatedAt: now, note, sources, items }
 }
