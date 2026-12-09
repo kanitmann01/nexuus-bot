@@ -9,13 +9,22 @@ const createFake = (): Updater => ({
   check: vi.fn(async () => ({ status: 'available' as const, version: '0.2.0-alpha.2' })),
   download: vi.fn(async () => ({ status: 'downloaded' as const, version: '0.2.0-alpha.2' })),
   install: vi.fn(),
+  rollback: vi.fn(async () => ({ status: 'idle' as const, version: null })),
   getChannel: vi.fn(() => 'alpha' as const),
   setChannel: vi.fn((channel) => channel),
 })
 
 const request = (
   updater: Updater,
-  action: 'state' | 'check' | 'download' | 'install' | 'get-channel' | 'set-channel' | 'get-feed',
+  action:
+    | 'state'
+    | 'check'
+    | 'download'
+    | 'install'
+    | 'get-channel'
+    | 'set-channel'
+    | 'get-feed'
+    | 'rollback',
   payload: unknown = undefined,
   senderUrl = 'file:///app/index.html',
 ) =>
@@ -108,5 +117,22 @@ describe('updater IPC', () => {
       data: { channel: 'stable' },
     })
     expect(updater.install).toHaveBeenCalledOnce()
+  })
+  it('maps rollback failures and returns the state after a successful rollback', async () => {
+    const updater = createFake()
+    vi.mocked(updater.rollback).mockRejectedValueOnce(
+      new UpdaterError('ROLLBACK_FAILED', 'installer missing'),
+    )
+    expect(await request(updater, 'rollback')).toEqual({
+      ok: false,
+      error: {
+        code: 'ROLLBACK_FAILED',
+        message: 'The rollback failed. The current version keeps running.',
+      },
+    })
+    expect(await request(updater, 'rollback')).toEqual({
+      ok: true,
+      data: { status: 'idle', version: null },
+    })
   })
 })

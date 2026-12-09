@@ -35,6 +35,8 @@ export const ipcErrorCodeSchema = z.enum([
   'UPDATE_DOWNLOAD_FAILED',
   'UPDATE_INSTALL_UNSUPPORTED',
   'ASK_QUEUE_FULL',
+  'NO_ROLLBACK_AVAILABLE',
+  'ROLLBACK_FAILED',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -223,7 +225,12 @@ export const updateStateResultSchema = ipcResultSchema(updateStateSchema)
 export type UpdateStateResult = z.infer<typeof updateStateResultSchema>
 export const updateChannelResultSchema = ipcResultSchema(z.object({ channel: updateChannelSchema }))
 export type UpdateChannelResult = z.infer<typeof updateChannelResultSchema>
-export const updateFeedSchema = z.object({ configured: z.boolean(), host: z.string().nullable() })
+export const updateFeedSchema = z.object({
+  configured: z.boolean(),
+  host: z.string().nullable(),
+  /** The recorded previous working version, omitted when there is none. */
+  previousVersion: z.string().optional(),
+})
 export type UpdateFeed = z.infer<typeof updateFeedSchema>
 export const updateFeedResultSchema = ipcResultSchema(updateFeedSchema)
 export type UpdateFeedResult = z.infer<typeof updateFeedResultSchema>

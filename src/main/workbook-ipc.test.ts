@@ -85,6 +85,7 @@ const registerWorkbookHandler = (
       check: async () => ({ status: 'idle', version: null }),
       download: async () => ({ status: 'idle', version: null }),
       install: () => undefined,
+      rollback: async () => ({ status: 'idle', version: null }),
       getChannel: () => 'alpha',
       setChannel: (channel) => channel,
     },

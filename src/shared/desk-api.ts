@@ -46,4 +46,5 @@ export interface DeskApi {
   getUpdateChannel(): Promise<UpdateChannelResult>
   setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelResult>
   getUpdateFeed(): Promise<UpdateFeedResult>
+  rollbackUpdate(): Promise<UpdateStateResult>
 }

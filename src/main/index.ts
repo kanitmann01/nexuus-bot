@@ -10,7 +10,12 @@ import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
-import { getUpdateChannel, setUpdateChannel } from './database/settings-repository'
+import {
+  getPreviousVersion,
+  getUpdateChannel,
+  recordRunningVersion,
+  setUpdateChannel,
+} from './database/settings-repository'
 import { registerIpcHandlers } from './ipc'
 import { createSettingsModelClient } from './model/model-settings'
 import { electronSecretCipher } from './secrets/electron-cipher'
@@ -97,6 +102,7 @@ void app.whenReady().then(() => {
   try {
     opened = openDatabase(resolveDataDirectory())
     database = opened
+    recordRunningVersion(opened, app.getVersion())
     seedInboxIfEmpty(opened)
   } catch (error) {
     dialog.showErrorBox(
@@ -139,6 +145,7 @@ void app.whenReady().then(() => {
       installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
+      getPreviousVersion: () => getPreviousVersion(opened),
     }),
   })
   createWindow()

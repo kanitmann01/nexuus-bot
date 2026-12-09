@@ -5,7 +5,14 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database'
 import { meta } from './schema'
-import { getSetting, getUpdateChannel, setSetting, setUpdateChannel } from './settings-repository'
+import {
+  getPreviousVersion,
+  getSetting,
+  getUpdateChannel,
+  recordRunningVersion,
+  setSetting,
+  setUpdateChannel,
+} from './settings-repository'
 
 const temporaryDirectories: string[] = []
 const openHandles: DatabaseHandle[] = []
@@ -71,5 +78,22 @@ describe('settings repository', () => {
 
     expect(getSetting(database, 'data_source_path')).toBe('D:/data')
     expect(getSetting(database, 'other')).toBe('value')
+  })
+
+  it('records the previous working version only after a version change', () => {
+    const database = freshDatabase()
+    expect(getPreviousVersion(database)).toBeNull()
+
+    recordRunningVersion(database, '0.2.0-alpha.1')
+    expect(getPreviousVersion(database)).toBeNull()
+
+    recordRunningVersion(database, '0.2.0-alpha.1')
+    expect(getPreviousVersion(database)).toBeNull()
+
+    recordRunningVersion(database, '0.2.0-alpha.2')
+    expect(getPreviousVersion(database)).toBe('0.2.0-alpha.1')
+
+    recordRunningVersion(database, '0.2.0-alpha.1')
+    expect(getPreviousVersion(database)).toBe('0.2.0-alpha.2')
   })
 })

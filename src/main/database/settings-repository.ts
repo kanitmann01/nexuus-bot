@@ -37,3 +37,25 @@ export const getUpdateChannel = (database: SettingsDatabase): UpdateChannel =>
 export const setUpdateChannel = (database: SettingsDatabase, channel: UpdateChannel): void => {
   setSetting(database, UPDATE_CHANNEL_SETTING_KEY, channel)
 }
+
+/** The version that ran last time, written on every successful start. */
+export const LAST_RUN_VERSION_SETTING_KEY = 'update_last_run_version'
+/** The version the app ran before the current one, offered as a rollback target. */
+export const PREVIOUS_VERSION_SETTING_KEY = 'update_previous_version'
+
+export const getPreviousVersion = (database: SettingsDatabase): string | null =>
+  getSetting(database, PREVIOUS_VERSION_SETTING_KEY)
+
+/**
+ * Called once at startup. When the running version differs from the one recorded
+ * on the last start, an update (or a rollback) just happened, so the version we
+ * came from was working and becomes the rollback target. The first start records
+ * a baseline and offers nothing.
+ */
+export const recordRunningVersion = (database: SettingsDatabase, version: string): void => {
+  const lastRun = getSetting(database, LAST_RUN_VERSION_SETTING_KEY)
+  if (lastRun && lastRun !== version) {
+    setSetting(database, PREVIOUS_VERSION_SETTING_KEY, lastRun)
+  }
+  setSetting(database, LAST_RUN_VERSION_SETTING_KEY, version)
+}
