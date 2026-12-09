@@ -13,16 +13,23 @@ test('packaged ask: streams answer, ledger row has origin + byte counts, no secr
   const userDataDir = makeUserDataDir()
   let seenAuth = ''
   const server = createServer((req, res) => {
-    seenAuth = String(req.headers.authorization)
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    const d = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`
-    res.write(d({ choices: [{ index: 0, delta: { content: 'Hello ' } }] }))
-    setTimeout(() => {
-      res.write(': ping\n\n')
-      res.write(d({ choices: [{ index: 0, delta: { content: 'wörld' } }] }))
-      res.write(d({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
-      res.end('data: [DONE]\n\n')
-    }, 200)
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk: string) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      if (body.includes('SECRETQUESTION')) seenAuth = String(req.headers.authorization)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const d = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`
+      res.write(d({ choices: [{ index: 0, delta: { content: 'Hello ' } }] }))
+      setTimeout(() => {
+        res.write(': ping\n\n')
+        res.write(d({ choices: [{ index: 0, delta: { content: 'wörld' } }] }))
+        res.write(d({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }))
+        res.end('data: [DONE]\n\n')
+      }, 200)
+    })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const port = (server.address() as { port: number }).port
