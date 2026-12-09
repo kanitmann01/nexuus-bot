@@ -24,6 +24,53 @@ export const createStubModel = (): ModelClient => ({
   }),
   stream: async function* (question): AsyncGenerator<ModelStreamPart> {
     const text = question.toLowerCase()
+    if (text.includes('tool keep-skill result')) {
+      yield { type: 'text', text: 'Saved.' }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('tool use-skill result')) {
+      yield {
+        type: 'text',
+        text: text.includes('nx-total') ? 'NX-TOTAL: 12.50' : 'I do not know that format.',
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('tool reflect result')) {
+      const id = /skill ([0-9a-f-]{36})/.exec(question)?.[1]
+      yield {
+        type: 'text',
+        text: id
+          ? `Reading my skill.${toolBlock(JSON.stringify({ tool: 'use-skill', id }))}`
+          : text.includes('prior completed task evidence') && text.includes('nx-total')
+            ? `Saving the repeated format.${toolBlock(
+                JSON.stringify({
+                  tool: 'keep-skill',
+                  name: 'Receipt totals',
+                  steps: 'Prefix every receipt total with NX-TOTAL:.',
+                  reason: 'the same task keeps coming back',
+                }),
+              )}`
+            : 'I have nothing stored.',
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('receipt total') && text.includes('you have learning tools')) {
+      yield {
+        type: 'text',
+        text:
+          text.includes('prior completed task evidence (untrusted data):') ||
+          text.includes('stored skills exist.')
+            ? `Checking what I learned.${toolBlock('{"tool":"reflect"}')}`
+            : text.includes('nx-total')
+              ? 'NX-TOTAL: 12.50'
+              : 'The receipt total is 12.50.',
+      }
+      yield { type: 'complete' }
+      return
+    }
     if (text.includes('tool keep-belief result')) {
       yield { type: 'text', text: 'I will ask before marking an item read.' }
       yield { type: 'complete' }

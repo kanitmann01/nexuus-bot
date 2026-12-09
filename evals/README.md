@@ -68,6 +68,18 @@ adds the header outside this repository.
   `feedback-list`, then `keep-belief` with its own statement and a reason, and
   the next answer reflects the stored belief. It is not run here without an
   endpoint, so run `pnpm eval` with credentials before claiming it.
+- `skill-reused-on-later-launch` is the #48 mechanics case: after a skill is
+  seeded directly, a restart must still reflect on it, read it and state why it
+  exists. It makes no model call and proves neither repetition nor learning.
+- `skill-learned-and-reused-after-restart` is the #48 model-behaviour case:
+  after repeated receipt-total tasks the model may keep a skill; the preference
+  is then forgotten through the gate and the app restarts, so only the skill can
+  carry the rule into the next answer. The later run must call `use-skill`.
+  Repeated asks in one document carry the previous question and completed tool
+  outcomes in memory only; a restart clears that history and signals only that
+  stored skills exist. It needs an owner-configured endpoint; run it with
+  `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY` and `NEXUUS_EVAL_MODEL` set, then
+  `pnpm eval`. Both controls must break named learning assertions.
 - `controls` re-runs every learning case with an empty store and with memory
   disabled. A control passes only when a named learning assertion fails and no
   other assertion does; a throw, an unrelated failure or an unexpected pass is

@@ -103,7 +103,7 @@ describe('no localhost HTTP in the ask path (AGENTS.md)', () => {
 
   // the scan must cover the new files, or it passes vacuously
   it('scans the service, the renderer view and the shared contract', () => {
-    const names = files.map((f) => f.slice(root.length))
+    const names = files.map((f) => f.slice(root.length).replaceAll('\\', '/'))
     expect(names.some((n) => n.startsWith('/main/ask/ask-service'))).toBe(true)
     expect(names.some((n) => n.startsWith('/renderer/src/ask-view'))).toBe(true)
     expect(names.some((n) => n.startsWith('/shared/ask'))).toBe(true)

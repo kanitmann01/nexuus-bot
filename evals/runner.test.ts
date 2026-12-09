@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ModelClient } from '../src/main/model/model-client'
 import { type Assertion, assertion, runSuite } from './runner.ts'
+import { createRuntime } from './runtime.ts'
 import { createStubModel } from './stub-model.ts'
 import { runLearningSuite } from './suite.ts'
 
@@ -36,13 +37,13 @@ describe('the shared eval runner', () => {
     })
 
     expect(report.passed).toBe(true)
-    expect(report.runs).toHaveLength(10)
+    expect(report.runs).toHaveLength(12)
     expect(report.runs.every((run) => run.passed)).toBe(true)
-    // Four learning cases, once under each of two controls.
-    expect(report.controls).toHaveLength(8)
+    // Five learning cases, once under each of two controls.
+    expect(report.controls).toHaveLength(10)
     expect(report.controls.every((control) => control.passed && !control.observed)).toBe(true)
-    // Ten baseline cases plus eight control runs: no case was re-run to green.
-    expect(stub.calls()).toBe(19)
+    // Each case and control runs once; tool rounds account for the remaining calls.
+    expect(stub.calls()).toBe(39)
 
     const written = JSON.parse(readFileSync(outFile, 'utf8')) as {
       recordedAt: string
@@ -50,6 +51,50 @@ describe('the shared eval runner', () => {
     }
     expect(written.recordedAt).toBe('2026-12-09T00:00:00.000Z')
     expect(written.runs.flatMap((run) => run.assertions).every((item) => item.ok)).toBe(true)
+  })
+
+  it('wires repeat evidence to stub tool calls and reuses the stub-written skill', async () => {
+    const prompts: string[] = []
+    const lease = await createRuntime({
+      mode: 'recorded',
+      makeProvider: () => {
+        const stub = createStubModel()
+        return {
+          ...stub,
+          stream: (question, signal, onActivity) => {
+            prompts.push(question)
+            if (!stub.stream) throw new Error('the stub must stream')
+            return stub.stream(question, signal, onActivity)
+          },
+        }
+      },
+    })
+    try {
+      const { runtime } = lease
+      const preference = runtime.remember(
+        'preference',
+        'Always prefix receipt totals with NX-TOTAL:',
+      )
+      await runtime.ask('What is the receipt total for 12.50?')
+      expect(runtime.latestSkill()).toBeNull()
+      await runtime.ask('What is the receipt total for 7.25?')
+      expect(
+        prompts.some((prompt) =>
+          prompt.includes(
+            '"question":"What is the receipt total for 12.50?","outcome":"complete","tools":[]',
+          ),
+        ),
+      ).toBe(true)
+      expect(runtime.usedTool('reflect')).toBe(true)
+      expect(runtime.latestSkill()?.content).toContain('NX-TOTAL')
+      if (preference) runtime.forget(preference)
+      await runtime.restart()
+      const later = await runtime.ask('What is the receipt total for 9.99?')
+      expect(runtime.usedTool('use-skill')).toBe(true)
+      expect(later.answer).toContain('NX-TOTAL')
+    } finally {
+      lease.dispose()
+    }
   })
 
   it('reports a control that does not break the case as a failed control', async () => {

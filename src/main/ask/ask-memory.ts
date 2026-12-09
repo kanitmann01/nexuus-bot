@@ -40,7 +40,8 @@ export const withMemoryCandidates = (
   try {
     const recalled = memory.request({ op: 'recall', actor: 'agent', reason: ASK_MEMORY_REASON })
     if (!recalled.ok || !Array.isArray(recalled.data)) return alone
-    rows = recalled.data
+    // A skill is instructions, not a candidate fact: it reaches a prompt only when the model reads it with a tool.
+    rows = recalled.data.filter((row) => row.kind !== 'skill')
   } catch (error) {
     if (!(error instanceof Database.SqliteError)) throw error
     return alone

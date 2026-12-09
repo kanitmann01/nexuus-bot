@@ -17,6 +17,10 @@ interface StubCall {
   readonly requestBytes: number
 }
 
+/** The app now appends the previous question as data; a stub must pick on this ask alone. */
+export const withoutCarriedEvidence = (content: string): string =>
+  content.split('\n\nPrior completed task evidence')[0] ?? content
+
 const readBody = (request: IncomingMessage): Promise<string> =>
   new Promise((resolve, reject) => {
     let body = ''
@@ -62,7 +66,7 @@ export const startModelStub = async () => {
     void readBody(request).then((body) => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
       const messages = parsed.messages ?? []
-      const question = messages[0]?.content ?? ''
+      const question = withoutCarriedEvidence(messages[0]?.content ?? '')
       calls.push({
         question,
         prompt: messages.map((message) => message.content ?? '').join('\n'),

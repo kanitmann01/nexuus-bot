@@ -50,11 +50,21 @@ export interface EvalRuntime {
   listFeedback(): readonly FeedbackEvent[]
   /** Writes the model's own conclusion through the gate and returns the belief id. */
   keepBelief(statement: string, reason: string, evidence: readonly string[]): string | undefined
+  /** Writes a reusable skill through the gate and returns its id. */
+  keepSkill(name: string, steps: string, reason: string): string | undefined
+  /** What the agent's reflection tool reads: stored beliefs and skills, bounded. */
+  reflect(): string
+  /** One stored skill as the agent would read it, or null. */
+  readSkill(id: string): string | null
   explainBelief(
     id: string,
   ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
   /** The newest active belief, as the next run's memory read would see it. */
   latestBelief(): { readonly content: string; readonly evidence: readonly string[] } | null
+  /** The newest active skill, or null when the agent never wrote one. */
+  latestSkill(): { readonly id: string; readonly content: string; readonly reason: string } | null
+  /** Whether a tool ran since the last restart, as the fed-back result names it. */
+  usedTool(name: string): boolean
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -94,16 +104,29 @@ export const createRuntime = async ({
   const dataDir = mkdtempSync(join(tmpdir(), 'nexuus-eval-'))
   let database: DatabaseHandle = openDatabase(dataDir)
   let events: AskEvent[] = []
+  /** Prompts the model saw since the last restart, for tool-use assertions. */
+  let prompts: string[] = []
   let memory: MemoryGate | undefined
   let ask: ReturnType<typeof createAskService>
   let learning: ReturnType<typeof createLearning> | undefined
+  let sender = createSender(() => events)
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
     memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
     learning = memory ? createLearning({ database, memory }) : undefined
+    const provider = makeProvider(ledger)
+    const stream = provider.stream?.bind(provider)
     ask = createAskService({
-      provider: makeProvider(ledger),
+      provider: stream
+        ? {
+            ...provider,
+            stream: (question, signal, onActivity) => {
+              prompts.push(question)
+              return stream(question, signal, onActivity)
+            },
+          }
+        : provider,
       navigationTargets: NAVIGATION_TARGETS,
       database,
       confirm: async () => false,
@@ -121,7 +144,7 @@ export const createRuntime = async ({
       events = []
       const requestId = randomUUID()
       const result = await ask.start({
-        sender: createSender(() => events),
+        sender,
         senderUrl: EVAL_SENDER_URL,
         payload: { requestId, question },
       })
@@ -167,6 +190,8 @@ export const createRuntime = async ({
       database.close()
       database = openDatabase(dataDir)
       events = []
+      prompts = []
+      sender = createSender(() => events)
       build()
     },
     recordFeedback(kind, itemId) {
@@ -190,6 +215,18 @@ export const createRuntime = async ({
         ? { content: explanation.belief.content, evidence: explanation.evidence }
         : null
     },
+    keepSkill(name, steps, reason) {
+      if (mode !== 'recorded' || !learning) return undefined
+      const result = learning.keepSkill({ name, steps, reason })
+      return result.ok && !Array.isArray(result.data)
+        ? (result.data as { id: string }).id
+        : undefined
+    },
+    reflect: () => learning?.reflect() ?? '',
+    readSkill(id) {
+      const skill = learning?.readSkill(id)
+      return skill ? `${skill.content}\nwhy: ${skill.reason}` : null
+    },
     latestBelief() {
       const result = memory?.request({
         op: 'recall',
@@ -210,6 +247,18 @@ export const createRuntime = async ({
       return { content: row.content, evidence }
     },
     wouldPropose: (itemId) => !learning?.feedback.wasDecided('inbox.mark_read', itemId),
+    latestSkill() {
+      const result = memory?.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'read the skill the model wrote',
+        kind: 'skill',
+      })
+      if (!result?.ok || !Array.isArray(result.data)) return null
+      const row = result.data.find((item) => item.status === 'active')
+      return row ? { id: row.id, content: row.content, reason: row.reason } : null
+    },
+    usedTool: (name) => prompts.some((prompt) => prompt.includes(`Tool ${name} result`)),
     dispose() {
       database.close()
       rmSync(dataDir, { recursive: true, force: true })

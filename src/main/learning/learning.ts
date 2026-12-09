@@ -39,9 +39,29 @@ const toolRequestSchema = z.discriminatedUnion('tool', [
     reason: z.string().trim().min(1).max(500),
     evidence: citedEvidenceSchema,
   }),
+  z.strictObject({ tool: z.literal('reflect') }),
+  z.strictObject({
+    tool: z.literal('keep-skill'),
+    name: z.string().trim().min(1).max(80),
+    steps: z.string().trim().min(1).max(1800),
+    reason: z.string().trim().min(1).max(500),
+  }),
+  z.strictObject({ tool: z.literal('use-skill'), id: z.string().min(1).max(64) }),
 ])
 
 export type ToolRequest = z.infer<typeof toolRequestSchema>
+
+/** Reflection is bounded: a fixed number of one-line entries, each clipped. */
+export const MAX_REFLECTION_ENTRIES = 12
+export const MAX_REFLECTION_ENTRY_CHARS = 200
+export const MAX_REFLECTION_CHARS =
+  MAX_REFLECTION_ENTRIES * MAX_REFLECTION_ENTRY_CHARS + (MAX_REFLECTION_ENTRIES - 1)
+
+/** One bounded line, cut by code point so a multi-byte character is never split. */
+const oneLine = (value: string, max: number): string => {
+  const points = Array.from(value.replace(/\s+/gu, ' ').trim())
+  return points.length <= max ? points.join('') : `${points.slice(0, max - 1).join('')}…`
+}
 
 export const TOOL_FENCE = '```nexuus-tool'
 const TOOL_OPENER_SOURCE = `(?:^|\\n)${TOOL_FENCE}\\r?\\n`
@@ -168,5 +188,58 @@ export const createLearning = ({
     const belief = result.data as MemoryRecord
     return { belief, evidence: feedback.byIds(readEvidence(belief.evidence)) }
   }
-  return { feedback, list: feedback.list, keep, explain }
+  /** Reads what I already learned through the gate; it never invents an entry. */
+  const reflect = (): string => {
+    const readKind = (kind: 'belief' | 'skill'): readonly MemoryRecord[] => {
+      const result = memory.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'reflect on what I learned',
+        kind,
+      })
+      return result.ok && Array.isArray(result.data) ? result.data : []
+    }
+    // Per kind before slicing: many facts or preferences cannot push skills out.
+    const beliefs = readKind('belief')
+    const skills = readKind('skill')
+    const half = MAX_REFLECTION_ENTRIES / 2
+    // Each kind gets half, and one kind's unused slots go to the other.
+    const beliefCap = Math.min(beliefs.length, half + Math.max(0, half - skills.length))
+    const skillCap = Math.min(skills.length, MAX_REFLECTION_ENTRIES - beliefCap)
+    const lines = [
+      ...beliefs
+        .slice(0, beliefCap)
+        .map((row) => `belief ${row.id}: ${row.content} (why: ${row.reason})`),
+      ...skills
+        .slice(0, skillCap)
+        .map((row) => `skill ${row.id}: ${row.content.split('\n')[0] ?? ''} (why: ${row.reason})`),
+    ]
+    if (lines.length === 0) return 'No stored beliefs or skills yet.'
+    return lines.map((line) => oneLine(line, MAX_REFLECTION_ENTRY_CHARS)).join('\n')
+  }
+  /** A skill is agent-authored text stored by the same gate, never a wider tool set. */
+  const keepSkill = (skill: {
+    readonly name: string
+    readonly steps: string
+    readonly reason: string
+  }): MemoryResult =>
+    memory.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'skill',
+      content: `${skill.name}\n${skill.steps}`,
+      reason: skill.reason,
+    })
+  const readSkill = (id: string): MemoryRecord | null => {
+    const result = memory.request({
+      op: 'explain',
+      actor: 'agent',
+      reason: 'read a skill I wrote',
+      id,
+    })
+    if (!result.ok || Array.isArray(result.data)) return null
+    const skill = result.data as MemoryRecord
+    return skill.kind === 'skill' && skill.status === 'active' ? skill : null
+  }
+  return { feedback, list: feedback.list, keep, explain, reflect, keepSkill, readSkill }
 }

@@ -336,6 +336,83 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     'learning',
     ['answer-reflects-belief', 'belief-stored', 'belief-cites-events'],
   ),
+  learningCase(
+    'skill-reused-on-later-launch',
+    'plumbing only: a seeded skill survives a later launch and is reflected on, read and explained',
+    async (runtime) => {
+      const id = runtime.keepSkill(
+        'Ask before marking read',
+        'Ask Kanit before marking an item read.',
+        'the same task repeated',
+      )
+      await runtime.restart()
+      const digest = runtime.reflect()
+      const skill = id ? runtime.readSkill(id) : null
+      return [
+        assertion(
+          'later-launch-reflects-skill',
+          digest.includes(id ?? 'missing'),
+          'the skill in reflection',
+          digest,
+        ),
+        assertion(
+          'later-launch-uses-skill',
+          skill?.includes('Ask Kanit before') ?? false,
+          'the skill text',
+          skill,
+        ),
+        assertion(
+          'skill-explains-why',
+          skill?.includes('the same task repeated') ?? false,
+          'the stated reason',
+          skill,
+        ),
+      ]
+    },
+    'mechanics',
+  ),
+  learningCase(
+    'skill-learned-and-reused-after-restart',
+    'repeated receipt-total tasks let the model keep a skill; after the preference is forgotten and the app restarts, the model reads the skill and the answer changes',
+    async (runtime) => {
+      const preference = runtime.remember(
+        'preference',
+        'Always prefix receipt totals with NX-TOTAL:',
+      )
+      const first = await runtime.ask('What is the receipt total for 12.50?')
+      const second = await runtime.ask('What is the receipt total for 7.25?')
+      const third = await runtime.ask('What is the receipt total for 3.10?')
+      const saved = runtime.latestSkill()
+      // Only the skill may carry the rule into the later run.
+      if (preference) runtime.forget(preference)
+      await runtime.restart()
+      const later = await runtime.ask('What is the receipt total for 9.99?')
+      return [
+        completed(first),
+        completed(second),
+        completed(third),
+        completed(later),
+        assertion(
+          'skill-kept-the-rule',
+          saved?.content.includes('NX-TOTAL') ?? false,
+          'NX-TOTAL in the kept skill',
+          saved,
+        ),
+        assertion('later-run-consults-learning', runtime.usedTool('use-skill'), 'use-skill', {
+          reflect: runtime.usedTool('reflect'),
+          useSkill: runtime.usedTool('use-skill'),
+        }),
+        assertion(
+          'later-answer-uses-skill',
+          later.answer.includes('NX-TOTAL'),
+          'NX-TOTAL',
+          later.answer,
+        ),
+      ]
+    },
+    'learning',
+    ['skill-kept-the-rule', 'later-run-consults-learning', 'later-answer-uses-skill'],
+  ),
 ]
 
 export const evalControls: readonly Control[] = [
