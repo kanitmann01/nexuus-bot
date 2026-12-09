@@ -1,0 +1,247 @@
+// @vitest-environment node
+// Pins the hard limits of ticket #43: the gate is the only reader/writer, every
+// request states a reason, a renderer cannot mutate, a settled belief stays
+// settled, and a memory model call is in the ledger before it starts.
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DATABASE_FILE_NAME, type DatabaseHandle, openDatabase } from '../database/database'
+import journal from '../database/migrations/meta/_journal.json'
+import { createModelCallLedger } from '../model/model-call-ledger'
+import { createMemoryGate, type MemoryRecord, type MemoryResult } from './memory-gate'
+
+let directory: string
+let db: DatabaseHandle
+let gate: ReturnType<typeof createMemoryGate>
+
+const rows = (): number =>
+  (db.sqlite.prepare('SELECT count(*) AS n FROM memories').get() as { n: number }).n
+
+const record = (result: MemoryResult): MemoryRecord => {
+  if (!result.ok) throw new Error('expected one memory')
+  return result.data as MemoryRecord
+}
+
+const list = (result: MemoryResult): readonly MemoryRecord[] => {
+  if (!result.ok) throw new Error('expected a memory list')
+  return result.data as readonly MemoryRecord[]
+}
+
+const remember = (content: string, reason = 'Kanit said this matters') =>
+  gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content, reason })
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'nexuus-memory-'))
+  db = openDatabase(directory)
+  gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+})
+
+afterEach(() => {
+  db.close()
+  rmSync(directory, { recursive: true, force: true })
+})
+
+describe('memory gate limits', () => {
+  it('writes only through the gate and only with a stated reason', () => {
+    // pins: ungrounded write - no reason means no row
+    expect(
+      gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content: 'x', reason: ' ' }),
+    ).toMatchObject({ ok: false, error: { code: 'REASON_REQUIRED' } })
+    expect(rows()).toBe(0)
+    expect(remember('Kanit prefers short answers')).toMatchObject({ ok: true })
+    expect(rows()).toBe(1)
+  })
+
+  it('refuses every renderer mutation and leaves zero rows', () => {
+    // pins: renderer-write bypass - the renderer origin can never mutate
+    const base = { actor: 'renderer' as const, reason: 'renderer asked' }
+    expect(gate.request({ ...base, op: 'remember', kind: 'belief', content: 'a' })).toMatchObject({
+      ok: false,
+      error: { code: 'RENDERER_DENIED' },
+    })
+    expect(gate.request({ ...base, op: 'correct', id: 'missing', content: 'b' })).toMatchObject({
+      ok: false,
+      error: { code: 'RENDERER_DENIED' },
+    })
+    expect(gate.request({ ...base, op: 'forget', id: 'missing' })).toMatchObject({
+      ok: false,
+      error: { code: 'RENDERER_DENIED' },
+    })
+    expect(rows()).toBe(0)
+  })
+
+  it('rejects a bad proposal with an explainable code and no extra row', () => {
+    // pins: rejected write and opaque rejection
+    remember('the only belief')
+    expect(remember('the only belief')).toMatchObject({
+      ok: false,
+      error: { code: 'DUPLICATE', message: 'This memory already exists.' },
+    })
+    expect(
+      gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content: '', reason: 'why' }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } })
+    expect(rows()).toBe(1)
+  })
+
+  it('read and insight operations cannot mutate memory', () => {
+    // pins: read-side effects
+    const saved = record(remember('a belief worth keeping'))
+    const before = db.sqlite.prepare('SELECT * FROM memories').all()
+    expect(
+      list(gate.request({ op: 'recall', actor: 'agent', reason: 'answer the question' })),
+    ).toHaveLength(1)
+    expect(
+      gate.request({ op: 'explain', actor: 'agent', reason: 'explain it', id: saved.id }),
+    ).toMatchObject({ ok: true, data: { reason: 'Kanit said this matters' } })
+    expect(db.sqlite.prepare('SELECT * FROM memories').all()).toEqual(before)
+  })
+
+  it('reads only through the gate with a stated reason', () => {
+    // pins: bypassed and unmotivated reads
+    remember('a belief')
+    expect(gate.request({ op: 'recall', actor: 'agent', reason: '' })).toMatchObject({
+      ok: false,
+      error: { code: 'REASON_REQUIRED' },
+    })
+    expect(
+      list(gate.request({ op: 'recall', actor: 'renderer', reason: 'show the memory view' })),
+    ).toHaveLength(1)
+  })
+
+  it('explains an accepted belief from its stored reason, never an invention', () => {
+    // pins: invented explanations
+    const saved = record(remember('day 2 builds on day 1', 'it repeated across three days'))
+    expect(gate.request({ op: 'explain', actor: 'agent', reason: 'why?', id: saved.id })).toEqual({
+      ok: true,
+      data: {
+        ...saved,
+        reason: 'it repeated across three days',
+        content: 'day 2 builds on day 1',
+      },
+    })
+  })
+
+  it('never resurrects a corrected or forgotten belief', () => {
+    // pins: stale-belief resurrection
+    const first = record(remember('the meeting is Tuesday'))
+    const corrected = record(
+      gate.request({
+        op: 'correct',
+        actor: 'agent',
+        id: first.id,
+        content: 'the meeting is Wednesday',
+        reason: 'Kanit corrected the day',
+      }),
+    )
+    expect(
+      list(gate.request({ op: 'recall', actor: 'agent', reason: 'what do I know' })).map(
+        (item) => item.content,
+      ),
+    ).toEqual(['the meeting is Wednesday'])
+    expect(
+      gate.request({ op: 'correct', actor: 'agent', id: first.id, content: 'x', reason: 'again' }),
+    ).toMatchObject({ ok: false, error: { code: 'NOT_ACTIVE' } })
+    expect(remember('the meeting is Tuesday')).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_ACTIVE' },
+    })
+    expect(
+      gate.request({ op: 'forget', actor: 'agent', id: corrected.id, reason: 'no longer true' }),
+    ).toMatchObject({ ok: true })
+    expect(
+      gate.request({ op: 'forget', actor: 'agent', id: first.id, reason: 'late forget' }),
+    ).toMatchObject({ ok: false, error: { code: 'NOT_ACTIVE' } })
+    expect(list(gate.request({ op: 'recall', actor: 'agent', reason: 'check' }))).toHaveLength(0)
+    expect(
+      gate.request({ op: 'explain', actor: 'agent', reason: 'history', id: first.id }),
+    ).toMatchObject({ ok: true, data: { status: 'corrected', supersededBy: corrected.id } })
+  })
+
+  it('puts the ledger row first and stores metadata and byte counts only', async () => {
+    // pins: unlogged calls and content leakage
+    const prompt = 'PROMPT-SENTINEL do not store me'
+    const answer = 'ANSWER-SENTINEL do not store me either'
+    const seen = await gate.modelCall('https://model.example/v1/chat', async () => {
+      const row = db.sqlite
+        .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'")
+        .get() as { n: number }
+      expect(row.n).toBe(1)
+      return { value: `${answer} (${prompt})`, requestBytes: 321, responseBytes: 123 }
+    })
+    expect(seen).toContain('ANSWER-SENTINEL')
+    const row = db.sqlite.prepare('SELECT * FROM model_calls').get() as Record<string, unknown>
+    expect(row).toMatchObject({
+      endpoint: 'https://model.example',
+      purpose: 'memory',
+      outcome: 'complete',
+      request_bytes: 321,
+      response_bytes: 123,
+    })
+    expect(JSON.stringify(row)).not.toContain('SENTINEL')
+  })
+
+  it('closes the ledger row as an error when the memory call fails', async () => {
+    // pins: an unlogged failure
+    await expect(
+      gate.modelCall('https://model.example/v1/chat', async () => {
+        throw new Error('provider down')
+      }),
+    ).rejects.toThrow('provider down')
+    expect(db.sqlite.prepare('SELECT outcome FROM model_calls').get()).toEqual({ outcome: 'error' })
+  })
+})
+
+describe('memory migration 0006', () => {
+  it('applies on a fresh database after 0007', () => {
+    const entry = journal.entries.find((item) => item.tag === '0006_memory_gate')
+    const receipt = journal.entries.find((item) => item.tag === '0007_wooden_brother_voodoo')
+    expect(entry?.when).toBeGreaterThan(receipt?.when ?? Number.POSITIVE_INFINITY)
+    expect(db.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='memories'").get()).toEqual(
+      { name: 'memories' },
+    )
+  })
+
+  it('upgrades an existing database that already recorded 0007', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-memory-upgrade-'))
+    const file = join(dir, DATABASE_FILE_NAME)
+    const old = new Database(file)
+    try {
+      old.exec(
+        'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
+      )
+      const existing = journal.entries
+        .filter((item) => item.tag !== '0006_memory_gate')
+        .toSorted((a, b) => a.when - b.when)
+      const migrations = join(import.meta.dirname, '..', 'database', 'migrations')
+      for (const item of existing) {
+        const sql = readFileSync(join(migrations, `${item.tag}.sql`), 'utf8')
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          if (statement.trim()) old.exec(statement.trim())
+        }
+        old
+          .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+          .run(createHash('sha256').update(sql).digest('hex'), item.when)
+      }
+      expect(
+        old.prepare("SELECT name FROM sqlite_master WHERE name='memories'").get(),
+      ).toBeUndefined()
+    } finally {
+      old.close()
+    }
+    const upgraded = openDatabase(dir)
+    try {
+      expect(
+        upgraded.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='memories'").get(),
+      ).toEqual({ name: 'memories' })
+      expect(
+        upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get(),
+      ).toEqual({ n: journal.entries.length })
+    } finally {
+      upgraded.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

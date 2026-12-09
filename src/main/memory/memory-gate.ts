@@ -1,0 +1,158 @@
+import { randomUUID } from 'node:crypto'
+import { and, desc, eq, like } from 'drizzle-orm'
+import type { DatabaseHandle } from '../database/database'
+import { type MemoryRow, memories } from '../database/schema'
+import type { ModelCallLedger } from '../model/model-call-ledger'
+
+export type MemoryKind = 'belief' | 'fact' | 'preference'
+export type MemoryStatus = 'active' | 'corrected' | 'forgotten'
+/** The renderer may read, but only the agent may change memory. */
+export type MemoryActor = 'agent' | 'renderer'
+
+type Base = { readonly actor: MemoryActor; readonly reason: string }
+
+export type MemoryRequest =
+  | (Base & { readonly op: 'remember'; readonly kind: MemoryKind; readonly content: string })
+  | (Base & { readonly op: 'correct'; readonly id: string; readonly content: string })
+  | (Base & { readonly op: 'forget'; readonly id: string })
+  | (Base & { readonly op: 'recall'; readonly query?: string })
+  | (Base & { readonly op: 'explain'; readonly id: string })
+
+export type MemoryRecord = MemoryRow
+
+export type MemoryResult =
+  | { readonly ok: true; readonly data: MemoryRecord | readonly MemoryRecord[] }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
+
+const MAX_REASON = 500
+const MAX_CONTENT = 2000
+const MAX_RECALL = 50
+
+const failure = (code: string, message: string): MemoryResult => ({
+  ok: false,
+  error: { code, message },
+})
+
+const bounded = (value: string, max: number): string | null => {
+  const text = value.trim()
+  return text.length > 0 && text.length <= max ? text : null
+}
+
+/** The sole memory reader and writer: stated reasons, agent-only writes, settled tombstones. */
+export const createMemoryGate = ({
+  database,
+  ledger,
+}: {
+  readonly database: DatabaseHandle
+  readonly ledger: ModelCallLedger
+}) => {
+  const { orm, sqlite } = database
+  const find = (id: string): MemoryRecord | undefined =>
+    orm.select().from(memories).where(eq(memories.id, id)).get()
+  const byContent = (text: string): MemoryRecord | undefined =>
+    orm.select().from(memories).where(eq(memories.content, text)).get()
+  const recall = (query?: string): readonly MemoryRecord[] =>
+    orm
+      .select()
+      .from(memories)
+      .where(and(eq(memories.status, 'active'), like(memories.content, `%${query ?? ''}%`)))
+      .orderBy(desc(memories.updatedAt))
+      .limit(MAX_RECALL)
+      .all()
+  const insert = (row: typeof memories.$inferInsert): MemoryRecord => {
+    orm.insert(memories).values(row).run()
+    return find(row.id) as MemoryRecord
+  }
+  const store = (kind: string, text: string, reason: string, now: number): MemoryRecord =>
+    insert({
+      id: randomUUID(),
+      kind,
+      content: text,
+      reason,
+      status: 'active',
+      supersededBy: null,
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
+    })
+  const mutate = (run: () => MemoryResult): MemoryResult => {
+    try {
+      return sqlite.transaction(run)()
+    } catch {
+      return failure('STORAGE_ERROR', 'Memory could not be changed.')
+    }
+  }
+  const remember = (kind: MemoryKind, text: string, reason: string, now: number): MemoryResult =>
+    mutate(() => {
+      const existing = byContent(text)
+      if (existing)
+        return existing.status === 'active'
+          ? failure('DUPLICATE', 'This memory already exists.')
+          : failure('NOT_ACTIVE', 'A corrected or forgotten memory is never restored.')
+      return { ok: true, data: store(kind, text, reason, now) }
+    })
+  const correct = (id: string, text: string, reason: string, now: number): MemoryResult =>
+    mutate(() => {
+      const target = find(id)
+      if (!target) return failure('NOT_FOUND', 'That memory does not exist.')
+      if (target.status !== 'active')
+        return failure('NOT_ACTIVE', 'Only an active memory can be corrected.')
+      if (byContent(text)) return failure('DUPLICATE', 'This memory already exists.')
+      const saved = store(target.kind, text, reason, now)
+      const changed = orm
+        .update(memories)
+        .set({ status: 'corrected', supersededBy: saved.id, updatedAt: new Date(now) })
+        .where(and(eq(memories.id, id), eq(memories.status, 'active')))
+        .run().changes
+      if (changed !== 1) throw new Error('memory changed underneath the gate')
+      return { ok: true, data: saved }
+    })
+  const forget = (id: string, now: number): MemoryResult =>
+    mutate(() => {
+      const changed = orm
+        .update(memories)
+        .set({ status: 'forgotten', updatedAt: new Date(now) })
+        .where(and(eq(memories.id, id), eq(memories.status, 'active')))
+        .run().changes
+      if (changed === 1) return { ok: true, data: find(id) as MemoryRecord }
+      return find(id)
+        ? failure('NOT_ACTIVE', 'Only an active memory can be forgotten.')
+        : failure('NOT_FOUND', 'That memory does not exist.')
+    })
+  const request = (input: MemoryRequest): MemoryResult => {
+    const reason = bounded(input.reason, MAX_REASON)
+    if (!reason) return failure('REASON_REQUIRED', 'Memory needs a stated reason.')
+    if (input.op === 'recall') return { ok: true, data: recall(input.query?.trim()) }
+    if (input.op === 'explain') {
+      const row = find(input.id)
+      return row ? { ok: true, data: row } : failure('NOT_FOUND', 'That memory does not exist.')
+    }
+    if (input.actor !== 'agent')
+      return failure('RENDERER_DENIED', 'Only the agent may change memory.')
+    const now = Date.now()
+    if (input.op === 'forget') return forget(input.id, now)
+    const text = bounded(input.content, MAX_CONTENT)
+    if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
+    return input.op === 'remember'
+      ? remember(input.kind, text, reason, now)
+      : correct(input.id, text, reason, now)
+  }
+  /** Ledger row first; only metadata and byte counts, never prompt or answer. */
+  const modelCall = async <T>(
+    endpoint: string,
+    call: () => Promise<{ value: T; requestBytes: number; responseBytes: number }>,
+  ): Promise<T> => {
+    const finish = ledger.begin(endpoint, 'memory')
+    try {
+      const result = await call()
+      finish('complete', {
+        requestBytes: result.requestBytes,
+        responseBytes: result.responseBytes,
+      })
+      return result.value
+    } catch (error) {
+      finish('error')
+      throw error
+    }
+  }
+  return { request, modelCall }
+}

@@ -11,7 +11,7 @@ export interface ModelCallBytes {
 export interface ModelCallLedger {
   begin(
     endpoint: string,
-    purpose: 'ask' | 'model_chat',
+    purpose: 'ask' | 'model_chat' | 'memory',
   ): (outcome: 'complete' | 'error' | 'cancelled', bytes?: ModelCallBytes) => void
 }
 
