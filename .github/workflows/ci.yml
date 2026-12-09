@@ -126,6 +126,15 @@ jobs:
             test-results/**/statement-8*.json
             test-results/**/statement-8*.png
           retention-days: 7
+      # Statement 6 runs on every platform, so its evidence is kept from this job too.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: statement-6-evidence
+          path: |
+            test-results/**/statement-6*.json
+            test-results/**/statement-6*.png
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

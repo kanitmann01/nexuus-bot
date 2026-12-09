@@ -221,10 +221,13 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
     const mailEntry = brief.getByRole('listitem').filter({ hasText: MAIL_TITLE })
     const calendarEntry = combined
       .getByRole('list', { name: 'Pooled items' })
-      .getByRole('listitem')
+      .locator('li[data-source="calendar"]')
       .filter({ hasText: EVENT_SUMMARY })
 
-    // --- Acceptance 1: one view shows workbook, calendar and mail entries together.
+    // --- Acceptance 1: the Desk, one view, shows workbook, calendar and mail entries.
+    // The opening brief owns the workbook and mail entries; the combined region owns
+    // the calendar entry and every source's state (the Desk deliberately omits the
+    // other two from its pooled list so no entry is shown twice).
     await expect(workbookEntry).toHaveCount(1)
     await expect(mailEntry).toHaveCount(1)
     await expect(calendarEntry).toHaveCount(1)
@@ -235,14 +238,16 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
       .getByRole('list', { name: 'Sources' })
       .getByRole('listitem')
       .allTextContents()
-    assertStep('the one view shows a workbook entry', true, (await workbookEntry.count()) === 1)
-    assertStep('the one view shows a mail entry', true, (await mailEntry.count()) === 1)
-    assertStep('the one view shows a calendar entry', true, (await calendarEntry.count()) === 1)
+    assertStep('the Desk shows a workbook entry', true, (await workbookEntry.count()) === 1)
+    assertStep('the Desk shows a mail entry', true, (await mailEntry.count()) === 1)
+    assertStep('the Desk shows a calendar entry', true, (await calendarEntry.count()) === 1)
     assertStep(
-      'every source is readable in the combined view',
-      ['workbook', 'calendar', 'mail'],
+      'every source is ready in the combined view',
+      ['ready', 'ready', 'ready'],
       await Promise.all(
-        ['workbook', 'calendar', 'mail'].map((id) => sourceLine(id).getAttribute('data-source')),
+        ['workbook', 'calendar', 'mail'].map((id) =>
+          sourceLine(id).getAttribute('data-source-status'),
+        ),
       ),
     )
 
@@ -259,7 +264,8 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
     const answer = window.locator('[data-answer-state]').first()
     await expect(answer).toHaveAttribute('data-answer-state', 'complete')
     const answerText = (await answer.locator('p').first().textContent()) ?? ''
-    const prompt = stub.prompts[0] ?? ''
+    // The last call is this ask; no earlier launch asked anything.
+    const prompt = stub.prompts.at(-1) ?? ''
     const namedInText = [WORKBOOK_ROW_TEXT, EVENT_SUMMARY, MAIL_TITLE].filter((entry) =>
       answerText.includes(entry),
     )
@@ -322,6 +328,23 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
       'the stale calendar entry is gone, not silently kept',
       0,
       await calendarEntry.count(),
+    )
+    assertStep(
+      'the workbook entry still shows while the calendar is unavailable',
+      1,
+      await workbookEntry.count(),
+    )
+    assertStep(
+      'the mail entry still shows while the calendar is unavailable',
+      1,
+      await mailEntry.count(),
+    )
+    assertStep(
+      'the combined view says it is partial',
+      true,
+      ((await combined.textContent()) ?? '').includes(
+        'The calendar is not available, so this is partial.',
+      ),
     )
 
     const degradedShot = testInfo.outputPath('statement-6-degraded.png')
