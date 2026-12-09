@@ -20,6 +20,11 @@ const MAX_KNOWLEDGE = 10,
 /** Why the brief reads memory; the #43 gate records it with the recall. */
 export const BRIEF_MEMORY_REASON = 'know what matters in the opening brief'
 
+/**
+ * Recall the memory entries the brief is allowed to use.
+ *
+ * A missing gate or a database failure yields an empty list, so the brief still renders.
+ */
 export const readBriefKnowledge = (memory: MemoryGate | undefined): readonly BriefKnowledge[] => {
   if (!memory) return []
   try {
@@ -34,6 +39,11 @@ export const readBriefKnowledge = (memory: MemoryGate | undefined): readonly Bri
   }
 }
 
+/**
+ * List the identifiers the brief was built from.
+ *
+ * The manifest carries ids and statuses only, never stored text.
+ */
 export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]): string[] => [
   `brief:workbook:${brief.workbook.status}`,
   ...(brief.workbook.status === 'ok'
@@ -45,6 +55,11 @@ export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]
   ...knowledge.map((entry) => `brief:memory:${entry.id}`),
 ]
 
+/**
+ * Compose the prompt that asks the model to write the brief.
+ *
+ * The deterministic brief data and at most ten recalled entries are embedded; nothing else is sent.
+ */
 export const briefPrompt = (brief: Brief, knowledge: readonly BriefKnowledge[]): string =>
   `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.
 Lead with what matters most and say why it matters; skip anything that does not change what he should do. No fixed headings, no filler, at most 120 words.
@@ -102,6 +117,11 @@ const narrative = async (
   }
 }
 
+/**
+ * Compose the brief and let the model write its narrative.
+ *
+ * Returns the deterministic brief either way; a failed narrative comes back as a retryable error.
+ */
 export const generateBrief = async (input: GenerateBriefInput): Promise<Brief> => {
   const brief = composeBrief(input)
   return {
