@@ -12,6 +12,12 @@ const timestamp = (value: number): string | undefined => {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
 
+/**
+ * Lists recent model calls newest first and shows the stored metadata for one.
+ *
+ * The ledger carries no prompt or response text, so the detail states that the
+ * text is not stored rather than presenting an empty payload.
+ */
 export function LedgerView(): JSX.Element {
   const listLedger = useCallback(() => window.desk.listLedger(), [])
   const ledger = useIpcResult(listLedger)

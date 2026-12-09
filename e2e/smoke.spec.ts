@@ -25,7 +25,7 @@ test('the packaged desk shell opens and switches views', async () => {
       await window.getByRole('button', { name: 'Enter the desk' }).click()
 
       await expect(heading).toHaveText('Desk')
-      await expect(rail.getByRole('button')).toHaveCount(5)
+      await expect(rail.getByRole('button')).toHaveCount(6)
 
       // Drive the same preload API from the renderer page context: the envelope
       // must come back from main, and the UI must render that exact response.
