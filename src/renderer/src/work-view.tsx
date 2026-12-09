@@ -92,7 +92,11 @@ export function WorkView({
       <h2 className="mt-0 mb-2 text-base font-semibold">In one view</h2>
       <p className="m-0 text-sm leading-[1.6] text-[#a7a49d]">{note}</p>
 
-      <ul aria-label="Sources" className="mt-4 mb-0 flex list-none flex-col gap-1 p-0">
+      <ul
+        aria-label="Sources"
+        aria-live="polite"
+        className="mt-4 mb-0 flex list-none flex-col gap-1 p-0"
+      >
         {sources.map((source) => (
           <SourceLine key={source.id} source={source} />
         ))}
@@ -100,7 +104,7 @@ export function WorkView({
 
       {partial ? (
         <button type="button" onClick={retry} className="mt-3">
-          Retry
+          Retry sources
         </button>
       ) : null}
 

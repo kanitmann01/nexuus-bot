@@ -56,15 +56,30 @@ describe('WorkView', () => {
     expect(screen.getByText('No calendar is connected.')).toBeInTheDocument()
     // Degradation is announced, not carried by colour alone.
     expect(screen.getByText('Unavailable:')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Sources' })).toHaveAttribute('aria-live', 'polite')
   })
 
-  it('offers a retry while a source is unavailable, and refetches', async () => {
-    getWorkView.mockResolvedValue({ ok: true, data: view })
+  it('offers a retry while a source is unavailable, and announces the refetched summary', async () => {
+    getWorkView.mockResolvedValueOnce({ ok: true, data: view }).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...view,
+        note: 'Nothing is waiting.',
+        sources: view.sources.map((source) => ({
+          ...source,
+          status: 'quiet' as const,
+          note:
+            source.id === 'calendar' ? 'Nothing on calendar.ics in the next 7 days.' : source.note,
+        })),
+      },
+    })
     render(<WorkView />)
 
     await screen.findByText('In one view')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(getWorkView).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry sources' }))
+    const summary = screen.getByRole('list', { name: 'Sources' })
+    await waitFor(() => expect(summary).toHaveTextContent('Nothing on calendar.ics'))
+    expect(screen.queryByRole('button', { name: 'Retry sources' })).not.toBeInTheDocument()
   })
 
   it('shows an all-day entry as All day, without repeating a midnight timestamp', async () => {
@@ -129,7 +144,7 @@ describe('WorkView', () => {
     })
     render(<WorkView />)
     expect(await screen.findByText(/Nothing is waiting/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry sources' })).not.toBeInTheDocument()
   })
 
   it('surfaces a typed IPC error and retries on request', async () => {

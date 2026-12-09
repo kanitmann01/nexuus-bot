@@ -63,8 +63,8 @@ interface SourceReading {
   readonly items: WorkItem[]
 }
 
-/** The plain note one source shows when it fails for a reason it did not name. */
-const UNEXPECTED_NOTE: Record<WorkSourceId, string> = {
+/** The plain note a source shows when it fails for a reason it did not name. */
+const UNREADABLE_NOTE: Record<WorkSourceId, string> = {
   workbook: 'The workbook could not be read.',
   calendar: 'The calendar could not be read.',
   mail: 'Mail could not be read.',
@@ -85,7 +85,7 @@ const isolate = async (
   } catch (error) {
     console.error(`[work-view] ${id} could not be read`, error)
     return {
-      state: { id, status: 'unavailable', count: 0, note: UNEXPECTED_NOTE[id] },
+      state: { id, status: 'unavailable', count: 0, note: UNREADABLE_NOTE[id] },
       items: [],
     }
   }
@@ -153,9 +153,7 @@ const readWorkbook = (
   } catch (error) {
     if (!tolerated(error)) throw error
     const note =
-      error instanceof WorkbookDeltaError
-        ? WORKBOOK_NOTES[error.code]
-        : 'The workbook could not be read.'
+      error instanceof WorkbookDeltaError ? WORKBOOK_NOTES[error.code] : UNREADABLE_NOTE.workbook
     return { state: { id: 'workbook', status: 'unavailable', count: 0, note }, items: [] }
   }
 }
@@ -200,8 +198,7 @@ const readCalendar = async (database: DatabaseHandle, now: number): Promise<Sour
     }
   } catch (error) {
     if (!tolerated(error)) throw error
-    const note =
-      error instanceof CalendarFileError ? error.message : 'The calendar could not be read.'
+    const note = error instanceof CalendarFileError ? error.message : UNREADABLE_NOTE.calendar
     return { state: { id: 'calendar', status: 'unavailable', count: 0, note }, items: [] }
   }
 }
@@ -238,7 +235,7 @@ const readMail = (database: DatabaseHandle): SourceReading => {
   } catch (error) {
     if (!tolerated(error)) throw error
     return {
-      state: { id: 'mail', status: 'unavailable', count: 0, note: 'Mail could not be read.' },
+      state: { id: 'mail', status: 'unavailable', count: 0, note: UNREADABLE_NOTE.mail },
       items: [],
     }
   }
