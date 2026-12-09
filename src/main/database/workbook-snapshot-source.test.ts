@@ -296,7 +296,7 @@ describe('migration 0004 and upgrade from 0003', () => {
     expect(readFileSync(join(MIGRATIONS_DIR, file ?? 'missing'), 'utf8')).toMatch(/^--.*discard/im)
     expect(readdirSync(join(MIGRATIONS_DIR, 'meta'))).toContain('0004_snapshot.json')
     // #39 added 0005 (model_calls), #41 added 0007 (action_receipts), #43 added
-    // 0006 (memories) and #50 added 0008 (calendar).
-    expect(journal.entries).toHaveLength(9)
+    // 0006 (memories), #50 added 0008 (calendar) and #51 added 0009 (mail).
+    expect(journal.entries).toHaveLength(10)
   })
 })

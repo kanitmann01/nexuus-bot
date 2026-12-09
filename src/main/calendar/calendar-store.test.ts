@@ -67,9 +67,9 @@ describe('calendar store: migration', () => {
       ['idx', 'integer', 1, 2],
       ['checked', 'integer', 1, 0],
     ])
-    // A fresh folder records the whole journal: nine migrations today.
+    // A fresh folder records the whole journal: ten migrations today.
     expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 9,
+      n: 10,
     })
   })
 
@@ -103,10 +103,10 @@ describe('calendar store: migration', () => {
 
     const upgraded = openDatabase(directory)
     handles.push(upgraded)
-    // Nine migrations: 0000-0005, 0007, 0006 (appended by #43) and 0008.
+    // Ten migrations: 0000-0005, 0007, 0006 (appended by #43), 0008 and 0009 (mail).
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
       {
-        n: 9,
+        n: 10,
       },
     )
     expect(
