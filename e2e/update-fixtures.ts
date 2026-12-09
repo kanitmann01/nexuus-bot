@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -37,7 +38,11 @@ export const prepareVersionedApp = async (versions: readonly string[]): Promise<
     throw new Error('No unpacked build in dist. Run "pnpm dist:dir" first.')
   }
   const sourceRoot = join(resolve('dist'), unpackedName)
-  const work = mkdtempSync(join(tmpdir(), 'nexuus-statement8-'))
+  // `realpathSync.native` expands Windows 8.3 short names (CI's TEMP contains
+  // RUNNER~1). Chromium canonicalizes the file URL it loads, so a short-name
+  // `__dirname` would make the renderer's sender URL differ from appFileUrl and
+  // every IPC call would be rejected as UNTRUSTED_SENDER.
+  const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'nexuus-statement8-')))
   const appRoot = join(work, 'app')
   cpSync(sourceRoot, appRoot, { recursive: true })
   const executable = join(appRoot, relative(sourceRoot, packagedExecutablePath()))
