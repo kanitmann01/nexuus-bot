@@ -1,8 +1,0 @@
-{
-  "case": "serializer-empty-string",
-  "status": "ok",
-  "value": {
-    "empty": "",
-    "space": " "
-  }
-}

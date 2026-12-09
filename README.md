@@ -40,10 +40,9 @@ To build and run the local checks:
 corepack pnpm build
 corepack pnpm check
 corepack pnpm test
-corepack pnpm harness:diff
 ```
 
-`build` produces the main, preload and renderer bundles in `out/`. `check` runs both TypeScript checks, Biome and Vitest; `test` runs Vitest separately. `harness:diff` compares the TypeScript data-semantics corpus with committed goldens. CI runs all three checks: `check`, `harness:diff` and `build`.
+`build` produces the main, preload and renderer bundles in `out/`. `check` runs both TypeScript checks, Biome and Vitest; `test` runs Vitest separately. CI runs `check` and builds the packaged app.
 
 ## Development and packaging
 

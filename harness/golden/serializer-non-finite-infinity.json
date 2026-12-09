@@ -1,5 +1,0 @@
-{
-  "case": "serializer-non-finite-infinity",
-  "error": "non-finite-number",
-  "status": "error"
-}

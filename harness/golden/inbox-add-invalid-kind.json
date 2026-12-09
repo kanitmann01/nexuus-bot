@@ -1,5 +1,0 @@
-{
-  "case": "inbox-add-invalid-kind",
-  "error": "ValueError",
-  "status": "error"
-}

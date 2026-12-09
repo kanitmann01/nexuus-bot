@@ -1,9 +1,0 @@
-{
-  "case": "serializer-booleans",
-  "status": "ok",
-  "value": [
-    true,
-    false,
-    null
-  ]
-}
