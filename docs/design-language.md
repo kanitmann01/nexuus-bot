@@ -29,6 +29,17 @@ Example entry format:
 
 Identity (the face and the icon) is fixed by #106 and D27/D28. It is not an override target.
 
+## Assets
+
+Every asset enters with recorded provenance and licence (rule 10). The current set:
+
+| asset | source | licence | record |
+|---|---|---|---|
+| `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (Playwright Chromium, macOS `sips` and `iconutil`; run by hand, never a build step) | project-owned artwork | D31, D35 |
+| fonts | none shipped; `--font-ui` is the system stack | not applicable | `index.css`, `face-port-exceptions.md` |
+
+The next asset's provenance and licence line is recorded on #67, which owns the licence gate. This document does not restate its allowlist.
+
 ## Design review format
 
 Findings are ranked most severe first. Floor violations come above Reflex, and Reflex above Finish. Each finding is one table row. Prose findings and unranked lists are not used.
@@ -44,5 +55,4 @@ Close the table with a count line by tier, for example: `Floor 0 · Reflex 0 · 
 - No `:focus-visible` rule anywhere in the renderer. #109.
 - No lint rejecting a hard-coded colour, radius, duration or font outside `index.css`. #109.
 - No real-render check at 900x600, 1280x800 and a large size; only the packaged Playwright e2e runs. #109.
-- Asset provenance: `build/icon.{icns,ico,png}` comes from `scripts/generate-icons.mjs` (D31, D35) and no font files ship (system stack). #67 owns the gate that records the next asset.
 - Existing checks: `pnpm check` (tsc twice, Biome, Vitest), the packaged Playwright e2e, and the token parity guard in `tokens.test.ts`.
