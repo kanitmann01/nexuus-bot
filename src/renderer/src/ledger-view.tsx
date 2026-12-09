@@ -5,7 +5,7 @@ import { useIpcResult } from './use-ipc-result'
 
 type LedgerEntry = z.infer<typeof ledgerEntrySchema>
 const CARD =
-  'max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]'
+  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
 
 const timestamp = (value: number): string | undefined => {
   const date = new Date(value)
