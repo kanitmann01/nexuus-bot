@@ -35,6 +35,15 @@ export const IPC_CHANNELS = {
   memoryCorrect: 'memory:correct',
   memoryForget: 'memory:forget',
   workViewGet: 'work-view:get',
+  studioList: 'studio:list',
+  studioGet: 'studio:get',
+  studioCreate: 'studio:create',
+  studioUpdate: 'studio:update',
+  studioDelete: 'studio:delete',
+  studioPublish: 'studio:publish',
+  studioPublicationList: 'studio:publication-list',
+  studioPublicationGet: 'studio:publication-get',
+  studioPublicationDecide: 'studio:publication-decide',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
