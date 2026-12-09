@@ -190,6 +190,19 @@ const trackedPaths = execFileSync(
   .filter(Boolean)
 for (const path of trackedPaths.filter((path) => /\.(?:woff2?|ttf|otf)$/i.test(path)))
   failures.push(`${path}: Vendored font has no asset approval`)
+// Shipped first-party packages must carry the project licence text.
+// The third-party inventory cannot see workspace packages, and no record may waive this.
+const projectLicense = readFileSync('LICENSE', 'utf8').trim()
+for (const entry of readdirSync('vendor', { withFileTypes: true })) {
+  const path = join('vendor', entry.name)
+  if (!entry.isDirectory() || !existsSync(join(path, 'package.json'))) continue
+  try {
+    if (readFileSync(join(path, 'LICENSE'), 'utf8').trim() !== projectLicense)
+      failures.push(`${path}: licence text does not match root LICENSE`)
+  } catch (error) {
+    failures.push(`${path}: licence file is ${error.code === 'ENOENT' ? 'missing' : 'unreadable'}`)
+  }
+}
 for (const item of all) {
   try {
     const tree = expression(item.license)
