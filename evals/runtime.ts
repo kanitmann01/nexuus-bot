@@ -1,0 +1,162 @@
+// Headless Nexuus context for the shared eval runner: the real memory gate,
+// ask service and model client, with no Electron. A scenario drives the same
+// main-process path the packaged app uses; only the endpoint is supplied.
+
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createAskService } from '../src/main/ask/ask-service'
+import { type DatabaseHandle, openDatabase } from '../src/main/database/database'
+import { createMemoryGate, type MemoryGate, type MemoryKind } from '../src/main/memory/memory-gate'
+import { createModelCallLedger } from '../src/main/model/model-call-ledger'
+import type { ModelClient } from '../src/main/model/model-client'
+import type { NavigationTargets } from '../src/main/security'
+import type { AskEvent } from '../src/shared/ask'
+
+/** The renderer URL the ask service trusts; no Electron window is involved. */
+export const EVAL_SENDER_URL = 'file:///eval/index.html'
+const NAVIGATION_TARGETS: NavigationTargets = {
+  appFileUrl: EVAL_SENDER_URL,
+  devServerUrl: undefined,
+}
+
+/** `recorded` seeds memory; the controls make every learning case fail. */
+export type EvalMode = 'recorded' | 'empty-store' | 'learning-disabled'
+
+export interface AskOutcome {
+  readonly answer: string
+  readonly sources: readonly string[]
+  readonly error?: string
+}
+
+export interface EvalRuntime {
+  readonly mode: EvalMode
+  readonly memoryEnabled: boolean
+  ask(question: string): Promise<AskOutcome>
+  /** Returns the memory id, or undefined when the control disables seeding. */
+  remember(kind: MemoryKind, content: string): string | undefined
+  correct(id: string, content: string): void
+  forget(id: string): void
+  /** Closes and reopens the same profile, as a later app launch would. */
+  restart(): Promise<void>
+  dispose(): void
+}
+
+export interface RuntimeLease {
+  readonly runtime: EvalRuntime
+  dispose(): void
+}
+
+const REASON = 'eval scenario records a preference'
+const CORRECTION_REASON = 'eval scenario applies owner feedback'
+const FORGET_REASON = 'eval scenario forgot a memory'
+
+/** One fake renderer: it receives ask events and never navigates. */
+const createSender = (events: () => AskEvent[]) => ({
+  send: (_channel: string, payload: unknown): void => {
+    events().push(payload as AskEvent)
+  },
+  isDestroyed: (): boolean => false,
+  on: (): void => {},
+  getURL: (): string => EVAL_SENDER_URL,
+})
+
+/**
+ * Opens a disposable profile and the real ask stack. `makeProvider` receives
+ * the current ledger, so a real-model client logs every call and a stub can
+ * stay offline; a restart builds both again over the same database file.
+ */
+export const createRuntime = async ({
+  mode,
+  makeProvider,
+}: {
+  readonly mode: EvalMode
+  readonly makeProvider: (ledger: ReturnType<typeof createModelCallLedger>) => ModelClient
+}): Promise<RuntimeLease> => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'nexuus-eval-'))
+  let database: DatabaseHandle = openDatabase(dataDir)
+  let events: AskEvent[] = []
+  let memory: MemoryGate | undefined
+  let ask: ReturnType<typeof createAskService>
+
+  const build = (): void => {
+    const ledger = createModelCallLedger(database)
+    memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
+    ask = createAskService({
+      provider: makeProvider(ledger),
+      navigationTargets: NAVIGATION_TARGETS,
+      database,
+      confirm: async () => false,
+      memory,
+    })
+  }
+  build()
+
+  const seeded = (): MemoryGate | undefined => (mode === 'recorded' ? memory : undefined)
+
+  const runtime: EvalRuntime = {
+    mode,
+    memoryEnabled: memory !== undefined,
+    async ask(question) {
+      events = []
+      const requestId = randomUUID()
+      const result = await ask.start({
+        sender: createSender(() => events),
+        senderUrl: EVAL_SENDER_URL,
+        payload: { requestId, question },
+      })
+      if (!result.ok) return { answer: '', sources: [], error: result.error.message }
+      const mine = events.filter((event) => event.requestId === requestId)
+      const end = mine.find((event) => event.type === 'end')
+      const answer = mine
+        .filter((event) => event.type === 'chunk')
+        .map((event) => event.text)
+        .join('')
+      if (!end) return { answer, sources: [], error: 'the ask stream ended without an end event' }
+      if (end.type !== 'end') return { answer, sources: [], error: 'unexpected ask event' }
+      if (end.reason === 'complete') return { answer, sources: end.sources.map((s) => s.name) }
+      if (end.reason === 'cancelled') return { answer, sources: [], error: 'cancelled' }
+      return { answer, sources: [], error: end.error.message }
+    },
+    remember(kind, content) {
+      const gate = seeded()
+      if (!gate) return undefined
+      const result = gate.request({ op: 'remember', actor: 'agent', reason: REASON, kind, content })
+      if (!result.ok) throw new Error(`remember failed: ${result.error.message}`)
+      return (result.data as { id: string }).id
+    },
+    correct(id, content) {
+      const gate = seeded()
+      if (!gate) return
+      const result = gate.request({
+        op: 'correct',
+        actor: 'agent',
+        reason: CORRECTION_REASON,
+        id,
+        content,
+      })
+      if (!result.ok) throw new Error(`correct failed: ${result.error.message}`)
+    },
+    forget(id) {
+      const gate = seeded()
+      if (!gate) return
+      const result = gate.request({ op: 'forget', actor: 'agent', reason: FORGET_REASON, id })
+      if (!result.ok) throw new Error(`forget failed: ${result.error.message}`)
+    },
+    async restart() {
+      database.close()
+      database = openDatabase(dataDir)
+      events = []
+      build()
+    },
+    dispose() {
+      database.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    },
+  }
+  return {
+    runtime,
+    dispose: () => runtime.dispose(),
+  }
+}
