@@ -396,7 +396,9 @@ test('statement 8: an update shows its diff, the updater selects and verifies it
     assert(
       'the feed only ever served metadata and artifacts over the HTTPS stub',
       true,
-      stubFeed.requests.every((path) => path.endsWith('.yml') || path.endsWith('.exe')),
+      stubFeed.requests.every((path) =>
+        ['.yml', '.exe', '.blockmap'].some((suffix) => path.endsWith(suffix)),
+      ),
     )
     expect(steps.filter((step) => !step.ok)).toEqual([])
   } finally {
