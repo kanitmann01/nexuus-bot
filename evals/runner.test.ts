@@ -65,7 +65,9 @@ describe('the shared eval runner', () => {
       controls: [{ id: 'noop', description: 'changes nothing' }],
       createContext: async () => ({ context: {}, dispose: () => {} }),
       outFile: 'test-results/eval/runner-test-noop.json',
+      configuration: { model: 'stub', temperature: 0 },
     })
+    expect(report.configuration).toEqual({ model: 'stub', temperature: 0 })
     expect(report.controls[0]).toMatchObject({
       control: 'noop',
       case: 'always-passes',

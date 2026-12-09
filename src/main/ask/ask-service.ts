@@ -137,7 +137,7 @@ const TOOL_INSTRUCTIONS = `You have learning tools. To call one, end your answer
 {"tool":"feedback-list"}
 \`\`\`
 Rules for the block:
-- Exactly one block per reply, as the last thing you write: no sentence, markdown or whitespace after the closing fence.
+- Exactly one block per reply, as the last thing you write: no sentence or markdown after the closing fence.
 - The body is one JSON object with only the keys shown for that tool. Extra keys are rejected.
 - feedback-list: {"tool":"feedback-list"} returns the owner's stored accept/dismiss events as "<id> <kind> <action> <itemId>".
 - keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","reason":"<why you concluded it>","evidence":["<event id>"]} writes a belief through the memory gate. Copy evidence ids exactly from a feedback-list result; it is rejected without a reason or unless every cited id exists.

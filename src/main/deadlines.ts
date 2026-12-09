@@ -1,11 +1,13 @@
 /** The single owner of the ask deadlines and their user-facing messages. */
 
 /**
- * Eval-only override. Production never sets these variables, so the shipped
- * deadlines are exactly the constants below; a real-model eval can widen them
- * for a slow reasoning model without touching app behaviour.
+ * Eval-only override. It applies only when the process explicitly sets
+ * NEXUUS_EVAL=1, so the app ignores these variables and keeps the shipped
+ * deadlines exactly; a real-model eval can widen them for a slow reasoning
+ * model without touching app behaviour.
  */
 const evalMs = (name: string, fallback: number): number => {
+  if (process.env.NEXUUS_EVAL !== '1') return fallback
   const raw = process.env[name]?.trim()
   if (!raw) return fallback
   const value = Number(raw)

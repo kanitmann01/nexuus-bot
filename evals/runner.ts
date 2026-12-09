@@ -40,6 +40,8 @@ export interface RunSuiteOptions<Context> {
   readonly createContext: (controlId?: string) => Promise<ContextLease<Context>>
   readonly outFile: string
   readonly recordedAt?: string
+  /** Non-secret run details (endpoint, model, temperature), written to the report. */
+  readonly configuration?: Readonly<Record<string, unknown>>
 }
 
 export interface CaseRun {
@@ -66,6 +68,7 @@ export interface ControlRun {
 
 export interface SuiteReport {
   readonly recordedAt: string
+  readonly configuration?: Readonly<Record<string, unknown>>
   readonly runs: readonly CaseRun[]
   readonly controls: readonly ControlRun[]
   readonly passed: boolean
@@ -150,6 +153,7 @@ export const runSuite = async <Context>(
   }
   const report: SuiteReport = {
     recordedAt: options.recordedAt ?? new Date().toISOString(),
+    ...(options.configuration === undefined ? {} : { configuration: options.configuration }),
     runs,
     controls,
     passed: runs.every((run) => run.passed) && controls.every((run) => run.passed),

@@ -17,6 +17,7 @@ export const runLearningSuite = (options: {
     ledger: ReturnType<typeof import('../src/main/model/model-call-ledger').createModelCallLedger>,
   ) => ModelClient
   readonly recordedAt?: string
+  readonly configuration?: Readonly<Record<string, unknown>>
 }): Promise<SuiteReport> =>
   runSuite<EvalRuntime>({
     cases: evalCases,
@@ -30,4 +31,5 @@ export const runLearningSuite = (options: {
     },
     outFile: options.outFile,
     ...(options.recordedAt === undefined ? {} : { recordedAt: options.recordedAt }),
+    ...(options.configuration === undefined ? {} : { configuration: options.configuration }),
   })
