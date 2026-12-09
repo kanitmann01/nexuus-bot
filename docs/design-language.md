@@ -19,8 +19,8 @@ This document is the master for the desk's visual and interaction design. `src/r
 
 The Floor violations that exist today are listed here. They are the only permitted ones: no new violation may be added, and once a lint baseline exists it may only go down. Items marked unowned have no ticket of their own; they fold into #109's re-scope, and this document opens no ticket.
 
-- 88 hard-coded hex values on 57 lines across 7 renderer files (arrival-view 15 lines, work-view 12, ask-approval-card 10, App 9, inbox-view 7, arrival-gate 3, update-panel 1), and the two warm gradients at `arrival-view.tsx:128,132`. #109 owns these: its guard test rejects a literal colour in the shell, and its acceptance criteria decide the palette.
-- 9 arbitrary radii (`rounded-[10px]`, `rounded-[14px]`, `rounded-[18px]`) with no radius tokens. Unowned.
+- 91 hard-coded hex values on 58 lines across 8 renderer files (arrival-view 15 lines, work-view 12, ask-approval-card 10, App 9, inbox-view 7, ledger-view 1, arrival-gate 3, update-panel 1), and the five gradients at `arrival-view.tsx:128,132`, `App.tsx:106`, `inbox-view.tsx:6` and `ledger-view.tsx:8` (three of them the same card gradient). #109 owns these: its guard test rejects a literal colour and a gradient in the shell, and its acceptance criteria decide the palette.
+- 10 arbitrary radii (`rounded-[10px]`, `rounded-[14px]`, `rounded-[18px]`, `rounded-[8px]`) with no radius tokens. Unowned.
 - Four `transition-colors` uses and one `animate-pulse` (`ask-approval-card.tsx:144`) with no `motion-reduce` fallback; the reduced-motion block in `index.css` covers the face only. Unowned.
 - No `:focus-visible` rule anywhere in the renderer. Unowned.
 - No lint rejecting a hard-coded colour, radius, duration or font outside `index.css`. Unowned.
@@ -32,13 +32,13 @@ The palette is undecided: whether the shell moves to the Unkey tokens or keeps t
 
 ## Master and overrides
 
-A per-screen exception is allowed only as an override recorded in `docs/engagement/decisions.md`. Each override states the screen, the rule number, why the rule cannot hold there, and what replaces it. An unrecorded exception is a Floor failure.
+A per-screen exception is allowed only as an override recorded in `docs/engagement/decisions.md`. Each override states the screen, the rule number, why the rule cannot hold there, and what replaces it. An unrecorded exception is a Floor failure. That is also where #109's palette and gradient outcome is recorded, so the ticket and this document point at one place.
 
 Recorded overrides, one line each (`<screen>` | rule `<n>` | `<why>` | `<what replaces it>`):
 
 - `App.tsx` (renderer shell) | rules 3 and 4 | #106's tokens landed beside its hard-coded Tailwind hex and its card gradient, and D30 narrowed the promise that #106 would repaint the shell | the semantic-token shell migration is #109; until then the hex there is debt, not precedent (D30)
 
-Identity (the face and the icon) is fixed by #106 and D27/D28 and is not an override target. A change to identity goes through a recorded decision amending D27/D28, and icon fixes land in `scripts/generate-icons.mjs` (D31, D35). Known bug: the icon renders white on white on macOS.
+Identity (the face and the icon) is fixed by #106 and D27/D28 and is not an override target. A change to identity goes through a recorded decision amending D27/D28, and icon fixes land in `scripts/generate-icons.mjs` (D31, D35). Known bug, reported by the owner on 2026-12-09: the icon renders white on white on macOS.
 
 ## Assets
 
@@ -47,9 +47,9 @@ Every asset enters with recorded provenance and licence (rule 10). The current s
 | asset | source | licence | record |
 |---|---|---|---|
 | `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (dev-only; D31, D35) | project-owned: the v0.1.2 favicon geometry scaled up, carried by D27/D28 | D27, D28, spec-106 A1, D31, D35 |
-| fonts | none shipped; `--font-ui` names Geist first and falls back to Segoe UI, and the renderer's classes use Tailwind's `--font-sans` | not applicable, no font files ship | `index.css`, `face-port-exceptions.md` |
+| fonts | none shipped; the `--font-*` tokens (`--font-ui`, `--font-heading`, `--font-mono`) name Geist or Geist Mono first and fall back to system families, and no component reads them (classes use Tailwind's `--font-sans`) | not applicable, no font files ship | `index.css`, `face-port-exceptions.md` |
 
-Geist (AgentDesk) is not carried over. Adopting it needs a reviewed OFL-1.1 exception through the licence gate in `docs/licensing.md` (#67).
+Geist (AgentDesk) is not carried over; only family names appear in `index.css`, with system fallbacks. Adding the font files goes through the licence gate in `docs/licensing.md` (#67), which already records the owner's asset pre-approval for Geist and Geist Mono: exact version or path, SHA-256, and the OFL text and source note travelling with the files. No new exception is needed.
 
 ## Design review format
 
