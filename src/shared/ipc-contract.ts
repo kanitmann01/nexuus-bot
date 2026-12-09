@@ -37,6 +37,7 @@ export const ipcErrorCodeSchema = z.enum([
   'ASK_QUEUE_FULL',
   'NO_ROLLBACK_AVAILABLE',
   'ROLLBACK_FAILED',
+  'ACTION_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>

@@ -7,8 +7,10 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { type Proposal, proposalSchema } from '../../shared/action'
 import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
+import { AskApprovalCard } from './ask-approval-card'
 import { useFaceWait } from './face/useFaceWait'
 
 type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
@@ -163,6 +165,7 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
   const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
+  const [proposal, setProposal] = useState<Proposal | null>(null)
   const [question, setQuestion] = useState('')
   const active = answers.some((a) => a.state === 'streaming')
   const last = answers.at(-1)
@@ -173,6 +176,14 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
     quiet: last?.state === 'failed' || last?.state === 'cancelled',
   })
   useEffect(() => () => conversation.dispose(), [conversation])
+  useEffect(() => {
+    const subscribe = window.desk.onActionProposed
+    if (!subscribe) return
+    return subscribe((event) => {
+      const parsed = proposalSchema.safeParse(event)
+      if (parsed.success) setProposal(parsed.data)
+    })
+  }, [])
   const submit = (event: FormEvent): void => {
     event.preventDefault()
     const trimmed = question.trim()
@@ -210,6 +221,12 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
                 Incomplete
                 {answer.error?.message === 'The answer was truncated.' ? ' — Truncated' : ''}
               </p>
+            ) : null}
+            {answer.state === 'complete' &&
+            proposal &&
+            proposal.requestId === answer.id &&
+            answer.id === last?.id ? (
+              <AskApprovalCard proposal={proposal} />
             ) : null}
             {answer.error ? <p>{answer.error.message}</p> : null}
             {answer.state === 'streaming' ? (

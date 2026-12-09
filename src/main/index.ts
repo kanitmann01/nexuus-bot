@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { AppInfo } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
+import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
@@ -132,6 +133,10 @@ void app.whenReady().then(() => {
     dataSource,
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
+    database: opened,
+    confirm: createActionConfirm({
+      showMessageBox: (options) => dialog.showMessageBox(options),
+    }).confirm,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     readBrief: () => {

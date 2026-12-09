@@ -17,6 +17,20 @@ const deskApi: DeskApi = {
       active = false
     }
   },
+  onActionProposed: (listener) => {
+    const wrapper = (
+      _event: Electron.IpcRendererEvent,
+      payload: Parameters<typeof listener>[0],
+    ): void => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.actionProposed, wrapper)
+    let active = true
+    return () => {
+      if (active) ipcRenderer.removeListener(IPC_CHANNELS.actionProposed, wrapper)
+      active = false
+    }
+  },
+  approveAction: (request) => ipcRenderer.invoke(IPC_CHANNELS.actionApprove, request),
+  dismissAction: (request) => ipcRenderer.invoke(IPC_CHANNELS.actionDismiss, request),
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
   listInbox: () => ipcRenderer.invoke(IPC_CHANNELS.inboxList),
   getDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourceGet),

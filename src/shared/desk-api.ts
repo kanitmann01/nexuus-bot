@@ -1,3 +1,10 @@
+import type {
+  ApproveActionData,
+  ApproveActionRequest,
+  DismissActionData,
+  DismissActionRequest,
+  Proposal,
+} from './action'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 import type {
   AppGetVersionResult,
@@ -6,6 +13,7 @@ import type {
   DataSourcePickResult,
   DataSourceSetResult,
   InboxListResult,
+  IpcResult,
   ModelChatResult,
   SecretDeleteResult,
   SecretGetResult,
@@ -27,6 +35,9 @@ export interface DeskApi {
   startAsk(request: AskRequest): Promise<AskStartResult>
   cancelAsk(request: AskCancelRequest): Promise<AskCancelResult>
   onAskEvent(listener: (event: AskEvent) => void): () => void
+  onActionProposed(listener: (proposal: Proposal) => void): () => void
+  approveAction(request: ApproveActionRequest): Promise<IpcResult<ApproveActionData>>
+  dismissAction(request: DismissActionRequest): Promise<IpcResult<DismissActionData>>
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
   getDataSource(): Promise<DataSourceGetResult>

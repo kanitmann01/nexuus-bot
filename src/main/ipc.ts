@@ -40,6 +40,7 @@ import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
+import type { DatabaseHandle } from './database/database'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -112,6 +113,10 @@ export interface IpcHandlerOptions {
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
+  readonly database?: DatabaseHandle | undefined
+  readonly confirm?:
+    | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
+    | undefined
   readonly updater: Updater
 }
 
@@ -460,6 +465,8 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     provider: options.model,
     navigationTargets: options.navigationTargets,
     gatherContext: options.gatherAskContext,
+    database: options.database,
+    confirm: options.confirm,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
@@ -473,6 +480,24 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.askCancel, (event, payload: unknown) =>
     guardIpcHandler(() =>
       ask.cancel({
+        sender: event.sender,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.actionApprove, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      ask.approve({
+        sender: event.sender,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.actionDismiss, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      ask.dismiss({
         sender: event.sender,
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
         payload,

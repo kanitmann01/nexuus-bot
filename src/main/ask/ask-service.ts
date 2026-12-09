@@ -1,4 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import {
+  type ApproveActionData,
+  approveActionRequestSchema,
+  type DismissActionData,
+  dismissActionRequestSchema,
+  type Proposal,
+} from '../../shared/action'
 import {
   type AskCancelResult,
   type AskEvent,
@@ -7,15 +15,24 @@ import {
   askEventSchema,
   askRequestSchema,
 } from '../../shared/ask'
-import { IPC_CHANNELS, type IpcError, type IpcErrorCode } from '../../shared/ipc-contract'
+import {
+  IPC_CHANNELS,
+  type IpcError,
+  type IpcErrorCode,
+  type IpcResult,
+} from '../../shared/ipc-contract'
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
+import { actionPayloadHash } from '../action/action-payload'
+import { parseActionProposal } from '../action/action-proposal'
+import type { DatabaseHandle } from '../database/database'
+import { markInboxItemRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
 import { isAskContextError } from './ask-context'
 
 interface Sender {
-  send(channel: string, event: AskEvent): void
+  send(channel: string, payload: unknown): void
   isDestroyed(): boolean
   on(event: 'destroyed' | 'did-start-navigation', listener: (...args: never[]) => void): unknown
   getURL?(): string
@@ -35,6 +52,8 @@ interface Job {
   buffer: string
   bufferBytes: number
   bytes: number
+  /** The full accumulated answer, kept to parse the trailing proposal block. */
+  text: string
   timer?: ReturnType<typeof setTimeout> | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
   overallTimer?: ReturnType<typeof setTimeout> | undefined
@@ -47,6 +66,13 @@ interface DocumentState {
   jobs: Job[]
   active?: Job | undefined
   live: boolean
+  proposalId?: string | undefined
+}
+/** Main's immutable record of one proposal; the only authority to execute it. */
+interface PendingProposal extends Proposal {
+  readonly doc: DocumentState
+  inFlight: boolean
+  consumed: boolean
 }
 type EventBody = AskEvent extends infer Event
   ? Event extends AskEvent
@@ -82,12 +108,32 @@ export const createAskService = ({
   provider,
   navigationTargets,
   gatherContext,
+  database,
+  confirm,
 }: {
   provider: ModelClient
   navigationTargets: NavigationTargets
   gatherContext?: (() => { text: string; sources: { name: string }[] }) | undefined
+  database?: DatabaseHandle | undefined
+  confirm?:
+    | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
+    | undefined
 }) => {
   const documents = new Map<Sender, DocumentState>()
+  const proposals = new Map<string, PendingProposal>()
+  const consume = (pending: PendingProposal): void => {
+    pending.consumed = true
+    pending.inFlight = false
+    if (proposals.get(pending.proposalId) === pending) proposals.delete(pending.proposalId)
+    if (pending.doc.proposalId === pending.proposalId) pending.doc.proposalId = undefined
+  }
+  const invalidateProposal = (doc: DocumentState): void => {
+    if (!doc.proposalId) return
+    const pending = proposals.get(doc.proposalId)
+    if (pending) consume(pending)
+    else doc.proposalId = undefined
+  }
+  const unavailable = () => failure('ACTION_UNAVAILABLE', 'This proposal is no longer available.')
   const trusted = (url: string | null): boolean =>
     !!url && isAllowedNavigationTarget(url, navigationTargets)
   const live = (doc: DocumentState): boolean =>
@@ -112,6 +158,31 @@ export const createAskService = ({
     doc.active = job
     void run(doc, job)
   }
+  const propose = (doc: DocumentState, job: Job): void => {
+    if (!database) return
+    const action = parseActionProposal(job.text)
+    if (!action) return
+    const target = database.sqlite
+      .prepare('SELECT read FROM inbox_items WHERE id = ?')
+      .get(action.params.itemId) as { read: number } | undefined
+    if (!target || target.read) return
+    invalidateProposal(doc)
+    const proposal: Proposal = {
+      proposalId: randomUUID(),
+      requestId: job.id,
+      action: action.action,
+      params: action.params,
+      payloadHash: actionPayloadHash(action),
+    }
+    const pending: PendingProposal = { ...proposal, doc, inFlight: false, consumed: false }
+    proposals.set(proposal.proposalId, pending)
+    doc.proposalId = proposal.proposalId
+    if (!live(doc)) {
+      consume(pending)
+      return
+    }
+    doc.sender.send(IPC_CHANNELS.actionProposed, proposal)
+  }
   const end = (
     doc: DocumentState,
     job: Job,
@@ -126,8 +197,10 @@ export const createAskService = ({
     else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
     try {
       flush(doc, job)
-      if (reason === 'complete') emit(doc, job, { type: 'end', reason, sources: job.sources })
-      else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
+      if (reason === 'complete') {
+        emit(doc, job, { type: 'end', reason, sources: job.sources })
+        propose(doc, job)
+      } else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
       else emit(doc, job, { type: 'end', reason, error: error ?? internal })
     } catch {
       /* a destroyed renderer cannot receive an end */
@@ -144,6 +217,7 @@ export const createAskService = ({
       if (job.bytes + size > 1024 * 1024) return false
       if (job.bufferBytes + size > 4096) flush(doc, job)
       job.buffer += char
+      job.text += char
       job.bytes += size
       job.bufferBytes += size
       if (job.bufferBytes === 4096) flush(doc, job)
@@ -206,6 +280,7 @@ export const createAskService = ({
   }
   const dispose = (doc: DocumentState): void => {
     doc.live = false
+    for (const pending of [...proposals.values()]) if (pending.doc === doc) consume(pending)
     for (const job of [doc.active, ...doc.jobs]) if (job) end(doc, job, 'cancelled')
     if (documents.get(doc.sender) === doc) documents.delete(doc.sender)
   }
@@ -243,6 +318,7 @@ export const createAskService = ({
       if (doc.active && doc.jobs.length >= 10)
         return Promise.resolve(failure('ASK_QUEUE_FULL', 'Too many questions are waiting.'))
       doc.seen.add(parsed.data.requestId)
+      invalidateProposal(doc)
       let context = { text: '', sources: [] as { name: string }[] }
       try {
         context = gatherContext?.() ?? context
@@ -263,6 +339,7 @@ export const createAskService = ({
           buffer: '',
           bufferBytes: 0,
           bytes: 0,
+          text: '',
           resolve,
         })
         if (doc) runNext(doc)
@@ -284,6 +361,79 @@ export const createAskService = ({
           cancelled: job ? end(doc, job, 'cancelled') : false,
         },
       }
+    },
+    async approve(input: Input): Promise<IpcResult<ApproveActionData>> {
+      if (!trusted(input.senderUrl))
+        return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+      const parsed = approveActionRequestSchema.safeParse(input.payload)
+      if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      const pending = proposals.get(parsed.data.proposalId)
+      const doc = documents.get(input.sender)
+      if (
+        !pending ||
+        !doc ||
+        pending.doc !== doc ||
+        pending.consumed ||
+        pending.inFlight ||
+        pending.payloadHash !== parsed.data.payloadHash ||
+        !live(doc)
+      )
+        return unavailable()
+      // Lock synchronously: a second approve can never open a second dialog.
+      pending.inFlight = true
+      let approved: boolean
+      try {
+        approved = confirm
+          ? await confirm({ action: pending.action, params: pending.params })
+          : false
+      } catch {
+        consume(pending)
+        return failure('INTERNAL', 'The app could not complete the request.')
+      }
+      if (
+        pending.consumed ||
+        proposals.get(pending.proposalId) !== pending ||
+        documents.get(input.sender) !== pending.doc ||
+        !live(pending.doc)
+      ) {
+        if (!pending.consumed) consume(pending)
+        return unavailable()
+      }
+      if (!approved) {
+        consume(pending)
+        return { ok: true, data: { proposalId: pending.proposalId, status: 'cancelled' } }
+      }
+      if (!database) {
+        consume(pending)
+        return unavailable()
+      }
+      try {
+        const changes = markInboxItemRead(database, pending.params.itemId)
+        consume(pending)
+        if (changes !== 1) return unavailable()
+        return { ok: true, data: { proposalId: pending.proposalId, status: 'executed' } }
+      } catch {
+        consume(pending)
+        return failure('INTERNAL', 'The app could not complete the request.')
+      }
+    },
+    dismiss(input: Input): IpcResult<DismissActionData> {
+      if (!trusted(input.senderUrl))
+        return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+      const parsed = dismissActionRequestSchema.safeParse(input.payload)
+      if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      const pending = proposals.get(parsed.data.proposalId)
+      const doc = documents.get(input.sender)
+      if (
+        !pending ||
+        !doc ||
+        pending.doc !== doc ||
+        pending.consumed ||
+        pending.payloadHash !== parsed.data.payloadHash
+      )
+        return unavailable()
+      consume(pending)
+      return { ok: true, data: { proposalId: pending.proposalId, status: 'dismissed' } }
     },
   }
 }

@@ -6,6 +6,9 @@ import { type InboxItemRow, inboxItems, type NewInboxItemRow } from './schema'
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type InboxDatabase = Pick<DatabaseHandle, 'orm'>
 
+/** The synchronous connection the conditional update runs on. */
+export type InboxSqlite = Pick<DatabaseHandle, 'sqlite'>
+
 const toInboxItem = (row: InboxItemRow): InboxItem => ({
   id: row.id,
   title: row.title,
@@ -23,6 +26,16 @@ export const listInboxItems = (database: InboxDatabase): InboxItem[] =>
     .orderBy(desc(inboxItems.receivedAt), desc(inboxItems.id))
     .all()
     .map(toInboxItem)
+
+/**
+ * Marks one unread item read in a single conditional statement. Returns the
+ * number of changed rows: 1 means this call executed the change, 0 means the
+ * item was missing or already read. A failing statement throws and leaves the
+ * row untouched, so a caller never sees a partial effect.
+ */
+export const markInboxItemRead = (database: InboxSqlite, itemId: string): number =>
+  database.sqlite.prepare('UPDATE inbox_items SET read = 1 WHERE id = ? AND read = 0').run(itemId)
+    .changes
 
 const starterItems = (now: Date): NewInboxItemRow[] => [
   {

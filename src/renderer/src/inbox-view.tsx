@@ -1,4 +1,5 @@
-import { type JSX, useCallback } from 'react'
+import { type JSX, useCallback, useEffect, useState } from 'react'
+import { subscribeInboxChanged } from './inbox-refresh'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -12,7 +13,14 @@ const formatReceivedAt = (receivedAt: number): string =>
  * renders the rows, an empty state, or the typed IPC error.
  */
 export function InboxView(): JSX.Element {
-  const listInbox = useCallback(() => window.desk.listInbox(), [])
+  const [revision, setRevision] = useState(0)
+  useEffect(() => subscribeInboxChanged(() => setRevision((value) => value + 1)), [])
+  const listInbox = useCallback(() => {
+    // `revision` is read on purpose: a refresh must change the callback identity
+    // so useIpcResult runs the request again.
+    void revision
+    return window.desk.listInbox()
+  }, [revision])
   const inbox = useIpcResult(listInbox)
 
   if (inbox.status === 'loading') {
