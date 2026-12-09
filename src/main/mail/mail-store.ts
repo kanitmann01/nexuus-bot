@@ -8,8 +8,9 @@ import { mailHandledThreads } from '../database/schema'
  * One table, `handled_threads` in the legacy schema: a thread name and when it
  * was marked handled. Messages themselves are never stored - they are re-read
  * from their source on every poll - so this is the only mail state that has to
- * survive a restart. The store is source-agnostic: local mail files and the
- * Outlook feeder both just name a thread.
+ * survive a restart. Mail is Outlook only: a Power Automate flow syncs it into
+ * OneDrive or a chosen folder, and the store knows nothing about that folder,
+ * Graph or any connector - whoever ingests the synced files names a thread.
  *
  * Schema creation is the migration's job, so there is no `ensure_schema` call
  * on every open: the migrator runs on every database open and is idempotent.
