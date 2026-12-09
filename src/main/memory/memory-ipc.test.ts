@@ -122,15 +122,6 @@ describe('memory correction and forgetting IPC', () => {
     },
   )
 
-  it('rejects a renderer write that claims agent origin', () => {
-    const saved = remember('a belief')
-    expect(call('correct', { id: saved.id, content: 'x', actor: 'agent' })).toMatchObject({
-      ok: false,
-      error: { code: 'INVALID_PAYLOAD' },
-    })
-    expect(seen).toHaveLength(0)
-  })
-
   it('corrects exactly the named record through the gate', () => {
     // pins: direct write, wrong record, and a renderer-chosen actor
     const first = remember('the meeting is Tuesday')
