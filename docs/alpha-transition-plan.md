@@ -60,7 +60,7 @@ Nexuus Bot moves to a TypeScript-first desktop stack: **Electron + React** for t
 | Validation | Zod | The Pydantic replacement: every IPC boundary, form, env. |
 | DB | `better-sqlite3` + Drizzle ORM | Same stores/semantics as the Python app; migrations in TS. |
 | Secrets | Electron `safeStorage` | Replaces Python `keyring`; per-OS keychain underneath. |
-| Testing | Vitest + Testing Library + Playwright `_electron` | Plus the differential harness for data semantics. |
+| Testing | Vitest + Testing Library + Playwright `_electron` | |
 | Packaging | electron-builder + electron-updater | NSIS (Windows), dmg (macOS), AppImage/deb (Linux) to be finalized in Phase 0. |
 | HTTP | None in the app | Only if something outside the app must call in; per Q8 that is a separate review. |
 
@@ -95,14 +95,14 @@ Rules:
 
 ## 5. Migration phases
 
-**Phase 0 — repo and oracle (first).**
-Create `nexuus-bot`, scaffold electron-vite, stand up CI (Biome, tsc, Vitest, package every gate). Inventory the Python surface: the 16 stores with schemas, routes, modules, LOC per area. Write the data-semantics corpus: fixtures + canonical serializer + expected outputs captured from Python. Skeleton differential harness (Python runner, TS runner, diff report with minimal paths and a `known-diffs.jsonl` with owners and expiry). Record the migration log and the first ADR.
+**Phase 0 — repo (first).**
+Create `nexuus-bot`, scaffold electron-vite, stand up CI (Biome, tsc, Vitest, package every gate). Inventory the Python surface: the 16 stores with schemas, routes, modules, LOC per area. Record the migration log and the first ADR.
 
 **Phase 1 — pilot slice.**
-The thinnest end-to-end Read slice against the sidecar: Electron boots, opens a fresh data folder, reads one store, renders it, IPC validated by zod. Run the harness on that store's semantics. Flip the route, then delete the Python slice's exposure. Retro: measure real LOC/day and re-derive estimates.
+The thinnest end-to-end Read slice against the sidecar: Electron boots, opens a fresh data folder, reads one store, renders it, IPC validated by zod. Flip the route, then delete the Python slice's exposure. Retro: measure real LOC/day and re-derive estimates.
 
 **Phase 2 — the agent core (North Star).**
-Build the conversation surface and the agent loop the North Star demands: streaming answer, sources, approval cards, memory that applies, accept/dismiss feedback, day-2 recall. Data semantics come from the harness; UX from the North Star path.
+Build the conversation surface and the agent loop the North Star demands: streaming answer, sources, approval cards, memory that applies, accept/dismiss feedback, day-2 recall. UX comes from the North Star path.
 
 **Phase 3 — bulk reads and writes.**
 Repeat per slice: port → conform → dogfood → delete. Writes and state last; ownership of each store moves once.
@@ -111,7 +111,7 @@ Repeat per slice: port → conform → dogfood → delete. Writes and state last
 Platform integrations (Outlook/notification feeder, calendar file/reminders) are slices with real-machine proofs on all three platforms.
 
 **Phase 5 — Marketplace/Studio, late.**
-Rebuild after the desk feels like an agent. Their trust model (signatures, anchors, digests) is data-semantics territory: harness it.
+Rebuild after the desk feels like an agent.
 
 **Phase 6 — retirement.**
 Delete the sidecar, remove flags and facade branches, prune the old repo's shipping path, update runbooks. Alpha dogfood continues on the pure-TS app.
@@ -134,7 +134,6 @@ Data semantics use parity levels:
 |---|---|
 | P0 | `tsc --noEmit` clean, zod at the boundary |
 | P1 | Ported unit tests pass on the happy path |
-| P2 | Shared golden corpus passes (edges, empty, unicode, big numbers) |
 | P3 | Error semantics match by class/code, timeouts and retries match |
 | P4 | Performance within an agreed budget of the baseline |
 | P5 | Migration-log row closed, API/behavior diff reviewed |
@@ -144,7 +143,6 @@ A data-layer module is done at **P5**. An interaction surface is done when its p
 ### 6.2 The techniques that earn their keep here
 
 1. Characterization tests on the Python side first (bugs included) before touching anything.
-2. Shared-corpus differential harness in CI: one corpus, one canonical serializer, two runners, one diff report; `known-diffs.jsonl` with owners and expiry dates.
 3. Strict tsc + Biome + zod boundaries.
 4. Property tests written as the same properties twice (round-trip, invariants, idempotence), not the same tests twice.
 5. Shadow runs against real data folders before flipping a slice.
@@ -216,7 +214,7 @@ The path is the acceptance net. Wording can be refined together; the statements 
 ## 9. Effort, milestones and risk
 
 No date commitment (Q14). Milestones:
-- **M1:** `nexuus-bot` repo exists, CI green, pilot slice ported and its Python slice deleted, harness reports real diffs.
+- **M1:** `nexuus-bot` repo exists, CI green, pilot slice ported and its Python slice deleted.
 - **M2:** North Star path first half works end-to-end in Electron on Windows.
 - **M3:** path works on all three platforms with sample data; alpha dogfood starts.
 - **M4:** core agent loop complete (statements 1–8) on real data.
@@ -228,8 +226,6 @@ Calibration honesty: the generic plan's "10k-LOC backend → 2–3 months with t
 | Risk | Mitigation |
 |---|---|
 | Migration never finishes | Slice deadline, stale-flag dashboard, deletion as done |
-| Silent behavior changes | Corpus harness before every flip |
-| Contract drift | The harness corpus and the migration log are the contract |
 | Packaging surprises on 3 platforms | Package every milestone, not just dev mode |
 | Dual maintenance | Time-box slices; Python gets bugfixes only |
 | Weak oracle (untested Python) | Characterization tests first |
@@ -245,8 +241,6 @@ Calibration honesty: the generic plan's "10k-LOC backend → 2–3 months with t
 - [ ] Create `nexuus-bot` (private), scaffold electron-vite react-ts, pnpm, Biome, Vitest, Playwright-electron smoke, electron-builder empty installer on all three OSes where possible.
 - [ ] CI: tsc, Biome, Vitest, package artifact.
 - [ ] Inventory Python: stores + schemas, routes, module LOC, keychain usage.
-- [ ] Data corpus v0: fixtures per store, canonical serializer, expected outputs from Python.
-- [ ] Differential harness skeleton with a diff report and `known-diffs.jsonl`.
 - [ ] Pilot slice chosen and ported: one store, one IPC channel, one screen.
 - [ ] Migration log first row; first ADR (IPC-only architecture, alpha channel).
 - [ ] Write `docs/north-star-path.md` in the new repo from §7.

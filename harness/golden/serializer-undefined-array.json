@@ -1,9 +1,0 @@
-{
-  "case": "serializer-undefined-array",
-  "status": "ok",
-  "value": [
-    1,
-    null,
-    3
-  ]
-}

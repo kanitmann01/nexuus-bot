@@ -10,8 +10,6 @@ TypeScript everywhere. React 19 for the renderer. Tailwind CSS for styling (the 
 
 Follow the development rules vendored in `docs/agents/rules/` (from chendongqi/awesome-ai-coding): `coding-style.md`, `react-frontend.md`, `nodejs.md`, `security.md`, `release.md`, `testing.md`, `git-workflow.md`, `patterns.md`, `performance.md`, `agents.md`. Where a rule conflicts with this file or the ticket, the ticket wins; flag the conflict in the PR.
 
-For exported-function JSDoc, follow `docs/docstrings.md`.
-
 ## Agent skills
 
 ### Issue tracker

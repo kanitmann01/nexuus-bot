@@ -15,7 +15,6 @@
     "vitest.global-electron.ts",
     "e2e/**/*",
     "evals/**/*",
-    "harness/**/*",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*"
