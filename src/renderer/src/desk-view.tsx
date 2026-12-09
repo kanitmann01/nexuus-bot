@@ -105,20 +105,32 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   )
 }
 
+const usableSourceName = (name: string | undefined, id: string): string | undefined => {
+  const trimmed = name?.trim()
+  return trimmed &&
+    trimmed !== id &&
+    !(id.length >= 8 && trimmed.includes(id.slice(0, 8))) &&
+    !/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i.test(trimmed)
+    ? trimmed
+    : undefined
+}
+
 const sourceName = (entry: string, brief: Brief): string => {
   if (entry.startsWith('brief:workbook:highlight:')) {
-    const id = entry.split(':').slice(4).join(':')
-    return `Workbook change · ${id.slice(0, 8)}`
+    const highlight =
+      brief.workbook.status === 'ok'
+        ? brief.workbook.highlights.find(
+            (item) => `brief:workbook:highlight:${item.kind}:${item.id}` === entry,
+          )
+        : undefined
+    return usableSourceName(highlight?.text, highlight?.id ?? '') ?? 'Workbook change'
   }
   if (entry.startsWith('brief:inbox:item:')) {
     const id = entry.slice('brief:inbox:item:'.length)
-    const title = brief.inbox.items.find((item) => item.id === id)?.title.trim()
-    return title && title !== id && !/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i.test(title)
-      ? title
-      : `Inbox item · ${id.slice(0, 8)}`
+    const title = brief.inbox.items.find((item) => item.id === id)?.title
+    return usableSourceName(title, id) ?? 'An inbox item'
   }
-  if (entry.startsWith('brief:memory:'))
-    return `Memory · ${entry.slice('brief:memory:'.length, 'brief:memory:'.length + 8)}`
+  if (entry.startsWith('brief:memory:')) return 'A remembered note'
   if (entry.startsWith('brief:workbook:')) return 'Workbook status'
   return 'Source'
 }

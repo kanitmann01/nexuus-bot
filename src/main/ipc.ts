@@ -434,6 +434,11 @@ export const handleBriefRequest = async (input: {
   return { ok: true, data: briefSchema.parse(await input.readBrief()) }
 }
 
+/**
+ * Trust and validate before requesting a brief narrative.
+ *
+ * A failed narrative is retryable and must not displace the deterministic brief.
+ */
 export const handleBriefNarrativeRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
@@ -666,7 +671,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.briefNarrative, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleBriefNarrativeRequest({
-        senderUrl: event.senderFrame?.url ?? null,
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
         payload,
         navigationTargets: options.navigationTargets,
         readBriefNarrative:
