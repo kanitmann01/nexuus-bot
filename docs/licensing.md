@@ -17,7 +17,7 @@ path and the vendored licence. No Hermes code is claimed by this policy.
 ## Dependency policy
 
 The owner approved this policy for the existing dependency tree. The shipped
-allowlist is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Python-2.0,
+allowlist is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC,
 BlueOak-1.0.0 and 0BSD. WTFPL and CC0-1.0 may be selected only as a branch of
 an OR expression. `AGENTS.md` retains the stricter requirement for **new**
 direct dependencies: MIT, unless explicitly approved by the owner. Existing
@@ -39,24 +39,13 @@ Stale exceptions fail the gate. The owner approved lightningcss and its native
 platform packages (MPL-2.0) solely as build tools for Tailwind 4 and Vite,
 and caniuse-lite (CC-BY-4.0) solely as development browser data; neither may
 be distributed. The existing truncate-utf8-bytes WTFPL build-tool dependency
-is also recorded as an exception. These exceptions override the general
-copyleft prohibition in AGENTS.md only for the recorded build-only packages.
+is also recorded as an exception. argparse (Python-2.0) is used only by the
+js-yaml CLI, which is excluded from the packaged app along with argparse. These
+exceptions override the general copyleft prohibition in AGENTS.md only for the
+recorded build-only packages.
 
-Geist and Geist Mono, from [vercel/geist-font](https://github.com/vercel/geist-font),
-are OFL-1.1 fonts. Today only their family names appear in CSS tokens with system
-fallbacks; no font binaries or npm font package are present, and none is in the
-packaged app. The owner pre-approves OFL-1.1 **only for these two fonts**, not
-OFL generally. If they are installed or vendored later, record each exact
-package version or font file version and SHA-256 in the asset pre-approval,
-and ensure the upstream OFL text and per-file source note travel with the files.
-A `packages` record has `name`, `version`, and `files` entries with `path`,
-`sha256`, and `sourceNote`; a vendored `files` record also has `version` and
-`licenseFile`. A source note must name the upstream URL, version, and file path.
-The gate checks for the OFL text, but review must confirm its provenance and
-that the text and notes actually travel with the distributed files. The asset
-pre-approval does not become stale merely because no fonts are installed.
-The gate matches vendored font files by Geist in their path or an explicitly
-recorded path; it cannot identify a renamed, unrecorded font by its contents.
+Vendored font files fail the licence gate. There is currently no asset approval
+mechanism; adding a font requires a reviewed licence and an appropriate guard.
 
 ## Checks
 
@@ -78,5 +67,5 @@ terms before release.
 
 After `corepack pnpm dist:dir`, run
 `corepack pnpm check:packaged-licenses dist/linux-unpacked/resources/app.asar`
-to check both app.asar and app.asar.unpacked for lightningcss and caniuse-lite
-paths. This is a path guard, not a byte-level audit of bundled JavaScript or CSS.
+to check both app.asar and app.asar.unpacked for lightningcss, caniuse-lite and
+argparse paths. This is a path guard, not a byte-level audit of bundled JavaScript or CSS.

@@ -54,7 +54,19 @@ export async function* createModelStream(
     return
   }
   const body = chatRequestBody(config, question, true)
-  const finish = deps.ledger?.begin(endpoint, 'ask')
+  let finish: ReturnType<NonNullable<typeof deps.ledger>['begin']> | undefined
+  try {
+    finish = deps.ledger?.begin(endpoint, 'ask')
+  } catch {
+    yield {
+      type: 'error',
+      error: {
+        kind: 'provider-error',
+        message: 'The AI call could not be recorded; no request was sent.',
+      },
+    }
+    return
+  }
   const requestBytes = Buffer.byteLength(body)
   let responseBytes = 0
   let finalized = false

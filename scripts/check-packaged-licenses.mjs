@@ -6,7 +6,7 @@ const archive = process.argv[2]
 if (!archive || process.argv.length !== 3 || !existsSync(archive)) {
   throw new Error('Usage: check-packaged-licenses.mjs <path-to-app.asar>')
 }
-const banned = /lightningcss|caniuse-lite/i
+const banned = /lightningcss|caniuse-lite|argparse/i
 function walk(dir) {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -22,4 +22,4 @@ const matches = [
 if (matches.length) {
   console.error(`Build-only dependencies found in packaged app:\n${matches.join('\n')}`)
   process.exitCode = 1
-} else console.log('No lightningcss or caniuse-lite paths found in app.asar or app.asar.unpacked')
+} else console.log('No lightningcss, caniuse-lite or argparse paths found in app.asar or app.asar.unpacked')
