@@ -84,7 +84,7 @@ export const memories = sqliteTable(
 
 /**
  * The calendar bridge's checkbox state, one row per subtask position. Ports the
- * legacy Python store's `checks` table: `idx` is the subtask's position, so the
+ * legacy calendar store's `checks` table: `idx` is the subtask's position, so the
  * state follows position when a breakdown is regenerated in a different order.
  */
 export const calendarChecks = sqliteTable(

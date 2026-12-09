@@ -1,10 +1,9 @@
 import { eq } from 'drizzle-orm'
 import type { DatabaseHandle } from '../database/database'
-import { calendarBreakdowns, calendarMeta } from '../database/schema.ts'
+import { calendarBreakdowns, calendarMeta } from '../database/schema'
 
 /**
- * The calendar bridge's state store, ported from the legacy Python
- * `nexuusbot.calendar.store`.
+ * The calendar bridge's state store, ported from the legacy calendar store.
  *
  * Three tables: checkbox state per subtask (survives restarts), the breakdown
  * cache per event (a poll never re-asks the model), and a key/value table for

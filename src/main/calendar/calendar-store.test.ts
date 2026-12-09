@@ -67,18 +67,24 @@ describe('calendar store: migration', () => {
       ['idx', 'integer', 1, 2],
       ['checked', 'integer', 1, 0],
     ])
+    // A fresh folder records the whole journal: nine migrations today.
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
+      n: 9,
+    })
   })
 
-  it('upgrades a database at 0007 without touching its existing data', () => {
+  it('upgrades a database at 0006+0007 without touching its existing data', () => {
     const directory = mkdtempSync(join(tmpdir(), 'nexuus-calendar-upgrade-'))
     directories.push(directory)
     const old = new Database(join(directory, DATABASE_FILE_NAME))
     old.exec(
       'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
     )
-    for (const entry of journal.entries
-      .filter((e) => e.idx <= 7)
-      .toSorted((a, b) => a.when - b.when || a.idx - b.idx)) {
+    const receipt = journal.entries.find((e) => e.tag === '0007_wooden_brother_voodoo')
+    const beforeCalendar = journal.entries
+      .filter((e) => receipt !== undefined && e.when <= receipt.when)
+      .toSorted((a, b) => a.when - b.when || a.idx - b.idx)
+    for (const entry of beforeCalendar) {
       const sql = readFileSync(join(MIGRATIONS_DIR, `${entry.tag}.sql`), 'utf8')
       for (const statement of sql.split('--> statement-breakpoint')) {
         if (statement.trim()) old.exec(statement)
