@@ -29,6 +29,9 @@ export const IPC_CHANNELS = {
   updateSetChannel: 'update:set-channel',
   updateGetFeed: 'update:get-feed',
   updateRollback: 'update:rollback',
+  memoryList: 'memory:list',
+  memoryCorrect: 'memory:correct',
+  memoryForget: 'memory:forget',
   workViewGet: 'work-view:get',
 } as const
 
