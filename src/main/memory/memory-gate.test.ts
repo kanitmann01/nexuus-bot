@@ -33,6 +33,9 @@ const list = (result: MemoryResult): readonly MemoryRecord[] => {
 const remember = (content: string, reason = 'Kanit said this matters') =>
   gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content, reason })
 
+const correct = (id: string, content: string) =>
+  gate.request({ op: 'correct', actor: 'agent', id, content, reason: 'a stated correction' })
+
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexuus-memory-'))
   db = openDatabase(directory)
@@ -208,6 +211,36 @@ describe('memory gate limits', () => {
     expect(list(gate.request({ op: 'recall', actor: 'agent', reason: 'current plans' }))).toEqual([
       back,
     ])
+  })
+
+  it('reports DUPLICATE when remember sees both an active row and its tombstone', () => {
+    // pins: oldest-row lookup - a tombstone must not mask the active duplicate
+    const first = record(remember('the meeting is Tuesday'))
+    const second = record(correct(first.id, 'the meeting is Wednesday'))
+    record(correct(second.id, 'the meeting is Tuesday'))
+    expect(remember('the meeting is Tuesday')).toMatchObject({
+      ok: false,
+      error: { code: 'DUPLICATE' },
+    })
+    expect(rows()).toBe(3)
+  })
+
+  it('reports DUPLICATE when a correction collides with an active value that has a tombstone', () => {
+    // pins: a partial-index violation surfaced as STORAGE_ERROR instead of DUPLICATE
+    const first = record(remember('the office is open'))
+    const second = record(correct(first.id, 'the office is closed'))
+    record(correct(second.id, 'the office is open'))
+    const other = record(remember('an unrelated belief'))
+    expect(
+      gate.request({
+        op: 'correct',
+        actor: 'agent',
+        id: other.id,
+        content: 'the office is open',
+        reason: 'a colliding proposal',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'DUPLICATE' } })
+    expect(rows()).toBe(4)
   })
 
   it('puts the ledger row first and stores metadata and byte counts only', async () => {

@@ -23,9 +23,6 @@ export type MemoryResult =
   | { readonly ok: true; readonly data: MemoryRecord | readonly MemoryRecord[] }
   | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
 
-const MAX_REASON = 500
-const MAX_CONTENT = 2000
-
 const failure = (code: string, message: string): MemoryResult => ({
   ok: false,
   error: { code, message },
@@ -47,8 +44,9 @@ export const createMemoryGate = ({
   const { orm, sqlite } = database
   const find = (id: string): MemoryRecord | undefined =>
     orm.select().from(memories).where(eq(memories.id, id)).get()
+  // 'active' sorts first alphabetically, so a tombstone never masks a live row.
   const byContent = (text: string): MemoryRecord | undefined =>
-    orm.select().from(memories).where(eq(memories.content, text)).get()
+    orm.select().from(memories).where(eq(memories.content, text)).orderBy(memories.status).get()
   const recall = (query?: string): readonly MemoryRecord[] =>
     orm
       .select()
@@ -118,7 +116,7 @@ export const createMemoryGate = ({
         : failure('NOT_FOUND', 'That memory does not exist.')
     })
   const request = (input: MemoryRequest): MemoryResult => {
-    const reason = bounded(input.reason, MAX_REASON)
+    const reason = bounded(input.reason, 500)
     if (!reason) return failure('REASON_REQUIRED', 'Memory needs a stated reason.')
     if (input.op === 'recall') return { ok: true, data: recall(input.query?.trim()) }
     if (input.op === 'explain') {
@@ -129,7 +127,7 @@ export const createMemoryGate = ({
       return failure('RENDERER_DENIED', 'Only the agent may change memory.')
     const now = Date.now()
     if (input.op === 'forget') return forget(input.id, reason, now)
-    const text = bounded(input.content, MAX_CONTENT)
+    const text = bounded(input.content, 2000)
     if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
     return input.op === 'remember'
       ? remember(input.kind, text, reason, now)
