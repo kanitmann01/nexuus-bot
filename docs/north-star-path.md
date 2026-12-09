@@ -19,8 +19,8 @@ A statement counts as proven only when all of the following hold:
   run is not proven on that platform.
 - **Fresh profile.** The run uses a new data folder, so no state from an earlier
   run carries over.
-- **Evidence per assertion.** Each assertion has a screenshot and a JSON assertion
-  log entry. A screenshot alone is not evidence.
+- **Evidence per run.** Each run records screenshots and JSON assertions. A
+  screenshot alone is not evidence.
 - **Deterministic tests for the stated limits only.** Limits such as "a memory
   write only happens through the gate with a stated reason" or "every model call is
   in the ledger before it is made" are tested deterministically.
@@ -39,7 +39,7 @@ What does **not** count as proof:
   main-process requests are not visible to it. Egress evidence comes from the
   model-call ledger.
 - A merged pull request is not a proof run. Only a dogfood run with attached
-  evidence changes a status.
+  evidence can make a statement proven.
 
 ## 3. The eight statements
 
@@ -49,14 +49,14 @@ no run yet), **not proven** (no behavioural evidence yet).
 
 | # | Statement (plan wording, abridged) | Status | Evidence today | Still missing |
 | --- | --- | --- | --- | --- |
-| 1 | **Arrival.** Install on a clean machine, launch, no Python anywhere; the desk asks only for the AI key and what data to read. | Partial | UI and gate tests; packaged evidence recorded in [spec-38-interfaces.md](engagement/spec-38-interfaces.md); `.github/workflows/package.yml`. | Clean-machine install on all three platforms not established. Windows runtime evidence is only the CI smoke job. |
-| 2 | **It already knows.** On open, the agent says what changed and what matters, and writes that brief itself. | Not proven | Deterministic brief is tested (`composeBrief`, spec-38). It is being replaced by a model-written brief under the learning standard (D85). | No recorded real-model run of agent-authored behaviour. |
-| 3 | **One conversation.** The agent has tools, streams answers with sources, and proposes actions for approval. | In progress | Ask box, streaming answer and outbound ledger are merged (D66, D72). Packaged end-to-end work on the ledger is landing now. | Packaged proof of the full conversation, tool use and approval cards on all platforms. |
-| 4 | **It remembers.** Memory is a tool used with a stated reason through the memory gate; correct and forget still work. | Not proven | Gate and IPC tests (memory storage, D86). | Behavioural proof on the real model, including correct and forget in a packaged run. |
-| 5 | **It improves.** Weights never change; memory, beliefs and skills change from Kanit's interactions and the agent's own runs, and it can explain why. | Not proven | Eval scaffolding: `pnpm eval` runner and wiring, with safety proof only (D88). | No recorded real-model run. D88: the criterion stays unmet until `pnpm eval` runs against an owner-configured endpoint. |
-| 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Not proven | Stores and tests exist, including workbook delta, per-source snapshots and the calendar store (D87). | No cited proof that all three inform one view. Calendar file selection gap (section 5). |
-| 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger, unconfigured-endpoint block and no-bypass guards are merged and tested (D66, D72, D76, D80). | Full statement not proven end to end: what is sent and every egress path. A network observer cannot prove this (section 2). |
-| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Not proven | Updater and rollback tests (D59, D82). | Real-install behaviour on unsigned builds unverified. Install is disabled on macOS until signing lands (D22). |
+| 1 | **Arrival.** Install on a clean machine, launch, no Python anywhere; the desk asks only for the AI key and what data to read. | Partial | Packaged arrival e2e (`e2e/arrival.spec.ts`: only the key and data-source asks, no Python process); the Windows `smoke` job keeps its screenshot and JSON ([spec-38-interfaces.md](engagement/spec-38-interfaces.md) notes this); `.github/workflows/package.yml` builds unsigned installers on all three platforms. | Clean-machine install on all three platforms not established. Windows runtime evidence is the CI `smoke` and `real-install` jobs; macOS has only the package build. |
+| 2 | **It already knows.** On open, the agent says what changed and what matters, and writes that brief itself. | Not proven | The brief is model-written: `src/main/brief/agent-brief.ts` makes a ledgered `brief` model call over the deterministic data (`composeBrief`) and stored memory (D85). Tests use a stub model. | No recorded real-model run of agent-authored behaviour; `evals/brief.eval.ts` has no recorded run. A fresh install cannot reach a model (section 5). |
+| 3 | **One conversation.** The agent has tools, streams answers with sources, and proposes actions for approval. | Partial | Ask box, streaming answer with source names, approval card and outbound ledger are merged (D66, D72). Packaged `e2e/ask.spec.ts` streams an answer with a source, approves one action and dismisses another, against a stub model endpoint. | No real-model run, so agent-chosen tool use is not shown; no macOS run. |
+| 4 | **It remembers.** Memory is a tool used with a stated reason through the memory gate; correct and forget still work. | Partial | Gate and IPC tests (memory storage, D86); packaged `e2e/memory-learning.spec.ts` shows recall, correction and forgetting on a disposable profile against a stub model. | The agent capturing a preference through the gate is not proven end to end (the spec seeds the first memory); no real-model behavioural run. |
+| 5 | **It improves.** Weights never change; memory, beliefs and skills change from Kanit's interactions and the agent's own runs, and it can explain why. | Not proven | Eval scaffolding: `pnpm eval` runner and wiring, and accept/dismiss learning tools (`src/main/learning/learning.ts`), with plumbing and safety proof only (D88). | No recorded real-model run. D88: the criterion stays unmet until `pnpm eval` runs against an owner-configured endpoint. |
+| 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Partial | Packaged `e2e/statement-6.spec.ts`: workbook, calendar and mail on one shared subject appear in one view, an ask is answered from them, and one failed source is labelled; the Windows `smoke` job keeps its screenshots and JSON. Only the model endpoint is stubbed; the test places the calendar file itself (calendar store, D87). | No macOS or real-model run. The app cannot choose a calendar file (section 5), so a real profile cannot reach this. |
+| 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger, unconfigured-endpoint block (`MODEL_NOT_CONFIGURED`) and a source guard against unledgered egress (`src/main/model/model-egress.test.ts`) are merged and tested (D66, D72, D76, D80). | Full statement not proven end to end. No screen shows the ledger, and it records metadata (endpoint, byte counts), not what was sent, so "what was sent is visible" is unmet. A network observer cannot prove this (section 2). |
+| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). The Windows `real-install` job runs real installers of two throwaway builds. | No update of a shipped build: no feed is configured unless `NEXUUS_UPDATE_FEED_URL` is set. Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
 
 ## 4. The dogfood ritual
 
@@ -78,12 +78,20 @@ Run this on a fresh profile, in one sitting.
    new run on a new fresh profile and record it as a new run.
 6. Give each statement one overall status for the run: proven, partial, in
    progress or not proven, using the rules in section 2.
-7. File the run where the team can see it: attach the run folder to the relevant
-   GitHub issue, or open one if none exists. Put a one-line summary in the issue
-   comment with the version, platform, statement statuses and the issue links for
-   any failures.
+7. File the run where the team can see it, for example a zipped run folder linked
+   from a GitHub issue, with a one-line summary: the version, platform, statement
+   statuses and the issue links for any failures.
 8. Update the status column in section 3 only if the run supports the change
    (section 6).
+
+Today most of this cannot be completed through the app alone. There is no
+model-endpoint editor, so statements 2 to 5 cannot be exercised on a fresh
+install unless the base URL is set outside the app, and the log must say so. The
+app cannot choose a calendar file, so statement 6 needs a seeded profile. No
+screen shows the model-call ledger (statement 7), and no update feed is
+configured by default (statement 8). Statement 5 is about improvement over time
+and cannot be shown in one sitting. Record each of these as `blocked`, not
+`pass`.
 
 ## 5. Known issues
 
@@ -99,10 +107,11 @@ to search it.
   `THIRD-PARTY-NOTICES.md` and `licensing-exceptions.json` must stay current; the
   default licence check fails on stale notices. See [licensing.md](licensing.md).
   The licence terms in `LICENSE` are not final and are for counsel.
-- **Windows and Linux runtime evidence gaps.** Windows runtime evidence is only the
-  CI smoke job. Linux has packaged end-to-end tests but no updater or install
-  path, and the real Linux icon contract is a follow-up. Recorded in
-  [todos.md](engagement/todos.md).
+- **Windows, macOS and Linux runtime evidence gaps.** Windows runtime evidence is
+  the CI `smoke` and `real-install` jobs, not a clean-machine run, and macOS has
+  only the package build. Linux has packaged end-to-end tests but no updater or
+  install path, and the real Linux icon contract is a follow-up. The Linux points
+  are recorded in [todos.md](engagement/todos.md).
 - **Calendar file selection gap.** The main process reads an iCalendar file, but
   the app has no way to choose one yet, so only seeded or test profiles show
   calendar events. It blocks part of statement 6.
@@ -114,9 +123,11 @@ to search it.
 
 - **Who updates it.** The owner, after each dogfood run. Nobody else changes a
   status in section 3.
-- **What changes a status.** Evidence attached to a dogfood run: screenshots, the
-  JSON assertion log and the run's pass or fail record. A merged pull request does
-  not change a status. Neither does a green CI check or a passing unit test.
+- **What makes a statement proven.** Evidence attached to a dogfood run:
+  screenshots, the JSON assertion log and the run's pass or fail record. A merged
+  pull request does not make one proven. Neither does a green CI check or a
+  passing unit test. The partial statuses above rest on the recorded packaged
+  tests and CI jobs named in the table.
 - **Consistency.** This document must not contradict
   [todos.md](engagement/todos.md) or [decisions.md](engagement/decisions.md). If
   they disagree, the decision log wins. Fix this document to match it, then note
