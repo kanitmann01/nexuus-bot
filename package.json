@@ -21,7 +21,7 @@
     "dist:dir": "pnpm build && electron-builder --dir --publish never",
     "check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && biome check . && vitest run",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "check:docstrings": "node scripts/check-docstrings.mts",
+    "check:docstrings": "node --experimental-strip-types scripts/check-docstrings.mts",
     "check:packaged-licenses": "node scripts/check-packaged-licenses.mjs",
     "harness:diff": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON harness/ts/run.ts",
     "db:generate": "drizzle-kit generate",

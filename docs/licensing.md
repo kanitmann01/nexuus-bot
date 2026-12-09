@@ -26,9 +26,11 @@ and @playwright/test (development).
 
 GPL, LGPL, AGPL, SSPL, Commons Clause and unknown or missing licences always
 fail, including in development dependencies and in any branch of an SPDX
-expression. For AND, every term must pass; for OR, at least one permitted
-branch must be usable and the notice must include that branch's licence text.
-Unsupported or malformed expressions fail closed.
+expression. For AND, every term must pass; for OR, every branch must be
+permitted under the allowlist and OR-only rules above. A mixed expression such
+as `MPL-2.0 OR MIT` is rejected unless a matching exception is recorded; the
+notice must include the selected branch's licence text. Unsupported or malformed
+expressions fail closed.
 
 Non-allowlisted licences require an owner-approved recorded exception with a
 written rationale, exact dependency/version/licence and scope in
@@ -74,6 +76,7 @@ packaging configuration does not include the generated notices or the root
 licence in the app; arrange distribution of the required notices and reviewed
 terms before release.
 
-After `corepack pnpm dist:dir`, `corepack pnpm check:packaged-licenses` checks
-both app.asar and app.asar.unpacked for lightningcss and caniuse-lite paths.
-This is a path guard, not a byte-level audit of bundled JavaScript or CSS.
+After `corepack pnpm dist:dir`, run
+`corepack pnpm check:packaged-licenses dist/linux-unpacked/resources/app.asar`
+to check both app.asar and app.asar.unpacked for lightningcss and caniuse-lite
+paths. This is a path guard, not a byte-level audit of bundled JavaScript or CSS.

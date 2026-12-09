@@ -24,11 +24,19 @@ const packageExceptions = exceptions.filter((entry) => !entry.kind)
 const usedExceptions = new Set()
 const failures = []
 
-function inventory(production) {
-  const args = ['pnpm', 'licenses', 'list', ...(production ? ['--prod'] : []), '--json']
-  const groups = JSON.parse(
-    execFileSync('corepack', args, { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }),
+function runPnpm(args, options) {
+  const execPath = process.env.npm_execpath
+  const shell = !execPath && process.platform === 'win32'
+  return execFileSync(
+    execPath ? process.execPath : shell ? 'corepack.cmd' : 'corepack',
+    execPath ? [execPath, ...args] : ['pnpm', ...args],
+    { ...options, shell },
   )
+}
+
+function inventory(production) {
+  const args = ['licenses', 'list', ...(production ? ['--prod'] : []), '--json']
+  const groups = JSON.parse(runPnpm(args, { encoding: 'utf8', maxBuffer: 50 * 1024 * 1024 }))
   return Object.values(groups)
     .flat()
     .flatMap((item) =>
@@ -196,7 +204,7 @@ const all = inventory(false)
 const prod = inventory(true)
 // The renderer and main bundles also contain packages declared as dev dependencies.
 // Vite emits pnpm module path comments in the current unminified build.
-execFileSync('corepack', ['pnpm', 'build'], { stdio: 'pipe' })
+runPnpm(['build'], { stdio: 'inherit' })
 function javascriptFiles(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)

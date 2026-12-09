@@ -28,5 +28,5 @@ Single-context: `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Dependencies
 
-- **License rule (enterprise requirement):** new dependencies must be MIT licensed. Before adding any dependency, check its license; do not adopt a non-MIT package without flagging it for owner approval. Dual-licensed packages count if MIT is one of the options. Owner-approved exceptions already in the stack: `drizzle-orm` (Apache-2.0, runtime), `typescript` and `@playwright/test` (Apache-2.0, dev tools). Copyleft licenses (GPL/AGPL/MPL-style) are never allowed.
+- **License rule (enterprise requirement):** new dependencies must be MIT licensed; check each licence and obtain owner approval for non-MIT dependencies, with dual-licensed packages counting if MIT is an option. Record approved exceptions in `licensing-exceptions.json`; GPL, LGPL, AGPL, SSPL and Commons Clause are prohibited, and MPL-style copyleft is forbidden except where explicitly approved as build-only.
 - **Do not reinvent the wheel:** when a maintained open-source component (or a whole app, or a piece of one) on GitHub solves the need, adopt it instead of writing it by hand - as long as it does not bloat the application. Prefer a small, focused component over a large framework; if adopting something large, justify the size in the PR.
