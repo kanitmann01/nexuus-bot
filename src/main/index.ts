@@ -20,6 +20,8 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { registerIpcHandlers } from './ipc'
+import { createMemoryGate } from './memory/memory-gate'
+import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
@@ -141,6 +143,7 @@ void app.whenReady().then(() => {
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
+    memory: createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) }),
     confirm: createActionConfirm({
       // Parent the native confirmation to the owning window so it is modal
       // rather than leaving the app interactive underneath it. D79 keeps the
