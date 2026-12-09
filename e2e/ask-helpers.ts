@@ -9,7 +9,7 @@ export const DISMISS_ITEM = 'e2e-dismiss'
 export const APPROVE_TITLE = 'Approve this item'
 export const DISMISS_TITLE = 'Dismiss this item'
 
-/** One model request the stub answered; the count is the real call count. */
+/** One model request the stub answered; requestCount and requestBytes are measured on receipt. */
 interface StubCall {
   readonly question: string
   /** Every message the app sent, so context assertions see the workbook delta. */
