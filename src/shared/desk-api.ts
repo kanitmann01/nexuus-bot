@@ -14,6 +14,10 @@ import type {
   DataSourceSetResult,
   InboxListResult,
   IpcResult,
+  MemoryCorrectRequest,
+  MemoryEntry,
+  MemoryForgetRequest,
+  MemoryListRequest,
   ModelChatResult,
   SecretDeleteResult,
   SecretGetResult,
@@ -58,4 +62,7 @@ export interface DeskApi {
   setUpdateChannel(channel: UpdateChannel): Promise<UpdateChannelResult>
   getUpdateFeed(): Promise<UpdateFeedResult>
   rollbackUpdate(): Promise<UpdateStateResult>
+  listMemories(request: MemoryListRequest): Promise<IpcResult<MemoryEntry[]>>
+  correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
+  forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
 }

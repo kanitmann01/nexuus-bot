@@ -19,7 +19,12 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type MemoryEntry,
   type ModelChatResult,
+  memoryCorrectRequestSchema,
+  memoryEntrySchema,
+  memoryForgetRequestSchema,
+  memoryListRequestSchema,
   type SecretDeleteResult,
   type SecretGetResult,
   type SecretHasResult,
@@ -41,7 +46,7 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
-import type { MemoryGate } from './memory/memory-gate'
+import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -397,6 +402,72 @@ export const handleBriefRequest = (input: {
   return { ok: true, data: briefSchema.parse(input.readBrief()) }
 }
 
+export const MEMORY_VIEW_REASON = 'show the owner the memories I hold'
+export const MEMORY_CORRECTION_REASON = 'the owner corrected this memory'
+export const MEMORY_FORGET_REASON = 'the owner asked me to forget this memory'
+export type MemoryOp = 'list' | 'correct' | 'forget'
+const MEMORY_CODES: Record<string, IpcErrorCode> = {
+  NOT_FOUND: 'MEMORY_NOT_FOUND',
+  NOT_ACTIVE: 'MEMORY_NOT_ACTIVE',
+  DUPLICATE: 'MEMORY_DUPLICATE',
+  STORAGE_ERROR: 'MEMORY_UNAVAILABLE',
+}
+const memoryEntry = (row: MemoryRecord | readonly MemoryRecord[]): MemoryEntry =>
+  memoryEntrySchema.parse(row)
+const memoryFailure = (result: Extract<MemoryResult, { ok: false }>) =>
+  failure(MEMORY_CODES[result.error.code] ?? 'INTERNAL', result.error.message)
+
+/** The only memory IPC surface: `list` runs as the renderer, mutations as the agent. */
+export const handleMemoryRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly memory?: MemoryGate | undefined
+  readonly op: MemoryOp
+}): IpcResult<MemoryEntry | MemoryEntry[]> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets))
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  const memory = input.memory
+  if (!memory) return failure('MEMORY_UNAVAILABLE', 'Memory is unavailable.')
+  const invalid = () => failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  if (input.op === 'list') {
+    const parsed = memoryListRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return invalid()
+    const { query } = parsed.data
+    const result = memory.request({
+      op: 'recall',
+      actor: 'renderer',
+      reason: MEMORY_VIEW_REASON,
+      ...(query === undefined ? {} : { query }),
+    })
+    if (!result.ok) return memoryFailure(result)
+    if (!Array.isArray(result.data))
+      return failure('INTERNAL', 'The app could not complete the request.')
+    return { ok: true, data: result.data.map(memoryEntry) }
+  }
+  if (input.op === 'correct') {
+    const parsed = memoryCorrectRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return invalid()
+    const result = memory.request({
+      op: 'correct',
+      actor: 'agent',
+      reason: MEMORY_CORRECTION_REASON,
+      id: parsed.data.id,
+      content: parsed.data.content,
+    })
+    return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
+  }
+  const parsed = memoryForgetRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return invalid()
+  const result = memory.request({
+    op: 'forget',
+    actor: 'agent',
+    reason: MEMORY_FORGET_REASON,
+    id: parsed.data.id,
+  })
+  return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
+}
+
 type UpdateAction =
   | 'state'
   | 'check'
@@ -527,6 +598,24 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const memoryOps = [
+    [IPC_CHANNELS.memoryList, 'list'],
+    [IPC_CHANNELS.memoryCorrect, 'correct'],
+    [IPC_CHANNELS.memoryForget, 'forget'],
+  ] as const
+  for (const [channel, op] of memoryOps) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleMemoryRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          memory: options.memory,
+          op,
+        }),
+      ),
+    )
+  }
   const updates: ReadonlyArray<readonly [string, UpdateAction]> = [
     [IPC_CHANNELS.updateState, 'state'],
     [IPC_CHANNELS.updateCheck, 'check'],

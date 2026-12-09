@@ -13,13 +13,23 @@ import { createMemoryGate, type MemoryGate, type MemoryRequest } from '../memory
 import { createModelCallLedger } from '../model/model-call-ledger'
 import type { ModelClient } from '../model/model-client'
 import type { ModelStreamPart } from '../model/model-stream'
-import { ASK_MEMORY_REASON, MAX_MEMORY_CANDIDATES_BYTES, withMemoryCandidates } from './ask-memory'
+import {
+  ASK_MEMORY_REASON,
+  MAX_MEMORY_CANDIDATES_BYTES,
+  memoryDisplayName,
+  withMemoryCandidates,
+} from './ask-memory'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 const ID = '00000000-0000-4000-8000-000000000044'
 const targets = { appFileUrl: APP_URL, devServerUrl: undefined }
-const sender = { send: () => {}, isDestroyed: () => false, on: () => sender }
+let sent: unknown[] = []
+const sender = {
+  send: (_channel: string, payload: unknown) => sent.push(payload),
+  isDestroyed: () => false,
+  on: () => sender,
+}
 
 async function* answer(): AsyncGenerator<ModelStreamPart> {
   yield { type: 'text', text: 'answer' }
@@ -46,6 +56,22 @@ const ask = (service: ReturnType<typeof createAskService>, payload: unknown) =>
 const service = () =>
   createAskService({ provider: provider(prompts), navigationTargets: targets, memory })
 
+const endSources = (): { name: string }[] | undefined =>
+  (
+    sent.find((event) => (event as { type?: string }).type === 'end') as {
+      sources?: { name: string }[]
+    }
+  ).sources
+const keep = (content: string): string =>
+  (
+    gate.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'belief',
+      content,
+      reason: 'he said so',
+    }) as { data: { id: string } }
+  ).data.id
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexuus-ask-memory-'))
   db = openDatabase(dir)
@@ -59,6 +85,7 @@ beforeEach(() => {
     modelCall: gate.modelCall,
   }
   prompts = []
+  sent = []
 })
 afterEach(() => {
   db.close()
@@ -100,7 +127,7 @@ describe('preference memory in the ask path', () => {
 
   it('bounds the whole memory section and leaves an empty store alone', () => {
     // pins: an unbounded prompt block and stray memory text
-    expect(withMemoryCandidates(memory, 'Q')).toBe('Q')
+    expect(withMemoryCandidates(memory, 'Q').text).toBe('Q')
     for (let i = 0; i < 6; i++)
       gate.request({
         op: 'remember',
@@ -109,7 +136,7 @@ describe('preference memory in the ask path', () => {
         content: `${i}${'x'.repeat(400)}`,
         reason: 'r',
       })
-    const block = withMemoryCandidates(memory, 'Q').split('\n\nQ')[0] ?? ''
+    const block = withMemoryCandidates(memory, 'Q').text.split('\n\nQ')[0] ?? ''
     expect(new TextEncoder().encode(block).length).toBeLessThanOrEqual(MAX_MEMORY_CANDIDATES_BYTES)
     expect(block.split('\n').length).toBeLessThan(7)
   })
@@ -118,8 +145,53 @@ describe('preference memory in the ask path', () => {
     // pins: a long candidate crowding out every later one
     for (const content of ['L'.repeat(2000), 'short-preference'])
       gate.request({ op: 'remember', actor: 'agent', kind: 'preference', content, reason: 'r' })
-    const block = withMemoryCandidates(memory, 'Q')
+    const block = withMemoryCandidates(memory, 'Q').text
     expect(block).toContain('short-preference')
     expect(block).toContain('…')
+  })
+
+  it('names every memory it offered in the complete sources', async () => {
+    // pins: an unnamed memory - an answer built from memory it cannot identify
+    keep('Kanit prefers short answers')
+    await ask(service(), { requestId: ID, question: 'Summarise' })
+    expect(endSources()).toEqual([{ name: 'Kanit prefers short answers' }])
+  })
+
+  it('does not apply or name a forgotten memory', async () => {
+    // pins: forgotten-memory reuse
+    gate.request({
+      op: 'forget',
+      actor: 'agent',
+      id: keep('the meeting is Tuesday'),
+      reason: 'no longer true',
+    })
+    await ask(service(), { requestId: ID, question: 'When is the meeting?' })
+    expect(prompts[0]).not.toContain('the meeting is Tuesday')
+    expect(endSources()).toEqual([])
+  })
+
+  it('bounds a display name by code point and keeps an id discriminator', () => {
+    // pins: a surrogate pair split at the bound and two memories collapsing to one name
+    expect(memoryDisplayName({ id: '12345678-x', content: 'x'.repeat(200) })).toBe(
+      `${'x'.repeat(71)}…12345678`,
+    )
+    expect(memoryDisplayName({ id: '12345678-x', content: '😀'.repeat(100) })).toBe(
+      `${'😀'.repeat(71)}…12345678`,
+    )
+  })
+
+  it('applies and names the corrected value, never the stale one', async () => {
+    // pins: stale-value reuse after a correction
+    gate.request({
+      op: 'correct',
+      actor: 'agent',
+      id: keep('the meeting is Tuesday'),
+      content: 'the meeting is Wednesday',
+      reason: 'he moved it',
+    })
+    await ask(service(), { requestId: ID, question: 'When is the meeting?' })
+    expect(prompts[0]).toContain('the meeting is Wednesday')
+    expect(prompts[0]).not.toContain('the meeting is Tuesday')
+    expect(endSources()).toEqual([{ name: 'the meeting is Wednesday' }])
   })
 })
