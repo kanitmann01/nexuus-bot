@@ -1,4 +1,5 @@
 import type { ModelError } from '../../shared/model'
+import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import {
   chatCompletionsUrl,
   chatRequestBody,
@@ -72,10 +73,10 @@ export async function* createModelStream(
   }
   const resetIdle = (): void => {
     clearTimeout(idle)
-    idle = setTimeout(() => timeout('idle'), 15_000)
+    if (!onActivity) idle = setTimeout(() => timeout('idle'), ASK_IDLE_MS)
   }
   resetIdle()
-  const overall = setTimeout(() => timeout('overall'), 120_000)
+  const overall = onActivity ? undefined : setTimeout(() => timeout('overall'), ASK_OVERALL_MS)
   const cancel = (): void => {
     controller.abort()
     try {
@@ -227,10 +228,7 @@ export async function* createModelStream(
       error: timedOut
         ? {
             kind: 'timeout',
-            message:
-              timedOut === 'overall'
-                ? 'The AI provider exceeded the 120-second overall limit (timeout).'
-                : 'The AI provider did not answer within 15 seconds (timeout).',
+            message: ASK_TIMEOUT_MESSAGES[timedOut],
           }
         : { kind: 'network', message: 'The AI provider did not answer: connection failed.' },
     }

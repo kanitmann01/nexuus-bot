@@ -9,8 +9,10 @@ import {
 } from '../../shared/ask'
 import { IPC_CHANNELS, type IpcError, type IpcErrorCode } from '../../shared/ipc-contract'
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
+import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
+import { isAskContextError } from './ask-context'
 
 interface Sender {
   send(channel: string, event: AskEvent): void
@@ -26,6 +28,7 @@ interface Input {
 interface Job {
   id: string
   question: string
+  sources: { name: string }[]
   seq: number
   controller: AbortController
   terminal: boolean
@@ -78,9 +81,11 @@ const encoder = new TextEncoder()
 export const createAskService = ({
   provider,
   navigationTargets,
+  gatherContext,
 }: {
   provider: ModelClient
   navigationTargets: NavigationTargets
+  gatherContext?: (() => { text: string; sources: { name: string }[] }) | undefined
 }) => {
   const documents = new Map<Sender, DocumentState>()
   const trusted = (url: string | null): boolean =>
@@ -121,7 +126,7 @@ export const createAskService = ({
     else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
     try {
       flush(doc, job)
-      if (reason === 'complete') emit(doc, job, { type: 'end', reason, sources: [] })
+      if (reason === 'complete') emit(doc, job, { type: 'end', reason, sources: job.sources })
       else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
       else emit(doc, job, { type: 'end', reason, error: error ?? internal })
     } catch {
@@ -153,18 +158,16 @@ export const createAskService = ({
     const timeout = (overall: boolean): void => {
       end(doc, job, 'error', {
         code: 'MODEL_TIMEOUT',
-        message: overall
-          ? 'The AI provider exceeded the 120-second overall limit (timeout).'
-          : 'The AI provider did not answer within 15 seconds (timeout).',
+        message: overall ? ASK_TIMEOUT_MESSAGES.overall : ASK_TIMEOUT_MESSAGES.idle,
       })
     }
     const activity = (): void => {
       if (job.terminal) return
       clearTimeout(job.idleTimer)
-      job.idleTimer = setTimeout(() => timeout(false), 15_000)
+      job.idleTimer = setTimeout(() => timeout(false), ASK_IDLE_MS)
     }
     activity()
-    job.overallTimer = setTimeout(() => timeout(true), 120_000)
+    job.overallTimer = setTimeout(() => timeout(true), ASK_OVERALL_MS)
     try {
       if (!provider.stream) {
         end(doc, job, 'error', {
@@ -240,10 +243,20 @@ export const createAskService = ({
       if (doc.active && doc.jobs.length >= 10)
         return Promise.resolve(failure('ASK_QUEUE_FULL', 'Too many questions are waiting.'))
       doc.seen.add(parsed.data.requestId)
+      let context = { text: '', sources: [] as { name: string }[] }
+      try {
+        context = gatherContext?.() ?? context
+      } catch (error) {
+        if (!isAskContextError(error)) throw error
+        // A context read failure leaves the question-only request usable.
+      }
       return new Promise((resolve) => {
         doc?.jobs.push({
           id: parsed.data.requestId,
-          question: parsed.data.question,
+          question: context.text
+            ? `${context.text}\n\n${parsed.data.question}`
+            : parsed.data.question,
+          sources: context.sources,
           seq: 0,
           controller: new AbortController(),
           terminal: false,

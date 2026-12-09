@@ -9,6 +9,8 @@ export type UpdateErrorCode =
   | 'UPDATE_CHECK_FAILED'
   | 'UPDATE_DOWNLOAD_FAILED'
   | 'UPDATE_INSTALL_UNSUPPORTED'
+  | 'NO_ROLLBACK_AVAILABLE'
+  | 'ROLLBACK_FAILED'
 
 export class UpdaterError extends Error {
   readonly code: UpdateErrorCode
@@ -68,10 +70,11 @@ export interface UpdateEngine {
 
 export interface Updater {
   getState(): UpdateState
-  getFeed(): { configured: boolean; host: string | null }
+  getFeed(): { configured: boolean; host: string | null; previousVersion?: string }
   check(): Promise<UpdateState>
   download(): Promise<UpdateState>
   install(): void
+  rollback(): Promise<UpdateState>
   getChannel(): UpdateChannel
   setChannel(channel: UpdateChannel): UpdateChannel
 }
@@ -81,6 +84,28 @@ export interface UpdaterOptions {
   installSupported?: boolean
   getChannel(): UpdateChannel
   setChannel(channel: UpdateChannel): void
+  /** The recorded previous working version, or null when there is none. */
+  getPreviousVersion?(): string | null
+}
+
+/** Strict semver shape: no path separators, no empty or dot-only segments. */
+const VERSION_SHAPE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+const safeVersion = (value: string | null): string | null =>
+  value && VERSION_SHAPE.test(value) ? value : null
+
+/**
+ * Pins a feed to one version so a rollback can fetch that version's metadata and
+ * artifact from the same server with `allowDowngrade` on. The release layout is
+ * `<feed>/<version>/<channel>.yml` next to the artifacts it names.
+ */
+export const versionedFeedUrl = (feedUrl: string, version: string): string => {
+  if (!safeVersion(version))
+    throw new UpdaterError('NO_ROLLBACK_AVAILABLE', 'No previous working version is recorded')
+  const url = new URL(feedUrl)
+  const base = url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`
+  url.pathname = `${base}${encodeURIComponent(version)}/`
+  return url.toString()
 }
 
 const busy = () => new UpdaterError('UPDATE_IN_PROGRESS', 'Update operation in progress')
@@ -91,15 +116,19 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
   engine.autoDownload = false
   engine.autoInstallOnAppQuit = false
   let state: UpdateState = { status: 'idle', version: null }
+  // Single owner of rollback mode: non-null implies a pinned feed and allowDowngrade.
+  let rollbackFeed: string | null = null
 
-  return {
+  const api: Updater = {
     getState: () => state,
     getFeed: () => {
+      const previousVersion = safeVersion(options.getPreviousVersion?.() ?? null)
+      const recorded = previousVersion ? { previousVersion } : {}
       try {
-        if (!options.feedUrl) return { configured: false, host: null }
-        return { configured: true, host: new URL(options.feedUrl).host }
+        if (!options.feedUrl) return { configured: false, host: null, ...recorded }
+        return { configured: true, host: new URL(options.feedUrl).host, ...recorded }
       } catch {
-        return { configured: false, host: null }
+        return { configured: false, host: null, ...recorded }
       }
     },
     getChannel: options.getChannel,
@@ -112,11 +141,14 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
     check: async () => {
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (state.status === 'downloaded') return state
-      if (!options.feedUrl)
-        throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
+      const feedUrl =
+        rollbackFeed && options.feedUrl
+          ? versionedFeedUrl(options.feedUrl, rollbackFeed)
+          : options.feedUrl
+      if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
       let url: URL
       try {
-        url = new URL(options.feedUrl)
+        url = new URL(feedUrl)
       } catch {
         throw new UpdaterError(
           'UPDATE_FEED_INSECURE',
@@ -139,7 +171,7 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       try {
         engine.allowPrerelease = channel === 'alpha'
         engine.channel = channel === 'alpha' ? 'alpha' : 'latest'
-        engine.allowDowngrade = false
+        engine.allowDowngrade = rollbackFeed !== null
         engine.setFeedURL(url.toString())
         const result = await engine.checkForUpdates()
         if (!result) throw new Error('Updater is inactive')
@@ -184,5 +216,30 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       engine.quitAndInstall()
       state = { status: 'idle', version: null }
     },
+    rollback: async () => {
+      const previous = safeVersion(options.getPreviousVersion?.() ?? null)
+      if (!previous)
+        throw new UpdaterError('NO_ROLLBACK_AVAILABLE', 'No previous working version is recorded')
+      if (state.status === 'checking' || state.status === 'downloading') throw busy()
+      if (!(options.installSupported ?? true))
+        throw new UpdaterError('UPDATE_INSTALL_UNSUPPORTED', 'Installing updates is unsupported')
+      const before = state
+      rollbackFeed = previous
+      state = { status: 'idle', version: null }
+      try {
+        await api.check()
+        await api.download()
+        api.install()
+        return state
+      } catch (error) {
+        state = before
+        if (error instanceof UpdaterError) throw error
+        throw wrap('ROLLBACK_FAILED', error)
+      } finally {
+        rollbackFeed = null
+        engine.allowDowngrade = false
+      }
+    },
   }
+  return api
 }

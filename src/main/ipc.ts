@@ -111,6 +111,7 @@ export interface IpcHandlerOptions {
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult
   readonly readBrief: () => Brief
+  readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly updater: Updater
 }
 
@@ -397,6 +398,7 @@ type UpdateAction =
   | 'get-channel'
   | 'set-channel'
   | 'get-feed'
+  | 'rollback'
 
 const UPDATE_MESSAGES: Record<UpdateErrorCode, string> = {
   UPDATE_NOT_CONFIGURED: 'Updates are not configured in this build.',
@@ -407,6 +409,8 @@ const UPDATE_MESSAGES: Record<UpdateErrorCode, string> = {
   UPDATE_CHECK_FAILED: 'The update check failed.',
   UPDATE_DOWNLOAD_FAILED: 'The update download failed.',
   UPDATE_INSTALL_UNSUPPORTED: 'Installing updates is not supported on this build yet.',
+  NO_ROLLBACK_AVAILABLE: 'There is no previous version to roll back to.',
+  ROLLBACK_FAILED: 'The rollback failed. The current version keeps running.',
 }
 
 export const handleUpdaterRequest = async (input: {
@@ -442,6 +446,8 @@ export const handleUpdaterRequest = async (input: {
         return { ok: true as const, data: { channel: input.updater.getChannel() } }
       case 'get-feed':
         return { ok: true as const, data: updateFeedSchema.parse(input.updater.getFeed()) }
+      case 'rollback':
+        return { ok: true as const, data: updateStateSchema.parse(await input.updater.rollback()) }
     }
   } catch (error) {
     if (!(error instanceof UpdaterError)) throw error
@@ -453,6 +459,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   const ask = createAskService({
     provider: options.model,
     navigationTargets: options.navigationTargets,
+    gatherContext: options.gatherAskContext,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
@@ -500,6 +507,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.updateGetChannel, 'get-channel'],
     [IPC_CHANNELS.updateSetChannel, 'set-channel'],
     [IPC_CHANNELS.updateGetFeed, 'get-feed'],
+    [IPC_CHANNELS.updateRollback, 'rollback'],
   ]
   for (const [channel, action] of updates) {
     ipcMain.handle(channel, (event, payload: unknown) =>

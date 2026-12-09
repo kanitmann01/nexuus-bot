@@ -25,6 +25,7 @@ export const IPC_CHANNELS = {
   updateGetChannel: 'update:get-channel',
   updateSetChannel: 'update:set-channel',
   updateGetFeed: 'update:get-feed',
+  updateRollback: 'update:rollback',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

@@ -283,8 +283,9 @@ describe('ask answer state from an event sequence', () => {
   // the three terminals must be distinguishable in the DOM
   it('complete, error and cancelled answers carry three different states', async () => {
     await mount()
+    const names = ['workbook.csv', '<img src=x onerror=alert(1)>', 'Source name unavailable']
     for (const [i, last] of [
-      end(1, 'complete'),
+      end(1, 'complete', { sources: names.map((name) => ({ name })) }),
       end(1, 'error', NET),
       end(1, 'cancelled'),
     ].entries()) {
@@ -294,6 +295,79 @@ describe('ask answer state from an event sequence', () => {
     }
     expect(answers().map((_, i) => state(i))).toEqual(['complete', 'failed', 'cancelled'])
     expect(answers().map((_, i) => incomplete(i))).toEqual([false, true, true])
+    expect([...(answers()[0]?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(
+      names,
+    )
+    expect(answers()[0]?.querySelector('img')).toBeNull()
+  })
+
+  describe('answer sources', () => {
+    const listOf = (i = 0): (string | null)[] =>
+      [...(answers()[i]?.querySelectorAll('li') ?? [])].map((li) => li.textContent)
+    const heading = (i = 0) =>
+      answers()[i]
+        ? within(answers()[i] as HTMLElement).queryByRole('heading', { name: /sources/i })
+        : null
+
+    it.each<[string, Ev[]]>([
+      // pins: an empty list is a claim, so it appears only after a complete end
+      ['empty chunk then complete', [c(0, 'answer'), end(1, 'complete')]],
+      ['complete with no chunk', [end(0, 'complete')]],
+    ])('an empty source list (%s) says so without a list', async (_name, events) => {
+      await mount()
+      await ask('q')
+      for (const event of events.slice(0, -1)) await emit(1, event)
+      if (events.length > 1) {
+        expect(heading()).toBeNull()
+        expect(answers()[0]?.textContent).not.toMatch(/no sources|sources read/i)
+      }
+      await emit(1, events.at(-1) as Ev)
+      expect(state()).toBe('complete')
+      expect(heading()).not.toBeNull()
+      expect(answers()[0]?.textContent).toContain('No sources read.')
+      expect(answers()[0]?.querySelector('ul')).toBeNull()
+      expect(listOf()).toEqual([])
+    })
+
+    it('trusts main: equal labels stay two entries and the fallback renders literally', async () => {
+      await mount()
+      await ask('q')
+      await emit(
+        1,
+        end(0, 'complete', {
+          sources: [{ name: 'Renewal' }, { name: 'Renewal' }, { name: 'Source name unavailable' }],
+        }),
+      )
+      expect(listOf()).toEqual(['Renewal', 'Renewal', 'Source name unavailable'])
+    })
+
+    it.each<[string, Ev[]]>([
+      ['a failure after a chunk', [c(0, 'partial'), end(1, 'error', NET)]],
+      ['a cancellation after a chunk', [c(0, 'partial'), end(1, 'cancelled')]],
+    ])('%s shows neither a list nor an empty-state claim', async (_name, events) => {
+      await mount()
+      await ask('q')
+      for (const event of events) await emit(1, event)
+      expect(state()).not.toBe('complete')
+      expect(answers()[0]?.textContent).toContain('partial')
+      expect(answers()[0]?.textContent).not.toMatch(/no sources|sources read/i)
+      expect(heading()).toBeNull()
+      expect(answers()[0]?.querySelector('ul')).toBeNull()
+    })
+
+    it('keeps interleaved requests and late events from crossing lists', async () => {
+      await mount()
+      await ask('first')
+      await ask('second')
+      await emit(2, c(0, 'second answer'))
+      await emit(2, end(1, 'complete', { sources: [{ name: 'Renewal' }] }))
+      await emit(1, c(0, 'first answer'))
+      await emit(1, end(1, 'complete', { sources: [{ name: 'workbook.csv' }] }))
+      await emit(1, end(2, 'complete', { sources: [{ name: 'Late source' }] }))
+      expect(listOf(0)).toEqual(['workbook.csv'])
+      expect(listOf(1)).toEqual(['Renewal'])
+      expect(answers()[0]?.textContent).not.toContain('Late source')
+    })
   })
 })
 
