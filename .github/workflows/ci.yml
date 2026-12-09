@@ -109,6 +109,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # dist:dir builds out/ and the unpacked app the smoke launches.
       - run: pnpm dist:dir
+      - run: node scripts/check-packaged-licenses.mjs dist/win-unpacked/resources/app.asar
       - run: pnpm test:e2e
       # The arrival proof (screenshot + JSON) is kept even when every test passes.
       - if: success()
