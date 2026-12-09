@@ -262,6 +262,9 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
               />
             ) : null}
             {answer.error ? <p>{answer.error.message}</p> : null}
+            {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
+              <p data-blocked="true">The call was blocked; nothing was sent.</p>
+            ) : null}
             {answer.state === 'streaming' ? (
               <button
                 type="button"
