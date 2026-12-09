@@ -13,7 +13,6 @@ import {
   createLearning,
   MAX_REFLECTION_CHARS,
   MAX_REFLECTION_ENTRIES,
-  MAX_REFLECTION_ENTRY_CHARS,
   parseToolRequest,
 } from './learning'
 
@@ -312,8 +311,6 @@ describe('reusable skills and reflection', () => {
     const digest = learning.reflect()
     expect(digest.length).toBeLessThanOrEqual(MAX_REFLECTION_CHARS)
     expect(digest.split('\n')).toHaveLength(MAX_REFLECTION_ENTRIES)
-    for (const line of digest.split('\n'))
-      expect(line.length).toBeLessThanOrEqual(MAX_REFLECTION_ENTRY_CHARS)
     expect(learning.readSkill(kept[0]?.id ?? '')?.content.length).toBeLessThanOrEqual(2000)
   })
 

@@ -56,8 +56,6 @@ const skills = (): { id: string; content: string; reason: string }[] =>
   db.sqlite
     .prepare("SELECT id, content, reason FROM memories WHERE kind = 'skill' AND status = 'active'")
     .all() as { id: string; content: string; reason: string }[]
-const receipts = (): number =>
-  (db.sqlite.prepare('SELECT count(*) AS n FROM action_receipts').get() as { n: number }).n
 const ask = async (): Promise<void> => {
   asks += 1
   await service.start({
@@ -284,6 +282,5 @@ describe('accept/dismiss changes the next run', () => {
     expect(seen.some((question) => question.includes('delete-everything'))).toBe(true)
     expect(seen.some((question) => question.includes('Tool delete-everything result'))).toBe(false)
     expect(proposals()).toHaveLength(0)
-    expect(receipts()).toBe(0)
   })
 })

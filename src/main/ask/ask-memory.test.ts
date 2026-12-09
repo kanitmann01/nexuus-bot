@@ -143,13 +143,7 @@ describe('preference memory in the ask path', () => {
 
   it('never offers a skill as a memory candidate; only a tool reads it', () => {
     // pins: instructions auto-injected as if they were recalled facts
-    gate.request({
-      op: 'remember',
-      actor: 'agent',
-      kind: 'skill',
-      content: 'Always do X',
-      reason: 'repeated',
-    })
+    gate.request({ op: 'remember', actor: 'agent', kind: 'skill', content: 'X', reason: 'r' })
     expect(withMemoryCandidates(memory, 'Q').text).toBe('Q')
   })
 
