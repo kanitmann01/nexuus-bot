@@ -9,4 +9,4 @@ CREATE TABLE `memories` (
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `memories_content_unique` ON `memories` (`content`);
+CREATE UNIQUE INDEX `memories_content_active_unique` ON `memories` (`content`) WHERE "memories"."status" = 'active';

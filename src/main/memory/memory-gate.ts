@@ -5,7 +5,6 @@ import { type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
 
 export type MemoryKind = 'belief' | 'fact' | 'preference'
-export type MemoryStatus = 'active' | 'corrected' | 'forgotten'
 /** The renderer may read, but only the agent may change memory. */
 export type MemoryActor = 'agent' | 'renderer'
 
@@ -26,7 +25,6 @@ export type MemoryResult =
 
 const MAX_REASON = 500
 const MAX_CONTENT = 2000
-const MAX_RECALL = 50
 
 const failure = (code: string, message: string): MemoryResult => ({
   ok: false,
@@ -57,7 +55,7 @@ export const createMemoryGate = ({
       .from(memories)
       .where(and(eq(memories.status, 'active'), like(memories.content, `%${query ?? ''}%`)))
       .orderBy(desc(memories.updatedAt))
-      .limit(MAX_RECALL)
+      .limit(50)
       .all()
   const insert = (row: typeof memories.$inferInsert): MemoryRecord => {
     orm.insert(memories).values(row).run()
@@ -96,7 +94,8 @@ export const createMemoryGate = ({
       if (!target) return failure('NOT_FOUND', 'That memory does not exist.')
       if (target.status !== 'active')
         return failure('NOT_ACTIVE', 'Only an active memory can be corrected.')
-      if (byContent(text)) return failure('DUPLICATE', 'This memory already exists.')
+      if (byContent(text)?.status === 'active')
+        return failure('DUPLICATE', 'This memory already exists.')
       const saved = store(target.kind, text, reason, now)
       const changed = orm
         .update(memories)
@@ -106,11 +105,11 @@ export const createMemoryGate = ({
       if (changed !== 1) throw new Error('memory changed underneath the gate')
       return { ok: true, data: saved }
     })
-  const forget = (id: string, now: number): MemoryResult =>
+  const forget = (id: string, reason: string, now: number): MemoryResult =>
     mutate(() => {
       const changed = orm
         .update(memories)
-        .set({ status: 'forgotten', updatedAt: new Date(now) })
+        .set({ status: 'forgotten', reason, updatedAt: new Date(now) })
         .where(and(eq(memories.id, id), eq(memories.status, 'active')))
         .run().changes
       if (changed === 1) return { ok: true, data: find(id) as MemoryRecord }
@@ -129,7 +128,7 @@ export const createMemoryGate = ({
     if (input.actor !== 'agent')
       return failure('RENDERER_DENIED', 'Only the agent may change memory.')
     const now = Date.now()
-    if (input.op === 'forget') return forget(input.id, now)
+    if (input.op === 'forget') return forget(input.id, reason, now)
     const text = bounded(input.content, MAX_CONTENT)
     if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
     return input.op === 'remember'

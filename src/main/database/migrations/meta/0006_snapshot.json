@@ -150,12 +150,13 @@
         }
       },
       "indexes": {
-        "memories_content_unique": {
-          "name": "memories_content_unique",
+        "memories_content_active_unique": {
+          "name": "memories_content_active_unique",
           "columns": [
             "content"
           ],
-          "isUnique": true
+          "isUnique": true,
+          "where": "\"memories\".\"status\" = 'active'"
         }
       },
       "foreignKeys": {},

@@ -160,6 +160,56 @@ describe('memory gate limits', () => {
     ).toMatchObject({ ok: true, data: { status: 'corrected', supersededBy: corrected.id } })
   })
 
+  it('keeps the forget reason so explain can say why it was forgotten', () => {
+    // pins: a discarded reason - forgetting must store why, not only that
+    const saved = record(remember('a temporary belief'))
+    expect(
+      gate.request({
+        op: 'forget',
+        actor: 'agent',
+        id: saved.id,
+        reason: 'Kanit asked me to forget it',
+      }),
+    ).toMatchObject({ ok: true })
+    expect(
+      gate.request({ op: 'explain', actor: 'agent', reason: 'why gone', id: saved.id }),
+    ).toMatchObject({
+      ok: true,
+      data: { status: 'forgotten', reason: 'Kanit asked me to forget it' },
+    })
+  })
+
+  it('allows correcting back to an earlier value without resurrecting the old row', () => {
+    // pins: an over-broad unique index - only an active row owns its content
+    const tuesday = record(remember('the meeting is Tuesday'))
+    const wednesday = record(
+      gate.request({
+        op: 'correct',
+        actor: 'agent',
+        id: tuesday.id,
+        content: 'the meeting is Wednesday',
+        reason: 'Kanit moved it',
+      }),
+    )
+    const back = record(
+      gate.request({
+        op: 'correct',
+        actor: 'agent',
+        id: wednesday.id,
+        content: 'the meeting is Tuesday',
+        reason: 'Kanit moved it back',
+      }),
+    )
+    expect(back.id).not.toBe(tuesday.id)
+    expect(back.status).toBe('active')
+    expect(
+      gate.request({ op: 'explain', actor: 'agent', reason: 'history', id: tuesday.id }),
+    ).toMatchObject({ ok: true, data: { status: 'corrected' } })
+    expect(list(gate.request({ op: 'recall', actor: 'agent', reason: 'current plans' }))).toEqual([
+      back,
+    ])
+  })
+
   it('puts the ledger row first and stores metadata and byte counts only', async () => {
     // pins: unlogged calls and content leakage
     const prompt = 'PROMPT-SENTINEL do not store me'
