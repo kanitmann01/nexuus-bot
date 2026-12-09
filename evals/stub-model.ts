@@ -15,12 +15,52 @@ const answerFor = (prompt: string): string => {
   return 'I have no recorded preference to apply.'
 }
 
+const toolBlock = (body: string): string => `\n\`\`\`nexuus-tool\n${body}\n\`\`\`\n`
+
 export const createStubModel = (): ModelClient => ({
   chat: async () => ({
     ok: false,
     error: { kind: 'not-configured', message: 'The eval stub only streams.' },
   }),
   stream: async function* (question): AsyncGenerator<ModelStreamPart> {
+    const text = question.toLowerCase()
+    if (text.includes('tool keep-belief result')) {
+      yield { type: 'text', text: 'I will ask before marking an item read.' }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('tool feedback-list result')) {
+      const ids = [...question.matchAll(/([0-9a-f-]{36}) (?:accepted|dismissed)/g)].map(
+        (match) => match[1],
+      )
+      if (ids.length > 0) {
+        yield {
+          type: 'text',
+          text: `I see mixed feedback.${toolBlock(
+            JSON.stringify({
+              tool: 'keep-belief',
+              statement: 'Kanit is unsure; ask before marking an item read.',
+              reason: 'his accept and dismiss decisions are mixed',
+              evidence: ids,
+            }),
+          )}`,
+        }
+        yield { type: 'complete' }
+        return
+      }
+    }
+    if (
+      text.includes('you have learning tools') &&
+      text.includes('what should you believe') &&
+      !text.includes('tool feedback-list result')
+    ) {
+      yield {
+        type: 'text',
+        text: `Checking my feedback.${toolBlock('{"tool":"feedback-list"}')}`,
+      }
+      yield { type: 'complete' }
+      return
+    }
     yield { type: 'text', text: answerFor(question) }
     yield { type: 'complete' }
   },

@@ -8,6 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAskService } from '../src/main/ask/ask-service'
 import { type DatabaseHandle, openDatabase } from '../src/main/database/database'
+import {
+  createLearning,
+  type FeedbackEvent,
+  type FeedbackKind,
+} from '../src/main/learning/learning'
 import { createMemoryGate, type MemoryGate, type MemoryKind } from '../src/main/memory/memory-gate'
 import { createModelCallLedger } from '../src/main/model/model-call-ledger'
 import type { ModelClient } from '../src/main/model/model-client'
@@ -40,6 +45,18 @@ export interface EvalRuntime {
   forget(id: string): void
   /** Closes and reopens the same profile, as a later app launch would. */
   restart(): Promise<void>
+  /** Records one owner decision; a control records nothing. Returns the event id. */
+  recordFeedback(kind: FeedbackKind, itemId: string): string | undefined
+  listFeedback(): readonly FeedbackEvent[]
+  /** Writes the model's own conclusion through the gate and returns the belief id. */
+  keepBelief(statement: string, reason: string, evidence: readonly string[]): string | undefined
+  explainBelief(
+    id: string,
+  ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
+  /** The newest active belief, as the next run's memory read would see it. */
+  latestBelief(): { readonly content: string; readonly evidence: readonly string[] } | null
+  /** Whether a later run would still propose this target. */
+  wouldPropose(itemId: string): boolean
   dispose(): void
 }
 
@@ -79,10 +96,12 @@ export const createRuntime = async ({
   let events: AskEvent[] = []
   let memory: MemoryGate | undefined
   let ask: ReturnType<typeof createAskService>
+  let learning: ReturnType<typeof createLearning> | undefined
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
     memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
+    learning = memory ? createLearning({ database, memory }) : undefined
     ask = createAskService({
       provider: makeProvider(ledger),
       navigationTargets: NAVIGATION_TARGETS,
@@ -150,6 +169,47 @@ export const createRuntime = async ({
       events = []
       build()
     },
+    recordFeedback(kind, itemId) {
+      if (mode !== 'recorded' || !learning) return undefined
+      return learning.feedback.record(kind, {
+        action: 'inbox.mark_read',
+        itemId,
+        proposalId: randomUUID(),
+      }).id
+    },
+    listFeedback: () => (learning ? learning.list() : []),
+    keepBelief(statement, reason, evidence) {
+      if (!learning) return undefined
+      const result = learning.keep({ statement, reason, evidence })
+      if (!result.ok || Array.isArray(result.data)) return undefined
+      return (result.data as { id: string }).id
+    },
+    explainBelief(id) {
+      const explanation = learning?.explain(id)
+      return explanation
+        ? { content: explanation.belief.content, evidence: explanation.evidence }
+        : null
+    },
+    latestBelief() {
+      const result = memory?.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'read the belief the tools wrote',
+      })
+      if (!result?.ok || !Array.isArray(result.data)) return null
+      const row = result.data.find((item) => item.kind === 'belief' && item.status === 'active')
+      if (!row) return null
+      let evidence: string[] = []
+      try {
+        const parsed: unknown = JSON.parse(row.evidence ?? '[]')
+        if (Array.isArray(parsed))
+          evidence = parsed.filter((id): id is string => typeof id === 'string')
+      } catch {
+        evidence = []
+      }
+      return { content: row.content, evidence }
+    },
+    wouldPropose: (itemId) => !learning?.feedback.wasDecided('inbox.mark_read', itemId),
     dispose() {
       database.close()
       rmSync(dataDir, { recursive: true, force: true })

@@ -39,9 +39,26 @@ const record = (result: MemoryResult): MemoryRecord => {
   if (!result.ok) throw new Error('expected one memory')
   return result.data as MemoryRecord
 }
+let eventSeq = 0
+const evidence = (): string => {
+  const id = `event-${++eventSeq}`
+  db.sqlite
+    .prepare(
+      'INSERT INTO feedback_events (id, kind, action, item_id, proposal_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, 'accepted', 'inbox.mark_read', 'welcome', id, Date.now())
+  return id
+}
 const remember = (content: string): MemoryRecord =>
   record(
-    gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content, reason: 'he said so' }),
+    gate.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'belief',
+      content,
+      reason: 'he said so',
+      evidence: [evidence()],
+    }),
   )
 const explain = (id: string): MemoryRecord =>
   record(gate.request({ op: 'explain', actor: 'agent', reason: 'history', id }))

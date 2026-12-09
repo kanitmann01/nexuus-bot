@@ -291,7 +291,7 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     // #39 added 0005 (model_calls); #41 added 0007 (action_receipts); #43 added 0006
     // (memories), appended with a "when" after 0007 so it still applies to an
     // existing 0007 database (D86); #50 added 0008 (calendar) and #51 added 0009 (mail).
-    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 7, 6, 8, 9])
+    expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 7, 6, 8, 9, 10])
     // strictly increasing "when" (the runner skips by timestamp)
     for (let i = 1; i < journal.entries.length; i++) {
       expect(journal.entries[i]?.when).toBeGreaterThan(journal.entries[i - 1]?.when ?? 0)
@@ -321,11 +321,11 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     expect(
       upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
     ).toEqual({ value: '/x' })
-    // #39 added 0005, #41 added 0007, #43 added 0006, #50 added 0008 and #51
-    // added 0009, so ten migrations are recorded after the upgrade.
+    // #39 added 0005, #41 added 0007, #43 added 0006, #50 added 0008, #51
+    // added 0009 and #47 added 0010, so eleven migrations are recorded.
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
       {
-        n: 10,
+        n: 11,
       },
     )
     const cols = upgraded.sqlite.prepare("PRAGMA table_info('workbook_snapshots')").all() as {
@@ -350,9 +350,9 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     // reopen: no re-apply, data intact
     const again = openDatabase(dir)
     handles.push(again)
-    // The same ten rows after reopening: no migration re-applied (idempotent).
+    // The same eleven rows after reopening: no migration re-applied (idempotent).
     expect(again.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 10,
+      n: 11,
     })
     expect(listSnapshots(again, resolve(src))).toHaveLength(1)
   })

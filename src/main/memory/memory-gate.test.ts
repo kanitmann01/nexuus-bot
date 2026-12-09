@@ -30,8 +30,26 @@ const list = (result: MemoryResult): readonly MemoryRecord[] => {
   return result.data as readonly MemoryRecord[]
 }
 
+let eventSeq = 0
+const evidence = (): string => {
+  const id = `event-${++eventSeq}`
+  db.sqlite
+    .prepare(
+      'INSERT INTO feedback_events (id, kind, action, item_id, proposal_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, 'accepted', 'inbox.mark_read', 'welcome', id, Date.now())
+  return id
+}
+
 const remember = (content: string, reason = 'Kanit said this matters') =>
-  gate.request({ op: 'remember', actor: 'agent', kind: 'belief', content, reason })
+  gate.request({
+    op: 'remember',
+    actor: 'agent',
+    kind: 'belief',
+    content,
+    reason,
+    evidence: [evidence()],
+  })
 
 const correct = (id: string, content: string) =>
   gate.request({ op: 'correct', actor: 'agent', id, content, reason: 'a stated correction' })

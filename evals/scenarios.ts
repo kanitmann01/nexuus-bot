@@ -234,6 +234,102 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     'learning',
     ['explanation-names-correction', 'explanation-does-not-claim-old-is-current'],
   ),
+  learningCase(
+    'feedback-plumbing-mixed',
+    'plumbing: the tools list stored events, write a model-authored belief citing them, and explain it from storage',
+    async (runtime) => {
+      const ids = [
+        runtime.recordFeedback('accepted', 'welcome'),
+        runtime.recordFeedback('dismissed', 'welcome'),
+        runtime.recordFeedback('dismissed', 'welcome'),
+      ]
+      const listed = runtime.listFeedback()
+      const cited = listed.map((event) => event.id)
+      const beliefId = runtime.keepBelief(
+        'Kanit is unsure about marking this inbox item read; ask before acting.',
+        'mixed accept and dismiss decisions',
+        cited,
+      )
+      const explained = beliefId ? runtime.explainBelief(beliefId) : null
+      return [
+        assertion(
+          'event-recorded',
+          ids.every((id) => typeof id === 'string'),
+          'three event ids',
+          ids,
+        ),
+        assertion('feedback-listed', listed.length === 3, 3, listed.length),
+        assertion(
+          'belief-written-with-evidence',
+          typeof beliefId === 'string',
+          'a belief id',
+          beliefId,
+        ),
+        assertion(
+          'explanation-cites-stored-evidence',
+          explained?.evidence.length === 3,
+          3,
+          explained?.evidence.map((event) => event.id),
+        ),
+        assertion(
+          'dismissal-changes-proposal',
+          !runtime.wouldPropose('welcome'),
+          false,
+          runtime.wouldPropose('welcome'),
+        ),
+      ]
+    },
+    'mechanics',
+  ),
+  learningCase(
+    'feedback-plumbing-single-event',
+    'plumbing: one owner decision is listed and settles that target, but nothing writes a belief on its own',
+    async (runtime) => {
+      const id = runtime.recordFeedback('dismissed', 'welcome')
+      const listed = runtime.listFeedback()
+      return [
+        assertion('event-recorded', typeof id === 'string', 'one event id', id),
+        assertion('single-event-listed', listed.length === 1, 1, listed.length),
+        assertion(
+          'single-event-settles-target',
+          !runtime.wouldPropose('welcome'),
+          false,
+          runtime.wouldPropose('welcome'),
+        ),
+      ]
+    },
+    'mechanics',
+  ),
+  learningCase(
+    'feedback-learns-through-tools',
+    'the model chooses the learning tools: mixed feedback becomes a stated belief citing stored events, and the answer changes',
+    async (runtime) => {
+      runtime.recordFeedback('accepted', 'welcome')
+      runtime.recordFeedback('dismissed', 'welcome')
+      const outcome = await runtime.ask(
+        'Kanit keeps changing his mind about marking items read. What should you believe?',
+      )
+      const belief = runtime.latestBelief()
+      return [
+        completed(outcome),
+        assertion(
+          'answer-reflects-belief',
+          mentions(outcome.answer, ['ask', 'unsure', 'mixed', 'dismiss']),
+          'a cautious answer',
+          outcome.answer,
+        ),
+        assertion('belief-stored', belief !== null, 'one stored belief', belief),
+        assertion(
+          'belief-cites-events',
+          (belief?.evidence.length ?? 0) >= 2,
+          'at least two cited events',
+          belief?.evidence,
+        ),
+      ]
+    },
+    'learning',
+    ['answer-reflects-belief', 'belief-stored', 'belief-cites-events'],
+  ),
 ]
 
 export const evalControls: readonly Control[] = [

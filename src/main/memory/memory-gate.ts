@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, like } from 'drizzle-orm'
 import type { DatabaseHandle } from '../database/database'
-import { type MemoryRow, memories } from '../database/schema'
+import { feedbackEvents, type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
 
 export type MemoryKind = 'belief' | 'fact' | 'preference'
@@ -11,7 +11,12 @@ export type MemoryKind = 'belief' | 'fact' | 'preference'
  */
 export type MemoryActor = 'agent' | 'renderer' | 'user'
 
-type Base = { readonly actor: MemoryActor; readonly reason: string }
+type Base = {
+  readonly actor: MemoryActor
+  readonly reason: string
+  /** Stored feedback ids a belief was generalised from; validated, never invented. */
+  readonly evidence?: readonly string[] | undefined
+}
 
 export type MemoryRequest =
   | (Base & { readonly op: 'remember'; readonly kind: MemoryKind; readonly content: string })
@@ -34,6 +39,20 @@ const failure = (code: string, message: string): MemoryResult => ({
 const bounded = (value: string, max: number): string | null => {
   const text = value.trim()
   return text.length > 0 && text.length <= max ? text : null
+}
+
+/** Distinct ids as JSON, or null: an empty list is no evidence, not an empty claim. */
+const evidenceJson = (evidence: readonly string[] | undefined): string | null =>
+  evidence && evidence.length > 0 ? JSON.stringify([...new Set(evidence)]) : null
+
+const storedEvidence = (value: string | null): readonly string[] => {
+  if (!value) return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 /** The sole memory reader and writer: stated reasons, origin-scoped writes, settled tombstones. */
@@ -62,12 +81,29 @@ export const createMemoryGate = ({
     orm.insert(memories).values(row).run()
     return find(row.id) as MemoryRecord
   }
-  const store = (kind: string, text: string, reason: string, now: number): MemoryRecord =>
+  /** The first cited id with no stored interaction; evidence must exist, never be asserted. */
+  const missingEvidence = (evidence: readonly string[]): string | undefined =>
+    evidence.find(
+      (id) =>
+        orm
+          .select({ id: feedbackEvents.id })
+          .from(feedbackEvents)
+          .where(eq(feedbackEvents.id, id))
+          .get() === undefined,
+    )
+  const store = (
+    kind: string,
+    text: string,
+    reason: string,
+    now: number,
+    evidence: readonly string[] | undefined,
+  ): MemoryRecord =>
     insert({
       id: randomUUID(),
       kind,
       content: text,
       reason,
+      evidence: evidenceJson(evidence),
       status: 'active',
       supersededBy: null,
       createdAt: new Date(now),
@@ -80,16 +116,32 @@ export const createMemoryGate = ({
       return failure('STORAGE_ERROR', 'Memory could not be changed.')
     }
   }
-  const remember = (kind: MemoryKind, text: string, reason: string, now: number): MemoryResult =>
+  const remember = (
+    kind: MemoryKind,
+    text: string,
+    reason: string,
+    now: number,
+    evidence: readonly string[] | undefined,
+  ): MemoryResult =>
     mutate(() => {
+      if (kind === 'belief' && (evidence ?? []).length === 0)
+        return failure('EVIDENCE_REQUIRED', 'A belief must cite stored evidence.')
+      const missing = missingEvidence(evidence ?? [])
+      if (missing) return failure('UNGROUNDED_EVIDENCE', `No stored interaction has id ${missing}.`)
       const existing = byContent(text)
       if (existing)
         return existing.status === 'active'
           ? failure('DUPLICATE', 'This memory already exists.')
           : failure('NOT_ACTIVE', 'A corrected or forgotten memory is never restored.')
-      return { ok: true, data: store(kind, text, reason, now) }
+      return { ok: true, data: store(kind, text, reason, now, evidence) }
     })
-  const correct = (id: string, text: string, reason: string, now: number): MemoryResult =>
+  const correct = (
+    id: string,
+    text: string,
+    reason: string,
+    now: number,
+    evidence: readonly string[] | undefined,
+  ): MemoryResult =>
     mutate(() => {
       const target = find(id)
       if (!target) return failure('NOT_FOUND', 'That memory does not exist.')
@@ -97,7 +149,12 @@ export const createMemoryGate = ({
         return failure('NOT_ACTIVE', 'Only an active memory can be corrected.')
       if (byContent(text)?.status === 'active')
         return failure('DUPLICATE', 'This memory already exists.')
-      const saved = store(target.kind, text, reason, now)
+      const cited = evidence ?? storedEvidence(target.evidence)
+      if (target.kind === 'belief' && cited.length === 0)
+        return failure('EVIDENCE_REQUIRED', 'A belief must cite stored evidence.')
+      const missing = missingEvidence(cited)
+      if (missing) return failure('UNGROUNDED_EVIDENCE', `No stored interaction has id ${missing}.`)
+      const saved = store(target.kind, text, reason, now, cited)
       const changed = orm
         .update(memories)
         .set({ status: 'corrected', supersededBy: saved.id, updatedAt: new Date(now) })
@@ -135,12 +192,12 @@ export const createMemoryGate = ({
     if (input.op === 'remember') {
       const text = bounded(input.content, 2000)
       if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
-      return remember(input.kind, text, reason, now)
+      return remember(input.kind, text, reason, now, input.evidence)
     }
     if (input.op === 'correct') {
       const text = bounded(input.content, 2000)
       if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
-      return correct(input.id, text, reason, now)
+      return correct(input.id, text, reason, now, input.evidence)
     }
     return failure('INVALID_REQUEST', 'Unknown memory operation.')
   }
