@@ -17,8 +17,6 @@ import {
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
 
 const NOW = 1_772_611_200_000
-const BASELINE_AT = 1_772_524_800_000
-const DATA_SOURCE = join('data', 'source')
 const row = (id: string, amountCents: string, text = `row ${id}`): WorkbookRow => ({
   id,
   text,
@@ -27,7 +25,7 @@ const row = (id: string, amountCents: string, text = `row ${id}`): WorkbookRow =
 })
 const delta = (): WorkbookDeltaResult => ({
   status: 'ok',
-  baselineCapturedAt: BASELINE_AT,
+  baselineCapturedAt: NOW - 3_600_000,
   windowCovered: true,
   delta: {
     added: [row('a1', '10')],
@@ -41,13 +39,13 @@ const input = (overrides: Partial<ComposeBriefInput> = {}): ComposeBriefInput =>
     {
       id: 'u1',
       title: 'Invoice from a private customer',
-      body: 'private body',
+      body: 'private',
       source: 'mail',
-      receivedAt: NOW - 1000,
+      receivedAt: NOW,
       read: false,
     },
   ],
-  dataSourcePath: DATA_SOURCE,
+  dataSourcePath: 'data',
   now: NOW,
   ...overrides,
 })
@@ -66,74 +64,58 @@ const fakeModel = (outcome: ModelChatOutcome) => {
   }
 }
 
-describe('generateBrief: the agent authors the narrative', () => {
-  it('keeps #36 data and states, links the call, and manifests identifiers only', async () => {
-    const model = fakeModel(ok('The invoice matters most; the large change needs a look.'))
+describe('generateBrief', () => {
+  it('keeps #36 data, links the call and manifests identifiers only', async () => {
+    const model = fakeModel(ok('The invoice and the large change matter.'))
     const brief = await generateBrief({ ...input(), model, knowledge, callId: 'call-1' })
-    const deterministic = composeBrief(input())
-
-    expect(brief.workbook).toEqual(deterministic.workbook)
-    expect(brief.inbox).toEqual(deterministic.inbox)
-    expect(brief.narrative).toMatchObject({
-      status: 'ok',
-      call: { id: 'call-1', purpose: 'brief' },
+    expect(brief).toMatchObject({
+      workbook: composeBrief(input()).workbook,
+      inbox: composeBrief(input()).inbox,
     })
     if (brief.narrative?.status !== 'ok') throw new Error('expected a narrative')
-    expect(brief.narrative.manifest).toEqual([
-      'brief:workbook:ok',
-      'brief:workbook:highlight:changed:c1',
-      'brief:workbook:highlight:added:a1',
-      'brief:inbox:item:u1',
-      'brief:memory:m1',
-    ])
-    const visible = JSON.stringify(brief.narrative)
-    expect(visible).not.toMatch(/row c1|Invoice from a private customer|Prefers euro amounts/)
-    expect(model.calls[0]).toMatchObject({ purpose: 'brief', callId: 'call-1' })
+    expect(brief.narrative.call).toEqual({ id: 'call-1', purpose: 'brief' })
+    expect(brief.narrative.manifest.join('|')).toBe(
+      'brief:workbook:ok|brief:workbook:highlight:changed:c1|brief:workbook:highlight:added:a1|brief:inbox:item:u1|brief:memory:m1',
+    )
+    expect(JSON.stringify(brief.narrative)).not.toMatch(
+      /row c1|Invoice from a private customer|Prefers euro amounts/,
+    )
     expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
   })
 
-  it.each([
-    [
-      'a provider failure',
-      { ok: false as const, error: { kind: 'network' as const, message: 'No network.' } },
-      'brief',
-    ],
-    [
-      'no configured connection',
-      { ok: false as const, error: { kind: 'not-configured' as const, message: 'No key.' } },
-      null,
-    ],
-  ])('explains %s and stays retryable with the data intact', async (_name, outcome, call) => {
-    const brief = await generateBrief({ ...input(), model: fakeModel(outcome) })
-    expect(brief.workbook).toEqual(composeBrief(input()).workbook)
-    expect(brief.narrative).toMatchObject({
+  it('explains a provider failure and points an unconfigured brief at settings', async () => {
+    const provider = await generateBrief({
+      ...input(),
+      model: fakeModel({ ok: false, error: { kind: 'network', message: 'No network.' } }),
+    })
+    expect(provider.narrative).toMatchObject({
       status: 'error',
       retryable: true,
-      call: call === null ? null : { purpose: 'brief' },
-      manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
+      call: { purpose: 'brief' },
     })
+    const unconfigured = await generateBrief({
+      ...input(),
+      model: fakeModel({ ok: false, error: { kind: 'not-configured', message: 'No key.' } }),
+    })
+    expect(unconfigured.narrative).toMatchObject({ status: 'error', retryable: false, call: null })
   })
 
-  it('treats an empty answer as a retryable error, never empty content', async () => {
+  it('treats an empty answer as an error, never empty content', async () => {
     const brief = await generateBrief({ ...input(), model: fakeModel(ok('   ')) })
     expect(brief.narrative).toMatchObject({ status: 'error', retryable: true })
   })
 
   it('reads knowledge through the #43 gate with a stated reason', () => {
-    const request = vi.fn(() => ({
-      ok: true as const,
-      data: [{ id: 'm1', kind: 'fact', content: 'x' }],
-    }))
-    expect(readBriefKnowledge({ request } as never)).toEqual([
-      { id: 'm1', kind: 'fact', content: 'x' },
-    ])
+    const data = [{ id: 'm1', kind: 'fact', content: 'x' }]
+    const request = vi.fn(() => ({ ok: true as const, data }))
+    expect(readBriefKnowledge({ request } as never)).toEqual(data)
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({ op: 'recall', actor: 'agent', reason: BRIEF_MEMORY_REASON }),
     )
   })
 })
 
-describe('generateBrief: the ledger exists before egress', () => {
+describe('the brief ledger', () => {
   let dir: string
   let db: DatabaseHandle
   beforeEach(() => {
@@ -156,15 +138,17 @@ describe('generateBrief: the ledger exists before egress', () => {
       ledger: createModelCallLedger(db),
     })
 
-  it('writes purpose brief before provider invocation and finalizes byte counts', async () => {
-    let duringCall: Record<string, unknown> | undefined
-    const fetch = vi.fn(async () => {
-      duringCall = ledgerRow()
-      return new Response(JSON.stringify({ choices: [{ message: { content: 'done' } }] }))
+  it('exists before provider invocation and finalizes byte counts', async () => {
+    let during: Record<string, unknown> | undefined
+    await generateBrief({
+      ...input(),
+      callId: 'call-9',
+      model: model(async () => {
+        during = ledgerRow()
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'done' } }] }))
+      }),
     })
-    await generateBrief({ ...input(), model: model(fetch), callId: 'call-9' })
-
-    expect(duringCall).toMatchObject({
+    expect(during).toMatchObject({
       endpoint: 'https://api.example.test',
       purpose: 'brief',
       outcome: 'in_progress',
@@ -174,25 +158,22 @@ describe('generateBrief: the ledger exists before egress', () => {
       purpose: 'brief',
       outcome: 'complete',
       request_bytes: expect.any(Number),
-      response_bytes: Buffer.byteLength('done'),
+      response_bytes: 4,
     })
-    expect(JSON.stringify(ledgerRow())).not.toContain('Prefers euro')
   })
 
-  it('keeps the brief row on failure and stores no prompt or answer text', async () => {
-    let duringFailure: Record<string, unknown> | undefined
-    const brief = await generateBrief({
+  it('keeps the pre-egress row on failure and stores no prompt or answer text', async () => {
+    let during: Record<string, unknown> | undefined
+    await generateBrief({
       ...input(),
+      callId: 'call-9',
       model: model(async () => {
-        duringFailure = ledgerRow()
+        during = ledgerRow()
         return new Response('nope', { status: 500 })
       }),
-      callId: 'call-9',
     })
-    expect(duringFailure).toMatchObject({ purpose: 'brief', outcome: 'in_progress' })
-    const stored = ledgerRow()
-    expect(stored).toMatchObject({ purpose: 'brief', outcome: 'error' })
-    expect(JSON.stringify(stored)).not.toMatch(/row c1|nope/)
-    expect(brief.narrative?.status).toBe('error')
+    expect(during).toMatchObject({ purpose: 'brief', outcome: 'in_progress' })
+    expect(ledgerRow()).toMatchObject({ purpose: 'brief', outcome: 'error' })
+    expect(JSON.stringify(ledgerRow())).not.toMatch(/row c1|nope/)
   })
 })

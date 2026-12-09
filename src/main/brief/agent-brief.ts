@@ -25,9 +25,8 @@ export const readBriefKnowledge = (memory: MemoryGate | undefined): readonly Bri
   try {
     const recalled = memory.request({ op: 'recall', actor: 'agent', reason: BRIEF_MEMORY_REASON })
     if (!recalled.ok || !Array.isArray(recalled.data)) return []
-    return recalled.data
-      .slice(0, MAX_KNOWLEDGE)
-      .map(({ id, kind, content }) => ({ id, kind, content }))
+    const rows = recalled.data
+    return rows.slice(0, MAX_KNOWLEDGE).map(({ id, kind, content }) => ({ id, kind, content }))
   } catch (error) {
     if (!(error instanceof Database.SqliteError)) throw error
     return []
@@ -47,19 +46,13 @@ export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]
 
 export const briefPrompt = (brief: Brief, knowledge: readonly BriefKnowledge[]): string =>
   `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.
-Lead with what matters most and say why it matters; skip anything that does not change what he should do. No fixed headings, no filler, at most 120 words.
-If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
-You may use the known context below, but do not invent facts about him.
+Lead with what matters most and say why it matters; skip anything that does not change what he should do. No fixed headings, no filler, at most 120 words. If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
+Use the known context below; never invent facts about him.
 
 Deterministic brief data: ${JSON.stringify(brief)}
 
 Known context about Kanit:
-${
-  knowledge.length === 0
-    ? '(nothing stored yet)'
-    : knowledge.map((entry) => `- [${entry.kind}] ${entry.content}`).join('\n')
-}`
-
+${knowledge.length === 0 ? '(nothing stored yet)' : knowledge.map((entry) => `- [${entry.kind}] ${entry.content}`).join('\n')}`
 const failed = (
   message: string,
   manifest: string[],
@@ -69,7 +62,7 @@ const failed = (
   message,
   call,
   manifest,
-  retryable: true,
+  retryable: call !== null,
 })
 
 const narrative = async (
@@ -78,7 +71,10 @@ const narrative = async (
   knowledge: readonly BriefKnowledge[],
   callId: string,
 ): Promise<Brief['narrative']> => {
-  const manifest = briefManifest(brief, knowledge).slice(0, MAX_MANIFEST)
+  const allEntries = briefManifest(brief, knowledge)
+  const manifest = allEntries.slice(0, MAX_MANIFEST)
+  if (allEntries.length > MAX_MANIFEST)
+    manifest.push(`brief:more:${allEntries.length - MAX_MANIFEST}`)
   const linkedCall = { id: callId, purpose: 'brief' as const }
   try {
     const outcome = await input.model.chat({
@@ -104,8 +100,6 @@ const narrative = async (
 
 export const generateBrief = async (input: GenerateBriefInput): Promise<Brief> => {
   const brief = composeBrief(input)
-  return {
-    ...brief,
-    narrative: await narrative(input, brief, input.knowledge ?? [], input.callId ?? randomUUID()),
-  }
+  const written = await narrative(input, brief, input.knowledge ?? [], input.callId ?? randomUUID())
+  return { ...brief, narrative: written }
 }

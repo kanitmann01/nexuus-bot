@@ -36,9 +36,9 @@ describe('DeskView: the agent-authored narrative', () => {
     render(<DeskView />)
 
     expect(await screen.findByText('The overdue invoice matters most.')).toBeInTheDocument()
-    expect(screen.getByText('What I used')).toBeInTheDocument()
+    expect(screen.getByText(/What I used/)).toBeInTheDocument()
     expect(screen.getByText('brief:inbox:item:u1')).toBeInTheDocument()
-    expect(screen.getByText(/Prompt and answer text are not stored/)).toBeInTheDocument()
+    expect(screen.getByText(/no prompt text/)).toBeInTheDocument()
   })
 
   it('explains a failed narrative and offers a retry that reloads the brief', async () => {

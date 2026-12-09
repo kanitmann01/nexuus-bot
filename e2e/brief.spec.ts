@@ -54,6 +54,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
         root.getByRole('button', { name: /folder|choose|pick|change|source/i }),
       ).toHaveCount(0)
       await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
+      await expect(window.getByRole('button', { name: 'Open settings' })).toBeVisible()
     } finally {
       await first.close()
     }

@@ -107,27 +107,35 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
 
 function NarrativeSection({
   narrative,
+  onOpenSettings,
 }: {
   narrative: NonNullable<Brief['narrative']>
+  onOpenSettings?: (() => void) | undefined
 }): JSX.Element {
   const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
-      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
+      <p role={narrative.status === 'error' ? 'alert' : undefined}>
+        {text}
+        {narrative.status === 'error' && !narrative.retryable && onOpenSettings ? (
+          <button type="button" onClick={onOpenSettings}>
+            Open settings
+          </button>
+        ) : null}
+      </p>
       <details>
-        <summary>What I used</summary>
+        <summary>What I used (identifiers only; no prompt text)</summary>
         <ul>
           {narrative.manifest.map((entry) => (
             <li key={entry}>{entry}</li>
           ))}
         </ul>
-        <p>Identifiers only. Prompt and answer text are not stored.</p>
       </details>
     </div>
   )
 }
 
-export function DeskView(): JSX.Element {
+export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {}): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -199,7 +207,9 @@ export function DeskView(): JSX.Element {
       {state.status === 'success' && (
         <>
           <h2 className="text-base font-semibold">Opening brief</h2>
-          {state.data.narrative ? <NarrativeSection narrative={state.data.narrative} /> : null}
+          {state.data.narrative ? (
+            <NarrativeSection narrative={state.data.narrative} onOpenSettings={onOpenSettings} />
+          ) : null}
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}
