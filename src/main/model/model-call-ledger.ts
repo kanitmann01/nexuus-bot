@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseHandle } from '../database/database'
 
+/** Read at most 50 model-call metadata rows, newest first. */
+export const list = (db: Pick<DatabaseHandle, 'sqlite'>): unknown[] =>
+  db.sqlite
+    .prepare(`SELECT id, endpoint, started_at AS startedAt, purpose, outcome,
+      duration_ms AS durationMs, request_bytes AS requestBytes, response_bytes AS responseBytes
+      FROM model_calls ORDER BY started_at DESC, id DESC LIMIT 50`)
+    .all()
+
 export interface ModelCallBytes {
   /** UTF-8 bytes in the JSON request body, excluding headers. */
   requestBytes: number | null

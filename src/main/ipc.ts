@@ -53,6 +53,7 @@ import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
+import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -171,12 +172,7 @@ export const handleLedgerList = (input: {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.database) return failure('INTERNAL', 'The ledger is unavailable.')
-  const rows = input.database.sqlite
-    .prepare(`SELECT id, endpoint, started_at AS startedAt, purpose, outcome,
-      duration_ms AS durationMs, request_bytes AS requestBytes, response_bytes AS responseBytes
-      FROM model_calls ORDER BY started_at DESC, id DESC LIMIT 50`)
-    .all()
-  return { ok: true, data: ledgerEntrySchema.array().parse(rows) }
+  return { ok: true, data: ledgerEntrySchema.array().parse(listModelCalls(input.database)) }
 }
 
 export interface DataSourceInput {
