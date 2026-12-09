@@ -46,7 +46,11 @@ jobs:
             script: dist:win
             artifact: windows
             app-path: dist/win-unpacked
-            path: dist/*.exe
+            path: |
+              dist/*.exe
+              dist/*.blockmap
+              dist/*.yml
+              !dist/builder-*.yml
           - os: macos-latest
             script: dist:mac
             artifact: macos
@@ -54,6 +58,9 @@ jobs:
             path: |
               dist/*.dmg
               dist/*.zip
+              dist/*.blockmap
+              dist/*.yml
+              !dist/builder-*.yml
           - os: ubuntu-latest
             script: dist:linux
             artifact: linux
@@ -61,6 +68,8 @@ jobs:
             path: |
               dist/*.AppImage
               dist/*.deb
+              dist/*.yml
+              !dist/builder-*.yml
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
@@ -84,6 +93,8 @@ jobs:
           [[ -f "docs/release-notes/$version.md" ]] || { echo "Missing release notes for $version" >&2; exit 1; }
       - run: pnpm install --frozen-lockfile
       - run: pnpm run ${{ matrix.script }}
+      - name: Verify local update metadata and blockmaps
+        run: node scripts/check-local-release.mjs ${{ matrix.artifact }}
       - name: Generate shipped-app SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
