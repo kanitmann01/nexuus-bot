@@ -13,18 +13,13 @@ import { createMemoryGate, type MemoryGate, type MemoryRequest } from '../memory
 import { createModelCallLedger } from '../model/model-call-ledger'
 import type { ModelClient } from '../model/model-client'
 import type { ModelStreamPart } from '../model/model-stream'
-import { ASK_MEMORY_REASON } from './ask-memory'
+import { ASK_MEMORY_REASON, MAX_MEMORY_CANDIDATES_BYTES, withMemoryCandidates } from './ask-memory'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 const ID = '00000000-0000-4000-8000-000000000044'
 const targets = { appFileUrl: APP_URL, devServerUrl: undefined }
-const sender = {
-  send: () => {},
-  isDestroyed: () => false,
-  getURL: () => APP_URL,
-  on: () => sender,
-}
+const sender = { send: () => {}, isDestroyed: () => false, on: () => sender }
 
 async function* answer(): AsyncGenerator<ModelStreamPart> {
   yield { type: 'text', text: 'answer' }
@@ -101,5 +96,22 @@ describe('preference memory in the ask path', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
     expect(requests).toHaveLength(0)
     expect(prompts).toHaveLength(0)
+  })
+
+  it('bounds the whole memory section and leaves an empty store alone', () => {
+    // pins: an unbounded prompt block and stray memory text
+    expect(withMemoryCandidates(memory, 'Q')).toBe('Q')
+    for (const name of ['first', 'second'])
+      gate.request({
+        op: 'remember',
+        actor: 'agent',
+        kind: 'preference',
+        content: `${name}${'x'.repeat(1500)}`,
+        reason: 'r',
+      })
+    const block = withMemoryCandidates(memory, 'Q').split('\n\nQ')[0] ?? ''
+    expect(block).toContain('first')
+    expect(block).not.toContain('second')
+    expect(new TextEncoder().encode(block).length).toBeLessThanOrEqual(MAX_MEMORY_CANDIDATES_BYTES)
   })
 })
