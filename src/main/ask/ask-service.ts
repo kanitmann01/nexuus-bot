@@ -12,6 +12,7 @@ import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
+import { isAskContextError } from './ask-context'
 
 interface Sender {
   send(channel: string, event: AskEvent): void
@@ -245,8 +246,9 @@ export const createAskService = ({
       let context = { text: '', sources: [] as { name: string }[] }
       try {
         context = gatherContext?.() ?? context
-      } catch {
-        // A context failure leaves the question-only request usable.
+      } catch (error) {
+        if (!isAskContextError(error)) throw error
+        // A context read failure leaves the question-only request usable.
       }
       return new Promise((resolve) => {
         doc?.jobs.push({

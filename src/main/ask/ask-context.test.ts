@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
@@ -9,6 +10,7 @@ import { gatherAskContext } from './ask-context'
 
 const T0 = Date.UTC(2026, 3, 1, 9)
 const FALLBACK = 'Source name unavailable'
+const EMPTY = { text: '', sources: [] }
 const dirs: string[] = []
 const dbs: DatabaseHandle[] = []
 afterEach(() => {
@@ -22,10 +24,10 @@ const setup = () => {
   dbs.push(db)
   return { db, dir }
 }
-const row = (id: string, text: string) => ({
+const row = (id: string, text: string, amountCents = '1') => ({
   id,
   text,
-  amountCents: '1',
+  amountCents,
   updatedAt: '2026-03-01T00:00:00Z',
 })
 const OLD = Date.now() - 2 * 86_400_000
@@ -42,6 +44,10 @@ const seedWorkbook = (
   const csv = after.map((r) => `${r.id},${r.text},${r.amountCents},${r.updatedAt}`)
   writeFileSync(join(dir, 'workbook.csv'), `id,text,amount_cents,updated_at\n${csv.join('\n')}\n`)
 }
+const writeWorkbook = (dir: string, rows: ReturnType<typeof row>[]) => {
+  const csv = rows.map((r) => `${r.id},${r.text},${r.amountCents},${r.updatedAt}`)
+  writeFileSync(join(dir, 'workbook.csv'), `id,text,amount_cents,updated_at\n${csv.join('\n')}\n`)
+}
 const item = (id: string, title: string, at: number, read = false) => ({
   id,
   title,
@@ -50,14 +56,18 @@ const item = (id: string, title: string, at: number, read = false) => ({
   receivedAt: new Date(at),
   read,
 })
+const seedInbox = (db: DatabaseHandle, items: ReturnType<typeof item>[]) => {
+  db.orm.insert(inboxItems).values(items).run()
+}
+
 it('caps, orders, dedupes and names both readers safely', () => {
   const { db, dir } = setup()
-  const before = Array.from({ length: 60 }, (_, i) => row(`r${i + 1}`, 'before'))
+  const before = Array.from({ length: 60 }, (_, i) => row(`r${i + 1}`, 'before', '1250'))
   seedWorkbook(
     db,
     dir,
     before,
-    before.map((r) => row(r.id, 'changed')),
+    before.map((r) => row(r.id, 'changed', '1250')),
   )
   const specials: [string, string][] = [
     ['dup-a', 'Renewal'],
@@ -66,17 +76,16 @@ it('caps, orders, dedupes and names both readers safely', () => {
     ['path-id', 'notes/plan'],
     ['key-id', 'inbox:abc'],
   ]
-  db.orm
-    .insert(inboxItems)
-    .values([
-      ...Array.from({ length: 20 }, (_, i) => item(`n${i}`, `Item ${i}`, T0 + i)),
-      ...specials.map(([id, title], i) => item(id, title, T0 + 20 + i)),
-      item('read', 'Already read', T0 + 1000, true),
-    ])
-    .run()
+  seedInbox(db, [
+    ...Array.from({ length: 20 }, (_, i) => item(`n${i}`, `Item ${i}`, T0 + i)),
+    ...specials.map(([id, title], i) => item(id, title, T0 + 20 + i)),
+    item('read', 'Already read', T0 + 1000, true),
+  ])
   const context = gatherAskContext({ database: db, dataSourcePath: dir })
   const names = context.sources.map((source) => source.name)
   expect(context.text.match(/r\d+/g)).toHaveLength(50)
+  expect(context.text).toContain('$12.50')
+  expect(context.text).not.toContain('1250')
   expect(names.slice(0, 6)).toEqual([
     'workbook.csv',
     'inbox:abc',
@@ -88,4 +97,172 @@ it('caps, orders, dedupes and names both readers safely', () => {
   expect([names.length, names[20]]).toEqual([21, 'Item 5'])
   expect(names.some((name) => name.includes(dir) || name.includes(db.sqlite.name))).toBe(false)
   for (const id of ['dup-a', 'blank-id', 'path-id', 'key-id']) expect(names).not.toContain(id)
+})
+
+// Restored from the locked RED suite: every read failure contributes nothing, and the caps count
+// what the reader consumes (changed rows / unread items), not the raw CSV rows or the newest rows.
+type Fixture = () => { db: DatabaseHandle; dir: string }
+it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] }) => void]>([
+  [
+    'workbook: no baseline contributes nothing',
+    () => {
+      const s = setup()
+      writeWorkbook(s.dir, [row('r1', 'Alpha')])
+      return s
+    },
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'workbook: invalid CSV contributes nothing',
+    () => {
+      const s = setup()
+      seedWorkbook(s.db, s.dir, [row('r1', 'before')])
+      writeFileSync(join(s.dir, 'workbook.csv'), 'id,text\na,b\n')
+      return s
+    },
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'workbook: a thrown delta error contributes nothing',
+    () => {
+      const s = setup()
+      seedWorkbook(s.db, s.dir, [row('r1', 'before')])
+      rmSync(join(s.dir, 'workbook.csv'))
+      return s
+    },
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'workbook: a missing file contributes nothing',
+    () => setup(),
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'inbox: no inputs at all is the empty context',
+    () => setup(),
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'workbook: an ok but unchanged workbook is not a consumed source',
+    () => {
+      const s = setup()
+      const same = [row('r1', 'Alpha'), row('r2', 'Beta')]
+      seedWorkbook(s.db, s.dir, same, same)
+      return s
+    },
+    (context) => expect(context).toEqual(EMPTY),
+  ],
+  [
+    'inbox: the cap counts unread items, so 20 newer read items hide nothing',
+    () => {
+      const s = setup()
+      seedInbox(s.db, [
+        ...Array.from({ length: 20 }, (_, i) =>
+          item(`read${i}`, `Read ${i}`, T0 + 10_000 + i, true),
+        ),
+        ...Array.from({ length: 5 }, (_, i) => item(`unread${i}`, `Unread ${i}`, T0 + i)),
+      ])
+      return s
+    },
+    (context) => {
+      expect(context.sources.map((source) => source.name)).toEqual([
+        'Unread 4',
+        'Unread 3',
+        'Unread 2',
+        'Unread 1',
+        'Unread 0',
+      ])
+    },
+  ],
+  [
+    'workbook: the cap counts changed rows, not CSV rows',
+    () => {
+      const s = setup()
+      const before = Array.from({ length: 200 }, (_, i) =>
+        row(`r${String(i).padStart(3, '0')}`, 'x'),
+      )
+      seedWorkbook(
+        s.db,
+        s.dir,
+        before,
+        before.map((r) => (r.id === 'r150' ? row('r150', 'changed far down') : r)),
+      )
+      return s
+    },
+    (context) => {
+      expect(context.text).toContain('changed far down')
+      expect(context.text.split('\n')).toHaveLength(1)
+      expect(context.sources).toEqual([{ name: 'workbook.csv' }])
+    },
+  ],
+  [
+    'workbook: removed rows are labelled and changed rows keep their before and after',
+    () => {
+      const s = setup()
+      seedWorkbook(
+        s.db,
+        s.dir,
+        [row('keep', 'same', '100'), row('edit', 'old text', '200'), row('gone', 'deleted', '300')],
+        [row('keep', 'same', '100'), row('edit', 'new text', '250')],
+      )
+      return s
+    },
+    (context) => {
+      expect(context.text).toContain('edit | changed | old text ($2.00) -> new text ($2.50)')
+      expect(context.text).toContain('gone | removed | deleted | $3.00')
+    },
+  ],
+  [
+    'a failing inbox read contributes nothing but keeps the workbook',
+    () => {
+      const s = setup()
+      seedWorkbook(s.db, s.dir, [row('r1', 'before')], [row('r1', 'after')])
+      const broken = new Proxy(s.db, {
+        get: (target, key) =>
+          key === 'orm'
+            ? new Proxy(target.orm, {
+                get: (orm, method) => {
+                  if (method === 'select')
+                    return () => {
+                      throw new Database.SqliteError('inbox unavailable', 'SQLITE_ERROR')
+                    }
+                  const value = Reflect.get(orm, method)
+                  return typeof value === 'function' ? value.bind(orm) : value
+                },
+              })
+            : Reflect.get(target, key),
+      })
+      return { db: broken, dir: s.dir }
+    },
+    (context) => expect(context.sources).toEqual([{ name: 'workbook.csv' }]),
+  ],
+  [
+    'inbox: a padded title is named trimmed',
+    () => {
+      const s = setup()
+      seedInbox(s.db, [item('a', '  Renewal \t', T0)])
+      return s
+    },
+    (context) => expect(context.sources).toEqual([{ name: 'Renewal' }]),
+  ],
+  [
+    'names never carry the data-source folder, a path from a CSV cell, or an inbox id',
+    () => {
+      const s = setup()
+      const secret = '/Users/someone/private/payroll.xlsx'
+      seedWorkbook(s.db, s.dir, [row('r1', 'before')], [row('r1', secret)])
+      seedInbox(s.db, [item('abc-123', 'Renewal', T0)])
+      return s
+    },
+    (context) => {
+      const secret = '/Users/someone/private/payroll.xlsx'
+      expect(context.text).toContain(secret)
+      expect(context.sources).toEqual([{ name: 'workbook.csv' }, { name: 'Renewal' }])
+      for (const source of context.sources) expect(source.name).not.toMatch(/[/\\]|^inbox:/)
+      expect(JSON.stringify(context.sources)).not.toContain('abc-123')
+    },
+  ],
+])('%s', (_name, fixture, check) => {
+  const { db, dir } = fixture()
+  check(gatherAskContext({ database: db, dataSourcePath: dir }))
 })
