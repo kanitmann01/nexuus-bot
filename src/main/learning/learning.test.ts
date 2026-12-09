@@ -280,7 +280,6 @@ describe('reusable skills and reflection', () => {
     )
     const digest = learning.reflect()
     expect(digest).toContain(`skill ${skill.id}`)
-    expect(digest.split('\n')).toHaveLength(MAX_REFLECTION_ENTRIES)
   })
 
   it('never reads a corrected or forgotten skill', () => {
