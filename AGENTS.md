@@ -26,6 +26,10 @@ The five canonical triage labels. See `docs/agents/triage-labels.md`.
 
 Single-context: `CONTEXT.md` + `docs/adr/`. See `docs/agents/domain.md`.
 
+### Design standards
+
+`docs/design-language.md` is the design master; `src/renderer/src/index.css` holds its tokens. It carries the ten principles with their tiers (Floor never waived, Reflex waivable with a reason in `docs/engagement/decisions.md`, Finish judged in review), the master-plus-overrides rule, and the ranked findings table a design review uses.
+
 ## Dependencies
 
 - **License rule (enterprise requirement):** new dependencies must be MIT licensed; check each licence and obtain owner approval for non-MIT dependencies, with dual-licensed packages counting if MIT is an option. Record approved exceptions in `licensing-exceptions.json`; GPL, LGPL, AGPL, SSPL and Commons Clause are prohibited, and MPL-style copyleft is forbidden except where explicitly approved as build-only.
