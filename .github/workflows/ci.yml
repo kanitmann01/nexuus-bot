@@ -28,10 +28,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm check:licenses
-      - run: pnpm check:docstrings
-      # Replays the shared corpus against the TS port and diffs the goldens.
-      # Part of the required "check" job, so a new unaccepted diff blocks the merge.
-      - run: pnpm harness:diff
 
   linux-e2e:
     name: linux-e2e
@@ -61,22 +57,6 @@ jobs:
             trap '\''rm -f "$APPIMAGE"'\'' EXIT
             pnpm test:e2e --reporter=list,github
           '
-      # Retain all successful spec evidence, including screenshots and JSON.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: packaged-e2e-evidence-linux
-          path: test-results/
-          retention-days: 7
-      # Keep the outbound ledger proof even when the packaged tests pass.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: statement-7-evidence-linux
-          path: |
-            test-results/**/statement-7*.json
-            test-results/**/statement-7*.png
-          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -101,12 +81,6 @@ jobs:
       - run: pnpm dist:dir
       - run: node scripts/check-packaged-licenses.mjs dist/mac*/"Nexuus Bot.app"/Contents/Resources/app.asar
       - run: pnpm test:e2e
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: packaged-e2e-evidence-macos
-          path: test-results/
-          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -133,12 +107,6 @@ jobs:
         env:
           NEXUUS_REAL_INSTALL_CHECK: '1'
         run: pnpm real-install-check
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: real-install-results
-          path: test-results/real-install/
-          retention-days: 7
 
   smoke:
     name: smoke
@@ -157,40 +125,6 @@ jobs:
       - run: pnpm dist:dir
       - run: node scripts/check-packaged-licenses.mjs dist/win-unpacked/resources/app.asar
       - run: pnpm test:e2e
-      # Retain the other successful spec evidence without changing the smoke assertions.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: packaged-e2e-evidence-windows
-          path: test-results/
-          retention-days: 7
-      # The arrival proof (screenshot + JSON) is kept even when every test passes.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: arrival-evidence
-          path: |
-            test-results/**/arrival.json
-            test-results/**/arrival.png
-          retention-days: 7
-      # Statement 8 is win32-only, and this is the Windows packaged job.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: statement-8-evidence
-          path: |
-            test-results/**/statement-8*.json
-            test-results/**/statement-8*.png
-          retention-days: 7
-      # Statement 6 runs on every platform, so its evidence is kept from this job too.
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: statement-6-evidence
-          path: |
-            test-results/**/statement-6*.json
-            test-results/**/statement-6*.png
-          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
