@@ -38,6 +38,11 @@ export const ipcErrorCodeSchema = z.enum([
   'NO_ROLLBACK_AVAILABLE',
   'ROLLBACK_FAILED',
   'ACTION_UNAVAILABLE',
+  'MEMORY_NOT_FOUND',
+  'MEMORY_NOT_ACTIVE',
+  'MEMORY_DUPLICATE',
+  'MEMORY_INVALID',
+  'MEMORY_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -235,3 +240,22 @@ export const updateFeedSchema = z.object({
 export type UpdateFeed = z.infer<typeof updateFeedSchema>
 export const updateFeedResultSchema = ipcResultSchema(updateFeedSchema)
 export type UpdateFeedResult = z.infer<typeof updateFeedResultSchema>
+
+export const memoryListRequestSchema = z.strictObject({
+  query: z.string().trim().max(500).optional(),
+})
+export const memoryCorrectRequestSchema = z.strictObject({
+  id: z.string().uuid(),
+  content: z.string().trim().min(1).max(2000),
+})
+export const memoryForgetRequestSchema = z.strictObject({ id: z.string().uuid() })
+export const memoryEntrySchema = z.object({
+  id: z.string(),
+  kind: z.enum(['belief', 'fact', 'preference']),
+  content: z.string(),
+  status: z.enum(['active', 'corrected', 'forgotten']),
+})
+export type MemoryListRequest = z.infer<typeof memoryListRequestSchema>
+export type MemoryCorrectRequest = z.infer<typeof memoryCorrectRequestSchema>
+export type MemoryForgetRequest = z.infer<typeof memoryForgetRequestSchema>
+export type MemoryEntry = z.infer<typeof memoryEntrySchema>

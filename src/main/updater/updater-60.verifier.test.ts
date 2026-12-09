@@ -54,6 +54,7 @@ describe('contract (verifier #60)', () => {
     // #39 added ASK_QUEUE_FULL (the other ask failures reuse MODEL_NOT_CONFIGURED / INVALID_PAYLOAD /
     // MODEL_*), so pin the whole set: the next ticket that adds a code gets a legible set diff.
     // #41 appended ACTION_UNAVAILABLE for a stale, mutated or replayed proposal.
+    // #45 appended the MEMORY_* codes for the memory gate's typed rejections.
     expect([...options].sort()).toEqual(
       [
         'ACTION_UNAVAILABLE',
@@ -61,6 +62,11 @@ describe('contract (verifier #60)', () => {
         'ASK_QUEUE_FULL',
         'UNTRUSTED_SENDER',
         'INTERNAL',
+        'MEMORY_DUPLICATE',
+        'MEMORY_INVALID',
+        'MEMORY_NOT_ACTIVE',
+        'MEMORY_NOT_FOUND',
+        'MEMORY_UNAVAILABLE',
         'MODEL_NOT_CONFIGURED',
         'MODEL_TIMEOUT',
         'MODEL_UNAUTHORIZED',

@@ -29,6 +29,9 @@ export const IPC_CHANNELS = {
   updateSetChannel: 'update:set-channel',
   updateGetFeed: 'update:get-feed',
   updateRollback: 'update:rollback',
+  memoryList: 'memory:list',
+  memoryCorrect: 'memory:correct',
+  memoryForget: 'memory:forget',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

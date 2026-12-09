@@ -113,6 +113,10 @@ const partSchema = z.union([
   z.strictObject({ type: z.literal('error'), error: modelErrorSchema.strict() }),
 ])
 const encoder = new TextEncoder()
+/** Ordered, deduplicated by display name: a source identity appears once. */
+const mergeSources = (...groups: readonly { name: string }[][]): { name: string }[] => [
+  ...new Map(groups.flat().map((source) => [source.name, source])).values(),
+]
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
 /** Longest suffix of `value` that could still grow into the proposal opener. */
 const heldSuffix = (value: string): number => {
@@ -389,10 +393,11 @@ export const createAskService = ({
         const question = context.text
           ? `${context.text}\n\n${parsed.data.question}`
           : parsed.data.question
+        const candidates = withMemoryCandidates(memory, question)
         doc?.jobs.push({
           id: parsed.data.requestId,
-          question: withMemoryCandidates(memory, question),
-          sources: context.sources,
+          question: candidates.text,
+          sources: mergeSources(context.sources, candidates.sources),
           seq: 0,
           controller: new AbortController(),
           terminal: false,
