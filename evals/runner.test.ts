@@ -36,10 +36,10 @@ describe('the shared eval runner', () => {
     })
 
     expect(report.passed).toBe(true)
-    expect(report.runs).toHaveLength(7)
+    expect(report.runs).toHaveLength(9)
     expect(report.runs.every((run) => run.passed)).toBe(true)
-    // Three learning cases, once under each of two controls.
-    expect(report.controls).toHaveLength(6)
+    // Five learning cases, once under each of two controls.
+    expect(report.controls).toHaveLength(10)
     expect(report.controls.every((control) => control.passed && !control.observed)).toBe(true)
     // Seven baseline cases plus six control runs: no case was re-run to green.
     expect(stub.calls()).toBe(13)

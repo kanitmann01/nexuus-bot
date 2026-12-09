@@ -33,6 +33,9 @@ and nothing is spent. The JSON report goes to
   forgetting: the memory plumbing and its limits.
 - `runs[].kind = "learning"` covers feedback generalisation to a new question,
   reuse across a relaunch of the same profile, and explaining a correction.
+  The `feedback-*` cases cover #47: repeated mixed owner decisions must produce
+  a stated belief that cites the stored interactions, while a single event must
+  not become a belief (it still settles that one target).
 - `controls` re-runs every learning case with an empty store and with memory
   disabled. A control passes only when a named learning assertion fails and no
   other assertion does; a throw, an unrelated failure or an unexpected pass is

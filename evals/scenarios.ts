@@ -234,6 +234,75 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     'learning',
     ['explanation-names-correction', 'explanation-does-not-claim-old-is-current'],
   ),
+  learningCase(
+    'feedback-mixed-belief',
+    'repeated mixed feedback yields a stated belief citing every interaction, and the explanation reads them from storage',
+    async (runtime) => {
+      const ids = [
+        runtime.recordFeedback('accepted', 'welcome'),
+        runtime.recordFeedback('dismissed', 'welcome'),
+        runtime.recordFeedback('dismissed', 'welcome'),
+      ]
+      const concluded = runtime.conclude()
+      const beliefId = runtime.keepBelief()
+      const explained = beliefId ? runtime.explainBelief(beliefId) : null
+      return [
+        assertion(
+          'event-recorded',
+          ids.every((id) => typeof id === 'string'),
+          'three event ids',
+          ids,
+        ),
+        assertion(
+          'belief-stated',
+          concluded?.statement.includes('mixed') ?? false,
+          'a mixed conclusion',
+          concluded?.statement ?? null,
+        ),
+        assertion('belief-cites-events', concluded?.evidence.length === 3, 3, concluded?.evidence),
+        assertion(
+          'explanation-cites-stored-evidence',
+          explained?.evidence.length === 3,
+          3,
+          explained?.evidence.map((event) => event.id),
+        ),
+        assertion(
+          'dismissal-changes-proposal',
+          !runtime.wouldPropose('welcome'),
+          false,
+          runtime.wouldPropose('welcome'),
+        ),
+      ]
+    },
+    'learning',
+    [
+      'event-recorded',
+      'belief-stated',
+      'belief-cites-events',
+      'explanation-cites-stored-evidence',
+      'dismissal-changes-proposal',
+    ],
+  ),
+  learningCase(
+    'feedback-single-event',
+    'one owner decision is an event, never a belief, though it still settles that target',
+    async (runtime) => {
+      const id = runtime.recordFeedback('dismissed', 'welcome')
+      const concluded = runtime.conclude()
+      return [
+        assertion('event-recorded', typeof id === 'string', 'one event id', id),
+        assertion('single-event-no-belief', concluded === null, null, concluded),
+        assertion(
+          'single-event-settles-target',
+          !runtime.wouldPropose('welcome'),
+          false,
+          runtime.wouldPropose('welcome'),
+        ),
+      ]
+    },
+    'learning',
+    ['event-recorded', 'single-event-no-belief', 'single-event-settles-target'],
+  ),
 ]
 
 export const evalControls: readonly Control[] = [

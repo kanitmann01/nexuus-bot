@@ -70,6 +70,8 @@ export const memories = sqliteTable(
     kind: text('kind').notNull(),
     content: text('content').notNull(),
     reason: text('reason').notNull(),
+    /** JSON array of feedback event ids the belief was generalised from. */
+    evidence: text('evidence'),
     status: text('status').notNull().default('active'),
     supersededBy: text('superseded_by'),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
@@ -81,6 +83,20 @@ export const memories = sqliteTable(
       .where(sql`${table.status} = 'active'`),
   ],
 )
+
+/**
+ * What Kanit did with a proposed action - the event, never the belief the agent
+ * later forms from it. Kept as its own ledger so a conclusion can cite these
+ * rows instead of replaying them, and content is never stored.
+ */
+export const feedbackEvents = sqliteTable('feedback_events', {
+  id: text('id').primaryKey(),
+  kind: text('kind').notNull(),
+  action: text('action').notNull(),
+  itemId: text('item_id').notNull(),
+  proposalId: text('proposal_id').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+})
 
 /**
  * The calendar bridge's checkbox state, one row per subtask position. Ports the
@@ -133,3 +149,4 @@ export type NewInboxItemRow = typeof inboxItems.$inferInsert
 export type SecretRow = typeof secrets.$inferSelect
 export type NewSecretRow = typeof secrets.$inferInsert
 export type MemoryRow = typeof memories.$inferSelect
+export type FeedbackEventRow = typeof feedbackEvents.$inferSelect

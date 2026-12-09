@@ -1,0 +1,126 @@
+// @vitest-environment node
+// Pins #47 at the ask-service seam: a dismissed or executed action is recorded
+// as an owner event and is never proposed a second time.
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IPC_CHANNELS } from '../../shared/ipc-channels'
+import { type DatabaseHandle, openDatabase } from '../database/database'
+import { inboxItems } from '../database/schema'
+import { createAskService } from './ask-service'
+
+const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
+const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
+
+type Proposal = { proposalId: string; payloadHash: string; params: { itemId: string } }
+type Result = { ok: boolean; data?: { status: string } }
+
+class Sender extends EventEmitter {
+  sent: { channel: string; payload: Proposal }[] = []
+  send = vi.fn((channel: string, payload: never) => this.sent.push({ channel, payload }))
+  isDestroyed = () => false
+}
+
+let tmp: string
+let db: DatabaseHandle
+let sender: Sender
+let service: ReturnType<typeof createAskService>
+let nextItem: string
+let asks = 0
+
+const proposals = (): Proposal[] =>
+  sender.sent
+    .filter((entry) => entry.channel === IPC_CHANNELS.actionProposed)
+    .map((entry) => entry.payload)
+const feedback = (): { kind: string }[] =>
+  db.sqlite.prepare('SELECT kind FROM feedback_events ORDER BY created_at').all() as {
+    kind: string
+  }[]
+const ask = async (): Promise<void> => {
+  asks += 1
+  await service.start({
+    sender: sender as never,
+    senderUrl: APP_URL,
+    payload: {
+      requestId: `00000000-0000-4000-8000-${String(asks).padStart(12, '0')}`,
+      question: 'q',
+    },
+  })
+}
+const decide = async (kind: 'approve' | 'dismiss'): Promise<Result> => {
+  const proposal = proposals().at(-1) as Proposal
+  const payload = { proposalId: proposal.proposalId, payloadHash: proposal.payloadHash }
+  return (
+    kind === 'approve'
+      ? service.approve({ sender: sender as never, senderUrl: APP_URL, payload })
+      : service.dismiss({ sender: sender as never, senderUrl: APP_URL, payload })
+  ) as Result | Promise<Result>
+}
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'nexuus-feedback-'))
+  db = openDatabase(tmp)
+  db.orm
+    .insert(inboxItems)
+    .values(
+      ['welcome', 'second'].map((id) => ({
+        id,
+        title: id,
+        body: 'body',
+        source: 'Nexuus',
+        receivedAt: new Date(1_800_000_000_000),
+        read: false,
+      })),
+    )
+    .run()
+  sender = new Sender()
+  nextItem = 'welcome'
+  asks = 0
+  const provider = {
+    chat: vi.fn(),
+    stream: async function* () {
+      yield {
+        type: 'text',
+        text: `Here.\n\`\`\`nexuus-action\n{"action":"inbox.mark_read","params":{"itemId":"${nextItem}"}}\n\`\`\`\n`,
+      }
+      yield { type: 'complete' }
+    },
+  }
+  service = createAskService({
+    provider: provider as never,
+    navigationTargets,
+    database: db,
+    confirm: async () => true,
+  })
+})
+afterEach(() => {
+  db.close()
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+describe('accept/dismiss changes the next run', () => {
+  it('records a dismissal and never proposes that action again', async () => {
+    // pins: dismissed-action repetition
+    await ask()
+    expect(await decide('dismiss')).toMatchObject({ ok: true, data: { status: 'dismissed' } })
+    expect(feedback()).toEqual([{ kind: 'dismissed' }])
+    await ask()
+    expect(proposals()).toHaveLength(1)
+  })
+
+  it('records an acceptance after one execution and never proposes it again', async () => {
+    // pins: duplicate execution/proposal
+    nextItem = 'second'
+    await ask()
+    expect(await decide('approve')).toMatchObject({ ok: true, data: { status: 'executed' } })
+    expect(feedback()).toEqual([{ kind: 'accepted' }])
+    expect(
+      (db.sqlite.prepare('SELECT count(*) AS n FROM action_receipts').get() as { n: number }).n,
+    ).toBe(1)
+    await ask()
+    expect(proposals()).toHaveLength(1)
+  })
+})

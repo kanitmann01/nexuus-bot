@@ -27,6 +27,7 @@ import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/a
 import type { DatabaseHandle } from '../database/database'
 import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
+import { createFeedbackLedger } from '../learning/learning'
 import type { MemoryGate } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
@@ -144,6 +145,8 @@ export const createAskService = ({
 }) => {
   const documents = new Map<Sender, DocumentState>()
   const proposals = new Map<string, PendingProposal>()
+  // What Kanit decided is durable; a decided action is never proposed again.
+  const feedback = database ? createFeedbackLedger({ database }) : undefined
   const consume = (pending: PendingProposal): void => {
     pending.consumed = true
     pending.inFlight = false
@@ -189,6 +192,7 @@ export const createAskService = ({
       .prepare('SELECT read FROM inbox_items WHERE id = ?')
       .get(action.params.itemId) as { read: number } | undefined
     if (!target || target.read) return
+    if (feedback?.wasDecided(action.action, action.params.itemId)) return
     invalidateProposal(doc)
     const proposal: Proposal = {
       proposalId: randomUUID(),
@@ -482,6 +486,12 @@ export const createAskService = ({
           itemId: pending.params.itemId,
           executedAt: new Date(),
         })
+        if (outcome === 'executed')
+          feedback?.record('accepted', {
+            action: pending.action,
+            itemId: pending.params.itemId,
+            proposalId: pending.proposalId,
+          })
         consume(pending)
         if (outcome !== 'executed') return unavailable()
         return { ok: true, data: { proposalId: pending.proposalId, status: 'executed' } }
@@ -505,6 +515,11 @@ export const createAskService = ({
         pending.payloadHash !== parsed.data.payloadHash
       )
         return unavailable()
+      feedback?.record('dismissed', {
+        action: pending.action,
+        itemId: pending.params.itemId,
+        proposalId: pending.proposalId,
+      })
       consume(pending)
       return { ok: true, data: { proposalId: pending.proposalId, status: 'dismissed' } }
     },
