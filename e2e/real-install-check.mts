@@ -1,0 +1,464 @@
+// A real-install proof, separate from the fast stub-based statement-8 E2E.
+//
+// The statement-8 spec stubs only the final `quitAndInstall` launch. This script
+// goes further: it builds two real NSIS installers, installs version A, runs the
+// packaged app, lets the real electron-updater download and verify version B
+// from the HTTPS stub feed, runs B's real NSIS installer, and then launches the
+// installed app and reads `Version B` from the Update panel.
+//
+// Hermeticity: the installers are built with a test-only appId (separate
+// registry keys from a real Nexuus Bot install), desktop/start-menu shortcuts
+// are disabled, and the app installs into a throwaway directory. The profile,
+// updater cache and data directory are all redirected to temp dirs. On a
+// developer machine an explicit NEXUUS_REAL_INSTALL_CHECK=1 is required; the CI
+// Windows runner is disposable.
+
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { extractFile } from '@electron/asar'
+import {
+  type ElectronApplication,
+  _electron as electron,
+  expect,
+  type Locator,
+  type Page,
+} from '@playwright/test'
+import Database from 'better-sqlite3'
+import { sha512, startHttpsStub } from './update-feed-stub.ts'
+
+const CURRENT = '2.0.0'
+const NEXT = '2.0.1'
+const NEXT_NOTES = 'What changed in 2.0.1:\n- A real NSIS installer replaces the app files'
+const TEST_APP_ID = 'com.nexuus.bot.realinstallcheck'
+const EVIDENCE_DIR = resolve('test-results/real-install')
+
+interface Step {
+  readonly step: string
+  readonly expected?: unknown
+  readonly actual?: unknown
+  readonly ok: boolean
+  readonly detail?: string
+}
+
+const steps: Step[] = []
+const log = (message: string): void => {
+  process.stdout.write(`[real-install] ${message}\n`)
+}
+
+const record = (step: string, ok: boolean, detail?: string): void => {
+  steps.push(detail === undefined ? { step, ok } : { step, ok, detail })
+  log(`${ok ? 'ok' : 'FAIL'} - ${step}${detail ? ` (${detail})` : ''}`)
+}
+
+const check = (step: string, expected: unknown, actual: unknown): void => {
+  const ok = JSON.stringify(expected) === JSON.stringify(actual)
+  steps.push({ step, expected, actual, ok })
+  log(
+    `${ok ? 'ok' : 'FAIL'} - ${step}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+  )
+  if (!ok)
+    throw new Error(`${step}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
+}
+
+const waitFor = async <T,>(what: string, read: () => T | null, timeoutMs: number): Promise<T> => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = read()
+    if (value !== null) return value
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    await new Promise((done) => setTimeout(done, 500))
+  }
+}
+
+const findFile = (dir: string, matches: (name: string) => boolean): string | undefined =>
+  readdirSync(dir).find(matches)
+
+const installerName = (dir: string): string => {
+  const name = findFile(dir, (entry) => entry.endsWith('.exe'))
+  if (!name) throw new Error(`No NSIS installer in ${dir}`)
+  return join(dir, name)
+}
+
+/** Builds one NSIS installer with the test appId and the requested app version. */
+const buildInstaller = (version: string): string => {
+  const outputDir = resolve('dist', 'real-install', version)
+  const existing = existsSync(outputDir)
+    ? findFile(outputDir, (name) => name.endsWith('.exe'))
+    : undefined
+  if (existing && process.env.NEXUUS_REAL_INSTALL_REUSE === '1') {
+    log(`reusing ${join(outputDir, existing)}`)
+    return join(outputDir, existing)
+  }
+  rmSync(outputDir, { recursive: true, force: true })
+  log(`building the NSIS installer for ${version} into ${outputDir}`)
+  const result = spawnSync(
+    process.execPath,
+    [
+      resolve('node_modules', 'electron-builder', 'cli.js'),
+      '--win',
+      'nsis',
+      '--publish',
+      'never',
+      `--config.directories.output=${outputDir}`,
+      `--config.appId=${TEST_APP_ID}`,
+      `--config.extraMetadata.version=${version}`,
+      '--config.nsis.createDesktopShortcut=false',
+      '--config.nsis.createStartMenuShortcut=false',
+    ],
+    { stdio: 'inherit' },
+  )
+  if (result.status !== 0) {
+    throw new Error(`electron-builder failed for ${version} with status ${String(result.status)}`)
+  }
+  return installerName(outputDir)
+}
+
+/** NSIS silent install. /D must be last and unquoted, so arguments are verbatim. */
+const installSilently = (installer: string, installDir: string): void => {
+  log(`installing ${installer} into ${installDir}`)
+  const result = spawnSync(installer, ['/S', `/D=${installDir}`], {
+    stdio: 'inherit',
+    windowsVerbatimArguments: true,
+  })
+  if (result.status !== 0) {
+    throw new Error(`NSIS install failed with status ${String(result.status)}`)
+  }
+}
+
+const installedExecutable = (installDir: string): string => {
+  const name = findFile(
+    installDir,
+    (entry) => entry.endsWith('.exe') && !entry.toLowerCase().startsWith('uninstall'),
+  )
+  if (!name) throw new Error(`No app executable in ${installDir}`)
+  return join(installDir, name)
+}
+
+const asarVersion = (installDir: string): string | null => {
+  try {
+    const manifest = extractFile(join(installDir, 'resources', 'app.asar'), 'package.json')
+    return (JSON.parse(manifest.toString('utf8')) as { version?: string }).version ?? null
+  } catch {
+    return null
+  }
+}
+
+const enterDesk = async (window: Page): Promise<void> => {
+  const heading = window.getByRole('heading', { level: 1 })
+  await expect(heading).toHaveText(/^(Arrival|Desk)$/)
+  if ((await heading.textContent()) === 'Arrival') {
+    await window.getByLabel('AI key').fill('sk-e2e-real-install')
+    await window.getByRole('button', { name: 'Enter the desk' }).click()
+  }
+  await expect(heading).toHaveText('Desk')
+}
+
+const openUpdatePanel = async (window: Page): Promise<Locator> => {
+  await window.getByRole('button', { name: 'Settings' }).click()
+  const panel = window.getByRole('region', { name: 'Updates' })
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+const shownVersion = async (panel: Locator): Promise<string | null> => {
+  const text = await panel
+    .getByText(/^Version /)
+    .first()
+    .textContent()
+  return text?.replace('Version ', '') ?? null
+}
+
+const readSetting = (databasePath: string, key: string): string | null => {
+  if (!existsSync(databasePath)) return null
+  try {
+    const database = new Database(databasePath, { readonly: true, fileMustExist: true })
+    try {
+      const row = database.prepare('select value from meta where key = ?').get(key) as
+        | { value: string }
+        | undefined
+      return row?.value ?? null
+    } finally {
+      database.close()
+    }
+  } catch {
+    // The app may be mid-write; the caller polls.
+    return null
+  }
+}
+
+const processPathsUnder = (directory: string): string[] => {
+  const script = [
+    `$root = ${JSON.stringify(directory)}`,
+    'Get-CimInstance Win32_Process |',
+    '  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |',
+    '  ForEach-Object { $_.ExecutablePath }',
+  ].join('\n')
+  const result = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    {
+      encoding: 'utf8',
+    },
+  )
+  return result.stdout.split(/\r?\n/).filter(Boolean)
+}
+
+const killProcessesUnder = (directory: string): void => {
+  const script = [
+    `$root = ${JSON.stringify(directory)}`,
+    'Get-CimInstance Win32_Process |',
+    '  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } |',
+    '  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+  ].join('\n')
+  spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    stdio: 'ignore',
+  })
+}
+
+const writeEvidence = (detail: Record<string, unknown>): void => {
+  mkdirSync(EVIDENCE_DIR, { recursive: true })
+  writeFileSync(
+    join(EVIDENCE_DIR, 'real-install.json'),
+    `${JSON.stringify(
+      {
+        versions: { current: CURRENT, next: NEXT },
+        testAppId: TEST_APP_ID,
+        real: [
+          'two real NSIS installers built by electron-builder',
+          'NSIS install of version A into a throwaway directory',
+          'electron-updater check, HTTPS download and sha512 verification of B',
+          "the real quitAndInstall path spawning B's NSIS installer",
+          "B's NSIS installer replacing the installed app files",
+          'launching the installed app and reading the Update panel',
+        ],
+        notReal: [
+          'no update server: the feed is a local self-signed HTTPS stub',
+          'no code signing: the installers are unsigned, like the alpha builds',
+          'the installer is called with silent mode (true, false) instead of the UI default',
+        ],
+        steps,
+        ...detail,
+      },
+      null,
+      2,
+    )}\n`,
+  )
+}
+
+const main = async (): Promise<void> => {
+  if (process.platform !== 'win32') {
+    log('skipped: the real NSIS install check is Windows-only (macOS installs are refused, D22)')
+    return
+  }
+  if (process.env.NEXUUS_REAL_INSTALL_CHECK !== '1') {
+    log('skipped: set NEXUUS_REAL_INSTALL_CHECK=1 to opt in on a developer machine')
+    return
+  }
+
+  const work = mkdtempSync(join(tmpdir(), 'nexuus-real-install-'))
+  const installDir = join(work, 'installed')
+  const userDataDir = join(work, 'profile')
+  const dataDir = join(work, 'data')
+  const appDataDir = join(work, 'appdata')
+  const localAppDataDir = join(work, 'localappdata')
+  for (const dir of [userDataDir, dataDir, appDataDir, localAppDataDir]) mkdirSync(dir)
+
+  let app: ElectronApplication | undefined
+  let relaunched: ElectronApplication | undefined
+  let feed: Awaited<ReturnType<typeof startHttpsStub>> | undefined
+  let installerPath: string | undefined
+
+  try {
+    const installerA = buildInstaller(CURRENT)
+    const installerB = buildInstaller(NEXT)
+    installerPath = installerB
+    record('built installers', true, `${CURRENT} and ${NEXT}`)
+
+    const artifactB = readFileSync(installerB)
+    const artifactName = `Nexuus-Setup-${NEXT}.exe`
+    const metadata = [
+      `version: ${NEXT}`,
+      'releaseNotes: |-',
+      ...NEXT_NOTES.split('\n').map((line) => `  ${line}`),
+      'releaseDate: 2026-12-09T00:00:00Z',
+      'files:',
+      `  - url: ${artifactName}`,
+      `    sha512: ${sha512(artifactB)}`,
+      `    size: ${artifactB.length}`,
+      `path: ${artifactName}`,
+      `sha512: ${sha512(artifactB)}`,
+      '',
+    ].join('\n')
+    feed = await startHttpsStub((path) => {
+      if (path === '/alpha.yml') return Buffer.from(metadata)
+      if (path === `/${artifactName}`) return artifactB
+      return undefined
+    })
+
+    installSilently(installerA, installDir)
+    check('installer A installed version A', CURRENT, asarVersion(installDir))
+
+    const executable = installedExecutable(installDir)
+    const launch = async (): Promise<{ app: ElectronApplication; panel: Locator }> => {
+      const launched = await electron.launch({
+        executablePath: executable,
+        args: [`--user-data-dir=${userDataDir}`, '--ignore-certificate-errors'],
+        env: {
+          ...process.env,
+          NEXUUS_UPDATE_FEED_URL: feed?.url ?? '',
+          NEXUUS_DATA_DIR: dataDir,
+          APPDATA: appDataDir,
+          LOCALAPPDATA: localAppDataDir,
+        },
+      })
+      const window = await launched.firstWindow()
+      await enterDesk(window)
+      return { app: launched, panel: await openUpdatePanel(window) }
+    }
+
+    const first = await launch()
+    app = first.app
+    check('the installed app reports version A', CURRENT, await shownVersion(first.panel))
+
+    await first.panel.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(first.panel).toHaveAttribute('data-update-state', 'available')
+    await expect(first.panel.getByText(`New version ${NEXT}`)).toBeVisible()
+    check('the stub feed offered version B', NEXT, await shownVersionOfUpdate(first.panel))
+
+    await first.panel.getByRole('button', { name: 'Download' }).click()
+    await expect(first.panel.getByText(`Update ${NEXT} downloaded.`)).toBeVisible()
+    record('electron-updater downloaded and verified B', true, `sha512 ${sha512(artifactB)}`)
+
+    // Configure the real install call: silent + no auto-run. This does not
+    // replace quitAndInstall; it calls the real implementation with arguments.
+    await first.app.evaluate((_electron) => {
+      const main = process.mainModule
+      if (!main) throw new Error('main module is unavailable')
+      const path = main.require('node:path') as typeof import('node:path')
+      const updaterModule = main.require(
+        path.join(process.resourcesPath, 'app.asar', 'node_modules', 'electron-updater'),
+      ) as { autoUpdater: { quitAndInstall: (silent?: boolean, forceRun?: boolean) => void } }
+      const updater = updaterModule.autoUpdater
+      const realQuitAndInstall = updater.quitAndInstall.bind(updater)
+      updater.quitAndInstall = () => realQuitAndInstall(true, false)
+    })
+
+    const exited = new Promise<void>((done) => {
+      const child = first.app.process()
+      if (child.exitCode !== null || child.signalCode !== null) return done()
+      child.once('exit', () => done())
+    })
+    await first.panel
+      .getByRole('button', { name: 'Install and restart' })
+      .click({ timeout: 5_000 })
+      .catch(() => {})
+    app = undefined
+    await Promise.race([
+      exited,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('the app did not quit for the installer')), 30_000),
+      ),
+    ])
+    record('the app quit so the real installer could run', true)
+    // Electron child processes can outlive the main process and make the
+    // installer wait on a locked executable. The installer itself lives in the
+    // updater cache, so only the installed app directory is cleared.
+    killProcessesUnder(installDir)
+
+    // A brief 2.0.1 read can happen while NSIS copies files; require it to be
+    // stable before treating the install as finished.
+    let stableSince = 0
+    await waitFor(
+      'installer B to replace the app files',
+      () => {
+        if (asarVersion(installDir) !== NEXT) {
+          stableSince = 0
+          return null
+        }
+        stableSince ||= Date.now()
+        return Date.now() - stableSince >= 3_000 ? true : null
+      },
+      180_000,
+    )
+    await waitFor(
+      'the installer to exit',
+      () => (processPathsUnder(localAppDataDir).length === 0 ? true : null),
+      120_000,
+    )
+    check('the NSIS installer replaced the installed app with B', NEXT, asarVersion(installDir))
+    record('the real NSIS installer ran', true, installerPath ?? '')
+
+    const databasePath = join(dataDir, 'nexuus.db')
+    const second = await launch()
+    relaunched = second.app
+    check('the relaunched installed app reports version B', NEXT, await shownVersion(second.panel))
+    check(
+      'the B app recorded itself as the last run version',
+      NEXT,
+      readSetting(databasePath, 'update_last_run_version'),
+    )
+    check(
+      'the B app loaded a window and kept A as the good version',
+      CURRENT,
+      readSetting(databasePath, 'update_last_known_good_version'),
+    )
+  } finally {
+    for (const running of [relaunched, app]) {
+      try {
+        await running?.close()
+      } catch {
+        // Already closed by the installer.
+      }
+    }
+    killProcessesUnder(work)
+    const installedVersionNow = existsSync(installDir) ? asarVersion(installDir) : null
+    const uninstaller = existsSync(installDir)
+      ? findFile(
+          installDir,
+          (entry) => entry.toLowerCase().startsWith('uninstall') && entry.endsWith('.exe'),
+        )
+      : undefined
+    if (uninstaller) {
+      spawnSync(join(installDir, uninstaller), ['/S'], { stdio: 'ignore' })
+    }
+    await feed?.close()
+    writeEvidence({
+      installDir,
+      installer: installerPath ?? null,
+      installedVersionNow,
+      feedRequests: feed?.requests ?? [],
+    })
+    let removalError: unknown = null
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      try {
+        rmSync(work, { recursive: true, force: true })
+        removalError = null
+        break
+      } catch (error) {
+        removalError = error
+        await new Promise((done) => setTimeout(done, 500))
+      }
+    }
+    if (removalError) log(`temporary directory not removed: ${String(removalError)}`)
+  }
+}
+
+const shownVersionOfUpdate = async (panel: Locator): Promise<string | null> => {
+  const text = await panel
+    .getByText(/^New version /)
+    .first()
+    .textContent()
+  return text?.replace('New version ', '') ?? null
+}
+
+await main()

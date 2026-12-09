@@ -25,7 +25,8 @@
     "format": "biome format --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "real-install-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/real-install-check.mts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
