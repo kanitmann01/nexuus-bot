@@ -66,6 +66,32 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  real-install:
+    name: real-install
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Separate from the smoke: two real NSIS installers, a real install of A,
+      # the real updater installing B, and the installed app reporting B.
+      - name: Real NSIS install and relaunch
+        env:
+          NEXUUS_REAL_INSTALL_CHECK: '1'
+        run: pnpm real-install-check
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-install-results
+          path: test-results/real-install/
+          retention-days: 7
+
   smoke:
     name: smoke
     runs-on: windows-latest
@@ -90,6 +116,15 @@ jobs:
           path: |
             test-results/**/arrival.json
             test-results/**/arrival.png
+          retention-days: 7
+      # Statement 8 is win32-only, and this is the Windows packaged job.
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: statement-8-evidence
+          path: |
+            test-results/**/statement-8*.json
+            test-results/**/statement-8*.png
           retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
