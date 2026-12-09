@@ -41,7 +41,6 @@ export const ipcErrorCodeSchema = z.enum([
   'MEMORY_NOT_FOUND',
   'MEMORY_NOT_ACTIVE',
   'MEMORY_DUPLICATE',
-  'MEMORY_INVALID',
   'MEMORY_UNAVAILABLE',
 ])
 

@@ -46,7 +46,7 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
-import type { MemoryGate, MemoryRecord, MemoryRequest } from './memory/memory-gate'
+import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import type { ModelClient } from './model/model-client'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -410,15 +410,12 @@ const MEMORY_CODES: Record<string, IpcErrorCode> = {
   NOT_FOUND: 'MEMORY_NOT_FOUND',
   NOT_ACTIVE: 'MEMORY_NOT_ACTIVE',
   DUPLICATE: 'MEMORY_DUPLICATE',
-  INVALID_REQUEST: 'MEMORY_INVALID',
   STORAGE_ERROR: 'MEMORY_UNAVAILABLE',
 }
-const memoryEntry = (row: MemoryRecord): MemoryEntry => memoryEntrySchema.parse(row)
-const MEMORY_SCHEMAS = {
-  list: memoryListRequestSchema,
-  correct: memoryCorrectRequestSchema,
-  forget: memoryForgetRequestSchema,
-} as const
+const memoryEntry = (row: MemoryRecord | readonly MemoryRecord[]): MemoryEntry =>
+  memoryEntrySchema.parse(row)
+const memoryFailure = (result: Extract<MemoryResult, { ok: false }>) =>
+  failure(MEMORY_CODES[result.error.code] ?? 'INTERNAL', result.error.message)
 
 /** The only memory IPC surface: `list` runs as the renderer, mutations as the agent. */
 export const handleMemoryRequest = (input: {
@@ -432,36 +429,43 @@ export const handleMemoryRequest = (input: {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   const memory = input.memory
   if (!memory) return failure('MEMORY_UNAVAILABLE', 'Memory is unavailable.')
-  const parsed = MEMORY_SCHEMAS[input.op].safeParse(input.payload)
-  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-  // The op's schema guarantees the fields read below; the payload never names an actor.
-  const data = parsed.data as { query?: string; id: string; content: string }
-  const request: MemoryRequest =
-    input.op === 'list'
-      ? {
-          op: 'recall',
-          actor: 'renderer',
-          reason: MEMORY_VIEW_REASON,
-          ...(data.query === undefined ? {} : { query: data.query }),
-        }
-      : input.op === 'correct'
-        ? {
-            op: 'correct',
-            actor: 'agent',
-            reason: MEMORY_CORRECTION_REASON,
-            id: data.id,
-            content: data.content,
-          }
-        : { op: 'forget', actor: 'agent', reason: MEMORY_FORGET_REASON, id: data.id }
-  const result = memory.request(request)
-  if (!result.ok)
-    return failure(MEMORY_CODES[result.error.code] ?? 'INTERNAL', result.error.message)
-  if (input.op === 'list')
-    return { ok: true, data: (Array.isArray(result.data) ? result.data : []).map(memoryEntry) }
-  const saved = Array.isArray(result.data) ? result.data[0] : result.data
-  return saved
-    ? { ok: true, data: memoryEntry(saved) }
-    : failure('INTERNAL', 'The app could not complete the request.')
+  const invalid = () => failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  if (input.op === 'list') {
+    const parsed = memoryListRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return invalid()
+    const { query } = parsed.data
+    const result = memory.request({
+      op: 'recall',
+      actor: 'renderer',
+      reason: MEMORY_VIEW_REASON,
+      ...(query === undefined ? {} : { query }),
+    })
+    if (!result.ok) return memoryFailure(result)
+    if (!Array.isArray(result.data))
+      return failure('INTERNAL', 'The app could not complete the request.')
+    return { ok: true, data: result.data.map(memoryEntry) }
+  }
+  if (input.op === 'correct') {
+    const parsed = memoryCorrectRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return invalid()
+    const result = memory.request({
+      op: 'correct',
+      actor: 'agent',
+      reason: MEMORY_CORRECTION_REASON,
+      id: parsed.data.id,
+      content: parsed.data.content,
+    })
+    return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
+  }
+  const parsed = memoryForgetRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return invalid()
+  const result = memory.request({
+    op: 'forget',
+    actor: 'agent',
+    reason: MEMORY_FORGET_REASON,
+    id: parsed.data.id,
+  })
+  return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
 }
 
 type UpdateAction =

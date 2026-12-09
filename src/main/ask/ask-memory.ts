@@ -16,16 +16,17 @@ const encoder = new TextEncoder()
 const SEPARATOR_BYTES = encoder.encode('\n').length
 const HEADER_BYTES = encoder.encode(HEADER).length + SEPARATOR_BYTES
 
-/** One-line, bounded name a memory contributes to the answer's sources. */
-export const memoryDisplayName = (content: string): string => {
+/** One-line, bounded name; a truncated name keeps an id discriminator so two memories never collapse. */
+export const memoryDisplayName = (memory: Pick<MemoryRecord, 'id' | 'content'>): string => {
   const line =
-    content
+    memory.content
       .replace(/\p{Cc}+/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim() || 'memory'
-  return line.length <= MAX_MEMORY_NAME_LENGTH
+  const points = Array.from(line)
+  return points.length <= MAX_MEMORY_NAME_LENGTH
     ? line
-    : `${line.slice(0, MAX_MEMORY_NAME_LENGTH - 1)}…`
+    : `${points.slice(0, MAX_MEMORY_NAME_LENGTH - 9).join('')}…${memory.id.slice(0, 8)}`
 }
 
 /** Reads memory through the gate and names every candidate that reaches the prompt. */
@@ -59,7 +60,7 @@ export const withMemoryCandidates = (
     const bytes = encoder.encode(line).length
     if (bytes > room) break
     lines.push(line)
-    sources.push({ name: memoryDisplayName(item.content) })
+    sources.push({ name: memoryDisplayName(item) })
     used += bytes + separator
   }
   return lines.length === 0

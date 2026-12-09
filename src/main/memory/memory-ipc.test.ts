@@ -168,4 +168,27 @@ describe('memory correction and forgetting IPC', () => {
     })
     expect(db.sqlite.prepare('SELECT * FROM memories').all()).toEqual(before)
   })
+
+  it('maps the other gate rejections to typed codes', () => {
+    // pins: an opaque INTERNAL for a duplicate, a settled row or missing memory
+    const first = remember('a belief')
+    const second = remember('another belief')
+    expect(call('correct', { id: first.id, content: 'another belief' })).toMatchObject({
+      ok: false,
+      error: { code: 'MEMORY_DUPLICATE' },
+    })
+    gate.request({ op: 'forget', actor: 'agent', id: first.id, reason: 'gone' })
+    expect(call('forget', { id: first.id })).toMatchObject({
+      ok: false,
+      error: { code: 'MEMORY_NOT_ACTIVE' },
+    })
+    expect(
+      handleMemoryRequest({
+        senderUrl: APP_URL,
+        payload: { id: second.id },
+        navigationTargets: targets,
+        op: 'forget',
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'MEMORY_UNAVAILABLE' } })
+  })
 })

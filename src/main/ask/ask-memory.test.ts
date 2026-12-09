@@ -13,7 +13,12 @@ import { createMemoryGate, type MemoryGate, type MemoryRequest } from '../memory
 import { createModelCallLedger } from '../model/model-call-ledger'
 import type { ModelClient } from '../model/model-client'
 import type { ModelStreamPart } from '../model/model-stream'
-import { ASK_MEMORY_REASON, MAX_MEMORY_CANDIDATES_BYTES, withMemoryCandidates } from './ask-memory'
+import {
+  ASK_MEMORY_REASON,
+  MAX_MEMORY_CANDIDATES_BYTES,
+  memoryDisplayName,
+  withMemoryCandidates,
+} from './ask-memory'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -163,6 +168,16 @@ describe('preference memory in the ask path', () => {
     await ask(service(), { requestId: ID, question: 'When is the meeting?' })
     expect(prompts[0]).not.toContain('the meeting is Tuesday')
     expect(endSources()).toEqual([])
+  })
+
+  it('bounds a display name by code point and keeps an id discriminator', () => {
+    // pins: a surrogate pair split at the bound and two memories collapsing to one name
+    expect(memoryDisplayName({ id: '12345678-x', content: 'x'.repeat(200) })).toBe(
+      `${'x'.repeat(71)}…12345678`,
+    )
+    expect(memoryDisplayName({ id: '12345678-x', content: '😀'.repeat(100) })).toBe(
+      `${'😀'.repeat(71)}…12345678`,
+    )
   })
 
   it('applies and names the corrected value, never the stale one', async () => {
