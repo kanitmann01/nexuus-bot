@@ -6,6 +6,8 @@ import { truncateBytes } from './ask-context'
 export const ASK_MEMORY_REASON = 'offer candidate memories for this question'
 /** Maximum UTF-8 bytes of the whole memory section in one prompt. */
 export const MAX_MEMORY_CANDIDATES_BYTES = 2 * 1024
+/** Maximum UTF-8 bytes of one candidate, so one long memory cannot crowd out later ones. */
+export const MAX_MEMORY_ENTRY_BYTES = 512
 const HEADER =
   'What I remember about Kanit - candidates only; use those relevant to the question and ignore the rest:'
 const encoder = new TextEncoder()
@@ -33,12 +35,17 @@ export const withMemoryCandidates = (memory: MemoryGate | undefined, question: s
   const lines: string[] = []
   let used = 0
   for (const item of rows) {
-    if (budget <= used) break
-    const line = truncateBytes(`- (${item.kind}) ${item.content}`, budget)
-    const bytes = encoder.encode(line).length + (lines.length > 0 ? SEPARATOR_BYTES : 0)
-    if (used + bytes > budget) break
+    const separator = lines.length > 0 ? SEPARATOR_BYTES : 0
+    const room = budget - used - separator
+    if (room <= 0) break
+    const line = truncateBytes(
+      `- (${item.kind}) ${item.content}`,
+      Math.min(room, MAX_MEMORY_ENTRY_BYTES),
+    )
+    const bytes = encoder.encode(line).length
+    if (bytes > room) break
     lines.push(line)
-    used += bytes
+    used += bytes + separator
   }
   return lines.length === 0 ? question : `${HEADER}\n${lines.join('\n')}\n\n${question}`
 }

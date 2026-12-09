@@ -101,17 +101,25 @@ describe('preference memory in the ask path', () => {
   it('bounds the whole memory section and leaves an empty store alone', () => {
     // pins: an unbounded prompt block and stray memory text
     expect(withMemoryCandidates(memory, 'Q')).toBe('Q')
-    for (const name of ['first', 'second'])
+    for (let i = 0; i < 6; i++)
       gate.request({
         op: 'remember',
         actor: 'agent',
         kind: 'preference',
-        content: `${name}${'x'.repeat(1500)}`,
+        content: `${i}${'x'.repeat(400)}`,
         reason: 'r',
       })
     const block = withMemoryCandidates(memory, 'Q').split('\n\nQ')[0] ?? ''
-    expect(block).toContain('first')
-    expect(block).not.toContain('second')
     expect(new TextEncoder().encode(block).length).toBeLessThanOrEqual(MAX_MEMORY_CANDIDATES_BYTES)
+    expect(block.split('\n').length).toBeLessThan(7)
+  })
+
+  it('keeps a short memory after a long one', () => {
+    // pins: a long candidate crowding out every later one
+    for (const content of ['L'.repeat(2000), 'short-preference'])
+      gate.request({ op: 'remember', actor: 'agent', kind: 'preference', content, reason: 'r' })
+    const block = withMemoryCandidates(memory, 'Q')
+    expect(block).toContain('short-preference')
+    expect(block).toContain('…')
   })
 })
