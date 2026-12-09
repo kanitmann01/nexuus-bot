@@ -7,7 +7,7 @@ import type { IpcResult } from './ipc-contract'
  * is refused instead of silently replacing a newer one.
  */
 
-/** The largest JSON document accepted for a manifest, widget or sample. */
+/** The largest JSON document accepted for a manifest, widget or sample, in UTF-8 bytes. */
 export const STUDIO_DOCUMENT_MAX_BYTES = 256 * 1024
 
 /** A Studio plugin id: lowercase words joined by single hyphens. */
@@ -28,9 +28,11 @@ export const studioVersionSchema = z
     'use a semver version such as 0.1.0',
   )
 
+const textEncoder = new TextEncoder()
+
 const withinDocumentBudget = (value: Record<string, unknown>): boolean => {
   try {
-    return JSON.stringify(value).length <= STUDIO_DOCUMENT_MAX_BYTES
+    return textEncoder.encode(JSON.stringify(value)).length <= STUDIO_DOCUMENT_MAX_BYTES
   } catch {
     return false
   }

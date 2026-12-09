@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import type { AppInfo } from '../../shared/ipc-contract'
 import type { StudioPluginDraft } from '../../shared/studio'
+import { STUDIO_DOCUMENT_MAX_BYTES } from '../../shared/studio'
 import { registerIpcHandlers } from '../ipc'
 import type { NavigationTargets } from '../security'
 import { handleStudioRequest, type StudioOperation } from './studio-ipc'
@@ -84,6 +85,20 @@ describe('Studio IPC handler', () => {
     ['get', { id: 'Not An Id' }],
     ['create', { draft: { ...draft(), tags: Array.from({ length: 9 }, () => 'tag') } }],
     ['create', { draft: { ...draft(), version: 'one' } }],
+    [
+      'create',
+      { draft: { ...draft(), manifest: { payload: 'a'.repeat(STUDIO_DOCUMENT_MAX_BYTES) } } },
+    ],
+    [
+      'create',
+      {
+        draft: {
+          ...draft(),
+          // Under the limit counted in UTF-16 units, over it counted in UTF-8 bytes.
+          manifest: { payload: 'é'.repeat(Math.floor(STUDIO_DOCUMENT_MAX_BYTES / 2) + 16) },
+        },
+      },
+    ],
     ['update', { draft: draft() }],
     ['delete', { id: 'studio-demo', revision: 0 }],
     ['publish', { id: 'studio-demo', revision: 1, changelog: 'x', validation }],
@@ -93,7 +108,7 @@ describe('Studio IPC handler', () => {
       'publication-decide',
       { pendingId: 'pub-fixed', revision: 1, decision: { decision: 'reject' } },
     ],
-  ])('rejects %s with %j as INVALID_PAYLOAD', (operation, payload) => {
+  ])('rejects %s payload as INVALID_PAYLOAD', (operation, payload) => {
     expect(invoke(freshStore(), operation, payload)).toEqual(refusal('INVALID_PAYLOAD'))
   })
 

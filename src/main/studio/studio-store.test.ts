@@ -248,11 +248,13 @@ describe('Studio publication store', () => {
     expect(
       refusal(() => store.publish({ id: 'ghost', revision: 1, changelog: 'x', validation })),
     ).toBe('STUDIO_NOT_FOUND')
+    expect(store.listPublications()).toEqual([])
 
     store.create(draft())
     expect(
       refusal(() => store.publish({ id: 'studio-demo', revision: 2, changelog: 'x', validation })),
     ).toBe('STUDIO_REVISION_CONFLICT')
+    expect(store.listPublications()).toEqual([])
   })
 
   it('refuses a duplicate pending id', () => {
@@ -265,6 +267,7 @@ describe('Studio publication store', () => {
         store.publish({ id: 'studio-demo', revision: 1, changelog: 'Two', validation }),
       ),
     ).toBe('STUDIO_DUPLICATE_ID')
+    expect(store.listPublications().map((publication) => publication.changelog)).toEqual(['One'])
   })
 
   it('lists publications newest first and reads one by id', () => {
@@ -334,10 +337,18 @@ describe('Studio publication store', () => {
     expect(
       refusal(() => store.decidePublication(published.pendingId, 9, { decision: 'approve' })),
     ).toBe('STUDIO_REVISION_CONFLICT')
+    expect(store.getPublication(published.pendingId)).toMatchObject({
+      status: 'pending-review',
+      revision: 1,
+    })
     store.decidePublication(published.pendingId, 1, { decision: 'approve' })
     expect(
       refusal(() => store.decidePublication(published.pendingId, 2, { decision: 'approve' })),
     ).toBe('STUDIO_REVISION_CONFLICT')
+    expect(store.getPublication(published.pendingId)).toMatchObject({
+      status: 'approved',
+      revision: 2,
+    })
     expect(refusal(() => store.decidePublication('ghost', 1, { decision: 'approve' }))).toBe(
       'STUDIO_NOT_FOUND',
     )

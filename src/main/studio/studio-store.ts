@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
@@ -16,10 +24,11 @@ import {
  * as one JSON document on disk. The Python app keeps the same records as JSON
  * files, so this needs no database migration and the file survives a relaunch.
  *
- * Every write replaces the whole document atomically (a temporary file then a
- * rename), so a crash mid-write can never leave a half-written store, and each
- * operation re-reads from disk, so a second store instance in the same folder
- * always sees the last committed state.
+ * Every write replaces the whole document atomically: the new file is flushed
+ * and then renamed over the old one, so a reader sees the previous document or
+ * the new one, never a half-written file. Each operation re-reads from disk, so
+ * a second store instance in the same folder always sees the last committed
+ * state.
  */
 
 export const STUDIO_STORE_FILE_NAME = 'studio.json'
@@ -145,7 +154,24 @@ export const createStudioStore = (
     mkdirSync(directory, { recursive: true })
     const temporary = `${path}.${process.pid}.tmp`
     writeFileSync(temporary, `${JSON.stringify(document, null, 2)}\n`, 'utf8')
+    // Flush the content before the rename publishes it, so a crash leaves the
+    // previous document or the complete new one, never a truncated file.
+    const file = openSync(temporary, 'r+')
+    try {
+      fsyncSync(file)
+    } finally {
+      closeSync(file)
+    }
     renameSync(temporary, path)
+    // Windows cannot open a directory handle; NTFS journals the rename there.
+    if (process.platform !== 'win32') {
+      const folder = openSync(directory, 'r')
+      try {
+        fsyncSync(folder)
+      } finally {
+        closeSync(folder)
+      }
+    }
   }
 
   const list = (): StudioPlugin[] =>
