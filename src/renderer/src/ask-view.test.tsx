@@ -283,8 +283,9 @@ describe('ask answer state from an event sequence', () => {
   // the three terminals must be distinguishable in the DOM
   it('complete, error and cancelled answers carry three different states', async () => {
     await mount()
+    const names = ['workbook.csv', '<img src=x onerror=alert(1)>', 'Source name unavailable']
     for (const [i, last] of [
-      end(1, 'complete'),
+      end(1, 'complete', { sources: names.map((name) => ({ name })) }),
       end(1, 'error', NET),
       end(1, 'cancelled'),
     ].entries()) {
@@ -294,6 +295,10 @@ describe('ask answer state from an event sequence', () => {
     }
     expect(answers().map((_, i) => state(i))).toEqual(['complete', 'failed', 'cancelled'])
     expect(answers().map((_, i) => incomplete(i))).toEqual([false, true, true])
+    expect([...(answers()[0]?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(
+      names,
+    )
+    expect(answers()[0]?.querySelector('img')).toBeNull()
   })
 })
 

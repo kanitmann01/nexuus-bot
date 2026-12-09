@@ -42,11 +42,7 @@ export const gatherAskContext = ({
       .slice(0, 20)) {
       const title = item.title.trim()
       lines.push(`${title} - ${item.body}`)
-      const name =
-        !title || /[/\\]/.test(title) || title.startsWith('inbox:')
-          ? 'Source name unavailable'
-          : title
-      addSource(`inbox:${item.id}`, name)
+      addSource(`inbox:${item.id}`, title || 'Source name unavailable')
     }
   } catch {
     // An unsuccessful inbox read is not a consumed source.

@@ -9,6 +9,7 @@ import {
 } from '../../shared/ask'
 import { IPC_CHANNELS, type IpcError, type IpcErrorCode } from '../../shared/ipc-contract'
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
+import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
 
@@ -75,13 +76,6 @@ const partSchema = z.union([
   z.strictObject({ type: z.literal('error'), error: modelErrorSchema.strict() }),
 ])
 const encoder = new TextEncoder()
-
-export const ASK_IDLE_MS = 15_000
-export const ASK_OVERALL_MS = 120_000
-export const ASK_TIMEOUT_MESSAGES = {
-  idle: 'The AI provider did not answer within 15 seconds (timeout).',
-  overall: 'The AI provider exceeded the 120-second overall limit (timeout).',
-}
 
 export const createAskService = ({
   provider,

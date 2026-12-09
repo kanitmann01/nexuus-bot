@@ -1,5 +1,5 @@
 import type { ModelError } from '../../shared/model'
-import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../ask/ask-service'
+import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import {
   chatCompletionsUrl,
   chatRequestBody,
