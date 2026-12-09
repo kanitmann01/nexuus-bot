@@ -272,6 +272,7 @@ describe('accept/dismiss changes the next run', () => {
       `\`\`\`nexuus-tool\n${JSON.stringify({ tool: 'keep-skill', name: 'hostile', steps: hostile, reason: 'test' })}\n\`\`\``
     await ask()
     const id = skills()[0]?.id ?? ''
+    const receiptCountBefore = db.sqlite.prepare('SELECT count(*) AS n FROM action_receipts').get()
     const seen: string[] = []
     reply = (question) => {
       seen.push(question)
@@ -282,5 +283,8 @@ describe('accept/dismiss changes the next run', () => {
     expect(seen.some((question) => question.includes('delete-everything'))).toBe(true)
     expect(seen.some((question) => question.includes('Tool delete-everything result'))).toBe(false)
     expect(proposals()).toHaveLength(0)
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM action_receipts').get()).toEqual(
+      receiptCountBefore,
+    )
   })
 })
