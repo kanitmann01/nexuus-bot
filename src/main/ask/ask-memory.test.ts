@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Pins the #44 limits: memory is read only through the gate with a stated
 // reason, the renderer cannot override it, the ask path never writes, and an
-// empty store contributes nothing. The ask ledger pin lives in ask-service.test.ts.
-// Whether a candidate is relevant is a real-model eval (#46), not a test here.
+// empty store contributes nothing. The ask ledger pin lives in ask-service.test.ts;
+// relevance is a real-model eval (#46), not a test here.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,7 +65,6 @@ beforeEach(() => {
   }
   prompts = []
 })
-
 afterEach(() => {
   db.close()
   rmSync(dir, { recursive: true, force: true })
