@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const mode = process.argv[2] ?? '--check'
@@ -244,8 +244,9 @@ for (const item of [...unique.values()].sort((a, b) => key(a).localeCompare(key(
   const files = licenseFiles(item.path)
   const reviewed = reviewedTexts.get(key(item))
   if (!files.length && reviewed) {
-    const text = readFileSync(reviewed, 'utf8').trim()
+    const text = existsSync(reviewed) ? readFileSync(reviewed, 'utf8').trim() : ''
     if (
+      !text ||
       !chosen ||
       chosen.some((id) => !containsLicense(text, id)) ||
       (chosen.includes('Apache-2.0') && !text.includes('END OF TERMS AND CONDITIONS'))
