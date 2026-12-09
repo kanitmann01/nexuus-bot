@@ -12,6 +12,7 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { createMemoryGate } from '../memory/memory-gate'
 import { createModelCallLedger } from '../model/model-call-ledger'
+import { createModelClient } from '../model/model-client'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -150,12 +151,64 @@ describe('accept/dismiss changes the next run', () => {
       const cited = /([0-9a-f-]{36}) dismissed/.exec(question)?.[1]
       if (question.includes('Tool keep-belief result')) return 'I will ask first from now on.'
       if (question.includes('Tool feedback-list result') && cited)
-        return `I see it.\n\`\`\`nexuus-tool\n{"tool":"keep-belief","statement":"Kanit prefers to be asked before marking an item read.","evidence":["${cited}"]}\n\`\`\`\n`
+        return `I see it.\n\`\`\`nexuus-tool\n{"tool":"keep-belief","statement":"Kanit prefers to be asked before marking an item read.","reason":"he dismissed marking it read","evidence":["${cited}"]}\n\`\`\`\n`
       return `Checking.\n\`\`\`nexuus-tool\n{"tool":"feedback-list"}\n\`\`\`\n`
     }
     await ask()
     expect(beliefs()).toHaveLength(1)
     expect(beliefs()[0]?.content).toBe('Kanit prefers to be asked before marking an item read.')
     expect(JSON.parse(beliefs()[0]?.evidence ?? '[]')).toHaveLength(1)
+  })
+
+  it('writes the ledger row before each of the three model rounds', async () => {
+    // pins: an unlogged tool round
+    await ask()
+    await decide('dismiss')
+    let calls = 0
+    const frames = (text: string): string =>
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] })}\n\n` +
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n` +
+      'data: [DONE]\n\n'
+    const provider = createModelClient({
+      readConfig: () => ({ baseUrl: 'https://model.example/v1', model: 'm', apiKey: 'k' }),
+      timeoutMs: 1000,
+      ledger: createModelCallLedger(db),
+      fetch: async (_url, init) => {
+        calls += 1
+        expect(
+          db.sqlite
+            .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'")
+            .get(),
+        ).toEqual({ n: 1 })
+        const body = String(init?.body)
+        if (body.includes('Tool keep-belief result'))
+          return new Response(frames('Done.'), { headers: { 'Content-Type': 'text/event-stream' } })
+        if (body.includes('Tool feedback-list result')) {
+          const cited = /([0-9a-f-]{36}) dismissed/.exec(body)?.[1]
+          return new Response(
+            frames(
+              `I see it.\n\`\`\`nexuus-tool\n{"tool":"keep-belief","statement":"Ask first.","reason":"he dismissed it","evidence":["${cited}"]}\n\`\`\`\n`,
+            ),
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          )
+        }
+        return new Response(frames('Checking.\n```nexuus-tool\n{"tool":"feedback-list"}\n```\n'), {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      },
+    })
+    service = createAskService({
+      provider,
+      navigationTargets,
+      database: db,
+      confirm: async () => true,
+      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+    })
+    await ask()
+    expect(calls).toBe(3)
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM model_calls').get()).toEqual({ n: 3 })
+    expect(
+      db.sqlite.prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'complete'").get(),
+    ).toEqual({ n: 3 })
   })
 })

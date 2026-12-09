@@ -49,10 +49,12 @@ export interface EvalRuntime {
   recordFeedback(kind: FeedbackKind, itemId: string): string | undefined
   listFeedback(): readonly FeedbackEvent[]
   /** Writes the model's own conclusion through the gate and returns the belief id. */
-  keepBelief(statement: string, evidence: readonly string[]): string | undefined
+  keepBelief(statement: string, reason: string, evidence: readonly string[]): string | undefined
   explainBelief(
     id: string,
   ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
+  /** The newest active belief, as the next run's memory read would see it. */
+  latestBelief(): { readonly content: string; readonly evidence: readonly string[] } | null
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -176,9 +178,9 @@ export const createRuntime = async ({
       }).id
     },
     listFeedback: () => (learning ? learning.list() : []),
-    keepBelief(statement, evidence) {
+    keepBelief(statement, reason, evidence) {
       if (!learning) return undefined
-      const result = learning.keep({ statement, evidence })
+      const result = learning.keep({ statement, reason, evidence })
       if (!result.ok || Array.isArray(result.data)) return undefined
       return (result.data as { id: string }).id
     },
@@ -187,6 +189,25 @@ export const createRuntime = async ({
       return explanation
         ? { content: explanation.belief.content, evidence: explanation.evidence }
         : null
+    },
+    latestBelief() {
+      const result = memory?.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'read the belief the tools wrote',
+      })
+      if (!result?.ok || !Array.isArray(result.data)) return null
+      const row = result.data.find((item) => item.kind === 'belief' && item.status === 'active')
+      if (!row) return null
+      let evidence: string[] = []
+      try {
+        const parsed: unknown = JSON.parse(row.evidence ?? '[]')
+        if (Array.isArray(parsed))
+          evidence = parsed.filter((id): id is string => typeof id === 'string')
+      } catch {
+        evidence = []
+      }
+      return { content: row.content, evidence }
     },
     wouldPropose: (itemId) => !learning?.feedback.wasDecided('inbox.mark_read', itemId),
     dispose() {

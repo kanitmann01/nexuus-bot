@@ -32,13 +32,13 @@ and nothing is spent. The JSON report goes to
 - `runs[].kind = "mechanics"` covers recall, relevance, correction and
   forgetting: the memory plumbing and its limits.
 - `runs[].kind = "mechanics"` also covers the `feedback-plumbing-*` cases for
-  #47: the ledger records the event, a repeated conclusion cites only stored
-  interactions, a single event forms no belief, and a decided target is not
-  proposed again. These are deterministic plumbing, not model behaviour.
-- The model-behaviour feedback scenarios (does repeated mixed feedback produce a
-  defensible belief, does a single event overgeneralise) are documented but not
-  run here: they need the real model, so run `pnpm eval` with credentials before
-  claiming them.
+  #47: the ledger records the event, the model-authored belief cites only stored
+  interactions, a single event writes no belief by itself, and a decided target
+  is not proposed again. These are deterministic plumbing, not model behaviour.
+- `feedback-learns-through-tools` is the model-behaviour case: the model chooses
+  `feedback-list`, then `keep-belief` with its own statement and a reason, and
+  the next answer reflects the stored belief. It is not run here without an
+  endpoint, so run `pnpm eval` with credentials before claiming it.
 - `controls` re-runs every learning case with an empty store and with memory
   disabled. A control passes only when a named learning assertion fails and no
   other assertion does; a throw, an unrelated failure or an unexpected pass is

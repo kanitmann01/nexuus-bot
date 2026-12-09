@@ -55,6 +55,7 @@ describe('owner events and agent beliefs', () => {
     const belief = record(
       learning.keep({
         statement: 'Kanit has accepted marking this item read before; propose it again.',
+        reason: 'two acceptances in the stored feedback',
         evidence: [first.id, second.id],
       }),
     )
@@ -62,7 +63,7 @@ describe('owner events and agent beliefs', () => {
     expect(belief.content).toBe(
       'Kanit has accepted marking this item read before; propose it again.',
     )
-    expect(belief.reason).toBe('concluded from 2 cited interactions')
+    expect(belief.reason).toBe('two acceptances in the stored feedback')
 
     const explanation = learning.explain(belief.id)
     expect(explanation?.belief.content).toBe(belief.content)
@@ -76,7 +77,9 @@ describe('owner events and agent beliefs', () => {
     learning.feedback.record('dismissed', target('p1'))
     expect(learning.list()).toHaveLength(1)
     expect(rows()).toBe(0)
-    expect(learning.keep({ statement: 'no evidence', evidence: [] })).toMatchObject({
+    expect(
+      learning.keep({ statement: 'no evidence', reason: 'guess', evidence: [] }),
+    ).toMatchObject({
       ok: false,
       error: { code: 'EVIDENCE_REQUIRED' },
     })
@@ -86,7 +89,11 @@ describe('owner events and agent beliefs', () => {
   it('rejects a belief whose evidence does not exist and leaves zero rows', () => {
     // pins: rejected-write and opaque-rejection regressions
     expect(
-      learning.keep({ statement: 'Kanit likes this', evidence: ['not-a-stored-event'] }),
+      learning.keep({
+        statement: 'Kanit likes this',
+        reason: 'he said so',
+        evidence: ['not-a-stored-event'],
+      }),
     ).toMatchObject({
       ok: false,
       error: {
@@ -101,7 +108,11 @@ describe('owner events and agent beliefs', () => {
     // pins: the gate validates evidence on correction too, with no partial write
     learning.feedback.record('accepted', target('p1'))
     const belief = record(
-      learning.keep({ statement: 'a belief', evidence: [learning.list()[0]?.id ?? ''] }),
+      learning.keep({
+        statement: 'a belief',
+        reason: 'one stored interaction',
+        evidence: [learning.list()[0]?.id ?? ''],
+      }),
     )
     expect(
       memory.request({
@@ -138,7 +149,11 @@ describe('owner events and agent beliefs', () => {
   it('never resurrects a corrected or forgotten belief', () => {
     // pins: stale-belief resurrection
     const event = learning.feedback.record('accepted', target('p1'))
-    const proposal = { statement: 'the meeting is Tuesday', evidence: [event.id] }
+    const proposal = {
+      statement: 'the meeting is Tuesday',
+      reason: 'Kanit said so',
+      evidence: [event.id],
+    }
     const belief = record(learning.keep(proposal))
     const corrected = record(
       memory.request({
@@ -172,19 +187,34 @@ describe('the model tool protocol', () => {
     expect(parseToolRequest(block('{"tool":"feedback-list"}'))).toEqual({ tool: 'feedback-list' })
     expect(
       parseToolRequest(
-        block('{"tool":"keep-belief","statement":"Kanit prefers asking first","evidence":["a"]}'),
+        block(
+          '{"tool":"keep-belief","statement":"Kanit prefers asking first","reason":"two dismissals","evidence":["a"]}',
+        ),
       ),
-    ).toEqual({ tool: 'keep-belief', statement: 'Kanit prefers asking first', evidence: ['a'] })
+    ).toEqual({
+      tool: 'keep-belief',
+      statement: 'Kanit prefers asking first',
+      reason: 'two dismissals',
+      evidence: ['a'],
+    })
     expect(parseToolRequest(block('{"tool":"explain","id":"belief-1"}'))).toEqual({
       tool: 'explain',
       id: 'belief-1',
     })
   })
 
-  it('rejects an unknown tool, empty evidence, trailing text and more than one block', () => {
+  it('rejects an unknown tool, unknown keys, oversize fields, empty evidence, trailing text and more than one block', () => {
     expect(parseToolRequest(block('{"tool":"delete-everything"}'))).toBeNull()
+    expect(parseToolRequest(block('{"tool":"feedback-list","extra":1}'))).toBeNull()
     expect(
-      parseToolRequest(block('{"tool":"keep-belief","statement":"x","evidence":[]}')),
+      parseToolRequest(
+        block(
+          `{"tool":"keep-belief","statement":"${'x'.repeat(2001)}","reason":"r","evidence":["a"]}`,
+        ),
+      ),
+    ).toBeNull()
+    expect(
+      parseToolRequest(block('{"tool":"keep-belief","statement":"x","reason":"r","evidence":[]}')),
     ).toBeNull()
     expect(parseToolRequest(`${block('{"tool":"feedback-list"}')}trailing`)).toBeNull()
     expect(

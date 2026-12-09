@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { desc, inArray } from 'drizzle-orm'
+import { z } from 'zod'
 import type { DatabaseHandle } from '../database/database'
 import { type FeedbackEventRow, feedbackEvents } from '../database/schema'
 import type { MemoryGate, MemoryRecord, MemoryResult } from '../memory/memory-gate'
@@ -18,16 +19,29 @@ export interface FeedbackEvent {
 
 export type FeedbackTarget = Pick<FeedbackEvent, 'action' | 'itemId' | 'proposalId'>
 
-/** A belief the model wrote itself, citing stored interaction ids. */
+/** A belief the model wrote itself, with its own stated reason and cited ids. */
 export interface BeliefProposal {
   readonly statement: string
+  readonly reason: string
   readonly evidence: readonly string[]
 }
 
-export type ToolRequest =
-  | { readonly tool: 'feedback-list' }
-  | ({ readonly tool: 'keep-belief' } & BeliefProposal)
-  | { readonly tool: 'explain'; readonly id: string }
+const evidenceIdSchema = z.string().min(1).max(64)
+const citedEvidenceSchema = z.array(evidenceIdSchema).min(1).max(50)
+const storedEvidenceSchema = z.array(evidenceIdSchema).max(50)
+
+const toolRequestSchema = z.discriminatedUnion('tool', [
+  z.strictObject({ tool: z.literal('feedback-list') }),
+  z.strictObject({ tool: z.literal('explain'), id: z.string().min(1).max(64) }),
+  z.strictObject({
+    tool: z.literal('keep-belief'),
+    statement: z.string().trim().min(1).max(2000),
+    reason: z.string().trim().min(1).max(500),
+    evidence: citedEvidenceSchema,
+  }),
+])
+
+export type ToolRequest = z.infer<typeof toolRequestSchema>
 
 export const TOOL_FENCE = '```nexuus-tool'
 const TOOL_OPENER_SOURCE = `(?:^|\\n)${TOOL_FENCE}\\r?\\n`
@@ -108,24 +122,19 @@ export const parseToolRequest = (text: string): ToolRequest | null => {
   } catch {
     return null
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const input = value as Record<string, unknown>
-  if (input.tool === 'feedback-list') return { tool: 'feedback-list' }
-  if (input.tool === 'explain' && typeof input.id === 'string' && input.id.length <= 64)
-    return { tool: 'explain', id: input.id }
-  const statement =
-    typeof input.statement === 'string' && input.statement.trim().length > 0
-      ? input.statement.trim()
-      : null
-  const evidence =
-    Array.isArray(input.evidence) &&
-    input.evidence.length > 0 &&
-    input.evidence.length <= 50 &&
-    input.evidence.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)
-      ? (input.evidence as string[])
-      : null
-  if (input.tool !== 'keep-belief' || statement === null || evidence === null) return null
-  return { tool: 'keep-belief', statement: statement.slice(0, 2000), evidence }
+  const parsed = toolRequestSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+const readEvidence = (value: string | null): string[] => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value ?? '[]')
+  } catch {
+    return []
+  }
+  const ids = storedEvidenceSchema.safeParse(parsed)
+  return ids.success ? ids.data : []
 }
 
 /** The agent's tools, each backed by the one memory gate: it chooses when to call them. */
@@ -138,19 +147,14 @@ export const createLearning = ({
 }) => {
   const feedback = createFeedbackLedger({ database })
   const keep = (belief: BeliefProposal): MemoryResult =>
-    belief.evidence.length === 0
-      ? {
-          ok: false,
-          error: { code: 'EVIDENCE_REQUIRED', message: 'A concluded belief must cite evidence.' },
-        }
-      : memory.request({
-          op: 'remember',
-          actor: 'agent',
-          kind: 'belief',
-          content: belief.statement,
-          reason: `concluded from ${belief.evidence.length} cited interactions`,
-          evidence: belief.evidence,
-        })
+    memory.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'belief',
+      content: belief.statement,
+      reason: belief.reason,
+      evidence: belief.evidence,
+    })
   const explain = (
     id: string,
   ): { readonly belief: MemoryRecord; readonly evidence: readonly FeedbackEvent[] } | null => {
@@ -162,7 +166,7 @@ export const createLearning = ({
     })
     if (!result.ok || Array.isArray(result.data)) return null
     const belief = result.data as MemoryRecord
-    return { belief, evidence: feedback.byIds(JSON.parse(belief.evidence ?? '[]') as string[]) }
+    return { belief, evidence: feedback.byIds(readEvidence(belief.evidence)) }
   }
   return { feedback, list: feedback.list, keep, explain }
 }

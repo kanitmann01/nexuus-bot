@@ -67,7 +67,7 @@ const keep = (content: string): string =>
     gate.request({
       op: 'remember',
       actor: 'agent',
-      kind: 'belief',
+      kind: 'preference',
       content,
       reason: 'he said so',
     }) as { data: { id: string } }

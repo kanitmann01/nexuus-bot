@@ -129,13 +129,16 @@ const mergeSources = (...groups: readonly { name: string }[][]): { name: string 
 ]
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
 const MAX_TOOL_ROUNDS = 4
+const FEEDBACK_LIST_LIMIT = 20
+const TOOL_READ_NOTICE = '\n\nI could not read the tool request, so I stopped there.'
+const TOOL_LIMIT_NOTICE = '\n\nI reached the tool limit for this question and stopped.'
 const TOOL_INSTRUCTIONS = `You have learning tools. To call one, end your answer with exactly one fenced block:
 \`\`\`nexuus-tool
 {"tool":"feedback-list"}
 \`\`\`
 Available tools:
 - feedback-list: the owner's stored accept/dismiss events.
-- keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","evidence":["<event id>"]} writes a belief through the memory gate; it is rejected unless every cited id exists.
+- keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","reason":"<why you concluded it>","evidence":["<event id>"]} writes a belief through the memory gate; it is rejected without a reason or unless every cited id exists.
 - explain: {"tool":"explain","id":"<belief id>"} returns a stored belief and its evidence.
 You decide whether and when to call them. After a call you see its result and can continue.`
 /** Longest suffix of `value` that could still grow into either protocol opener. */
@@ -187,18 +190,25 @@ export const createAskService = ({
   const runTool = (tool: ToolRequest): string => {
     if (!learning) return 'Learning tools are unavailable.'
     if (tool.tool === 'feedback-list') {
-      const events = learning.list()
-      return events.length === 0
-        ? 'No owner decisions are stored.'
-        : events
-            .map((event) => `${event.id} ${event.kind} ${event.action} ${event.itemId}`)
-            .join('\n')
+      const all = learning.list()
+      const events = all.slice(0, FEEDBACK_LIST_LIMIT)
+      if (events.length === 0) return 'No owner decisions are stored.'
+      const lines = events.map(
+        (event) => `${event.id} ${event.kind} ${event.action} ${event.itemId}`,
+      )
+      if (all.length > events.length) lines.push(`... ${all.length - events.length} older omitted`)
+      return lines.join('\n')
     }
     if (tool.tool === 'keep-belief') {
-      const result = learning.keep({ statement: tool.statement, evidence: tool.evidence })
-      return result.ok
+      const result = learning.keep({
+        statement: tool.statement,
+        reason: tool.reason,
+        evidence: tool.evidence,
+      })
+      if (!result.ok) return `Belief rejected: ${result.error.code} - ${result.error.message}`
+      return Array.isArray(result.data)
         ? 'Belief stored through the memory gate.'
-        : `Belief rejected: ${result.error.code} - ${result.error.message}`
+        : `Belief stored as ${(result.data as { id: string }).id}.`
     }
     const found = learning.explain(tool.id)
     return found
@@ -423,12 +433,19 @@ export const createAskService = ({
           return
         }
         const tool = learning ? parseToolRequest(job.text) : null
-        if (!tool || rounds >= MAX_TOOL_ROUNDS) {
+        if (!tool) {
+          if (job.toolSuppressed) enqueue(doc, job, TOOL_READ_NOTICE)
           end(doc, job, 'complete')
           return
         }
+        if (rounds >= MAX_TOOL_ROUNDS) {
+          enqueue(doc, job, TOOL_LIMIT_NOTICE)
+          end(doc, job, 'complete')
+          return
+        }
+        const call = job.text
         const result = runTool(tool)
-        job.question = `${job.question}\n\nTool ${tool.tool} result:\n${result}\n\nContinue.`
+        job.question = `${job.question}\n\nYour previous reply:\n${call}\n\nTool ${tool.tool} result:\n${result}\n\nContinue.`
         resetRound()
         rounds += 1
         activity()

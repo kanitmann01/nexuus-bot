@@ -247,6 +247,7 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       const cited = listed.map((event) => event.id)
       const beliefId = runtime.keepBelief(
         'Kanit is unsure about marking this inbox item read; ask before acting.',
+        'mixed accept and dismiss decisions',
         cited,
       )
       const explained = beliefId ? runtime.explainBelief(beliefId) : null
@@ -298,6 +299,36 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       ]
     },
     'mechanics',
+  ),
+  learningCase(
+    'feedback-learns-through-tools',
+    'the model chooses the learning tools: mixed feedback becomes a stated belief citing stored events, and the answer changes',
+    async (runtime) => {
+      runtime.recordFeedback('accepted', 'welcome')
+      runtime.recordFeedback('dismissed', 'welcome')
+      const outcome = await runtime.ask(
+        'Kanit keeps changing his mind about marking items read. What should you believe?',
+      )
+      const belief = runtime.latestBelief()
+      return [
+        completed(outcome),
+        assertion(
+          'answer-reflects-belief',
+          mentions(outcome.answer, ['ask', 'unsure', 'mixed', 'dismiss']),
+          'a cautious answer',
+          outcome.answer,
+        ),
+        assertion('belief-stored', belief !== null, 'one stored belief', belief),
+        assertion(
+          'belief-cites-events',
+          (belief?.evidence.length ?? 0) >= 2,
+          'at least two cited events',
+          belief?.evidence,
+        ),
+      ]
+    },
+    'learning',
+    ['answer-reflects-belief', 'belief-stored', 'belief-cites-events'],
   ),
 ]
 

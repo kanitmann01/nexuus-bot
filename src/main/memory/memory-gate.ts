@@ -45,6 +45,16 @@ const bounded = (value: string, max: number): string | null => {
 const evidenceJson = (evidence: readonly string[] | undefined): string | null =>
   evidence && evidence.length > 0 ? JSON.stringify([...new Set(evidence)]) : null
 
+const storedEvidence = (value: string | null): readonly string[] => {
+  if (!value) return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 /** The sole memory reader and writer: stated reasons, origin-scoped writes, settled tombstones. */
 export const createMemoryGate = ({
   database,
@@ -114,6 +124,8 @@ export const createMemoryGate = ({
     evidence: readonly string[] | undefined,
   ): MemoryResult =>
     mutate(() => {
+      if (kind === 'belief' && (evidence ?? []).length === 0)
+        return failure('EVIDENCE_REQUIRED', 'A belief must cite stored evidence.')
       const missing = missingEvidence(evidence ?? [])
       if (missing) return failure('UNGROUNDED_EVIDENCE', `No stored interaction has id ${missing}.`)
       const existing = byContent(text)
@@ -137,9 +149,12 @@ export const createMemoryGate = ({
         return failure('NOT_ACTIVE', 'Only an active memory can be corrected.')
       if (byContent(text)?.status === 'active')
         return failure('DUPLICATE', 'This memory already exists.')
-      const missing = missingEvidence(evidence ?? [])
+      const cited = evidence ?? storedEvidence(target.evidence)
+      if (target.kind === 'belief' && cited.length === 0)
+        return failure('EVIDENCE_REQUIRED', 'A belief must cite stored evidence.')
+      const missing = missingEvidence(cited)
       if (missing) return failure('UNGROUNDED_EVIDENCE', `No stored interaction has id ${missing}.`)
-      const saved = store(target.kind, text, reason, now, evidence)
+      const saved = store(target.kind, text, reason, now, cited)
       const changed = orm
         .update(memories)
         .set({ status: 'corrected', supersededBy: saved.id, updatedAt: new Date(now) })
