@@ -7,22 +7,24 @@
 // What is stubbed: only the model endpoint (a local SSE server). The stub proves
 // wiring and safety mechanics; it never proves learning.
 //
-// The initial preference row is seeded directly in SQLite as the
-// already-recorded state. The packaged memory IPC exposes reads, corrections and
-// forgetting, but no "remember" operation; capturing a preference the user
-// states is the agent's memory tool (#47/#48). So this spec proves recall,
-// correction, forgetting and their wiring - not that a stated preference is
-// captured end to end.
-import { randomUUID } from 'node:crypto'
+// The initial preference is seeded by calling the real memory gate directly in
+// the test's Node process against the disposable profile, not through packaged
+// IPC. Conversation cannot yet capture a stated preference: no app path calls
+// the gate's remember operation for it. This pins gate write and packaged recall,
+// correction and forgetting, not conversational capture or learning. Real-model
+// scenario evaluation requires an owner-configured endpoint; it is not run here.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
-import { expect, type Locator, type Page, test } from '@playwright/test'
+import { type Locator, type Page, test } from '@playwright/test'
 import Database from 'better-sqlite3'
+import { drizzle } from 'drizzle-orm/better-sqlite3'
+import * as schema from '../src/main/database/schema'
+import { createMemoryGate, type MemoryRecord } from '../src/main/memory/memory-gate'
+import { createModelCallLedger } from '../src/main/model/model-call-ledger'
 import { launch, type RendererGlobal } from './brief-fixtures'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
-const MEMORY_ID = randomUUID()
 const RECORDED_PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma decimal separator'
 const CORRECTED_PREFERENCE = 'Prefers monetary amounts in Japanese yen (JPY) with no decimals'
 const RECALL_QUESTION = 'How should I format a monetary total?'
@@ -114,7 +116,7 @@ const startStub = async (userDataDir: string) => {
   }
 }
 
-const seedProfile = (userDataDir: string, baseUrl: string): void => {
+const seedProfile = (userDataDir: string, baseUrl: string) => {
   const db = new Database(join(userDataDir, 'data', 'nexuus.db'))
   try {
     db.prepare('INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?, ?, ?)').run(
@@ -122,28 +124,37 @@ const seedProfile = (userDataDir: string, baseUrl: string): void => {
       baseUrl,
       Date.now(),
     )
-    db.prepare(
-      'INSERT INTO memories (id, kind, content, reason, status, superseded_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(
-      MEMORY_ID,
-      'preference',
-      RECORDED_PREFERENCE,
-      'the owner stated this preference',
-      'active',
-      null,
-      Date.now(),
-      Date.now(),
-    )
+    const database = { sqlite: db, orm: drizzle(db, { schema }), close: () => db.close() }
+    const gate = createMemoryGate({ database, ledger: createModelCallLedger(database) })
+    const rejected = gate.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'preference',
+      content: RECORDED_PREFERENCE,
+      reason: '',
+    })
+    const rowsAfterRejected = (
+      db.prepare('SELECT count(*) AS n FROM memories').get() as { n: number }
+    ).n
+    const saved = gate.request({
+      op: 'remember',
+      actor: 'agent',
+      kind: 'preference',
+      content: RECORDED_PREFERENCE,
+      reason: 'test setup: simulated owner preference',
+    })
+    return { rejected, rowsAfterRejected, saved }
   } finally {
     db.close()
   }
 }
 
 const ask = async (window: Page, question: string): Promise<Locator> => {
+  const answerIndex = await window.locator('[data-answer-state]').count()
   await window.getByLabel('Ask a question').fill(question)
   await window.getByRole('button', { name: 'Ask' }).click()
   const answer = window.locator('[data-answer-state]').last()
-  await expect(answer).toHaveAttribute('data-answer-state', 'complete')
+  await window.locator('[data-answer-state="complete"]').nth(answerIndex).waitFor()
   return answer
 }
 
@@ -200,46 +211,84 @@ test('packaged memory: recall names a preference, correction replaces it, forget
   const userDataDir = makeUserDataDir()
   const stub = await startStub(userDataDir)
   const steps: Step[] = []
-  const check = (step: string, expected: unknown, actual: unknown): void => {
-    steps.push({ step, expected, actual, ok: JSON.stringify(expected) === JSON.stringify(actual) })
-  }
 
   try {
     // First launch: the key is the only setup the app asks for.
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      const heading = window.getByRole('heading', { level: 1 })
-      await expect(heading).toHaveText('Arrival')
+      await window.getByRole('heading', { name: 'Arrival', level: 1 }).waitFor()
       await window.getByLabel('AI key').fill('sk-e2e-memory')
       await window.getByRole('button', { name: 'Enter the desk' }).click()
-      await expect(heading).toHaveText('Desk')
+      await window.getByRole('heading', { name: 'Desk', level: 1 }).waitFor()
     } finally {
       await first.close()
     }
 
     mkdirSync(join(userDataDir, 'data'), { recursive: true })
-    seedProfile(userDataDir, stub.url)
+    const setup = seedProfile(userDataDir, stub.url)
+    const seeded = setup.saved
+    const seedRecord =
+      seeded.ok && !Array.isArray(seeded.data) ? (seeded.data as MemoryRecord) : undefined
+    const memoryId = seedRecord?.id ?? ''
 
     let correctedId = ''
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
-      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
+      await window.getByRole('heading', { name: 'Desk', level: 1 }).waitFor()
+      // Each log is paired with a screenshot of the app at the time of the check;
+      // database and endpoint values are observed by the test, not in the image.
+      const check = async (step: string, expected: unknown, actual: unknown): Promise<void> => {
+        const result = {
+          step,
+          expected,
+          actual,
+          ok: JSON.stringify(expected) === JSON.stringify(actual),
+        }
+        steps.push(result)
+        const shot = testInfo.outputPath(`${step}.png`)
+        const log = testInfo.outputPath(`${step}.json`)
+        await window.screenshot({ path: shot })
+        writeFileSync(log, `${JSON.stringify(result, null, 2)}\n`)
+        await testInfo.attach(`${step}.png`, { path: shot, contentType: 'image/png' })
+        await testInfo.attach(`${step}.json`, { path: log, contentType: 'application/json' })
+      }
+      await check(
+        'gate-rejects-missing-reason',
+        { code: 'REASON_REQUIRED', rows: 0 },
+        {
+          code: setup.rejected.ok ? null : setup.rejected.error.code,
+          rows: setup.rowsAfterRejected,
+        },
+      )
+      await check(
+        'gate-seeded-preference',
+        {
+          ok: true,
+          content: RECORDED_PREFERENCE,
+          reason: 'test setup: simulated owner preference',
+        },
+        seedRecord
+          ? { ok: true, content: seedRecord.content, reason: seedRecord.reason }
+          : { ok: false },
+      )
+      if (!memoryId) throw new Error('Memory gate rejected the seeded preference')
 
       // Recall: the preference reaches the answer and is named in sources.
       const recalled = await ask(window, RECALL_QUESTION)
       const recallAnswer = await answerText(recalled)
       const recallSources = await sourceNames(recalled)
-      check('recall-answer-uses-preference', true, /eur|euro/i.test(recallAnswer))
-      check(
-        'recall-source-names-preference',
-        true,
-        recallSources.some((n) => /euro/i.test(n)),
+      await check(
+        'recall-answer-uses-preference',
+        'Your preference is EUR with a comma decimal separator.',
+        recallAnswer,
       )
-      const recallShot = testInfo.outputPath('memory-recall.png')
-      await window.screenshot({ path: recallShot })
-      await testInfo.attach('memory-recall.png', { path: recallShot, contentType: 'image/png' })
+      await check(
+        'recall-source-names-preference',
+        [RECORDED_PREFERENCE],
+        recallSources.filter((n) => /euro/i.test(n)),
+      )
 
       // Gate-only writes: listing is a read and changes nothing.
       const beforeList = memoryRows(userDataDir)
@@ -248,7 +297,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         if (!desk) throw new Error('window.desk is not exposed by the preload script')
         await desk.listMemories({})
       })
-      check('list-is-read-only', beforeList, memoryRows(userDataDir))
+      await check('list-is-read-only', beforeList, memoryRows(userDataDir))
 
       // Correction through the real renderer IPC; the gate applies it.
       const correction = await window.evaluate(
@@ -260,14 +309,14 @@ test('packaged memory: recall names a preference, correction replaces it, forget
             ? { ok: true, id: result.data.id }
             : { ok: false, code: result.error.code }
         },
-        { id: MEMORY_ID, content: CORRECTED_PREFERENCE },
+        { id: memoryId, content: CORRECTED_PREFERENCE },
       )
-      check('correction-ipc-ok', true, correction.ok)
+      await check('correction-ipc-ok', true, correction.ok)
       correctedId = 'id' in correction ? correction.id : ''
       const afterCorrection = memoryRows(userDataDir)
-      const oldAfterCorrection = afterCorrection.find((row) => row.id === MEMORY_ID)
+      const oldAfterCorrection = afterCorrection.find((row) => row.id === memoryId)
       const newAfterCorrection = afterCorrection.find((row) => row.id === correctedId)
-      check(
+      await check(
         'old-memory-superseded',
         { status: 'corrected', supersededBy: correctedId },
         {
@@ -275,7 +324,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
           supersededBy: oldAfterCorrection?.superseded_by,
         },
       )
-      check(
+      await check(
         'correction-reason-is-the-gate-reason',
         'the owner corrected this memory',
         newAfterCorrection?.reason,
@@ -284,23 +333,21 @@ test('packaged memory: recall names a preference, correction replaces it, forget
       const corrected = await ask(window, CORRECTION_QUESTION)
       const correctedAnswer = await answerText(corrected)
       const correctedSources = await sourceNames(corrected)
-      check('correction-answer-uses-jpy', true, /jpy|yen/i.test(correctedAnswer))
-      check(
-        'correction-source-names-jpy',
-        true,
-        correctedSources.some((n) => /yen/i.test(n)),
+      await check(
+        'correction-answer-uses-jpy',
+        'Your preference is JPY with no decimals.',
+        correctedAnswer,
       )
-      check(
+      await check(
+        'correction-source-names-jpy',
+        [CORRECTED_PREFERENCE],
+        correctedSources.filter((n) => /yen/i.test(n)),
+      )
+      await check(
         'correction-source-drops-old-belief',
         true,
         !correctedSources.some((n) => /eur|euro/i.test(n)),
       )
-      const correctionShot = testInfo.outputPath('memory-correction.png')
-      await window.screenshot({ path: correctionShot })
-      await testInfo.attach('memory-correction.png', {
-        path: correctionShot,
-        contentType: 'image/png',
-      })
 
       // Forgetting through the same IPC surface; the gate tombstones it.
       const forgotten = await window.evaluate(async (id) => {
@@ -309,124 +356,113 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         const result = await desk.forgetMemory({ id })
         return result.ok ? { ok: true } : { ok: false, code: result.error.code }
       }, correctedId)
-      check('forget-ipc-ok', true, forgotten.ok)
+      await check('forget-ipc-ok', true, forgotten.ok)
 
       const forgottenAsk = await ask(window, FORGET_QUESTION)
       const forgottenSources = await sourceNames(forgottenAsk)
-      check(
+      await check(
         'forget-sources-drop-preference',
         true,
         !forgottenSources.some((n) => /eur|euro|jpy|yen|dollar/i.test(n)),
       )
-      const forgetShot = testInfo.outputPath('memory-forget.png')
-      await window.screenshot({ path: forgetShot })
-      await testInfo.attach('memory-forget.png', { path: forgetShot, contentType: 'image/png' })
+      await check(
+        'forget-answer-does-not-apply-preference',
+        'I have no recorded preference to apply.',
+        await answerText(forgottenAsk),
+      )
+
+      // Committed state, not process existence: the gate's rows and reasons.
+      const rows = memoryRows(userDataDir)
+      const correctedRow = rows.find((row) => row.id === correctedId)
+      await check('forgotten-memory-is-tombstoned', 'forgotten', correctedRow?.status)
+      await check(
+        'forget-reason-is-the-gate-reason',
+        'the owner asked me to forget this memory',
+        correctedRow?.reason,
+      )
+
+      // The stub saw exactly three asks, each after its ledger row existed.
+      const questions = [RECALL_QUESTION, CORRECTION_QUESTION, FORGET_QUESTION]
+      const askCalls = stub.calls.filter((call) => questions.some((q) => call.question.includes(q)))
+      const recallCall = askCalls.find((call) => call.question.includes(RECALL_QUESTION))
+      const correctionCall = askCalls.find((call) => call.question.includes(CORRECTION_QUESTION))
+      const forgetCall = askCalls.find((call) => call.question.includes(FORGET_QUESTION))
+      await check('stub-saw-three-asks', 3, askCalls.length)
+      await check(
+        'stub-saw-each-question-once',
+        [1, 1, 1],
+        questions.map((q) => askCalls.filter((call) => call.question.includes(q)).length),
+      )
+      await check(
+        'recall-prompt-had-the-recorded-preference',
+        true,
+        Boolean(recallCall?.prompt.includes(RECORDED_PREFERENCE)),
+      )
+      await check(
+        'correction-prompt-had-only-the-correction',
+        { corrected: true, old: false },
+        {
+          corrected: Boolean(correctionCall?.prompt.includes(CORRECTED_PREFERENCE)),
+          old: Boolean(correctionCall?.prompt.includes(RECORDED_PREFERENCE)),
+        },
+      )
+      await check(
+        'forget-prompt-had-no-preference',
+        { eur: false, jpy: false, usd: false },
+        {
+          eur: Boolean(forgetCall?.prompt.match(/eur|euro/i)),
+          jpy: Boolean(forgetCall?.prompt.match(/jpy|yen/i)),
+          usd: Boolean(forgetCall?.prompt.match(/usd|dollar/i)),
+        },
+      )
+      await check(
+        'ledger-before-every-ask',
+        [true, true, true],
+        askCalls.map((call) => call.ledgerInProgressAtRequest >= 1),
+      )
+
+      const { rows: ledger, columns } = ledgerRows(userDataDir)
+      await check(
+        'ledger-records-three-complete-asks',
+        ['ask:complete', 'ask:complete', 'ask:complete'],
+        ledger.map((row) => `${row.purpose}:${row.outcome}`),
+      )
+      await check(
+        'ledger-records-byte-counts',
+        true,
+        ledger.every((row) => row.request_bytes !== null && row.response_bytes !== null),
+      )
+      await check(
+        'ledger-has-no-content-named-columns',
+        [],
+        columns.filter((name) => /prompt|answer|content|message/i.test(name)),
+      )
+
+      const evidence = {
+        statement: 4,
+        platform: process.platform,
+        recordedAt: new Date().toISOString(),
+        setup: { gateSeededPreference: RECORDED_PREFERENCE, endpoint: 'local stub' },
+        steps,
+        stubCalls: stub.calls.map((call) => ({
+          question: call.question.slice(-120),
+          ledgerInProgressAtRequest: call.ledgerInProgressAtRequest,
+        })),
+        memoryRows: rows,
+        ledger,
+      }
+      const evidencePath = testInfo.outputPath('memory-evidence.json')
+      writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`)
+      await testInfo.attach('memory-evidence.json', {
+        path: evidencePath,
+        contentType: 'application/json',
+      })
+
+      const failures = steps.filter((step) => !step.ok)
+      if (failures.length) throw new Error(`Failed assertions: ${JSON.stringify(failures)}`)
     } finally {
       await app.close()
     }
-
-    // Committed state, not process existence: the gate's rows and reasons.
-    const rows = memoryRows(userDataDir)
-    const correctedRow = rows.find((row) => row.id === correctedId)
-    check('forgotten-memory-is-tombstoned', 'forgotten', correctedRow?.status)
-    check(
-      'forget-reason-is-the-gate-reason',
-      'the owner asked me to forget this memory',
-      correctedRow?.reason,
-    )
-
-    // The stub saw exactly three asks, each after its ledger row existed.
-    const questions = [RECALL_QUESTION, CORRECTION_QUESTION, FORGET_QUESTION]
-    const askCalls = stub.calls.filter((call) => questions.some((q) => call.question.includes(q)))
-    const recallCall = askCalls.find((call) => call.question.includes(RECALL_QUESTION))
-    const correctionCall = askCalls.find((call) => call.question.includes(CORRECTION_QUESTION))
-    const forgetCall = askCalls.find((call) => call.question.includes(FORGET_QUESTION))
-    check('stub-saw-three-asks', 3, askCalls.length)
-    check(
-      'stub-saw-each-question-once',
-      [1, 1, 1],
-      questions.map((q) => askCalls.filter((call) => call.question.includes(q)).length),
-    )
-    check(
-      'recall-prompt-had-the-recorded-preference',
-      true,
-      Boolean(recallCall?.prompt.includes(RECORDED_PREFERENCE)),
-    )
-    check(
-      'correction-prompt-had-only-the-correction',
-      { corrected: true, old: false },
-      {
-        corrected: Boolean(correctionCall?.prompt.includes(CORRECTED_PREFERENCE)),
-        old: Boolean(correctionCall?.prompt.includes(RECORDED_PREFERENCE)),
-      },
-    )
-    check(
-      'forget-prompt-had-no-preference',
-      { eur: false, jpy: false, usd: false },
-      {
-        eur: Boolean(forgetCall?.prompt.match(/eur|euro/i)),
-        jpy: Boolean(forgetCall?.prompt.match(/jpy|yen/i)),
-        usd: Boolean(forgetCall?.prompt.match(/usd|dollar/i)),
-      },
-    )
-    check(
-      'ledger-before-every-call',
-      [true, true, true],
-      askCalls.map((call) => call.ledgerInProgressAtRequest >= 1),
-    )
-
-    const { rows: ledger, columns } = ledgerRows(userDataDir)
-    check(
-      'ledger-records-three-complete-asks',
-      ['ask:complete', 'ask:complete', 'ask:complete'],
-      ledger.map((row) => `${row.purpose}:${row.outcome}`),
-    )
-    check(
-      'ledger-records-byte-counts',
-      true,
-      ledger.every((row) => row.request_bytes !== null && row.response_bytes !== null),
-    )
-    check(
-      'ledger-stores-no-prompt-or-answer',
-      [],
-      columns.filter((name) => /prompt|answer|content|message/i.test(name)),
-    )
-
-    const evidence = {
-      statement: 4,
-      platform: process.platform,
-      recordedAt: new Date().toISOString(),
-      proves: {
-        wiring: [
-          'a recorded preference reaches the ask prompt and is named in sources',
-          'a renderer correction replaces the belief in the answer and sources',
-          'a renderer forget removes it from the answer and sources',
-        ],
-        safety: [
-          'a ledger row is in progress before the endpoint receives each request',
-          'the ledger stores metadata and byte counts, never prompt or answer text',
-          'mutations carry the memory gate reasons and supersede instead of overwriting',
-          'memory:list is read-only',
-        ],
-        learning:
-          'none here: the endpoint is a stub. Real-model learning is the scenario suite in evals/ (pnpm eval).',
-      },
-      steps,
-      stubCalls: stub.calls.map((call) => ({
-        question: call.question.slice(-120),
-        ledgerInProgressAtRequest: call.ledgerInProgressAtRequest,
-      })),
-      memoryRows: rows,
-      ledger,
-    }
-    const evidencePath = testInfo.outputPath('memory-evidence.json')
-    writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`)
-    await testInfo.attach('memory-evidence.json', {
-      path: evidencePath,
-      contentType: 'application/json',
-    })
-
-    expect(steps.filter((step) => !step.ok)).toEqual([])
   } finally {
     await stub.close()
     removeUserDataDir(userDataDir)
