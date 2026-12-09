@@ -58,5 +58,5 @@ Closed this round: #104, #115, #126, #127, #133.
 The OS icon colour variant is closed (D28: dark-scheme variant, matching the face). Nothing below blocks the queue.
 
 1. #42's test-build seam (a separately compiled, non-distributed test package) still needs sign-off before its builder starts; D80 records that a loopback OpenAI-compatible SSE stub needs no product seam at all, so the cheaper option exists.
-2. Windows runtime evidence is still only the `smoke` job; Linux has packaged e2e but no updater/install path, and the Linux icon contract is #121.
+2. Windows runtime evidence is the `smoke` and `real-install` jobs; Linux has packaged e2e but no updater/install path, and the Linux icon contract is #121.
 3. A later ticket for per-claim citations and disambiguation of equal source names is deliberately not opened yet (`spec-40`, owner questions).

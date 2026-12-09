@@ -2,9 +2,9 @@
 
 Nexuus Bot is a personal agent desktop app for the work on your machine. It is a TypeScript Electron app with a React 19 renderer, typed IPC between the renderer and main process, and local SQLite storage using better-sqlite3 and Drizzle. There is no localhost HTTP server in the app.
 
-**Status:** Alpha development, not execution-ready for the full agent workflow. The desk can show a deterministic opening brief from a local CSV workbook and inbox, a combined work view, and a streaming ask surface. The app includes an approval path for marking an inbox item read, a memory gate, early feedback-based learning tools, and an explicit update panel. These are slices of the product, not proof that the full [North Star path](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) works.
+**Status:** Alpha development, not execution-ready for the full agent workflow. The desk can show an opening brief from a local CSV workbook and inbox, a combined work view, and a streaming ask surface. The app includes an approval path for marking an inbox item read, a memory gate, early feedback-based learning tools, and an explicit update panel. These are slices of the product, not proof that the full [North Star path](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) works.
 
-The target is an agent that writes its own brief, chooses its tools, remembers through the gate, and improves its memory, beliefs and skills from interactions and its own runs without changing model weights. That Hermes-style learning and the complete cross-platform alpha proof remain work in progress. The current brief is deterministic, not model-written; Calendar and Memory rail pages are placeholders.
+The target is an agent that writes its own brief, chooses its tools, remembers through the gate, and improves its memory, beliefs and skills from interactions and its own runs without changing model weights. That Hermes-style learning and the complete cross-platform alpha proof remain work in progress. The brief's data is deterministic and the narrative is written by the model through the outbound ledger; Calendar and Memory rail pages are placeholders.
 
 ## Screenshots
 
