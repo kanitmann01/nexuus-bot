@@ -5,14 +5,24 @@ import Database from 'better-sqlite3'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
+const ledgerRowCount = (dir: string): number => {
+  const db = new Database(join(dir, 'data', 'nexuus.db'), { readonly: true })
+  try {
+    return (db.prepare('SELECT count(*) AS n FROM model_calls').get() as { n: number }).n
+  } finally {
+    db.close()
+  }
+}
+
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires destructured fixtures.
 test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, testInfo) => {
   const configured = makeUserDataDir()
   const unconfigured = makeUserDataDir()
+  const missingKey = makeUserDataDir()
   const stub = await startModelStub()
   const blockedStub = await startModelStub()
   try {
-    // A fresh profile has a key but no endpoint: even an available stub is never contacted.
+    // A fresh profile has a key but no endpoint: prove the UI and ledger state.
     const blockedApp = await launch(unconfigured)
     try {
       const window = await blockedApp.firstWindow()
@@ -31,10 +41,49 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
         .click()
       await expect(window.getByText('No model calls have been recorded.')).toBeVisible()
       await expect(window.locator('[data-ledger-row]')).toHaveCount(0)
-      expect(blockedStub.calls).toHaveLength(0)
     } finally {
       await blockedApp.close()
     }
+    const emptyEndpointRows = ledgerRowCount(unconfigured)
+    expect(emptyEndpointRows).toBe(0)
+
+    // Enter the desk first, then remove the key and save the live stub address.
+    // Any unintended fetch has a real destination and increments its counter.
+    const noKeyApp = await launch(missingKey)
+    try {
+      const window = await noKeyApp.firstWindow()
+      await window.getByLabel('AI key').fill('sk-e2e-ledger')
+      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
+      await expect(window.getByRole('heading', { name: 'Opening brief' })).toBeVisible()
+      seedProfile(missingKey, blockedStub.url)
+      const db = new Database(join(missingKey, 'data', 'nexuus.db'))
+      try {
+        expect(
+          db.prepare('DELETE FROM secrets WHERE name = ?').run('ai-provider-key').changes,
+        ).toBe(1)
+      } finally {
+        db.close()
+      }
+      await window.getByLabel('Ask a question').fill('E2E-APPROVE missing key')
+      await window.getByRole('button', { name: 'Ask' }).click()
+      const answer = window.locator('[data-answer-state]')
+      await expect(answer).toHaveAttribute('data-answer-state', 'failed')
+      await expect(answer).toHaveAttribute('data-error-code', 'MODEL_NOT_CONFIGURED')
+      await expect(answer.locator('[data-blocked]')).toContainText('nothing was sent')
+      await window
+        .getByRole('navigation', { name: 'Desk navigation' })
+        .getByRole('button', { name: 'Ledger' })
+        .click()
+      await expect(window.getByText('No model calls have been recorded.')).toBeVisible()
+      await expect(window.locator('[data-ledger-row]')).toHaveCount(0)
+    } finally {
+      await noKeyApp.close()
+    }
+    const missingKeyRows = ledgerRowCount(missingKey)
+    const missingKeyRequests = blockedStub.requestCount
+    expect(missingKeyRows).toBe(0)
+    expect(missingKeyRequests).toBe(0)
 
     // Initialize a separate profile, then set its endpoint exactly as the ask proof does.
     const first = await launch(configured)
@@ -129,7 +178,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       const evidence = testInfo.outputPath('statement-7-ledger.json')
       writeFileSync(
         evidence,
-        `${JSON.stringify({ recordedAt: new Date().toISOString(), record, stubRequestCount: askCalls.length, stubRequestBytes: askCalls[0]?.requestBytes, stubReceivedQuestion: askCalls[0]?.question.includes(question), blockedRequestCount: blockedStub.calls.length, blockedLedgerRows: 0 }, null, 2)}\n`,
+        `${JSON.stringify({ recordedAt: new Date().toISOString(), record, stubRequestCount: askCalls.length, stubRequestBytes: askCalls[0]?.requestBytes, stubReceivedQuestion: askCalls[0]?.question.includes(question), emptyEndpointRows, missingKeyRows, missingKeyRequests }, null, 2)}\n`,
       )
       await testInfo.attach('statement-7-ledger.json', {
         path: evidence,
@@ -143,5 +192,6 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     await blockedStub.close()
     removeUserDataDir(configured)
     removeUserDataDir(unconfigured)
+    removeUserDataDir(missingKey)
   }
 })

@@ -7,6 +7,11 @@ type LedgerEntry = z.infer<typeof ledgerEntrySchema>
 const CARD =
   'max-w-[620px] rounded-[14px] border border-[#23252a] bg-[linear-gradient(180deg,#16181c,#121316)] px-6 py-[22px]'
 
+const timestamp = (value: number): string | undefined => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
+}
+
 export function LedgerView(): JSX.Element {
   const listLedger = useCallback(() => window.desk.listLedger(), [])
   const ledger = useIpcResult(listLedger)
@@ -34,8 +39,8 @@ export function LedgerView(): JSX.Element {
             >
               <span data-ledger-endpoint>{row.endpoint}</span>
               {' · '}
-              <time data-ledger-time dateTime={new Date(row.startedAt).toISOString()}>
-                {new Date(row.startedAt).toLocaleString()}
+              <time data-ledger-time dateTime={timestamp(row.startedAt)}>
+                {timestamp(row.startedAt) ?? 'Invalid time'}
               </time>
               {' · '}
               <span data-ledger-purpose>{row.purpose}</span>
@@ -54,7 +59,7 @@ export function LedgerView(): JSX.Element {
             <dt>Endpoint</dt>
             <dd>{selected.endpoint}</dd>
             <dt>Started at</dt>
-            <dd>{new Date(selected.startedAt).toISOString()}</dd>
+            <dd>{timestamp(selected.startedAt) ?? 'Invalid time'}</dd>
             <dt>Purpose</dt>
             <dd>{selected.purpose}</dd>
             <dt>Outcome</dt>

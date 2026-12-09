@@ -33,15 +33,17 @@ test('an unusable saved endpoint that points at a live stub sends nothing and re
       const answer = window.locator('[data-answer-state]')
       await expect(answer).toHaveAttribute('data-answer-state', 'failed')
       await expect(answer).toHaveAttribute('data-error-code', 'MODEL_NOT_CONFIGURED')
+      await expect(answer.locator('[data-blocked]')).toContainText('nothing was sent')
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
         .getByRole('button', { name: 'Ledger' })
         .click()
       await expect(window.getByText('No model calls have been recorded.')).toBeVisible()
+      await expect(window.locator('[data-ledger-row]')).toHaveCount(0)
     } finally {
       await app.close()
     }
-    expect(stub.calls).toHaveLength(0)
+    expect(stub.requestCount).toBe(0)
     const check = new Database(join(dir, 'data', 'nexuus.db'), { readonly: true })
     try {
       expect(check.prepare('SELECT count(*) AS n FROM model_calls').get()).toEqual({ n: 0 })

@@ -19,6 +19,7 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type LedgerListResult,
   ledgerEntrySchema,
   ledgerListRequestSchema,
   type MemoryEntry,
@@ -154,6 +155,28 @@ export const handleListInbox = (input: ListInboxInput): InboxListResult => {
   }
 
   return { ok: true, data: listInbox() }
+}
+
+/** Trust and validate before reading bounded, metadata-only model call rows. */
+export const handleLedgerList = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'sqlite'> | undefined
+}): LedgerListResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!ledgerListRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'The ledger is unavailable.')
+  const rows = input.database.sqlite
+    .prepare(`SELECT id, endpoint, started_at AS startedAt, purpose, outcome,
+      duration_ms AS durationMs, request_bytes AS requestBytes, response_bytes AS responseBytes
+      FROM model_calls ORDER BY started_at DESC, id DESC LIMIT 50`)
+    .all()
+  return { ok: true, data: ledgerEntrySchema.array().parse(rows) }
 }
 
 export interface DataSourceInput {
@@ -696,22 +719,14 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   )
 
   ipcMain.handle(IPC_CHANNELS.ledgerList, (event, payload: unknown) =>
-    guardIpcHandler(() => {
-      const senderUrl = event.senderFrame?.url ?? null
-      if (!senderUrl || !isAllowedNavigationTarget(senderUrl, options.navigationTargets)) {
-        return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
-      }
-      if (!ledgerListRequestSchema.safeParse(payload).success) {
-        return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-      }
-      if (!options.database) return failure('INTERNAL', 'The ledger is unavailable.')
-      const rows = options.database.sqlite
-        .prepare(`SELECT id, endpoint, started_at AS startedAt, purpose, outcome,
-          duration_ms AS durationMs, request_bytes AS requestBytes, response_bytes AS responseBytes
-          FROM model_calls ORDER BY started_at DESC, id DESC LIMIT 50`)
-        .all()
-      return { ok: true, data: ledgerEntrySchema.array().parse(rows) }
-    }),
+    guardIpcHandler(() =>
+      handleLedgerList({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
   )
 
   ipcMain.handle(IPC_CHANNELS.dataSourceGet, (event, payload: unknown) =>

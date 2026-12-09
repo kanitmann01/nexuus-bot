@@ -9,8 +9,10 @@ export const DISMISS_ITEM = 'e2e-dismiss'
 export const APPROVE_TITLE = 'Approve this item'
 export const DISMISS_TITLE = 'Dismiss this item'
 
+/** One model request the stub answered; the count is the real call count. */
 interface StubCall {
   readonly question: string
+  /** Every message the app sent, so context assertions see the workbook delta. */
   readonly prompt: string
   readonly requestBytes: number
 }
@@ -26,13 +28,20 @@ const readBody = (request: IncomingMessage): Promise<string> =>
     request.on('error', reject)
   })
 
+/** The one fenced block the action parser accepts, at the very end of the answer. */
 const actionFence = (itemId: string): string =>
   `\n\n\`\`\`nexuus-action\n${JSON.stringify({ action: 'inbox.mark_read', params: { itemId } })}\n\`\`\``
 const sse = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`
 
-/** OpenAI-compatible stub: held response allows deterministic streaming assertions. */
+/**
+ * An OpenAI-compatible SSE stub. It streams a first fragment immediately and
+ * holds the rest (plus the proposal fence) until `release()`, so the test can
+ * observe the answer in its streaming state without racing a fixed delay. The
+ * question in the request body selects which inbox item the proposal targets.
+ */
 export const startModelStub = async () => {
   const calls: StubCall[] = []
+  let requestCount = 0
   let releaseHeld = (): void => {}
   const held = new Promise<void>((resolve) => {
     releaseHeld = resolve
@@ -49,6 +58,7 @@ export const startModelStub = async () => {
     })
   }
   const server = createServer((request, response) => {
+    requestCount += 1
     void readBody(request).then((body) => {
       const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
       const messages = parsed.messages ?? []
@@ -71,9 +81,13 @@ export const startModelStub = async () => {
   return {
     url: `http://127.0.0.1:${port}/v1`,
     calls,
+    get requestCount() {
+      return requestCount
+    },
     release: releaseHeld,
     close: () =>
       new Promise<void>((resolve, reject) => {
+        // Never leave a held response open: release it, then stop the server.
         releaseHeld()
         server.close((error) => (error ? reject(error) : resolve()))
         server.closeAllConnections()
@@ -81,6 +95,12 @@ export const startModelStub = async () => {
   }
 }
 
+/**
+ * The only environment the packaged app needs: the platform variables
+ * Electron/Chromium read to start (Windows system dirs and temp, the Linux X
+ * display and keyring session), plus the NEXUUS_* seams this test sets. A
+ * developer's other variables never reach the app under test.
+ */
 const APP_ENV_KEYS = [
   'SYSTEMROOT',
   'WINDIR',
@@ -104,9 +124,16 @@ const launchEnv = (): Record<string, string> => {
     const value = process.env[key]
     if (value !== undefined) env[key] = value
   }
-  return { ...env, NEXUUS_DATA_DIR: '', NEXUUS_E2E_AUTO_CONFIRM: '1' }
+  return {
+    ...env,
+    // Never let a developer override redirect the database out of the profile.
+    NEXUUS_DATA_DIR: '',
+    // The native confirmation is the real dialog; this seam decides it in e2e.
+    NEXUUS_E2E_AUTO_CONFIRM: '1',
+  }
 }
 
+/** Launches the packaged app on one profile with the native-confirm e2e seam on. */
 export const launch = (userDataDir: string) =>
   electron.launch({
     executablePath: packagedExecutablePath(),
@@ -114,7 +141,7 @@ export const launch = (userDataDir: string) =>
     env: launchEnv(),
   })
 
-/** Writes the connection and two unread inbox items to an initialized profile. */
+/** Writes the connection and the two unread inbox items into the profile's DB. */
 export const seedProfile = (userDataDir: string, baseUrl: string): void => {
   const db = new Database(join(userDataDir, 'data', 'nexuus.db'))
   try {
