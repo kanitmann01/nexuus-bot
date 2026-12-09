@@ -4,7 +4,8 @@ import { join, relative, resolve, sep } from 'node:path'
 import { expect, it } from 'vitest'
 
 const main = resolve('src/main')
-const modelEgress = ['model/model-client.ts', 'model/model-stream.ts']
+// model-settings.ts is where the global fetch is bound into the ledgered client.
+const modelEgress = ['model/model-client.ts', 'model/model-settings.ts', 'model/model-stream.ts']
 // The updater's feed traffic is not model traffic; this runner is a test-only
 // electron-updater fixture, not an application model egress site.
 const nonModelFixtures = new Set(['updater/fixtures/updater-runner.cjs'])
@@ -23,6 +24,8 @@ const sources = (directory: string): string[] =>
 const egressPatterns = [
   /\bfetch\s*\(/,
   /\[\s*['"]fetch['"]\s*\]\s*\(/,
+  // fetch passed or aliased by reference: `?? fetch,` / `const f = fetch`.
+  /(?:=|\?\?|\|\||[(,:])\s*(?:globalThis\.|window\.)?fetch\s*(?:[,;)}]|$)/m,
   /\bnet\s*\.\s*request\s*\(/,
   /\b(?:WebSocket|XMLHttpRequest)\s*\(/,
   /['"](?:node:)?(?:http|https|http2|net|tls|dgram|undici|axios|got)(?:\/[^'"]*)?['"]/,
