@@ -71,6 +71,10 @@ describe('the scan covers the renderer', () => {
       'inbox-view.tsx',
       'update-panel.tsx',
       'ask-approval-card.tsx',
+      'ask-view.tsx',
+      'desk-view.tsx',
+      'ledger-view.tsx',
+      'face/AgentFace.tsx',
     ])
       expect(files, f).toContain(f)
     expect(files.filter((f) => /\.(test|review)\.|__fixtures__/.test(f))).toStrictEqual([])
@@ -258,5 +262,91 @@ describe('no transition: all', () => {
     expect([...scanAll(TRANSITION_ALL), ...scan('index.css', css, TRANSITION_ALL)]).toStrictEqual(
       [],
     )
+  })
+})
+
+// ---- 7. the global focus ring must not reshape controls ---------------------------------------
+
+/** Declaration body of the bare/universal `:focus-visible` rule in already-flattened CSS, or null. */
+const globalFocusBody = (flatCss: string): string | null =>
+  /(?:^|[}\s,])\*?:focus-visible\s*\{([^}]*)\}/.exec(flatCss)?.[1] ?? null
+
+/** Problems with the global focus rule body: it must draw a ring and must not touch the radius. */
+function focusRuleProblems(body: string | null): string[] {
+  if (body === null) return ['no global :focus-visible rule']
+  const decls = body
+    .split(';')
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean)
+  const has = (prop: string): boolean => decls.some((d) => new RegExp(`^${prop}\\s*:`).test(d))
+  const problems: string[] = []
+  if (!has('outline')) problems.push('missing outline')
+  if (!has('outline-offset')) problems.push('missing outline-offset')
+  if (decls.some((d) => /^border(?:-[a-z]+)*-radius\s*:/.test(d)))
+    problems.push('sets border-radius')
+  return problems
+}
+
+describe('the global :focus-visible rule does not reshape focused controls', () => {
+  it('the checker flags border-radius (even logical corners) and a missing ring, accepts a clean rule', () => {
+    expect(
+      focusRuleProblems(
+        globalFocusBody(
+          ':focus-visible { outline: 2px solid red; outline-offset: 2px; border-radius: inherit; }',
+        ),
+      ),
+    ).toStrictEqual(['sets border-radius'])
+    expect(
+      focusRuleProblems(
+        globalFocusBody(':focus-visible { outline: 2px solid red; border-start-start-radius: 0 }'),
+      ),
+    ).toStrictEqual(['missing outline-offset', 'sets border-radius'])
+    expect(
+      focusRuleProblems(globalFocusBody(':focus-visible { outline-offset: 2px; }')),
+    ).toStrictEqual(['missing outline'])
+    expect(focusRuleProblems(globalFocusBody('a { color: red }'))).toStrictEqual([
+      'no global :focus-visible rule',
+    ])
+    expect(
+      focusRuleProblems(
+        globalFocusBody(':focus-visible { outline: 2px solid red; outline-offset: 2px; }'),
+      ),
+    ).toStrictEqual([])
+  })
+
+  // Caught: an unlayered `border-radius: inherit` here overrode every Tailwind `rounded-*` utility
+  // (utilities live in @layer; unlayered CSS wins) and changed the shape of any focused control.
+  it('index.css :focus-visible carries outline + outline-offset and sets no border-radius', () => {
+    expect(focusRuleProblems(globalFocusBody(flat))).toStrictEqual([])
+  })
+})
+
+// ---- 8. index.html carries no literal colour --------------------------------------------------
+
+// Shell scan: .ts/.tsx and index.html; public/ standalone SVGs follow asset provenance/licence (design language rule 10).
+const html = readFileSync(join(root, '..', 'index.html'), 'utf8')
+const HTML_PALETTE = new RegExp(`${COLOUR.source}|${GRADIENT.source}`, 'g')
+
+describe('index.html carries no literal colour or gradient', () => {
+  it('the scanner catches a seeded body palette and lets tokens through', () => {
+    const seeded =
+      '<body class="bg-[#101114] text-[#e8e6e1]" style="color: rgb(1 2 3); background: hsl(0 0% 0%)"><i class="bg-[linear-gradient(a,b)]">'
+    expect(scan('seed', seeded, HTML_PALETTE).map((h) => h.split('  ')[1])).toStrictEqual([
+      '#101114',
+      '#e8e6e1',
+      'rgb(',
+      'hsl(',
+      'linear-gradient',
+    ])
+    expect(
+      scan('seed', '<body class="bg-[var(--canvas)] text-[var(--text)]">', HTML_PALETTE),
+    ).toStrictEqual([])
+  })
+
+  // Caught: the body's page background and default text colour were hex, because the purge only
+  // scanned .ts/.tsx and never looked at the HTML entry.
+  it('src/renderer/index.html has no hex, rgb(), hsl() or gradient', () => {
+    expect(html.length).toBeGreaterThan(0)
+    expect(scan('src/renderer/index.html', html, HTML_PALETTE)).toStrictEqual([])
   })
 })
