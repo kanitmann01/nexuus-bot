@@ -72,6 +72,7 @@ let behaviour: Behaviour
 let ups: Upstream[]
 let snapshots: Record<string, unknown>[][]
 let apiKey: string | null
+let baseUrl: string
 // biome-ignore lint/suspicious/noExplicitAny: the assumed service/client surface is untyped until built.
 let service: any
 // biome-ignore lint/suspicious/noExplicitAny: as above.
@@ -139,6 +140,7 @@ beforeEach(async () => {
   ups = []
   snapshots = []
   apiKey = KEY
+  baseUrl = 'https://llm.example/v1'
   fakeFetch.mockClear()
   sender = new FakeSender()
   gather = () => ({ text: '', sources: [] })
@@ -149,7 +151,7 @@ beforeEach(async () => {
   const { createModelCallLedger } = await mod('../model/model-call-ledger')
   const { createAskService } = await mod('./ask-service')
   model = createModelClient({
-    readConfig: () => ({ baseUrl: 'https://llm.example/v1', model: 'm', apiKey }),
+    readConfig: () => ({ baseUrl, model: 'm', apiKey }),
     fetch: fakeFetch as unknown as typeof fetch,
     timeoutMs: 30_000,
     ledger: createModelCallLedger(db),
@@ -569,6 +571,15 @@ describe('model call ledger (D66, migration 0005)', () => {
     expect(fakeFetch).not.toHaveBeenCalled()
     expect(ledgerRows()).toEqual([])
     expect(code(endsOf()[0])).toBe('MODEL_NOT_CONFIGURED')
+  })
+
+  it('no row and no fetch when no endpoint is configured', async () => {
+    baseUrl = ''
+    await play([])
+    expect(fakeFetch).not.toHaveBeenCalled()
+    expect(ledgerRows()).toEqual([])
+    expect(code(endsOf()[0])).toBe('MODEL_NOT_CONFIGURED')
+    expect(endsOf()[0]?.error?.message).toContain('base URL')
   })
 
   // fail closed: a failed insert must mean no egress
