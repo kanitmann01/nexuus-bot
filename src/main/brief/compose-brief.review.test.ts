@@ -46,8 +46,8 @@ describe('review: binding answer 5 - ok with a null baseline is an invariant vio
   })
 
   it('the IPC handler turns that throw into INTERNAL (via the guard, no raw text)', async () => {
-    const { guardIpcHandler } = await import('../ipc')
-    const result = guardIpcHandler(() =>
+    const { guardIpcHandlerAsync } = await import('../ipc')
+    const result = await guardIpcHandlerAsync(() =>
       handleBriefRequest({
         senderUrl: 'file:///x',
         payload: {},
@@ -157,7 +157,7 @@ describe('review: binding answer 9 - inbox items carry exactly four fields', () 
 
 describe('review: strict outgoing parse', () => {
   it('a brief with an extra inbox field is refused (INTERNAL) instead of leaking', async () => {
-    const { guardIpcHandler } = await import('../ipc')
+    const { guardIpcHandlerAsync } = await import('../ipc')
     const leaky = {
       generatedAt: NOW,
       workbook: { status: 'no-baseline' },
@@ -166,7 +166,7 @@ describe('review: strict outgoing parse', () => {
         items: [{ id: 'i', title: 't', source: 's', receivedAt: 1, body: 'LEAK' }],
       },
     }
-    const result = guardIpcHandler(() =>
+    const result = await guardIpcHandlerAsync(() =>
       handleBriefRequest({
         senderUrl: 'file:///x',
         payload: {},
