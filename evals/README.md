@@ -71,6 +71,12 @@ adds the header outside this repository.
 - `skill-reused-on-later-launch` is the #48 mechanics case: after a repeated
   task is written as a skill, a restart must still reflect on it, read it and
   state why it exists. It makes no model call, so it runs here with the stub.
+- `skill-learned-and-reused-after-restart` is the #48 model-behaviour case: a
+  repeated total format leads the model to keep a skill, and after a restart the
+  model reads that skill and the answer changes. It needs an endpoint; run it
+  with `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY` and `NEXUUS_EVAL_MODEL` set,
+  then `pnpm eval`. The empty-store control must break its named learning
+  assertions.
 - `controls` re-runs every learning case with an empty store and with memory
   disabled. A control passes only when a named learning assertion fails and no
   other assertion does; a throw, an unrelated failure or an unexpected pass is

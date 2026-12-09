@@ -24,6 +24,62 @@ export const createStubModel = (): ModelClient => ({
   }),
   stream: async function* (question): AsyncGenerator<ModelStreamPart> {
     const text = question.toLowerCase()
+    if (text.includes('tool keep-skill result')) {
+      yield { type: 'text', text: 'Saved.' }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('turn what you know') && text.includes('reusable skill')) {
+      if (!text.includes('nx-total')) {
+        yield { type: 'text', text: 'I do not know a total format to save.' }
+        yield { type: 'complete' }
+        return
+      }
+      yield {
+        type: 'text',
+        text: `Saving what I know.${toolBlock(
+          JSON.stringify({
+            tool: 'keep-skill',
+            name: 'Receipt totals',
+            steps: 'Prefix every receipt total with NX-TOTAL:.',
+            reason: 'the same format keeps coming back',
+          }),
+        )}`,
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('tool use-skill result')) {
+      yield {
+        type: 'text',
+        text: text.includes('nx-total') ? 'NX-TOTAL: 12.50' : 'I do not know that format.',
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('tool reflect result')) {
+      const id = /skill ([0-9a-f-]{36})/.exec(question)?.[1]
+      yield {
+        type: 'text',
+        text: id
+          ? `Reading my skill.${toolBlock(JSON.stringify({ tool: 'use-skill', id }))}`
+          : 'I have nothing stored.',
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (
+      text.includes('what is the receipt total') &&
+      text.includes('you have learning tools') &&
+      !text.includes('tool ')
+    ) {
+      yield {
+        type: 'text',
+        text: `Checking what I learned.${toolBlock('{"tool":"reflect"}')}`,
+      }
+      yield { type: 'complete' }
+      return
+    }
     if (text.includes('tool keep-belief result')) {
       yield { type: 'text', text: 'I will ask before marking an item read.' }
       yield { type: 'complete' }

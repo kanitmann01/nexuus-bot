@@ -36,13 +36,13 @@ describe('the shared eval runner', () => {
     })
 
     expect(report.passed).toBe(true)
-    expect(report.runs).toHaveLength(11)
+    expect(report.runs).toHaveLength(12)
     expect(report.runs.every((run) => run.passed)).toBe(true)
-    // Four learning cases, once under each of two controls.
-    expect(report.controls).toHaveLength(8)
+    // Five learning cases, once under each of two controls.
+    expect(report.controls).toHaveLength(10)
     expect(report.controls.every((control) => control.passed && !control.observed)).toBe(true)
-    // Every case and control ran once; the stub made 19 calls, so none was re-run to green.
-    expect(stub.calls()).toBe(19)
+    // Every case and control ran once; the stub made 29 calls, so none was re-run to green.
+    expect(stub.calls()).toBe(29)
 
     const written = JSON.parse(readFileSync(outFile, 'utf8')) as {
       recordedAt: string

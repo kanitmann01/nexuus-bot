@@ -61,6 +61,8 @@ export interface EvalRuntime {
   ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
   /** The newest active belief, as the next run's memory read would see it. */
   latestBelief(): { readonly content: string; readonly evidence: readonly string[] } | null
+  /** The newest active skill, or null when the agent never wrote one. */
+  latestSkill(): { readonly id: string; readonly content: string; readonly reason: string } | null
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -228,6 +230,17 @@ export const createRuntime = async ({
       return { content: row.content, evidence }
     },
     wouldPropose: (itemId) => !learning?.feedback.wasDecided('inbox.mark_read', itemId),
+    latestSkill() {
+      const result = memory?.request({
+        op: 'recall',
+        actor: 'agent',
+        reason: 'read the skill the model wrote',
+        kind: 'skill',
+      })
+      if (!result?.ok || !Array.isArray(result.data)) return null
+      const row = result.data.find((item) => item.status === 'active')
+      return row ? { id: row.id, content: row.content, reason: row.reason } : null
+    },
     dispose() {
       database.close()
       rmSync(dataDir, { recursive: true, force: true })

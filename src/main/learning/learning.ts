@@ -200,17 +200,22 @@ export const createLearning = ({
       return result.ok && Array.isArray(result.data) ? result.data : []
     }
     // Per kind before slicing: many facts or preferences cannot push skills out.
+    const beliefs = readKind('belief')
+    const skills = readKind('skill')
+    const half = MAX_REFLECTION_ENTRIES / 2
+    // Each kind gets half, and one kind's unused slots go to the other.
+    const beliefCap = Math.min(beliefs.length, half + Math.max(0, half - skills.length))
+    const skillCap = Math.min(skills.length, MAX_REFLECTION_ENTRIES - beliefCap)
     const lines = [
-      ...readKind('belief').map((row) => `belief ${row.id}: ${row.content} (why: ${row.reason})`),
-      ...readKind('skill').map(
-        (row) => `skill ${row.id}: ${row.content.split('\n')[0] ?? ''} (why: ${row.reason})`,
-      ),
+      ...beliefs
+        .slice(0, beliefCap)
+        .map((row) => `belief ${row.id}: ${row.content} (why: ${row.reason})`),
+      ...skills
+        .slice(0, skillCap)
+        .map((row) => `skill ${row.id}: ${row.content.split('\n')[0] ?? ''} (why: ${row.reason})`),
     ]
     if (lines.length === 0) return 'No stored beliefs or skills yet.'
-    return lines
-      .slice(0, MAX_REFLECTION_ENTRIES)
-      .map((line) => oneLine(line, MAX_REFLECTION_ENTRY_CHARS))
-      .join('\n')
+    return lines.map((line) => oneLine(line, MAX_REFLECTION_ENTRY_CHARS)).join('\n')
   }
   /** A skill is agent-authored text stored by the same gate, never a wider tool set. */
   const keepSkill = (skill: {

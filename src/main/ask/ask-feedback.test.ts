@@ -234,7 +234,7 @@ describe('accept/dismiss changes the next run', () => {
     ).toEqual({ n: 4 })
   })
 
-  it('schedules its own reflection and reuses a skill on a later launch', async () => {
+  it('calls reflect within an ask and reuses a skill on a later launch', async () => {
     // pins: reset between launches and non-reusable repeated-task learning
     reply = () =>
       '```nexuus-tool\n{"tool":"keep-skill","name":"Ask first","steps":"Ask before marking read.","reason":"the same task repeated"}\n```'

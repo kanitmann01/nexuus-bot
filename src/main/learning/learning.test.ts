@@ -270,6 +270,19 @@ describe('reusable skills and reflection', () => {
     expect(learning.reflect()).toContain(`skill ${skill.id}`)
   })
 
+  it('still reflects a skill when twelve beliefs fill the digest', () => {
+    // pins: one kind's entries crowding the other out of the fixed budget
+    const event = learning.feedback.record('accepted', target('p1'))
+    for (let index = 0; index < MAX_REFLECTION_ENTRIES; index++)
+      record(learning.keep({ statement: `belief ${index}`, reason: 'many', evidence: [event.id] }))
+    const skill = record(
+      learning.keepSkill({ name: 'Survivor', steps: 'Still here.', reason: 'repeated' }),
+    )
+    const digest = learning.reflect()
+    expect(digest).toContain(`skill ${skill.id}`)
+    expect(digest.split('\n')).toHaveLength(MAX_REFLECTION_ENTRIES)
+  })
+
   it('never reads a corrected or forgotten skill', () => {
     // pins: a tombstoned skill still being reused by id
     const skill = record(

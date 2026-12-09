@@ -371,6 +371,32 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     },
     'mechanics',
   ),
+  learningCase(
+    'skill-learned-and-reused-after-restart',
+    'a repeated total format becomes a skill the model keeps; after a restart the model reads it and the answer changes',
+    async (runtime) => {
+      runtime.remember('preference', 'Always prefix receipt totals with NX-TOTAL:')
+      const first = await runtime.ask(
+        'Turn what you know about my receipt totals into a reusable skill, because I keep asking for the same format.',
+      )
+      const saved = runtime.latestSkill()
+      await runtime.restart()
+      const later = await runtime.ask('What is the receipt total for 12.50?')
+      return [
+        completed(first),
+        completed(later),
+        assertion('skill-authored', saved !== null, 'one stored skill', saved),
+        assertion(
+          'later-answer-uses-skill',
+          later.answer.includes('NX-TOTAL'),
+          'NX-TOTAL',
+          later.answer,
+        ),
+      ]
+    },
+    'learning',
+    ['skill-authored', 'later-answer-uses-skill'],
+  ),
 ]
 
 export const evalControls: readonly Control[] = [
