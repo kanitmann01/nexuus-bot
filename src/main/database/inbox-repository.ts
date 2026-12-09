@@ -62,13 +62,12 @@ export const executeMarkRead = (database: InboxSqlite, receipt: ActionReceipt): 
   const insertReceipt = sqlite.prepare(
     'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
   )
-  const markRead = sqlite.prepare('UPDATE inbox_items SET read = 1 WHERE id = ? AND read = 0')
 
   try {
     return sqlite.transaction((): ActionExecution => {
       if (findReceipt.get(receipt.proposalId) !== undefined) return 'unavailable'
       insertReceipt.run(receipt.proposalId, receipt.itemId, receipt.executedAt.getTime())
-      if (markRead.run(receipt.itemId).changes !== 1) throw refusedExecution
+      if (markInboxItemRead(database, receipt.itemId) !== 1) throw refusedExecution
       return 'executed'
     })()
   } catch (error) {

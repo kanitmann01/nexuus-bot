@@ -59,8 +59,8 @@ describe('action receipt', () => {
     expect(readFlag()).toBe(0)
   })
 
-  it('a replay writes no second receipt and performs no second read', () => {
-    // pins: the receipt is a tombstone even if the in-memory replay gate is bypassed
+  it('a replay writes no second receipt and performs no second read, even unread again after reopen', () => {
+    // pins: the receipt is the tombstone - neither the read flag nor memory blocks a replay
     db.sqlite.exec(`
       CREATE TABLE inbox_update_audit (n INTEGER NOT NULL);
       INSERT INTO inbox_update_audit VALUES (0);
@@ -73,11 +73,24 @@ describe('action receipt', () => {
     expect(executeMarkRead(db, { proposalId: PROPOSAL, itemId: 'welcome', executedAt })).toBe(
       'executed',
     )
+    expect(updates()).toBe(1)
+    // Make the conditional UPDATE eligible again: only the receipt can refuse this.
+    db.sqlite.prepare('UPDATE inbox_items SET read = 0 WHERE id = ?').run('welcome')
+    db.sqlite.prepare('UPDATE inbox_update_audit SET n = 0').run()
     expect(executeMarkRead(db, { proposalId: PROPOSAL, itemId: 'welcome', executedAt })).toBe(
       'unavailable',
     )
     expect(receipts()).toBe(1)
-    expect(updates()).toBe(1)
-    expect(readFlag()).toBe(1)
+    expect(updates()).toBe(0)
+    expect(readFlag()).toBe(0)
+
+    // The tombstone survives a close/reopen; no in-memory gate is involved.
+    db.close()
+    db = openDatabase(tmp)
+    expect(executeMarkRead(db, { proposalId: PROPOSAL, itemId: 'welcome', executedAt })).toBe(
+      'unavailable',
+    )
+    expect(receipts()).toBe(1)
+    expect(readFlag()).toBe(0)
   })
 })

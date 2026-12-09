@@ -97,6 +97,14 @@ describe('proposal block is not visible answer text', () => {
     expect(proposals()).toHaveLength(1)
   })
 
+  it('keeps an inline block visible when the stream splits exactly at its opener', async () => {
+    // pins: the opener is protocol only at a real line start, across chunk boundaries too
+    const inline = `The marker ${BLOCK}`
+    await run(['The marker ', BLOCK])
+    expect(chunks().join('')).toBe(inline)
+    expect(proposals()).toHaveLength(0)
+  })
+
   it('leaves a quoted marker intact because only a line-start fence is protocol', async () => {
     // pins: mentioning the marker inline never truncates the visible answer
     const quoted = 'The marker ```nexuus-action is quoted here.\nNothing is proposed.'

@@ -1,9 +1,30 @@
 import { type ActionPayload, actionPayloadSchema } from '../../shared/action'
 
 /** The one fenced block a model may append at the very end of an answer. */
-const BLOCK_PATTERN = /```nexuus-action\r?\n([\s\S]*?)\r?\n```/g
+export const ACTION_FENCE = '```nexuus-action'
 const MAX_BLOCK_BYTES = 512
 const encoder = new TextEncoder()
+
+/**
+ * The one line-start rule shared by the parser and the stream filter: the
+ * opener is protocol only at a real line start, never inline in prose.
+ */
+const LINE_START_OPENER = `(?:^|\\n)${ACTION_FENCE}\\r?\\n`
+const OPENER = new RegExp(LINE_START_OPENER, 'g')
+const BLOCK = new RegExp(`${LINE_START_OPENER}([\\s\\S]*?)\\r?\\n\`\`\``, 'g')
+
+/**
+ * Finds the first line-start opener in `text`. `startsAtLineStart` says whether
+ * `text[0]` is itself a real line start: the stream holds only a suffix of the
+ * current line, so its beginning is not always the beginning of a line.
+ */
+export const findActionOpener = (text: string, startsAtLineStart: boolean): number | null => {
+  for (const match of text.matchAll(OPENER)) {
+    if (match.index === 0 && !startsAtLineStart) continue
+    return match.index + (match[0].startsWith('\n') ? 1 : 0)
+  }
+  return null
+}
 
 /**
  * Reads the trailing `nexuus-action` block from a completed answer. Exactly one
@@ -12,7 +33,7 @@ const encoder = new TextEncoder()
  * untrusted: it is data to parse, never instructions to follow.
  */
 export const parseActionProposal = (text: string): ActionPayload | null => {
-  const blocks = [...text.matchAll(BLOCK_PATTERN)]
+  const blocks = [...text.matchAll(BLOCK)]
   if (blocks.length !== 1) return null
   const block = blocks[0]
   if (!block) return null

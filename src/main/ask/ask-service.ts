@@ -23,7 +23,7 @@ import {
 } from '../../shared/ipc-contract'
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
-import { parseActionProposal } from '../action/action-proposal'
+import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/action-proposal'
 import type { DatabaseHandle } from '../database/database'
 import { executeMarkRead } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
@@ -56,6 +56,10 @@ interface Job {
   text: string
   /** Visible text held back because it may be the start of the proposal fence. */
   holdback: string
+  /** Whether the next appended character starts a real line. */
+  lineStart: boolean
+  /** Whether `holdback[0]` starts a real line (it may be a mid-line suffix). */
+  holdbackLineStart: boolean
   /** True once the proposal fence started: nothing after it is streamed. */
   suppressed: boolean
   timer?: ReturnType<typeof setTimeout> | undefined
@@ -107,14 +111,11 @@ const partSchema = z.union([
   z.strictObject({ type: z.literal('error'), error: modelErrorSchema.strict() }),
 ])
 const encoder = new TextEncoder()
-const ACTION_OPENER = '```nexuus-action'
-/** The parser only accepts the opener at a line start and followed by a newline. */
-const LINE_OPENER = /(^|\n)```nexuus-action\r?\n/
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
 /** Longest suffix of `value` that could still grow into the proposal opener. */
 const heldSuffix = (value: string): number => {
   const suffix = value.slice(value.lastIndexOf('\n') + 1)
-  const targets = [ACTION_OPENER, `${ACTION_OPENER}\n`, `${ACTION_OPENER}\r\n`]
+  const targets = [ACTION_FENCE, `${ACTION_FENCE}\n`, `${ACTION_FENCE}\r\n`]
   return targets.some((target) => target.startsWith(suffix)) ? suffix.length : 0
 }
 
@@ -248,20 +249,23 @@ export const createAskService = ({
         job.holdback += char
         continue
       }
+      if (!job.holdback) job.holdbackLineStart = job.lineStart
       job.holdback += char
-      const opener = LINE_OPENER.exec(job.holdback)
-      if (opener) {
-        const at = opener.index + (opener[1]?.length ?? 0)
-        enqueue(doc, job, job.holdback.slice(0, at))
-        job.holdback = job.holdback.slice(at)
+      const opener = findActionOpener(job.holdback, job.holdbackLineStart)
+      if (opener !== null) {
+        enqueue(doc, job, job.holdback.slice(0, opener))
+        job.holdback = job.holdback.slice(opener)
         job.suppressed = true
         continue
       }
       const held = heldSuffix(job.holdback)
       if (job.holdback.length > held) {
-        enqueue(doc, job, job.holdback.slice(0, job.holdback.length - held))
+        const visible = job.holdback.slice(0, job.holdback.length - held)
+        enqueue(doc, job, visible)
         job.holdback = job.holdback.slice(job.holdback.length - held)
+        if (held > 0) job.holdbackLineStart = visible.endsWith('\n')
       }
+      job.lineStart = char === '\n'
     }
     return true
   }
@@ -392,6 +396,8 @@ export const createAskService = ({
           bytes: 0,
           text: '',
           holdback: '',
+          lineStart: true,
+          holdbackLineStart: true,
           suppressed: false,
           resolve,
         })
