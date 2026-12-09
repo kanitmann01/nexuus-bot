@@ -59,13 +59,13 @@ export function InboxView(): JSX.Element {
               <h2 className="m-0 text-base font-semibold">{item.title}</h2>
               <time
                 dateTime={new Date(item.receivedAt).toISOString()}
-                className="shrink-0 text-xs text-[var(--faint)]"
+                className="shrink-0 text-xs text-[var(--muted)]"
               >
                 {formatReceivedAt(item.receivedAt)}
               </time>
             </div>
             <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
-            <p className="m-0 text-xs text-[var(--faint)]">
+            <p className="m-0 text-xs text-[var(--muted)]">
               {item.source}
               {item.read ? '' : ' · unread'}
             </p>

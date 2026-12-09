@@ -160,7 +160,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
               {validationError}
             </p>
           ) : (
-            <p className="m-0 text-xs text-[var(--faint)]">
+            <p className="m-0 text-xs text-[var(--muted)]">
               Stored encrypted on this machine. It is never written in plaintext.
             </p>
           )}
@@ -210,7 +210,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                 </button>
               </div>
               {usingDefault ? (
-                <p className="m-0 text-xs text-[var(--faint)]">
+                <p className="m-0 text-xs text-[var(--muted)]">
                   The default keeps everything in Nexuus.
                 </p>
               ) : (

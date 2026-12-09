@@ -150,7 +150,7 @@ export function AskApprovalCard({
       ) : titleLookup.status === 'miss' ? (
         <p className="m-0 text-sm text-[var(--text-2)]">This item is no longer in your inbox</p>
       ) : (
-        <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[var(--faint)]">
+        <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[var(--muted)]">
           <code>{proposal.action}</code>
           <span>Item ID: {itemId}</span>
         </p>
