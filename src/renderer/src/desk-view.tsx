@@ -7,7 +7,7 @@ import { subscribeInboxChanged } from './inbox-refresh'
 type State =
   | { status: 'loading' }
   | { status: 'error'; error: IpcError }
-  | { status: 'success'; data: Brief }
+  | { status: 'success'; data: Brief; narrativePending?: boolean }
 
 const formatMoney = (cents: string): string => {
   const negative = cents.startsWith('-')
@@ -105,10 +105,30 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   )
 }
 
+const sourceName = (entry: string, brief: Brief): string => {
+  if (entry.startsWith('brief:workbook:highlight:')) {
+    const id = entry.split(':').slice(4).join(':')
+    return `Workbook change · ${id.slice(0, 8)}`
+  }
+  if (entry.startsWith('brief:inbox:item:')) {
+    const id = entry.slice('brief:inbox:item:'.length)
+    const title = brief.inbox.items.find((item) => item.id === id)?.title.trim()
+    return title && title !== id && !/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i.test(title)
+      ? title
+      : `Inbox item · ${id.slice(0, 8)}`
+  }
+  if (entry.startsWith('brief:memory:'))
+    return `Memory · ${entry.slice('brief:memory:'.length, 'brief:memory:'.length + 8)}`
+  if (entry.startsWith('brief:workbook:')) return 'Workbook status'
+  return 'Source'
+}
+
 function NarrativeSection({
   narrative,
+  brief,
 }: {
   narrative: NonNullable<Brief['narrative']>
+  brief: Brief
 }): JSX.Element {
   const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
@@ -118,10 +138,10 @@ function NarrativeSection({
         <summary>What I used</summary>
         <ul>
           {narrative.manifest.map((entry) => (
-            <li key={entry}>{entry}</li>
+            <li key={entry}>{sourceName(entry, brief)}</li>
           ))}
         </ul>
-        <p>Identifiers only. Prompt and answer text are not stored.</p>
+        <p>Prompt and answer text are not stored.</p>
       </details>
     </div>
   )
@@ -145,12 +165,44 @@ export function DeskView(): JSX.Element {
     const run = async (): Promise<void> => {
       try {
         const result = await window.desk.getBrief()
-        if (active)
-          setState(
-            result.ok
-              ? { status: 'success', data: result.data }
-              : { status: 'error', error: result.error },
-          )
+        if (!active) return
+        if (!result.ok) {
+          setState({ status: 'error', error: result.error })
+          return
+        }
+        const needsNarrative =
+          !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
+        setState({ status: 'success', data: result.data, narrativePending: needsNarrative })
+        if (!needsNarrative) return
+        try {
+          const written = await window.desk.getBriefNarrative(result.data.generatedAt)
+          if (!active) return
+          const narrative = written.ok
+            ? written.data
+            : {
+                status: 'error' as const,
+                message: 'The agent could not write the brief. Please try again.',
+                call: null,
+                manifest: [],
+                retryable: true,
+              }
+          setState({ status: 'success', data: { ...result.data, narrative } })
+        } catch {
+          if (active)
+            setState({
+              status: 'success',
+              data: {
+                ...result.data,
+                narrative: {
+                  status: 'error',
+                  message: 'The agent could not write the brief. Please try again.',
+                  call: null,
+                  manifest: [],
+                  retryable: true,
+                },
+              },
+            })
+        }
       } catch {
         if (active)
           setState({
@@ -166,7 +218,14 @@ export function DeskView(): JSX.Element {
   }, [attempt, inboxRevision])
 
   const retry = (): void => {
-    setState({ status: 'loading' })
+    if (
+      state.status !== 'success' ||
+      state.data.narrative?.status !== 'error' ||
+      state.data.workbook.status === 'missing' ||
+      state.data.workbook.status === 'invalid'
+    ) {
+      setState({ status: 'loading' })
+    }
     setAttempt((value) => value + 1)
   }
   const canRetry =
@@ -199,11 +258,10 @@ export function DeskView(): JSX.Element {
       {state.status === 'success' && (
         <>
           <h2 className="text-base font-semibold">Opening brief</h2>
-          {state.data.narrative ? <NarrativeSection narrative={state.data.narrative} /> : null}
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}
-      {canRetry && (
+      {state.status === 'error' && canRetry && (
         <button type="button" onClick={retry}>
           Retry
         </button>
@@ -219,6 +277,19 @@ export function DeskView(): JSX.Element {
               </li>
             ))}
           </ul>
+          {canRetry && (
+            <button type="button" onClick={retry}>
+              Retry
+            </button>
+          )}
+          {state.narrativePending || state.data.narrative ? (
+            <div className="min-h-24">
+              {state.narrativePending ? <p>Writing the summary…</p> : null}
+              {state.data.narrative ? (
+                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
+              ) : null}
+            </div>
+          ) : null}
         </>
       )}
     </section>
