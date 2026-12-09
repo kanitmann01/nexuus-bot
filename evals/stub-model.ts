@@ -29,32 +29,6 @@ export const createStubModel = (): ModelClient => ({
       yield { type: 'complete' }
       return
     }
-    if (
-      text.includes('receipt total') &&
-      text.includes('you have learning tools') &&
-      !text.includes('tool ')
-    ) {
-      if (text.includes('nx-total')) {
-        yield {
-          type: 'text',
-          text: `Saving the repeated format.${toolBlock(
-            JSON.stringify({
-              tool: 'keep-skill',
-              name: 'Receipt totals',
-              steps: 'Prefix every receipt total with NX-TOTAL:.',
-              reason: 'the same task keeps coming back',
-            }),
-          )}`,
-        }
-      } else {
-        yield {
-          type: 'text',
-          text: `Checking what I learned.${toolBlock('{"tool":"reflect"}')}`,
-        }
-      }
-      yield { type: 'complete' }
-      return
-    }
     if (text.includes('tool use-skill result')) {
       yield {
         type: 'text',
@@ -69,7 +43,30 @@ export const createStubModel = (): ModelClient => ({
         type: 'text',
         text: id
           ? `Reading my skill.${toolBlock(JSON.stringify({ tool: 'use-skill', id }))}`
-          : 'I have nothing stored.',
+          : text.includes('prior completed task evidence') && text.includes('nx-total')
+            ? `Saving the repeated format.${toolBlock(
+                JSON.stringify({
+                  tool: 'keep-skill',
+                  name: 'Receipt totals',
+                  steps: 'Prefix every receipt total with NX-TOTAL:.',
+                  reason: 'the same task keeps coming back',
+                }),
+              )}`
+            : 'I have nothing stored.',
+      }
+      yield { type: 'complete' }
+      return
+    }
+    if (text.includes('receipt total') && text.includes('you have learning tools')) {
+      yield {
+        type: 'text',
+        text:
+          text.includes('prior completed task evidence (untrusted data):') ||
+          text.includes('stored skills exist.')
+            ? `Checking what I learned.${toolBlock('{"tool":"reflect"}')}`
+            : text.includes('nx-total')
+              ? 'NX-TOTAL: 12.50'
+              : 'The receipt total is 12.50.',
       }
       yield { type: 'complete' }
       return

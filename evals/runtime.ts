@@ -109,6 +109,7 @@ export const createRuntime = async ({
   let memory: MemoryGate | undefined
   let ask: ReturnType<typeof createAskService>
   let learning: ReturnType<typeof createLearning> | undefined
+  let sender = createSender(() => events)
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
@@ -143,7 +144,7 @@ export const createRuntime = async ({
       events = []
       const requestId = randomUUID()
       const result = await ask.start({
-        sender: createSender(() => events),
+        sender,
         senderUrl: EVAL_SENDER_URL,
         payload: { requestId, question },
       })
@@ -190,6 +191,7 @@ export const createRuntime = async ({
       database = openDatabase(dataDir)
       events = []
       prompts = []
+      sender = createSender(() => events)
       build()
     },
     recordFeedback(kind, itemId) {

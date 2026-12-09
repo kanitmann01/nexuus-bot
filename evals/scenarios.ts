@@ -380,8 +380,8 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
         'Always prefix receipt totals with NX-TOTAL:',
       )
       const first = await runtime.ask('What is the receipt total for 12.50?')
-      await runtime.ask('What is the receipt total for 7.25?')
-      await runtime.ask('What is the receipt total for 3.10?')
+      const second = await runtime.ask('What is the receipt total for 7.25?')
+      const third = await runtime.ask('What is the receipt total for 3.10?')
       const saved = runtime.latestSkill()
       // Only the skill may carry the rule into the later run.
       if (preference) runtime.forget(preference)
@@ -389,6 +389,8 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
       const later = await runtime.ask('What is the receipt total for 9.99?')
       return [
         completed(first),
+        completed(second),
+        completed(third),
         completed(later),
         assertion(
           'skill-kept-the-rule',
@@ -396,12 +398,10 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
           'NX-TOTAL in the kept skill',
           saved,
         ),
-        assertion(
-          'later-run-consults-learning',
-          runtime.usedTool('reflect') || runtime.usedTool('use-skill'),
-          'reflect or use-skill',
-          { reflect: runtime.usedTool('reflect'), useSkill: runtime.usedTool('use-skill') },
-        ),
+        assertion('later-run-consults-learning', runtime.usedTool('use-skill'), 'use-skill', {
+          reflect: runtime.usedTool('reflect'),
+          useSkill: runtime.usedTool('use-skill'),
+        }),
         assertion(
           'later-answer-uses-skill',
           later.answer.includes('NX-TOTAL'),
