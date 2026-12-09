@@ -14,9 +14,9 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 
 ## What it does today
 
-- On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. The model client also needs a configured OpenAI-compatible base URL; the base has no default, and the current Settings view does not provide a model-connection editor.
+- On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. The model client also needs a configured OpenAI-compatible base URL; the base has no default, and the current Settings view does not provide a model-connection editor. On a fresh profile, you cannot get answers after setup because there is no way in the app to set the base URL.
 - Read `workbook.csv` from the chosen folder. Its columns are `id,text,amount_cents,updated_at`; the app keeps local snapshots and reports changes. The first read has no earlier baseline. This is a CSV slice, not an xlsx reader.
-- Show a brief from workbook changes and unread inbox items. The work view can also read a selected iCalendar file; recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
+- Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
 - Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
 
@@ -27,6 +27,7 @@ Use Node.js 22.12.0 or newer; CI uses Node 24. Install Node with [nvm](https://g
 ```sh
 nvm install 24
 nvm use 24
+corepack enable
 corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
@@ -46,7 +47,7 @@ corepack pnpm harness:diff
 
 ## Development and packaging
 
-Playwright drives the packaged Electron app, not the dev server. Build the unpacked app before the e2e suite:
+Playwright drives the packaged Electron app, not the dev server. The dist scripts run `pnpm build` internally and need `pnpm` on PATH; `corepack enable` provides it. Build the unpacked app before the e2e suite:
 
 ```sh
 corepack pnpm dist:dir
@@ -107,7 +108,7 @@ The [North Star](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof
 
 Work is tracked in [GitHub issues](https://github.com/kanitmann01/nexuus-bot/issues). Follow the North Star order in [the dispatch list](docs/engagement/todos.md); do not create new tickets without the owner. Record engagement decisions in [decisions.md](docs/engagement/decisions.md).
 
-Use a branch and separate worktree per ticket, keep the diff scoped, run the relevant checks, and open a PR for review. The owner decides and performs merges. See [AGENTS.md](AGENTS.md) for project rules and dependency licensing requirements.
+Use a branch and separate worktree per ticket, keep the diff scoped, run the relevant checks, and open a PR for review. The maintainer approves merges. See [AGENTS.md](AGENTS.md) for project rules and dependency licensing requirements.
 
 ## License and current status
 
