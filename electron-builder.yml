@@ -2,6 +2,12 @@ appId: com.nexuus.bot
 productName: Nexuus Bot
 copyright: Copyright © 2026 Nexuus Bot
 
+# Required for metadata generation; the app refuses to check without a runtime
+# NEXUUS_UPDATE_FEED_URL and calls setFeedURL before every update check.
+publish:
+  provider: generic
+  url: https://example.invalid/
+
 directories:
   output: dist
   buildResources: build
