@@ -5,7 +5,7 @@ This document is the master for the desk's visual and interaction design. `src/r
 ## Principles
 
 1. **Floor.** Design tooling never sees real data and never calls out from the app.
-2. **Floor.** Fewer dependencies is a feature; deletion beats addition. Any new UI dependency must pass the licence gate in #67 as well as the dependency rule in `AGENTS.md`, and justify its size in the PR.
+2. **Floor.** Fewer dependencies is a feature; deletion beats addition. Any new UI dependency must pass the licence gate - the policy in `docs/licensing.md`, whose gate is recorded on #67 - and justify its size in the PR.
 3. **Floor.** Tokens only, one master: this document plus `index.css`. No hard-coded colour, radius, duration or font in a component, and the palette stays a quiet instrument - no shadows, gradients or glass. Checked by: `tokens.test.ts` pins the token, geometry and face blocks of `index.css` to its parity fixture; nothing yet rejects a hard-coded value inside a component.
 4. **Reflex.** Respect the established system; consistency beats polish. The established system is the `index.css` tokens, not the existing hard-coded styles: legacy hex under D30 is debt, not precedent. Do not restyle an existing surface to express a new idea.
 5. Gates are tiered: **Floor** is never waived; **Reflex** is waivable with the reason written in `docs/engagement/decisions.md`; **Finish** is judged in review, not gated. The ticket-wins clause in `AGENTS.md` scopes to the vendored rules in `docs/agents/rules/`; it never waives a Floor. No principle is Finish today - Finish is the tier a review uses for judgement calls.
@@ -13,11 +13,11 @@ This document is the master for the desk's visual and interaction design. `src/r
 7. **Floor.** Text survives reality: text wraps or scrolls rather than clipping its container; truncated text stays reachable through a title, tooltip or expand affordance; meaning is never carried by colour alone.
 8. **Floor** for the render, **Reflex** for the cold review. Verify in a real render at 900x600, 1280x800 (`src/main/index.ts:67-70`) and 1600x1000. Then a cold review by someone who has not seen the change. Checked by: no multi-size spec exists yet (see Known debt); the cold review is a named person in the PR.
 9. **Reflex.** An output replaces the last good one only after every check passes. A failed check carries an error code, never silent partial output. Checked by: the existing error-code surfaces - `data-error-code` in the renderer, `UpdaterError` in main.
-10. **Floor.** No asset (font, icon, image) enters without recorded provenance and licence, recorded against the licence gate in #67; the policy in force today is the licence rule in `AGENTS.md` `## Dependencies`. This document does not restate that gate's allowlist.
+10. **Floor.** No asset (font, icon, image) enters without recorded provenance and licence, recorded against the licence gate in `docs/licensing.md` (recorded on #67). This document does not restate that policy.
 
 ## Known debt
 
-The Floor violations that exist today are listed here. They are the only permitted ones: no new violation may be added, and once a lint baseline exists it may only go down. An item marked unowned has no ticket, and this document opens none - folding one into #109 needs the owner to re-scope that ticket.
+The Floor violations that exist today are listed here. They are the only permitted ones: no new violation may be added, and once a lint baseline exists it may only go down. Items marked unowned have no ticket of their own; they fold into #109's re-scope, and this document opens no ticket.
 
 - 88 hard-coded hex values on 57 lines across 7 renderer files (arrival-view 15 lines, work-view 12, ask-approval-card 10, App 9, inbox-view 7, arrival-gate 3, update-panel 1), and the two warm gradients at `arrival-view.tsx:128,132`. #109 owns these: its guard test rejects a literal colour in the shell, and its acceptance criteria decide the palette.
 - 9 arbitrary radii (`rounded-[10px]`, `rounded-[14px]`, `rounded-[18px]`) with no radius tokens. Unowned.
@@ -49,7 +49,7 @@ Every asset enters with recorded provenance and licence (rule 10). The current s
 | `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (dev-only; D31, D35) | project-owned: the v0.1.2 favicon geometry scaled up, carried by D27/D28 | D27, D28, spec-106 A1, D31, D35 |
 | fonts | none shipped; `--font-ui` names Geist first and falls back to Segoe UI, and the renderer's classes use Tailwind's `--font-sans` | not applicable, no font files ship | `index.css`, `face-port-exceptions.md` |
 
-Geist (AgentDesk) is not carried over. Adopting it needs a reviewed OFL-1.1 exception through #67.
+Geist (AgentDesk) is not carried over. Adopting it needs a reviewed OFL-1.1 exception through the licence gate in `docs/licensing.md` (#67).
 
 ## Design review format
 
