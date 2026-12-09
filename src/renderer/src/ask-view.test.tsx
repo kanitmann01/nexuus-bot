@@ -301,6 +301,37 @@ describe('ask answer state from an event sequence', () => {
     expect(answers()[0]?.querySelector('img')).toBeNull()
   })
 
+  describe('blocked-call notice (unconfigured endpoint)', () => {
+    const NOT_CONFIGURED = err(
+      'MODEL_NOT_CONFIGURED',
+      'No AI endpoint is saved; set the base URL in settings.',
+    )
+    const blocked = () => answers()[0]?.querySelector('[data-blocked="true"]') ?? null
+
+    it('shows the blocked notice with the endpoint message only once the answer has failed', async () => {
+      await mount()
+      await ask('q')
+      expect(state()).toBe('streaming')
+      expect(blocked()).toBeNull()
+      await emit(1, end(0, 'error', NOT_CONFIGURED))
+      expect(state()).toBe('failed')
+      expect(errCode(answers()[0])).toBe('MODEL_NOT_CONFIGURED')
+      expect(answers()[0]).toHaveTextContent(NOT_CONFIGURED.error.message)
+      expect(blocked()).toHaveTextContent('The call was blocked; nothing was sent.')
+    })
+
+    it('does not claim a block for an ordinary failure', async () => {
+      await mount()
+      await ask('q')
+      await emit(1, end(0, 'error', err('INTERNAL', 'Something broke.')))
+      expect(state()).toBe('failed')
+      expect(errCode(answers()[0])).toBe('INTERNAL')
+      expect(answers()[0]).toHaveTextContent('Something broke.')
+      expect(blocked()).toBeNull()
+      expect(answers()[0]?.textContent).not.toMatch(/blocked|nothing was sent/i)
+    })
+  })
+
   describe('answer sources', () => {
     const listOf = (i = 0): (string | null)[] =>
       [...(answers()[i]?.querySelectorAll('li') ?? [])].map((li) => li.textContent)
