@@ -618,7 +618,7 @@ Source: https://github.com/develar/lazy-val
 
 Recorded missing licence text: Declared MIT in package.json; no licence file exists in the upstream repository or published tarball, and no copyright holder line is available.
 
-Decision: Owner decision required: whether an attribution-free MIT declaration is acceptable to ship.
+Decision: Owner decision recorded 2026-12-09: ship the MIT declaration without attribution, because no licence text or copyright line exists upstream. Approved by Kanit Mann.
 
 ## lodash.escaperegexp@4.1.2
 
