@@ -266,7 +266,7 @@ export const memoryCorrectRequestSchema = z.strictObject({
 export const memoryForgetRequestSchema = z.strictObject({ id: z.string().uuid() })
 export const memoryEntrySchema = z.object({
   id: z.string(),
-  kind: z.enum(['belief', 'fact', 'preference']),
+  kind: z.enum(['belief', 'fact', 'preference', 'skill']),
   content: z.string(),
   status: z.enum(['active', 'corrected', 'forgotten']),
 })

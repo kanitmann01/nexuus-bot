@@ -50,6 +50,12 @@ export interface EvalRuntime {
   listFeedback(): readonly FeedbackEvent[]
   /** Writes the model's own conclusion through the gate and returns the belief id. */
   keepBelief(statement: string, reason: string, evidence: readonly string[]): string | undefined
+  /** Writes a reusable skill through the gate and returns its id. */
+  keepSkill(name: string, steps: string, reason: string): string | undefined
+  /** What the agent's reflection tool reads: stored beliefs and skills, bounded. */
+  reflect(): string
+  /** One stored skill as the agent would read it, or null. */
+  readSkill(id: string): string | null
   explainBelief(
     id: string,
   ): { readonly content: string; readonly evidence: readonly FeedbackEvent[] } | null
@@ -189,6 +195,18 @@ export const createRuntime = async ({
       return explanation
         ? { content: explanation.belief.content, evidence: explanation.evidence }
         : null
+    },
+    keepSkill(name, steps, reason) {
+      if (mode !== 'recorded' || !learning) return undefined
+      const result = learning.keepSkill({ name, steps, reason })
+      return result.ok && !Array.isArray(result.data)
+        ? (result.data as { id: string }).id
+        : undefined
+    },
+    reflect: () => learning?.reflect() ?? '',
+    readSkill(id) {
+      const skill = learning?.readSkill(id)
+      return skill ? `${skill.content}\nwhy: ${skill.reason}` : null
     },
     latestBelief() {
       const result = memory?.request({

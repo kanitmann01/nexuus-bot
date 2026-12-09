@@ -336,6 +336,42 @@ export const evalCases: readonly EvalCase<EvalRuntime>[] = [
     'learning',
     ['answer-reflects-belief', 'belief-stored', 'belief-cites-events'],
   ),
+  learningCase(
+    'skill-reused-on-later-launch',
+    'a repeated task becomes a reusable skill that a later launch reflects on, uses and explains',
+    async (runtime) => {
+      const id = runtime.keepSkill(
+        'Ask before marking read',
+        'Ask Kanit before marking an item read.',
+        'the same task repeated',
+      )
+      await runtime.restart()
+      const digest = runtime.reflect()
+      const skill = id ? runtime.readSkill(id) : null
+      return [
+        assertion(
+          'later-launch-reflects-skill',
+          digest.includes(id ?? 'missing'),
+          'the skill in reflection',
+          digest,
+        ),
+        assertion(
+          'later-launch-uses-skill',
+          skill?.includes('Ask Kanit before') ?? false,
+          'the skill text',
+          skill,
+        ),
+        assertion(
+          'skill-explains-why',
+          skill?.includes('the same task repeated') ?? false,
+          'the stated reason',
+          skill,
+        ),
+      ]
+    },
+    'learning',
+    ['later-launch-reflects-skill', 'later-launch-uses-skill', 'skill-explains-why'],
+  ),
 ]
 
 export const evalControls: readonly Control[] = [

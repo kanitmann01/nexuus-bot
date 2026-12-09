@@ -4,7 +4,7 @@ import type { DatabaseHandle } from '../database/database'
 import { feedbackEvents, type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
 
-export type MemoryKind = 'belief' | 'fact' | 'preference'
+export type MemoryKind = 'belief' | 'fact' | 'preference' | 'skill'
 /**
  * Who asks. The agent may create, correct and forget; the renderer may only
  * read; the user (the owner acting in the app) may only correct or forget.
