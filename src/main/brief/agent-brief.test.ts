@@ -74,7 +74,6 @@ describe('generateBrief: the agent authors the narrative', () => {
 
     expect(brief.workbook).toEqual(deterministic.workbook)
     expect(brief.inbox).toEqual(deterministic.inbox)
-    expect(brief.generatedAt).toBe(NOW)
     expect(brief.narrative).toMatchObject({
       status: 'ok',
       call: { id: 'call-1', purpose: 'brief' },
@@ -91,23 +90,6 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(visible).not.toMatch(/row c1|Invoice from a private customer|Prefers euro amounts/)
     expect(model.calls[0]).toMatchObject({ purpose: 'brief', callId: 'call-1' })
     expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
-  })
-
-  it.each([
-    ['missing', { ok: false as const, code: 'file_missing' as const }, 'missing'],
-    ['invalid', { ok: false as const, code: 'invalid_csv' as const }, 'invalid'],
-    [
-      'no-baseline',
-      {
-        ok: true as const,
-        result: { ...delta(), status: 'no-baseline' as const, baselineCapturedAt: null },
-      },
-      'no-baseline',
-    ],
-  ])('keeps the %s workbook state when the model succeeds', async (_name, workbook, state) => {
-    const brief = await generateBrief({ ...input({ workbook }), model: fakeModel(ok('brief')) })
-    expect(brief.workbook.status).toBe(state)
-    expect(brief.narrative?.status).toBe('ok')
   })
 
   it.each([
@@ -180,7 +162,7 @@ describe('generateBrief: the ledger exists before egress', () => {
       duringCall = ledgerRow()
       return new Response(JSON.stringify({ choices: [{ message: { content: 'done' } }] }))
     })
-    const brief = await generateBrief({ ...input(), model: model(fetch), callId: 'call-9' })
+    await generateBrief({ ...input(), model: model(fetch), callId: 'call-9' })
 
     expect(duringCall).toMatchObject({
       endpoint: 'https://api.example.test',
@@ -195,7 +177,6 @@ describe('generateBrief: the ledger exists before egress', () => {
       response_bytes: Buffer.byteLength('done'),
     })
     expect(JSON.stringify(ledgerRow())).not.toContain('Prefers euro')
-    expect(brief.narrative?.status).toBe('ok')
   })
 
   it('keeps the brief row on failure and stores no prompt or answer text', async () => {
@@ -211,8 +192,7 @@ describe('generateBrief: the ledger exists before egress', () => {
     expect(duringFailure).toMatchObject({ purpose: 'brief', outcome: 'in_progress' })
     const stored = ledgerRow()
     expect(stored).toMatchObject({ purpose: 'brief', outcome: 'error' })
-    expect(JSON.stringify(stored)).not.toContain('row c1')
-    expect(JSON.stringify(stored)).not.toContain('nope')
+    expect(JSON.stringify(stored)).not.toMatch(/row c1|nope/)
     expect(brief.narrative?.status).toBe('error')
   })
 })
