@@ -84,9 +84,9 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView showInbox={false} />
+            <DeskView />
             <AskView store={conversation} />
-            <WorkView omitSources={['workbook']} />
+            <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">

@@ -105,11 +105,7 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   )
 }
 
-/**
- * The opening brief. `showInbox` lets the Desk hand mail to the combined view
- * instead of listing the same entries twice; it defaults to the full brief.
- */
-export function DeskView({ showInbox = true }: { showInbox?: boolean } = {}): JSX.Element {
+export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -187,7 +183,7 @@ export function DeskView({ showInbox = true }: { showInbox?: boolean } = {}): JS
           Retry
         </button>
       )}
-      {showInbox && state.status === 'success' && (
+      {state.status === 'success' && (
         <>
           <h2 className="text-base font-semibold">Inbox</h2>
           <p>{state.data.inbox.unreadCount} unread</p>

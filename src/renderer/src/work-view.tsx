@@ -99,7 +99,9 @@ export function WorkView({
           Nothing is waiting. When your workbook changes, a calendar event comes up, or mail
           arrives, it lands here together.
         </p>
-      ) : visible.length === 0 ? null : (
+      ) : visible.length === 0 ? (
+        <p className="mt-5 mb-0 text-sm text-[#8f8c86]">Nothing beyond your opening brief yet.</p>
+      ) : (
         <ul aria-label="Pooled items" className="mt-5 mb-0 flex list-none flex-col gap-4 p-0">
           {visible.map((item) => (
             <li key={item.key} data-source={item.source} className="flex flex-col gap-0.5">
