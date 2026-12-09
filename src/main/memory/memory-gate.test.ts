@@ -76,6 +76,25 @@ describe('memory gate limits', () => {
     expect(rows()).toBe(0)
   })
 
+  it('lets the user origin correct but never create or run an unknown op', () => {
+    const saved = record(remember('a belief'))
+    const before = rows()
+    expect(
+      gate.request({ op: 'remember', actor: 'user', kind: 'belief', content: 'x', reason: 'r' }),
+    ).toMatchObject({ ok: false, error: { code: 'USER_DENIED' } })
+    expect(rows()).toBe(before)
+    expect(
+      gate.request({ op: 'correct', actor: 'user', id: saved.id, content: 'better', reason: 'r' }),
+    ).toMatchObject({ ok: true, data: { content: 'better' } })
+    // @ts-expect-error - an op outside the union must fail closed
+    expect(gate.request({ op: 'explode', actor: 'user', id: saved.id, reason: 'r' })).toMatchObject(
+      {
+        ok: false,
+        error: { code: 'INVALID_REQUEST' },
+      },
+    )
+  })
+
   it('rejects a bad proposal with an explainable code and no extra row', () => {
     // pins: rejected write and opaque rejection
     remember('the only belief')

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Pins the #45 limits: the sender is trusted first, the payload can never name
 // an actor or a reason, reads stay reads, and correction/forgetting go through
-// the #43 gate on exactly the named record.
+// the #43 gate as the user origin on exactly the named record.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -132,7 +132,7 @@ describe('memory correction and forgetting IPC', () => {
     })
     expect(seen.at(-1)).toMatchObject({
       op: 'correct',
-      actor: 'agent',
+      actor: 'user',
       reason: MEMORY_CORRECTION_REASON,
       id: first.id,
       content: 'the meeting is Wednesday',
@@ -151,7 +151,7 @@ describe('memory correction and forgetting IPC', () => {
     })
     expect(seen.at(-1)).toMatchObject({
       op: 'forget',
-      actor: 'agent',
+      actor: 'user',
       reason: MEMORY_FORGET_REASON,
       id: first.id,
     })

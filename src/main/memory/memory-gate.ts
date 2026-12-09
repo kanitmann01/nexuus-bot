@@ -5,8 +5,11 @@ import { type MemoryRow, memories } from '../database/schema'
 import type { ModelCallLedger } from '../model/model-call-ledger'
 
 export type MemoryKind = 'belief' | 'fact' | 'preference'
-/** The renderer may read, but only the agent may change memory. */
-export type MemoryActor = 'agent' | 'renderer'
+/**
+ * Who asks. The agent may create, correct and forget; the renderer may only
+ * read; the user (the owner acting in the app) may only correct or forget.
+ */
+export type MemoryActor = 'agent' | 'renderer' | 'user'
 
 type Base = { readonly actor: MemoryActor; readonly reason: string }
 
@@ -33,7 +36,7 @@ const bounded = (value: string, max: number): string | null => {
   return text.length > 0 && text.length <= max ? text : null
 }
 
-/** The sole memory reader and writer: stated reasons, agent-only writes, settled tombstones. */
+/** The sole memory reader and writer: stated reasons, origin-scoped writes, settled tombstones. */
 export const createMemoryGate = ({
   database,
   ledger,
@@ -123,15 +126,23 @@ export const createMemoryGate = ({
       const row = find(input.id)
       return row ? { ok: true, data: row } : failure('NOT_FOUND', 'That memory does not exist.')
     }
-    if (input.actor !== 'agent')
-      return failure('RENDERER_DENIED', 'Only the agent may change memory.')
+    if (input.actor === 'renderer')
+      return failure('RENDERER_DENIED', 'The renderer may not change memory.')
+    if (input.actor === 'user' && input.op === 'remember')
+      return failure('USER_DENIED', 'The user origin may only correct or forget memory.')
     const now = Date.now()
     if (input.op === 'forget') return forget(input.id, reason, now)
-    const text = bounded(input.content, 2000)
-    if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
-    return input.op === 'remember'
-      ? remember(input.kind, text, reason, now)
-      : correct(input.id, text, reason, now)
+    if (input.op === 'remember') {
+      const text = bounded(input.content, 2000)
+      if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
+      return remember(input.kind, text, reason, now)
+    }
+    if (input.op === 'correct') {
+      const text = bounded(input.content, 2000)
+      if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
+      return correct(input.id, text, reason, now)
+    }
+    return failure('INVALID_REQUEST', 'Unknown memory operation.')
   }
   /** Ledger row first; only metadata and byte counts, never prompt or answer. */
   const modelCall = async <T>(

@@ -417,7 +417,7 @@ const memoryEntry = (row: MemoryRecord | readonly MemoryRecord[]): MemoryEntry =
 const memoryFailure = (result: Extract<MemoryResult, { ok: false }>) =>
   failure(MEMORY_CODES[result.error.code] ?? 'INTERNAL', result.error.message)
 
-/** The only memory IPC surface: `list` runs as the renderer, mutations as the agent. */
+/** The only memory IPC surface: `list` reads as the renderer; correct/forget run as the user. */
 export const handleMemoryRequest = (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
@@ -450,7 +450,7 @@ export const handleMemoryRequest = (input: {
     if (!parsed.success) return invalid()
     const result = memory.request({
       op: 'correct',
-      actor: 'agent',
+      actor: 'user',
       reason: MEMORY_CORRECTION_REASON,
       id: parsed.data.id,
       content: parsed.data.content,
@@ -461,7 +461,7 @@ export const handleMemoryRequest = (input: {
   if (!parsed.success) return invalid()
   const result = memory.request({
     op: 'forget',
-    actor: 'agent',
+    actor: 'user',
     reason: MEMORY_FORGET_REASON,
     id: parsed.data.id,
   })
