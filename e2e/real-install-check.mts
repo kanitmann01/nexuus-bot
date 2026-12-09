@@ -20,6 +20,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -265,7 +266,11 @@ const main = async (): Promise<void> => {
     return
   }
 
-  const work = mkdtempSync(join(tmpdir(), 'nexuus-real-install-'))
+  // `realpathSync.native` expands Windows 8.3 short names (CI's TEMP contains
+  // RUNNER~1). Chromium canonicalizes the file URL it loads, so a short-name
+  // install path would make the renderer's sender URL differ from appFileUrl
+  // and every IPC call would be rejected as UNTRUSTED_SENDER.
+  const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'nexuus-real-install-')))
   const installDir = join(work, 'installed')
   const userDataDir = join(work, 'profile')
   const dataDir = join(work, 'data')
