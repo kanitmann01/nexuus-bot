@@ -40,6 +40,22 @@ be distributed. The existing truncate-utf8-bytes WTFPL build-tool dependency
 is also recorded as an exception. These exceptions override the general
 copyleft prohibition in AGENTS.md only for the recorded build-only packages.
 
+Geist and Geist Mono, from [vercel/geist-font](https://github.com/vercel/geist-font),
+are OFL-1.1 fonts. Today only their family names appear in CSS tokens with system
+fallbacks; no font binaries or npm font package are present, and none is in the
+packaged app. The owner pre-approves OFL-1.1 **only for these two fonts**, not
+OFL generally. If they are installed or vendored later, record each exact
+package version or font file version and SHA-256 in the asset pre-approval,
+and ensure the upstream OFL text and per-file source note travel with the files.
+A `packages` record has `name`, `version`, and `files` entries with `path`,
+`sha256`, and `sourceNote`; a vendored `files` record also has `version` and
+`licenseFile`. A source note must name the upstream URL, version, and file path.
+The gate checks for the OFL text, but review must confirm its provenance and
+that the text and notes actually travel with the distributed files. The asset
+pre-approval does not become stale merely because no fonts are installed.
+The gate matches vendored font files by Geist in their path or an explicitly
+recorded path; it cannot identify a renamed, unrecorded font by its contents.
+
 ## Checks
 
 `corepack pnpm check:licenses` checks the full installed dependency tree for

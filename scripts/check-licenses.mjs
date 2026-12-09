@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 
 const mode = process.argv[2] ?? '--check'
 if (!['--check', '--write'].includes(mode) || process.argv.length > 3) {
@@ -18,6 +19,8 @@ const allowed = new Set([
 ])
 const orOnly = new Set(['WTFPL', 'CC0-1.0'])
 const exceptions = JSON.parse(readFileSync('licensing-exceptions.json', 'utf8'))
+const assetExceptions = exceptions.filter((entry) => entry.kind === 'asset-preapproval')
+const packageExceptions = exceptions.filter((entry) => !entry.kind)
 const usedExceptions = new Set()
 const failures = []
 
@@ -93,7 +96,7 @@ function select(node, withinOr = false) {
   return left && right ? [...left, ...right] : null
 }
 function exceptionFor(item) {
-  return exceptions.find(
+  return packageExceptions.find(
     (entry) =>
       (entry.name === item.name || entry.platformPackages?.includes(item.name)) &&
       entry.version === item.version &&
@@ -116,6 +119,77 @@ function containsLicense(text, id) {
   if (id === 'CC0-1.0') return lower.includes('cc0 1.0 universal')
   if (id === 'WTFPL') return lower.includes('do what the fuck you want to public license')
   return lower.includes(id.toLowerCase())
+}
+
+function safePath(base, path) {
+  if (typeof path !== 'string' || !path || isAbsolute(path)) throw new Error('Invalid asset path')
+  const absolute = resolve(base, path)
+  const local = relative(resolve(base), absolute)
+  if (
+    !local ||
+    local === '..' ||
+    local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
+  ) {
+    throw new Error(`Asset path escapes its root: ${path}`)
+  }
+  return absolute
+}
+function verifyFont(font, base, asset, version) {
+  if (!version || !/^[a-f0-9]{64}$/.test(font.sha256 ?? ''))
+    throw new Error('Font version and SHA-256 are required')
+  const data = readFileSync(safePath(base, font.path))
+  if (createHash('sha256').update(data).digest('hex') !== font.sha256)
+    throw new Error(`Font hash mismatch: ${font.path}`)
+  const note = readFileSync(safePath('.', font.sourceNote), 'utf8')
+  if (!note.includes(asset.upstream) || !note.includes(version) || !note.includes(font.path)) {
+    throw new Error(`Source note must identify upstream, version and file: ${font.sourceNote}`)
+  }
+}
+function verifyOfl(text) {
+  const required = [
+    /SIL OPEN FONT LICENSE/i,
+    /version\s+1\.1/i,
+    /PREAMBLE/i,
+    /DEFINITIONS/i,
+    /PERMISSION\s*&\s*CONDITIONS/i,
+    /TERMINATION/i,
+    /DISCLAIMER/i,
+  ]
+  if (required.some((pattern) => !pattern.test(text))) {
+    throw new Error('Upstream OFL-1.1 licence text is missing or incomplete')
+  }
+}
+function packageFontPaths(dir, prefix = '') {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(prefix, entry.name)
+    if (entry.isSymbolicLink()) throw new Error(`Symlink in font package: ${path}`)
+    if (entry.isDirectory()) return packageFontPaths(join(dir, entry.name), path)
+    return /\.(?:woff2?|ttf|otf)$/i.test(entry.name) ? [path.split('\\').join('/')] : []
+  })
+}
+function isGeistPackage(name) {
+  return /(?:^|\/)geist(?:-|$)/i.test(name)
+}
+function verifyAssetPackage(item, asset, record) {
+  if (!isGeistPackage(item.name)) throw new Error('Asset approval is restricted to Geist packages')
+  if (!Array.isArray(record.files) || !record.files.length)
+    throw new Error('Font package needs exact file records')
+  const paths = packageFontPaths(item.path).sort()
+  const recorded = record.files.map((font) => font.path).sort()
+  if (JSON.stringify(paths) !== JSON.stringify(recorded))
+    throw new Error('Font package file list differs from its approval')
+  for (const font of record.files) verifyFont(font, item.path, asset, record.version)
+  if (
+    !licenseFiles(item.path).some((file) => {
+      try {
+        verifyOfl(file.text)
+        return true
+      } catch {
+        return false
+      }
+    })
+  )
+    throw new Error('Font package lacks upstream OFL-1.1 licence text')
 }
 
 const all = inventory(false)
@@ -151,7 +225,7 @@ for (const name of bundledKeys)
   if (!byKey.has(name)) throw new Error(`Bundled package missing from licence inventory: ${name}`)
 const shipped = [...prod, ...[...bundledKeys].map((name) => byKey.get(name))]
 const production = new Set(shipped.map(key))
-for (const entry of exceptions) {
+for (const entry of packageExceptions) {
   if (
     !entry.name ||
     !entry.version ||
@@ -162,8 +236,61 @@ for (const entry of exceptions) {
   )
     throw new Error('Invalid licensing exception')
 }
+for (const entry of assetExceptions) {
+  if (
+    !entry.name ||
+    !entry.upstream ||
+    entry.license !== 'OFL-1.1' ||
+    !entry.approvedBy ||
+    !entry.rationale ||
+    !Array.isArray(entry.packages) ||
+    !Array.isArray(entry.files)
+  ) {
+    throw new Error('Invalid asset pre-approval')
+  }
+}
+if (exceptions.length !== packageExceptions.length + assetExceptions.length)
+  throw new Error('Unknown exception kind')
+const trackedPaths = execFileSync(
+  'git',
+  ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+  { encoding: 'utf8' },
+)
+  .split('\0')
+  .filter(Boolean)
+for (const asset of assetExceptions) {
+  const candidates = new Set([
+    ...trackedPaths.filter((path) => /geist/i.test(path) && /\.(?:woff2?|ttf|otf)$/i.test(path)),
+    ...asset.files.map((font) => font.path),
+  ])
+  for (const path of candidates) {
+    try {
+      const font = asset.files.find((item) => item.path === path)
+      if (!font) throw new Error('Vendored font has no exact asset approval')
+      if (!/geist/i.test(path) || !/\.(?:woff2?|ttf|otf)$/i.test(path)) {
+        throw new Error('Asset approval is restricted to Geist font files')
+      }
+      verifyFont(font, '.', asset, font.version)
+      verifyOfl(readFileSync(safePath('.', font.licenseFile), 'utf8'))
+    } catch (error) {
+      failures.push(`${path}: ${error.message}`)
+    }
+  }
+}
 for (const item of all) {
   try {
+    const geistAsset = assetExceptions.find(
+      (entry) =>
+        isGeistPackage(item.name) || entry.packages.some((record) => record.name === item.name),
+    )
+    if (geistAsset) {
+      const record = geistAsset.packages.find(
+        (entry) => entry.name === item.name && entry.version === item.version,
+      )
+      if (!record || item.license !== geistAsset.license)
+        throw new Error('Geist package version and licence require an exact asset approval')
+      verifyAssetPackage(item, geistAsset, record)
+    }
     const tree = expression(item.license)
     const ids = identifiers(tree)
     if (
@@ -178,16 +305,30 @@ for (const item of all) {
     const selected = select(tree)
     const unknown = ids.filter((id) => !allowed.has(id) && !orOnly.has(id))
     if (!selected || unknown.length) {
-      if (!exception) throw new Error(`unapproved licence: ${item.license}`)
-      if (production.has(key(item)))
-        throw new Error('development-only exception is a production dependency')
-      usedExceptions.add(exception)
+      if (exception) {
+        if (production.has(key(item)))
+          throw new Error('development-only exception is a production dependency')
+        usedExceptions.add(exception)
+      } else {
+        const asset = assetExceptions.find(
+          (entry) =>
+            entry.license === item.license &&
+            entry.packages.some(
+              (record) => record.name === item.name && record.version === item.version,
+            ),
+        )
+        if (!asset) throw new Error(`unapproved licence: ${item.license}`)
+        const record = asset.packages.find(
+          (entry) => entry.name === item.name && entry.version === item.version,
+        )
+        if (!geistAsset) verifyAssetPackage(item, asset, record)
+      }
     }
   } catch (error) {
     failures.push(`${key(item)} (${item.license}): ${error.message}`)
   }
 }
-for (const exception of exceptions) {
+for (const exception of packageExceptions) {
   if (!usedExceptions.has(exception))
     failures.push(`Stale exception: ${exception.name}@${exception.version} (${exception.license})`)
 }
@@ -236,8 +377,41 @@ if (failures.length) {
   console.error(`Notice failures:\n${failures.join('\n')}`)
   process.exit(1)
 }
+const assetNotices = assetExceptions
+  .map((asset) => {
+    const installed = all.some(
+      (item) =>
+        isGeistPackage(item.name) ||
+        asset.packages.some(
+          (record) => record.name === item.name && record.version === item.version,
+        ),
+    )
+    const status =
+      !installed && !asset.files.length
+        ? 'Only the Geist and Geist Mono family names are referenced in CSS tokens with system fallbacks; no Geist font binaries or npm font package are present, and none is in the packaged app.'
+        : 'A recorded Geist package or font file is present; review the distribution and its attribution before release.'
+    const texts = [
+      ...new Set(
+        asset.files.map((font) => readFileSync(safePath('.', font.licenseFile), 'utf8').trim()),
+      ),
+    ]
+    return [
+      `## ${asset.name} (asset pre-approval)`,
+      '',
+      `Upstream: ${asset.upstream}`,
+      `Licence: ${asset.license}`,
+      '',
+      status,
+      'The owner pre-approves OFL-1.1 only for Geist and Geist Mono, not other OFL fonts; if added, the upstream OFL text and a per-file source note must travel with the files.',
+      '',
+      ...texts.flatMap((text) => ['```text', text.replace(/```/g, '``\u200b`'), '```', '']),
+    ].join('\n')
+  })
+  .join('\n')
 const notice =
   '# Third-party notices\n\nGenerated by `corepack pnpm check:licenses --write`. Production dependencies and detected bundled packages; see docs/licensing.md.\n\n' +
+  assetNotices +
+  '\n' +
   sections.join('\n')
 const noticePath = 'THIRD-PARTY-NOTICES.md'
 if (mode === '--write') {
