@@ -6,14 +6,29 @@ This document is the master for the desk's visual and interaction design. `src/r
 
 1. **Floor.** Design tooling never sees real data and never calls out from the app.
 2. **Floor.** Fewer dependencies is a feature; deletion beats addition. Any new UI dependency must pass the licence gate in #67 as well as the dependency rule in `AGENTS.md`, and justify its size in the PR.
-3. **Floor.** Tokens only, one master: this document plus `index.css`. No hard-coded colour, radius, duration or font in a component, and the palette stays a quiet instrument - no shadows, gradients or glass. Checked by: `tokens.test.ts` pins every `index.css` value to its parity fixture; nothing yet rejects a hex value inside a component (#109).
+3. **Floor.** Tokens only, one master: this document plus `index.css`. No hard-coded colour, radius, duration or font in a component, and the palette stays a quiet instrument - no shadows, gradients or glass. Checked by: `tokens.test.ts` pins the token, geometry and face blocks of `index.css` to its parity fixture; nothing yet rejects a hard-coded value inside a component.
 4. **Reflex.** Respect the established system; consistency beats polish. The established system is the `index.css` tokens, not the existing hard-coded styles: legacy hex under D30 is debt, not precedent. Do not restyle an existing surface to express a new idea.
-5. Gates are tiered: **Floor** is never waived; **Reflex** is waivable with the reason written in `docs/engagement/decisions.md`; **Finish** is judged in review, not gated.
-6. **Floor.** Motion and state: no `transition: all`; focus is visible via `:focus-visible`; every transition has a `prefers-reduced-motion` fallback; motion is never the only feedback; exits are shorter than enters; no bounce or overshoot springs. Checked by: the face's reduced-motion block in `index.css`; the renderer has no `:focus-visible` rule yet (#109).
+5. Gates are tiered: **Floor** is never waived; **Reflex** is waivable with the reason written in `docs/engagement/decisions.md`; **Finish** is judged in review, not gated. The ticket-wins clause in `AGENTS.md` scopes to the vendored rules in `docs/agents/rules/`; it never waives a Floor. No principle is Finish today - Finish is the tier a review uses for judgement calls.
+6. **Floor.** Motion and state: no `transition: all`; focus is visible via `:focus-visible`; every transition has a `prefers-reduced-motion` fallback; motion is never the only feedback; exits are shorter than enters; no bounce or overshoot springs. Checked by: the face's reduced-motion block in `index.css`; the renderer has no `:focus-visible` rule and no `motion-reduce` fallback yet (see Known debt).
 7. **Floor.** Text survives reality: text wraps or scrolls rather than clipping its container; truncated text stays reachable through a title, tooltip or expand affordance; meaning is never carried by colour alone.
-8. **Floor** for the render, **Reflex** for the cold review. Verify in a real render at 900x600, 1280x800 (`src/main/index.ts:67-70`) and 1600x1000. Then a cold review by someone who has not seen the change. Checked by: the packaged Playwright e2e, once the multi-size spec exists (#109); the cold review is a named person in the PR.
+8. **Floor** for the render, **Reflex** for the cold review. Verify in a real render at 900x600, 1280x800 (`src/main/index.ts:67-70`) and 1600x1000. Then a cold review by someone who has not seen the change. Checked by: no multi-size spec exists yet (see Known debt); the cold review is a named person in the PR.
 9. **Reflex.** An output replaces the last good one only after every check passes. A failed check carries an error code, never silent partial output. Checked by: the existing error-code surfaces - `data-error-code` in the renderer, `UpdaterError` in main.
-10. **Floor.** No asset (font, icon, image) enters without recorded provenance and licence, recorded against the licence gate in #67. This document does not restate that gate's allowlist.
+10. **Floor.** No asset (font, icon, image) enters without recorded provenance and licence, recorded against the licence gate in #67; the policy in force today is the licence rule in `AGENTS.md` `## Dependencies`. This document does not restate that gate's allowlist.
+
+## Known debt
+
+The Floor violations that exist today are listed here. They are the only permitted ones: no new violation may be added, and once a lint baseline exists it may only go down. An item marked unowned has no ticket, and this document opens none - folding one into #109 needs the owner to re-scope that ticket.
+
+- 88 hard-coded hex values on 57 lines across 7 renderer files (arrival-view 15 lines, work-view 12, ask-approval-card 10, App 9, inbox-view 7, arrival-gate 3, update-panel 1), and the two warm gradients at `arrival-view.tsx:128,132`. #109 owns these: its guard test rejects a literal colour in the shell, and its acceptance criteria decide the palette.
+- 9 arbitrary radii (`rounded-[10px]`, `rounded-[14px]`, `rounded-[18px]`) with no radius tokens. Unowned.
+- Four `transition-colors` uses and one `animate-pulse` (`ask-approval-card.tsx:144`) with no `motion-reduce` fallback; the reduced-motion block in `index.css` covers the face only. Unowned.
+- No `:focus-visible` rule anywhere in the renderer. Unowned.
+- No lint rejecting a hard-coded colour, radius, duration or font outside `index.css`. Unowned.
+- No real-render check at 900x600, 1280x800 and 1600x1000; only the packaged Playwright e2e runs. Unowned.
+
+Checks that do exist: `pnpm check` (tsc twice, Biome, Vitest), the packaged Playwright e2e, and the token parity guard in `tokens.test.ts`.
+
+The palette is undecided: whether the shell moves to the Unkey tokens or keeps the warm arrival palette is an open acceptance criterion in #109, and this document does not decide it.
 
 ## Master and overrides
 
@@ -31,10 +46,10 @@ Every asset enters with recorded provenance and licence (rule 10). The current s
 
 | asset | source | licence | record |
 |---|---|---|---|
-| `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (Playwright Chromium, macOS `sips` and `iconutil`; run by hand, never a build step) | project-owned artwork | D31, D35 |
-| fonts | none shipped; `--font-ui` is the system stack | not applicable | `index.css`, `face-port-exceptions.md` |
+| `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (dev-only; D31, D35) | project-owned: the v0.1.2 favicon geometry scaled up, carried by D27/D28 | D27, D28, spec-106 A1, D31, D35 |
+| fonts | none shipped; `--font-ui` names Geist first and falls back to Segoe UI, and the renderer's classes use Tailwind's `--font-sans` | not applicable, no font files ship | `index.css`, `face-port-exceptions.md` |
 
-Geist (AgentDesk) is not carried over. Adopting it needs a reviewed OFL-1.1 exception recorded through #67.
+Geist (AgentDesk) is not carried over. Adopting it needs a reviewed OFL-1.1 exception through #67.
 
 ## Design review format
 
@@ -44,15 +59,3 @@ Findings are ranked most severe first. Floor violations come above Reflex, and R
 |---|-----------|------|---------|-----|
 
 Close the table with a count line by tier, for example: `Floor 0 · Reflex 0 · Finish 0`.
-
-## Known debt
-
-The Floor violations that exist today are known, listed here, and owned by an existing ticket. They are the only permitted ones: no new violation may be added, and the lint baseline in #109 can only go down.
-
-- 88 hard-coded hex values on 57 lines across 7 renderer files (arrival-view 15 lines, work-view 12, ask-approval-card 10, App 9, inbox-view 7, arrival-gate 3, update-panel 1). #109.
-- The two warm gradients at `arrival-view.tsx:128,132` (the arrival card and its rail mark). #109 clears them with the hex values.
-- No `:focus-visible` rule anywhere in the renderer. #109.
-- No lint rejecting a hard-coded colour, radius, duration or font outside `index.css`. #109.
-- No real-render check at 900x600, 1280x800 and 1600x1000; only the packaged Playwright e2e runs. #109.
-
-Checks that do exist: `pnpm check` (tsc twice, Biome, Vitest), the packaged Playwright e2e, and the token parity guard in `tokens.test.ts`.
