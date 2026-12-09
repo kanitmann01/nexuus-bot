@@ -48,6 +48,8 @@ const pickDataSourceFolder = async (): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
+let mainWindow: BrowserWindow | null = null
+
 const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
   const { devServerUrl } = targets
@@ -78,6 +80,11 @@ const createWindow = (onReady?: () => void): void => {
     window.show()
     onReady?.()
   })
+
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
+  })
+  mainWindow = window
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isHttpUrl(url)) {
@@ -135,7 +142,13 @@ void app.whenReady().then(() => {
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
     confirm: createActionConfirm({
-      showMessageBox: (options) => dialog.showMessageBox(options),
+      // Parent the native confirmation to the owning window so it is modal
+      // rather than leaving the app interactive underneath it. D79 keeps the
+      // seam injectable; a vanished window still gets a (non-modal) fallback.
+      showMessageBox: (options) =>
+        mainWindow && !mainWindow.isDestroyed()
+          ? dialog.showMessageBox(mainWindow, options)
+          : dialog.showMessageBox(options),
     }).confirm,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),

@@ -108,12 +108,14 @@ const partSchema = z.union([
 ])
 const encoder = new TextEncoder()
 const ACTION_OPENER = '```nexuus-action'
+/** The parser only accepts the opener at a line start and followed by a newline. */
+const LINE_OPENER = /(^|\n)```nexuus-action\r?\n/
+const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
 /** Longest suffix of `value` that could still grow into the proposal opener. */
 const heldSuffix = (value: string): number => {
-  for (let size = Math.min(value.length, ACTION_OPENER.length - 1); size > 0; size--) {
-    if (value.endsWith(ACTION_OPENER.slice(0, size))) return size
-  }
-  return 0
+  const suffix = value.slice(value.lastIndexOf('\n') + 1)
+  const targets = [ACTION_OPENER, `${ACTION_OPENER}\n`, `${ACTION_OPENER}\r\n`]
+  return targets.some((target) => target.startsWith(suffix)) ? suffix.length : 0
 }
 
 export const createAskService = ({
@@ -242,12 +244,16 @@ export const createAskService = ({
       if (job.bytes + size > 1024 * 1024) return false
       job.text += char
       job.bytes += size
-      if (job.suppressed) continue
+      if (job.suppressed) {
+        job.holdback += char
+        continue
+      }
       job.holdback += char
-      const opener = job.holdback.indexOf(ACTION_OPENER)
-      if (opener >= 0) {
-        enqueue(doc, job, job.holdback.slice(0, opener))
-        job.holdback = ''
+      const opener = LINE_OPENER.exec(job.holdback)
+      if (opener) {
+        const at = opener.index + (opener[1]?.length ?? 0)
+        enqueue(doc, job, job.holdback.slice(0, at))
+        job.holdback = job.holdback.slice(at)
         job.suppressed = true
         continue
       }
@@ -260,7 +266,17 @@ export const createAskService = ({
     return true
   }
   const releaseHoldback = (doc: DocumentState, job: Job): void => {
-    if (!job.suppressed && job.holdback) enqueue(doc, job, job.holdback)
+    if (job.suppressed) {
+      // A valid trailing proposal is protocol text, not answer text. Anything
+      // else that looked like the opener is kept visible with a notice instead
+      // of silently truncating the answer.
+      if (!parseActionProposal(job.text)) {
+        enqueue(doc, job, job.holdback)
+        enqueue(doc, job, ACTION_NOTICE)
+      }
+    } else if (job.holdback) {
+      enqueue(doc, job, job.holdback)
+    }
     job.holdback = ''
   }
   const run = async (doc: DocumentState, job: Job): Promise<void> => {

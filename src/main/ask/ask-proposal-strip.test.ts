@@ -96,4 +96,22 @@ describe('proposal block is not visible answer text', () => {
     }
     expect(proposals()).toHaveLength(1)
   })
+
+  it('leaves a quoted marker intact because only a line-start fence is protocol', async () => {
+    // pins: mentioning the marker inline never truncates the visible answer
+    const quoted = 'The marker ```nexuus-action is quoted here.\nNothing is proposed.'
+    await run([quoted])
+    expect(chunks().join('')).toBe(quoted)
+    expect(proposals()).toHaveLength(0)
+  })
+
+  it('keeps a malformed line-start marker and surfaces a notice instead of truncating', async () => {
+    // pins: an unparseable real marker is not silently dropped from the answer
+    const malformed = 'Before.\n```nexuus-action\n{"action":'
+    await run([malformed])
+    const visible = chunks().join('')
+    expect(visible).toContain(malformed)
+    expect(visible).toContain('The action request could not be read')
+    expect(proposals()).toHaveLength(0)
+  })
 })
