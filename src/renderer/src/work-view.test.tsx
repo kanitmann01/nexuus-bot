@@ -76,10 +76,10 @@ describe('WorkView', () => {
     render(<WorkView />)
 
     await screen.findByText('In one view')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     const summary = screen.getByRole('list', { name: 'Sources' })
     await waitFor(() => expect(summary).toHaveTextContent('Nothing on calendar.ics'))
-    expect(screen.queryByRole('button', { name: 'Retry sources' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('shows an all-day entry as All day, without repeating a midnight timestamp', async () => {
@@ -144,7 +144,7 @@ describe('WorkView', () => {
     })
     render(<WorkView />)
     expect(await screen.findByText(/Nothing is waiting/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Retry sources' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('surfaces a typed IPC error and retries on request', async () => {
@@ -158,7 +158,7 @@ describe('WorkView', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveAttribute('data-error-code', 'INVALID_PAYLOAD')
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(getWorkView).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('In one view')).toBeInTheDocument()
   })

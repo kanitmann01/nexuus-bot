@@ -70,7 +70,7 @@ export function WorkView({
           The combined view could not be loaded. {view.error.message}
         </p>
         <button type="button" onClick={retry} className="mt-3">
-          Retry
+          Try again
         </button>
       </section>
     )
@@ -104,7 +104,7 @@ export function WorkView({
 
       {partial ? (
         <button type="button" onClick={retry} className="mt-3">
-          Retry sources
+          Try again
         </button>
       ) : null}
 
