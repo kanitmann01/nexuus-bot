@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-labelledby="title description">
+  <title id="title">Desk screenshot placeholder</title>
+  <desc id="description">A placeholder, not a screenshot of the application.</desc>
+  <rect width="960" height="480" fill="#171a20"/>
+  <rect x="32" y="32" width="896" height="416" rx="12" fill="none" stroke="#606874" stroke-width="2"/>
+  <text x="480" y="232" text-anchor="middle" fill="#f2f3f5" font-family="sans-serif" font-size="48" font-weight="bold">PLACEHOLDER</text>
+  <text x="480" y="282" text-anchor="middle" fill="#b7bdc6" font-family="sans-serif" font-size="20">Desk screenshot not yet available</text>
+</svg>
