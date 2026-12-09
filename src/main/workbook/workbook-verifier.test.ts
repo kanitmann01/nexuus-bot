@@ -288,7 +288,7 @@ describe('verifier: upgrade of an existing database created by migrations 0000-0
     const journal = JSON.parse(readFileSync(join(migrations, 'meta', '_journal.json'), 'utf8')) as {
       entries: { idx: number; when: number; tag: string }[]
     }
-    // #39 added 0005 (model_calls); #41 added 0007 (action_receipts), with 0006 reserved for #69.
+    // #39 added 0005 (model_calls); #41 added 0007 (action_receipts), with 0006 reserved for D69.
     expect(journal.entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 7])
     // strictly increasing "when" (the runner skips by timestamp)
     for (let i = 1; i < journal.entries.length; i++) {
