@@ -1,43 +1,116 @@
 # Nexuus Bot
 
-A personal agent that lives on your machine: it reads the work you already have (workbook, calendar, mail), tells you what changed and what matters, acts on your approval, and gets better at understanding you.
+Nexuus Bot is a personal agent desktop app for the work on your machine. It is a TypeScript Electron app with a React 19 renderer, typed IPC between the renderer and main process, and local SQLite storage using better-sqlite3 and Drizzle. There is no localhost HTTP server in the app.
 
-Desktop app: Electron + React 19 renderer, a TypeScript main process as the backend, typed IPC between them, SQLite via better-sqlite3 + Drizzle, everything local.
+**Status:** Alpha development, not execution-ready for the full agent workflow. The desk can show a deterministic opening brief from a local CSV workbook and inbox, a combined work view, and a streaming ask surface. The app includes an approval path for marking an inbox item read, a memory gate, early feedback-based learning tools, and an explicit update panel. These are slices of the product, not proof that the full [North Star path](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) works.
 
-The alpha transition spec (Python -> TypeScript) lives in this repo's GitHub issues.
+The target is an agent that writes its own brief, chooses its tools, remembers through the gate, and improves its memory, beliefs and skills from interactions and its own runs without changing model weights. That Hermes-style learning and the complete cross-platform alpha proof remain work in progress. The current brief is deterministic, not model-written; Calendar and Memory rail pages are placeholders.
 
-## Development
+## Screenshots
 
-```sh
-pnpm install
-pnpm dev      # Electron app with the Vite dev server
-pnpm check    # tsc --noEmit (main/preload + renderer) + Biome + Vitest
-pnpm test     # Vitest
-pnpm build    # main, preload and renderer bundles in out/
-```
+![Placeholder for a future Nexuus Bot desk screenshot](docs/assets/desk-placeholder.svg)
 
-Entry points: `src/main` (backend), `src/preload` (the narrow `window.desk` API), `src/renderer` (React 19 desk shell), with shared contract types in `src/shared`.
+*Placeholder, not an app screenshot. The app is not execution-ready for the full workflow yet.*
 
-## Updates
+## What it does today
 
-Set `NEXUUS_UPDATE_FEED_URL` to an HTTPS generic electron-builder feed base URL before launching the app. With no configured feed, an explicit check returns an error. No check or download runs at startup. The updater channel is stored locally in `meta` and defaults to `alpha`; `stable` uses the `latest` feed channel. The preload exposes named check, download, install, state and channel methods; no update UI is included yet. Install requires an explicitly downloaded update. Actual unsigned installer behavior remains to be verified on each platform.
+- On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. The model client also needs a configured OpenAI-compatible base URL; the base has no default, and the current Settings view does not provide a model-connection editor.
+- Read `workbook.csv` from the chosen folder. Its columns are `id,text,amount_cents,updated_at`; the app keeps local snapshots and reports changes. The first read has no earlier baseline. This is a CSV slice, not an xlsx reader.
+- Show a brief from workbook changes and unread inbox items. The work view can also read a selected iCalendar file; recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
+- Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
+- Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
 
-## Packaging
+## Quick start
 
-The desk shell is packaged with electron-builder (`electron-builder.yml`). Builds are unsigned alpha builds: no code signing and no notarization.
+Use Node.js 22.12.0 or newer; CI uses Node 24. Install Node with [nvm](https://github.com/nvm-sh/nvm), and use Corepack for the repository's pinned `pnpm@11.15.1`. Run from the repository root:
 
 ```sh
-pnpm dist:dir   # unpacked app in dist/<platform>-unpacked, for a quick launch check
-pnpm dist       # installers for the current OS
-pnpm dist:win   # NSIS installer
-pnpm dist:mac   # dmg + zip
-pnpm dist:linux # AppImage + deb
+nvm install 24
+nvm use 24
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
 ```
 
-`.github/workflows/package.yml` builds installers on Windows, macOS and Linux and uploads them as workflow artifacts.
+The first run asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint. Without a saved base URL, model requests return a configuration error.
 
-Because the builds are unsigned, the OS will warn on first launch:
+To build and run the local checks:
 
-- **Windows**: SmartScreen shows "Windows protected your PC" - choose **More info** then **Run anyway**.
-- **macOS**: Gatekeeper blocks the app - right-click the app and choose **Open**, or clear the quarantine flag: `xattr -dr com.apple.quarantine "/Applications/Nexuus Bot.app"`.
-- **Linux**: make the AppImage executable (`chmod +x Nexuus-Bot-*.AppImage`) before running it; the `.deb` installs normally with `apt install ./Nexuus-Bot-*.deb`.
+```sh
+corepack pnpm build
+corepack pnpm check
+corepack pnpm test
+corepack pnpm harness:diff
+```
+
+`build` produces the main, preload and renderer bundles in `out/`. `check` runs both TypeScript checks, Biome and Vitest; `test` runs Vitest separately. `harness:diff` compares the TypeScript data-semantics corpus with committed goldens. CI runs all three checks: `check`, `harness:diff` and `build`.
+
+## Development and packaging
+
+Playwright drives the packaged Electron app, not the dev server. Build the unpacked app before the e2e suite:
+
+```sh
+corepack pnpm dist:dir
+corepack pnpm test:e2e
+```
+
+The Linux CI job runs the suite under X with an ephemeral keyring and an icon theme; see [CI](.github/workflows/ci.yml) for its desktop-service setup. The Windows smoke also runs the packaged suite. The [learning eval guide](evals/README.md) describes optional real-model evaluation; a stub or skipped eval does not prove learning.
+
+Packaging uses electron-builder and never publishes from these scripts:
+
+```sh
+corepack pnpm dist:dir   # unpacked app
+corepack pnpm dist       # installer targets for the current OS
+corepack pnpm dist:win   # NSIS
+corepack pnpm dist:mac   # dmg and zip
+corepack pnpm dist:linux # AppImage and deb
+```
+
+The [package workflow](.github/workflows/package.yml) builds platform artifacts. These alpha builds are unsigned and macOS builds are not notarized; OS warnings are expected. Signing and notarization are required before external users. See the [release plan](docs/alpha-transition-plan.md#8-release-and-versioning) for the current bypass notes.
+
+### Environment
+
+| Variable | Purpose |
+|---|---|
+| `NEXUUS_DATA_DIR` | Override the local data directory; otherwise the database is under Electron's `userData/data`. |
+| `NEXUUS_UPDATE_FEED_URL` | HTTPS generic update feed base URL. Without it an explicit update check fails; there is no automatic startup check. |
+| `NEXUUS_E2E_AUTO_CONFIRM=1` | Test seam that automatically approves action confirmations. Do not set it for normal use: it bypasses the native approval dialog. |
+| `NEXUUS_REAL_INSTALL_CHECK=1` | Opt in to the Windows real-install check; CI uses it for the NSIS install and update proof. |
+| `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY`, `NEXUUS_EVAL_MODEL`, `NEXUUS_EVAL_TEMPERATURE`, `NEXUUS_EVAL_OUT` | Real-model eval configuration and report path, not normal app settings. |
+| `NEXUUS_EVAL=1`, `NEXUUS_EVAL_IDLE_MS`, `NEXUUS_EVAL_OVERALL_MS` | Explicit eval opt-in and ask deadline overrides. See the [eval guide](evals/README.md) before use. |
+
+The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger stores metadata such as endpoint origin, outcome and byte counts, not the prompt or response. It is not a record of the full contents sent.
+
+## How it works
+
+```text
+src/
+  main/index.ts                 Electron lifecycle and service wiring
+  main/ipc.ts, security.ts      sender and payload checks, IPC handlers
+  main/database/                SQLite, Drizzle schema and migrations
+  main/workbook/                CSV reader, snapshots and delta
+  main/brief/, work/            opening brief and combined work view
+  main/ask/                     context, streaming ask and action handling
+  main/model/                   model client, streaming and outbound call ledger
+  main/memory/memory-gate.ts    reasoned memory reads and writes
+  main/learning/                feedback ledger and bounded learning tools
+  main/updater/                 explicit update operations
+  preload/index.ts              narrow named window.desk bridge
+  renderer/src/                 React desk, ask, inbox and settings
+  shared/                       IPC channels, contracts and shared types
+```
+
+The sandboxed renderer calls named preload methods, not `ipcRenderer` directly. Main validates the sender and Zod payloads and returns typed result envelopes. SQLite migrations run when the database opens. The ask service gathers local context, calls the model client and streams events back through IPC; the ledger records model calls before sending. Memory requests go through the gate with a reason; beliefs need stored evidence. These mechanisms are foundations, not a claim that every target capability is finished.
+
+The [North Star](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) defines the alpha proof, including approval, memory, learning, local control and rollback.
+
+## Contribution and ticket workflow
+
+Work is tracked in [GitHub issues](https://github.com/kanitmann01/nexuus-bot/issues). Follow the North Star order in [the dispatch list](docs/engagement/todos.md); do not create new tickets without the owner. Record engagement decisions in [decisions.md](docs/engagement/decisions.md).
+
+Use a branch and separate worktree per ticket, keep the diff scoped, run the relevant checks, and open a PR for review. The owner decides and performs merges. See [AGENTS.md](AGENTS.md) for project rules and dependency licensing requirements.
+
+## License and current status
+
+Proprietary. All rights reserved. No open-source license is granted.
+
+This is an alpha transition, not a finished replacement for the earlier Python app. The current code and tests are the source of truth for shipped slices; the [engagement plan](docs/engagement/plan.md) and [dispatch list](docs/engagement/todos.md) also contain historical planning and may lag merged code.
