@@ -131,6 +131,7 @@ const sourceName = (entry: string, brief: Brief): string => {
     return usableSourceName(title, id) ?? 'An inbox item'
   }
   if (entry.startsWith('brief:memory:')) return 'A remembered note'
+  if (entry.startsWith('brief:more:')) return `+${entry.slice('brief:more:'.length)} more sources`
   if (entry.startsWith('brief:workbook:')) return 'Workbook status'
   return 'Source'
 }
@@ -138,14 +139,24 @@ const sourceName = (entry: string, brief: Brief): string => {
 function NarrativeSection({
   narrative,
   brief,
+  onOpenSettings,
 }: {
   narrative: NonNullable<Brief['narrative']>
   brief: Brief
+  onOpenSettings?: (() => void) | undefined
 }): JSX.Element {
   const text = narrative.status === 'error' ? narrative.message : narrative.text
+  const needsSettings = narrative.status === 'error' && narrative.action === 'settings'
   return (
     <div data-narrative-state={narrative.status}>
-      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
+      <p role={narrative.status === 'error' ? 'alert' : undefined}>
+        {text}
+        {needsSettings && onOpenSettings ? (
+          <button type="button" onClick={onOpenSettings}>
+            Open settings
+          </button>
+        ) : null}
+      </p>
       <details>
         <summary>What I used</summary>
         <ul>
@@ -159,7 +170,7 @@ function NarrativeSection({
   )
 }
 
-export function DeskView(): JSX.Element {
+export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {}): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -245,7 +256,9 @@ export function DeskView(): JSX.Element {
     (state.status === 'success' &&
       (state.data.workbook.status === 'missing' ||
         state.data.workbook.status === 'invalid' ||
-        (state.data.narrative?.status === 'error' && state.data.narrative.retryable)))
+        (state.data.narrative?.status === 'error' &&
+          state.data.narrative.retryable &&
+          state.data.narrative.action !== 'settings')))
 
   return (
     <section
@@ -298,7 +311,11 @@ export function DeskView(): JSX.Element {
             <div className="min-h-24">
               {state.narrativePending ? <p>Writing the summary…</p> : null}
               {state.data.narrative ? (
-                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
+                <NarrativeSection
+                  narrative={state.data.narrative}
+                  brief={state.data}
+                  onOpenSettings={onOpenSettings}
+                />
               ) : null}
             </div>
           ) : null}

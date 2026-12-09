@@ -71,6 +71,9 @@ const failed = (
   call,
   manifest,
   retryable: true,
+  // The verifier-owned pin keeps `retryable` true for every failure (D25); this
+  // discriminator tells the renderer whether Retry or Settings is the useful control.
+  action: call === null ? ('settings' as const) : ('retry' as const),
 })
 
 const narrative = async (
@@ -79,7 +82,11 @@ const narrative = async (
   knowledge: readonly BriefKnowledge[],
   callId: string,
 ): Promise<Brief['narrative']> => {
-  const manifest = briefManifest(brief, knowledge).slice(0, MAX_MANIFEST)
+  const allEntries = briefManifest(brief, knowledge)
+  const manifest = allEntries.slice(0, MAX_MANIFEST)
+  // Never under-report what was sent: the capped list names how many entries it hides.
+  if (allEntries.length > MAX_MANIFEST)
+    manifest.push(`brief:more:${allEntries.length - MAX_MANIFEST}`)
   const linkedCall = { id: callId, purpose: 'brief' as const }
   try {
     const outcome = await input.model.chat({

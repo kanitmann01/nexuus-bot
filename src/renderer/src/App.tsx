@@ -87,7 +87,7 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView />
+            <DeskView onOpenSettings={() => setActive('settings')} />
             <AskView store={conversation} />
             <WorkView omitSources={['workbook', 'mail']} />
           </>
