@@ -49,6 +49,15 @@ describe('model client', () => {
     expect(init?.redirect).toBe('manual')
   })
 
+  it('sends a configured temperature for an eval endpoint that rejects 0', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
+
+    await clientWith(fetchMock, { temperature: 1 }).chat({ prompt: 'Hello' })
+
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(JSON.parse(String(init?.body)).temperature).toBe(1)
+  })
+
   it('aborts a call that exceeds the timeout and returns the typed timeout error', async () => {
     let seenSignal: AbortSignal | undefined
     const hangingFetch: typeof fetch = (_input, init) => {

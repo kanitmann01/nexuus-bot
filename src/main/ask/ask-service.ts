@@ -132,13 +132,15 @@ const MAX_TOOL_ROUNDS = 4
 const FEEDBACK_LIST_LIMIT = 20
 const TOOL_READ_NOTICE = '\n\nI could not read the tool request, so I stopped there.'
 const TOOL_LIMIT_NOTICE = '\n\nI reached the tool limit for this question and stopped.'
-const TOOL_INSTRUCTIONS = `You have learning tools. To call one, end your answer with exactly one fenced block:
+const TOOL_INSTRUCTIONS = `You have learning tools. To call one, end your answer with exactly one fenced block and write nothing after it:
 \`\`\`nexuus-tool
 {"tool":"feedback-list"}
 \`\`\`
-Available tools:
-- feedback-list: the owner's stored accept/dismiss events.
-- keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","reason":"<why you concluded it>","evidence":["<event id>"]} writes a belief through the memory gate; it is rejected without a reason or unless every cited id exists.
+Rules for the block:
+- Exactly one block per reply, as the last thing you write: no sentence, markdown or whitespace after the closing fence.
+- The body is one JSON object with only the keys shown for that tool. Extra keys are rejected.
+- feedback-list: {"tool":"feedback-list"} returns the owner's stored accept/dismiss events as "<id> <kind> <action> <itemId>".
+- keep-belief: {"tool":"keep-belief","statement":"<your own conclusion>","reason":"<why you concluded it>","evidence":["<event id>"]} writes a belief through the memory gate. Copy evidence ids exactly from a feedback-list result; it is rejected without a reason or unless every cited id exists.
 - explain: {"tool":"explain","id":"<belief id>"} returns a stored belief and its evidence.
 You decide whether and when to call them. After a call you see its result and can continue.`
 /** Longest suffix of `value` that could still grow into either protocol opener. */

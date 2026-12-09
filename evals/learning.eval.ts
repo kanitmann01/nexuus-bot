@@ -11,6 +11,8 @@ const config = {
   baseUrl: process.env.NEXUUS_EVAL_BASE_URL?.trim() ?? '',
   apiKey: process.env.NEXUUS_EVAL_API_KEY?.trim() ?? '',
   model: process.env.NEXUUS_EVAL_MODEL?.trim() || DEFAULT_MODEL_NAME,
+  // Some reasoning endpoints reject temperature 0; the app default stays 0.
+  temperature: Number(process.env.NEXUUS_EVAL_TEMPERATURE?.trim() || '0'),
 }
 const configured = config.baseUrl !== '' && config.apiKey !== ''
 const outFile = process.env.NEXUUS_EVAL_OUT ?? 'test-results/eval/learning-report.json'
