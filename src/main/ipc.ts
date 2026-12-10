@@ -26,8 +26,19 @@ import {
   type LedgerListResult,
   ledgerEntrySchema,
   ledgerListRequestSchema,
+  type MailConnectResult,
+  type MailGetStateResult,
+  type MailMarkHandledResult,
+  type MailPollResult,
+  type MailSetFolderResult,
+  type MailStateViewIpc,
   type MemoryEntry,
   type ModelChatResult,
+  mailConnectRequestSchema,
+  mailGetStateRequestSchema,
+  mailMarkHandledRequestSchema,
+  mailPollRequestSchema,
+  mailSetFolderRequestSchema,
   memoryCorrectRequestSchema,
   memoryEntrySchema,
   memoryForgetRequestSchema,
@@ -57,6 +68,8 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
+import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
+import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
@@ -143,6 +156,8 @@ export interface IpcHandlerOptions {
     | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
+  readonly mail?: MailService | undefined
+  readonly pickMailFolder?: (() => Promise<string | null>) | undefined
   readonly listPlugins?: (() => PluginSummary[]) | undefined
   readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
   readonly studio?: StudioStore | undefined
@@ -625,6 +640,94 @@ export const handleUpdaterRequest = async (input: {
   }
 }
 
+export type MailAction =
+  | 'get-state'
+  | 'set-folder'
+  | 'pick-folder'
+  | 'poll'
+  | 'mark-handled'
+  | 'connect'
+
+export interface MailInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly mail: MailService
+  readonly pickMailFolder: () => Promise<string | null>
+  readonly action: MailAction
+}
+
+/** The folder error as the envelope's typed code, never an OS error string. */
+const mailFailure = (error: MailFolderError): { ok: false; error: IpcError } =>
+  failure(
+    error.code === 'invalid_path'
+      ? 'MAIL_FOLDER_INVALID'
+      : error.code === 'not_found' || error.code === 'not_a_directory'
+        ? 'MAIL_FOLDER_MISSING'
+        : 'MAIL_FOLDER_UNREADABLE',
+    error.message || MAIL_FOLDER_MESSAGES[error.code],
+  )
+
+/**
+ * The mail surface's one handler: trust the sender, validate the payload, then
+ * run the named operation. The renderer never sends a path it chose for a
+ * read, and never chooses a setup URL.
+ */
+export const handleMailRequest = async (
+  input: MailInput,
+): Promise<
+  | MailGetStateResult
+  | MailSetFolderResult
+  | MailPollResult
+  | MailMarkHandledResult
+  | MailConnectResult
+> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  try {
+    switch (input.action) {
+      case 'get-state': {
+        if (!mailGetStateRequestSchema.safeParse(input.payload).success)
+          return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        return { ok: true, data: input.mail.getState() }
+      }
+      case 'set-folder': {
+        const request = mailSetFolderRequestSchema.safeParse(input.payload)
+        if (!request.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        return { ok: true, data: await input.mail.setFolder(request.data.path) }
+      }
+      case 'pick-folder': {
+        if (!mailGetStateRequestSchema.safeParse(input.payload).success)
+          return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        const picked = await input.pickMailFolder()
+        if (picked === null) return { ok: true, data: input.mail.getState() }
+        return { ok: true, data: await input.mail.setFolder(picked) }
+      }
+      case 'poll': {
+        if (!mailPollRequestSchema.safeParse(input.payload).success)
+          return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        return { ok: true, data: await input.mail.poll() }
+      }
+      case 'mark-handled': {
+        const request = mailMarkHandledRequestSchema.safeParse(input.payload)
+        if (!request.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        if (!input.mail.markHandled(request.data.itemId))
+          return failure('MAIL_ITEM_NOT_FOUND', 'That inbox item is no longer waiting.')
+        return { ok: true, data: { handled: true } }
+      }
+      case 'connect': {
+        if (!mailConnectRequestSchema.safeParse(input.payload).success)
+          return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        return { ok: true, data: await input.mail.connect() }
+      }
+    }
+  } catch (error) {
+    if (error instanceof MailFolderError) return mailFailure(error)
+    throw error
+  }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   const ask = createAskService({
     provider: options.model,
@@ -792,6 +895,38 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         }),
       ),
     )
+  }
+  const mailOps: ReadonlyArray<readonly [string, MailAction]> = [
+    [IPC_CHANNELS.mailGetState, 'get-state'],
+    [IPC_CHANNELS.mailSetFolder, 'set-folder'],
+    [IPC_CHANNELS.mailPickFolder, 'pick-folder'],
+    [IPC_CHANNELS.mailPoll, 'poll'],
+    [IPC_CHANNELS.mailMarkHandled, 'mark-handled'],
+    [IPC_CHANNELS.mailConnect, 'connect'],
+  ]
+  const mail = options.mail
+  if (mail) {
+    for (const [channel, action] of mailOps) {
+      ipcMain.handle(channel, (event, payload: unknown) =>
+        guardIpcHandlerAsync<
+          | MailStateViewIpc
+          | { handled: boolean }
+          | { opened: boolean }
+          | {
+              path: string | null
+            }
+        >(() =>
+          handleMailRequest({
+            senderUrl: event.senderFrame?.url ?? null,
+            payload,
+            action,
+            navigationTargets: options.navigationTargets,
+            mail,
+            pickMailFolder: options.pickMailFolder ?? (async () => null),
+          }),
+        ),
+      )
+    }
   }
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>

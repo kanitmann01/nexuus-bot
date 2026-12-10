@@ -45,6 +45,10 @@ export const ipcErrorCodeSchema = z.enum([
   'MEMORY_NOT_ACTIVE',
   'MEMORY_DUPLICATE',
   'MEMORY_UNAVAILABLE',
+  'MAIL_FOLDER_INVALID',
+  'MAIL_FOLDER_MISSING',
+  'MAIL_FOLDER_UNREADABLE',
+  'MAIL_ITEM_NOT_FOUND',
   'PLUGIN_NOT_INSTALLED',
   'PLUGIN_TAMPERED',
   'PLUGIN_UNTRUSTED',
@@ -299,6 +303,59 @@ export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
 /** The commitments on this desk, read-only: the agent proposes any change. */
 export const commitmentListResultSchema = ipcResultSchema(z.array(commitmentSchema))
 export type CommitmentListResult = z.infer<typeof commitmentListResultSchema>
+/** One mail check's outcome, as the Mail card and Inbox render it. */
+export const mailStatusSchema = z.object({
+  state: z.enum(['unconfigured', 'watching', 'error']),
+  folder: z.string().nullable(),
+  checkedAt: z.number().nullable(),
+  messages: z.number(),
+  unparsed: z.number(),
+  filed: z.number(),
+  lastError: z.string(),
+})
+
+export const mailStateViewSchema = z.object({
+  status: mailStatusSchema,
+  templateUrl: z.string(),
+  importUrl: z.string(),
+  signInUrl: z.string(),
+})
+
+export type MailStateViewIpc = z.infer<typeof mailStateViewSchema>
+
+/** `mail:get-state` takes no arguments. */
+export const mailGetStateRequestSchema = z.void()
+export const mailGetStateResultSchema = ipcResultSchema(mailStateViewSchema)
+export type MailGetStateResult = z.infer<typeof mailGetStateResultSchema>
+
+/** The chosen folder, or null to disconnect mail. */
+export const mailSetFolderRequestSchema = z.strictObject({
+  path: dataSourcePathSchema.nullable(),
+})
+export type MailSetFolderRequest = z.infer<typeof mailSetFolderRequestSchema>
+export const mailSetFolderResultSchema = ipcResultSchema(mailStateViewSchema)
+export type MailSetFolderResult = z.infer<typeof mailSetFolderResultSchema>
+
+/** `mail:poll` takes no arguments; it re-reads the chosen folder now. */
+export const mailPollRequestSchema = z.void()
+export const mailPollResultSchema = ipcResultSchema(mailStateViewSchema)
+export type MailPollResult = z.infer<typeof mailPollResultSchema>
+
+/** One inbox line to mark handled. */
+export const mailMarkHandledRequestSchema = z.strictObject({
+  itemId: z.string().trim().min(1).max(4096),
+})
+export type MailMarkHandledRequest = z.infer<typeof mailMarkHandledRequestSchema>
+export const mailMarkHandledResultSchema = ipcResultSchema(z.object({ handled: z.boolean() }))
+export type MailMarkHandledResult = z.infer<typeof mailMarkHandledResultSchema>
+
+/** `mail:connect` takes no arguments: it opens the setup pages and writes the package. */
+export const mailConnectRequestSchema = z.void()
+export const mailConnectResultSchema = ipcResultSchema(
+  z.object({ opened: z.boolean(), packagePath: z.string().nullable() }),
+)
+export type MailConnectResult = z.infer<typeof mailConnectResultSchema>
+
 /** The installed plugins and their eligibility. It takes no arguments. */
 export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)
 export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>

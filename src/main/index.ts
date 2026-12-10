@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
@@ -22,6 +23,7 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { registerIpcHandlers } from './ipc'
+import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
@@ -57,7 +59,37 @@ const pickDataSourceFolder = async (): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
+const pickMailFolder = async (): Promise<string | null> => {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose the folder your mail flow writes to',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+}
+
+/** The bundled Power Automate package, in dev and in a packaged app. */
+const flowPackagePath = (): string =>
+  app.isPackaged
+    ? join(process.resourcesPath, 'mail', 'nexuus-mail-flow.zip')
+    : join(__dirname, '../../resources/power-automate/nexuus-mail-flow.zip')
+
+/**
+ * Writes the bundled flow package to Downloads and reveals it, so Connect can
+ * hand the user straight to the file Power Automate's import page asks for.
+ */
+const prepareFlowPackage = async (): Promise<string | null> => {
+  try {
+    const target = join(app.getPath('downloads'), 'nexuus-mail-flow.zip')
+    copyFileSync(flowPackagePath(), target)
+    shell.showItemInFolder(target)
+    return target
+  } catch {
+    return null
+  }
+}
+
 let mainWindow: BrowserWindow | null = null
+let stopMailPolling: (() => void) | null = null
 
 const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
@@ -138,6 +170,18 @@ void app.whenReady().then(() => {
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
+  const mail = createMailService({
+    database: opened,
+    dataDirectory: appDataDir,
+    clock: Date.now,
+    openExternal: (url) => shell.openExternal(url),
+    prepareFlowPackage,
+    onChanged: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
+      }
+    },
+  })
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
   // broken one becomes a verifier that refuses everything with its typed
@@ -252,9 +296,13 @@ void app.whenReady().then(() => {
       setChannel: (channel) => setUpdateChannel(opened, channel),
       getPreviousVersion: () => getRollbackTarget(opened, app.getVersion()),
     }),
+    mail,
+    pickMailFolder,
     listPlugins: () => pluginHost.list(),
     runPlugin: (pluginId) => pluginHost.run(pluginId),
   })
+  mail.start()
+  stopMailPolling = () => mail.stop()
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
 
@@ -266,6 +314,8 @@ void app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
+  stopMailPolling?.()
+  stopMailPolling = null
   database?.close()
   database = null
 })
