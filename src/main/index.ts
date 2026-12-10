@@ -197,6 +197,22 @@ void app.whenReady().then(() => {
       return {}
     }
   }
+  // The catalog is the install source, so its yanked flags are what the runner
+  // must refuse: a release yanked after it was installed stops running.
+  const pluginYankedReleases = (): ReadonlySet<string> => {
+    try {
+      const index = loadIndex(readFileSync(join(marketplaceDir, 'index.json')))
+      return new Set(
+        index.plugins.flatMap((plugin) =>
+          plugin.releases
+            .filter((release) => release.yanked)
+            .map((release) => `${plugin.id}@${release.version}`),
+        ),
+      )
+    } catch {
+      return new Set()
+    }
+  }
   const pluginTrust = ((): TrustVerifier | undefined => {
     const trustDir = join(pluginRoot, 'trust')
     if (!existsSync(trustDir)) return undefined
@@ -213,6 +229,7 @@ void app.whenReady().then(() => {
     workspaceDir: () => dataSource.get().path,
     trust: pluginTrust,
     riskTiers: pluginRiskTiers,
+    yankedReleases: pluginYankedReleases,
   })
   const marketplace = createMarketplaceHost({
     marketplaceDir,

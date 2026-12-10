@@ -211,6 +211,12 @@ describe('runPlugin', () => {
       }),
     )
     expectRunCode(() => run(installed, { marketplaceDir: quarantined }), 'PLUGIN_INELIGIBLE')
+
+    // The catalog's own yank flag reaches the runner too, not only the install.
+    expectRunCode(
+      () => run(installed, { yankedReleases: new Set(['demo@1.0.0']) }),
+      'PLUGIN_INELIGIBLE',
+    )
   })
 
   it('refuses a disabled plugin', () => {
