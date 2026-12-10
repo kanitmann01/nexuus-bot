@@ -124,8 +124,16 @@ export function Tooltip({
       }
       let offsetX = 0
       if (resolvedSide !== 'right') {
-        const overflowLeft = VIEWPORT_MARGIN - bubbleRect.left
-        const overflowRight = bubbleRect.right - (window.innerWidth - VIEWPORT_MARGIN)
+        // The measured rect already includes the margin from the previous
+        // update. Subtract it first, or the clamp would alternate between
+        // applied and reset on every scroll event (measured as no overflow).
+        const marginRight = Number.parseFloat(bubble.style.marginRight) || 0
+        const appliedX =
+          marginRight === 0 ? Number.parseFloat(bubble.style.marginLeft) || 0 : -marginRight
+        const left = bubbleRect.left - appliedX
+        const right = bubbleRect.right - appliedX
+        const overflowLeft = VIEWPORT_MARGIN - left
+        const overflowRight = right - (window.innerWidth - VIEWPORT_MARGIN)
         if (overflowLeft > 0) offsetX = overflowLeft
         else if (overflowRight > 0) offsetX = -overflowRight
       }

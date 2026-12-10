@@ -10,6 +10,38 @@ import { SettingsView } from './settings-view'
 import { HintTooltip, Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 
+/**
+ * Stub layout: the trigger sits at `triggerTop` and the bubble at `bubbleLeft`.
+ * The bubble rect includes its own applied margin, like a real layout pass, so
+ * a non-idempotent clamp shows up as oscillation instead of passing silently.
+ */
+const mockRects = (model: { triggerTop: number; bubbleLeft: number }): (() => void) => {
+  const original = HTMLElement.prototype.getBoundingClientRect
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    const isBubble = this.getAttribute('role') === 'tooltip'
+    const marginRight = Number.parseFloat(this.style.marginRight) || 0
+    const appliedX =
+      marginRight === 0 ? Number.parseFloat(this.style.marginLeft) || 0 : -marginRight
+    const [top, left, height, width] = isBubble
+      ? [model.triggerTop - 30, model.bubbleLeft + appliedX, 30, 100]
+      : [model.triggerTop, 10, 20, 80]
+    return {
+      top,
+      left,
+      height,
+      width,
+      bottom: top + height,
+      right: left + width,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    }
+  }
+  return () => {
+    HTMLElement.prototype.getBoundingClientRect = original
+  }
+}
+
 describe('Tooltip', () => {
   it('keeps an explicit child title and preserves existing aria-describedby', () => {
     render(
@@ -154,21 +186,7 @@ describe('Tooltip', () => {
   })
 
   it('flips below when there is no room above the trigger', () => {
-    const rect = (top: number, height: number, left = 0, width = 100): DOMRect => ({
-      top,
-      height,
-      left,
-      width,
-      bottom: top + height,
-      right: left + width,
-      x: left,
-      y: top,
-      toJSON: () => ({}),
-    })
-    const original = HTMLElement.prototype.getBoundingClientRect
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      return this.getAttribute('role') === 'tooltip' ? rect(0, 30, 10, 100) : rect(4, 20, 10, 80)
-    }
+    const restore = mockRects({ triggerTop: 4, bubbleLeft: 10 })
     try {
       render(
         <Tooltip content="Edge hint">
@@ -178,31 +196,16 @@ describe('Tooltip', () => {
       fireEvent.focus(screen.getByRole('button', { name: 'Edge' }))
       expect(screen.getByRole('tooltip').className).toContain('top-full')
     } finally {
-      HTMLElement.prototype.getBoundingClientRect = original
+      restore()
     }
   })
 
-  it('re-measures on scroll of a scrolling ancestor and re-clamps on resize', () => {
-    let top = 100
-    let left = 10
-    const original = HTMLElement.prototype.getBoundingClientRect
-    HTMLElement.prototype.getBoundingClientRect = function () {
-      const tip = this.getAttribute('role') === 'tooltip'
-      const [t, l, h, w] = tip ? [top - 30, left, 30, 100] : [top, 10, 20, 80]
-      return {
-        top: t,
-        left: l,
-        height: h,
-        width: w,
-        bottom: t + h,
-        right: l + w,
-        x: l,
-        y: t,
-        toJSON: () => ({}),
-      }
-    }
+  it('re-measures on ancestor scroll without oscillating the horizontal clamp', () => {
+    const model = { triggerTop: 100, bubbleLeft: 10 }
+    const restore = mockRects(model)
+    const remove = vi.spyOn(window, 'removeEventListener')
     try {
-      render(
+      const { unmount } = render(
         <div data-testid="scroller" style={{ overflowY: 'auto' }}>
           <Tooltip content="Scrolled hint">
             <button type="button">Scrolled</button>
@@ -211,14 +214,23 @@ describe('Tooltip', () => {
       )
       fireEvent.focus(screen.getByRole('button', { name: 'Scrolled' }))
       expect(screen.getByRole('tooltip').className).toContain('bottom-full')
-      top = 4
+
+      model.triggerTop = 4
       fireEvent.scroll(screen.getByTestId('scroller'))
       expect(screen.getByRole('tooltip').className).toContain('top-full')
-      left = 1000
-      fireEvent(window, new Event('resize'))
-      expect(screen.getByRole('tooltip').style.marginLeft).toBe('-84px')
+
+      model.bubbleLeft = 1000
+      const clamp = `-${1000 + 100 - (window.innerWidth - 8)}px`
+      fireEvent.scroll(screen.getByTestId('scroller'))
+      expect(screen.getByRole('tooltip').style.marginLeft).toBe(clamp)
+      fireEvent.scroll(screen.getByTestId('scroller'))
+      expect(screen.getByRole('tooltip').style.marginLeft).toBe(clamp)
+
+      unmount()
+      expect(remove).toHaveBeenCalledWith('scroll', expect.any(Function), { capture: true })
     } finally {
-      HTMLElement.prototype.getBoundingClientRect = original
+      restore()
+      remove.mockRestore()
     }
   })
 
