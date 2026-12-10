@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
+import { calendarViewSchema } from './calendar'
 import { commitmentErrorCodes, commitmentSchema } from './commitment'
 import { modelReplySchema } from './model'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
@@ -63,6 +64,7 @@ export const ipcErrorCodeSchema = z.enum([
   'MARKETPLACE_UNAVAILABLE',
   'PLUGIN_INSTALL_FAILED',
   'WORKBOOK_READ_FAILED',
+  'CALENDAR_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -383,6 +385,11 @@ export type MemoryListRequest = z.infer<typeof memoryListRequestSchema>
 export type MemoryCorrectRequest = z.infer<typeof memoryCorrectRequestSchema>
 export type MemoryForgetRequest = z.infer<typeof memoryForgetRequestSchema>
 export type MemoryEntry = z.infer<typeof memoryEntrySchema>
+
+/** The connected calendar and its upcoming events. It takes no arguments. */
+export const calendarViewRequestSchema = z.strictObject({})
+export const calendarViewResultSchema = ipcResultSchema(calendarViewSchema)
+export type CalendarViewResult = z.infer<typeof calendarViewResultSchema>
 
 /** The combined workbook, calendar and mail view. It takes no arguments. */
 export const workViewGetRequestSchema = z.strictObject({})

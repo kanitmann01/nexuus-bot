@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
+import type { IpcError } from '../../shared/ipc-contract'
 import { isMailThreadItemId } from '../../shared/mail'
 import { notifyInboxChanged, subscribeInboxChanged } from './inbox-refresh'
 import { useIpcResult } from './use-ipc-result'
@@ -9,13 +10,18 @@ const CARD =
 const formatReceivedAt = (receivedAt: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(receivedAt)
 
+const BRIDGE_FAILURE: IpcError = {
+  code: 'INTERNAL',
+  message: 'The main process did not respond.',
+}
+
 /**
  * The first real store on screen: reads the local inbox over `inbox:list` and
  * renders the rows, an empty state, or the typed IPC error.
  */
 export function InboxView(): JSX.Element {
   const [revision, setRevision] = useState(0)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<IpcError | null>(null)
   const [handling, setHandling] = useState<string | null>(null)
   useEffect(() => subscribeInboxChanged(() => setRevision((value) => value + 1)), [])
   useEffect(() => {
@@ -51,17 +57,29 @@ export function InboxView(): JSX.Element {
       <section className={CARD} aria-label="Inbox">
         <h2 className="mt-0 mb-2 text-base font-semibold">Nothing waiting</h2>
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-          Messages and requests from your agent will appear here. The inbox is empty.
+          Messages and requests for me will appear here. The inbox is empty.
         </p>
       </section>
     )
   }
 
+  const unread = inbox.data.filter((item) => !item.read).length
+  const handled = inbox.data.length - unread
+
   return (
     <>
+      <p className="m-0 mb-3 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
+        {`I see ${inbox.data.length} ${
+          inbox.data.length === 1 ? 'message' : 'messages'
+        } in your inbox: ${unread} unread and ${handled} handled.`}
+      </p>
       {actionError ? (
-        <p role="alert" className="m-0 mb-3 text-sm text-[var(--bad)]">
-          {actionError}
+        <p
+          role="alert"
+          data-error-code={actionError.code}
+          className="m-0 mb-3 text-sm text-[var(--bad)]"
+        >
+          {actionError.message}
         </p>
       ) : null}
       <ul aria-label="Inbox items" className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0">
@@ -69,7 +87,7 @@ export function InboxView(): JSX.Element {
           <li key={item.id}>
             <article className={`${CARD} flex flex-col gap-1.5`}>
               <div className="flex items-baseline justify-between gap-4">
-                <h2 className="m-0 text-base font-semibold">{item.title}</h2>
+                <h2 className="m-0 min-w-0 break-words text-base font-semibold">{item.title}</h2>
                 {item.receivedAt > 0 ? (
                   <time
                     dateTime={new Date(item.receivedAt).toISOString()}
@@ -84,8 +102,9 @@ export function InboxView(): JSX.Element {
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
               <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
                 <p className="m-0">
-                  {isMailThreadItemId(item.id) ? '' : item.source}
-                  {item.read ? '' : isMailThreadItemId(item.id) ? 'unread' : ' · unread'}
+                  {[isMailThreadItemId(item.id) ? 'mail' : item.source, item.read ? null : 'unread']
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
                 {isMailThreadItemId(item.id) ? (
                   <button
@@ -98,13 +117,13 @@ export function InboxView(): JSX.Element {
                         .markMailHandled({ itemId: item.id })
                         .then((result) => {
                           if (!result.ok) {
-                            setActionError(result.error.message)
+                            setActionError(result.error)
                             return
                           }
                           setActionError(null)
                           notifyInboxChanged()
                         })
-                        .catch(() => setActionError('The main process did not respond.'))
+                        .catch(() => setActionError(BRIDGE_FAILURE))
                         .finally(() => setHandling(null))
                     }}
                   >

@@ -63,6 +63,7 @@ const deskApi: DeskApi = {
   listMemories: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryList, request),
   correctMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, request),
   forgetMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, request),
+  getCalendar: () => ipcRenderer.invoke(IPC_CHANNELS.calendarGet, {}),
   getWorkView: () => ipcRenderer.invoke(IPC_CHANNELS.workViewGet, {}),
   getMailState: () => ipcRenderer.invoke(IPC_CHANNELS.mailGetState),
   setMailFolder: (request) => ipcRenderer.invoke(IPC_CHANNELS.mailSetFolder, request),

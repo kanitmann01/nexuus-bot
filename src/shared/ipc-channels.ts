@@ -40,6 +40,7 @@ export const IPC_CHANNELS = {
   memoryList: 'memory:list',
   memoryCorrect: 'memory:correct',
   memoryForget: 'memory:forget',
+  calendarGet: 'calendar:get',
   workViewGet: 'work-view:get',
   mailGetState: 'mail:get-state',
   mailSetFolder: 'mail:set-folder',

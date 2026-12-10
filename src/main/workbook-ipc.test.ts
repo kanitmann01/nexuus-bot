@@ -84,6 +84,9 @@ const registerWorkbookHandler = (
     readWorkView: () => {
       throw new Error('the workbook:delta tests never ask for the combined view')
     },
+    readCalendarView: () => {
+      throw new Error('the workbook:delta tests never ask for the calendar')
+    },
     listCommitments: () => {
       throw new Error('the workbook:delta tests never ask for commitments')
     },

@@ -1,6 +1,7 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
+import { CalendarView } from './calendar-view'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
@@ -8,6 +9,7 @@ import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
+import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
@@ -160,7 +162,11 @@ export function App(): JSX.Element {
           </div>
         ) : active === 'ledger' ? (
           <LedgerView />
-        ) : active === 'settings' ? (
+        ) : active === 'memory' ? (
+          <MemoryView />
+        ) : active === 'calendar' ? (
+          <CalendarView />
+        ) : (
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <MailSettings />
@@ -169,17 +175,6 @@ export function App(): JSX.Element {
               onDismiss={setDismissedUpdateVersion}
             />
           </>
-        ) : (
-          <section
-            className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
-            aria-live="polite"
-          >
-            <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is not available yet</h2>
-            <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-              Nothing is connected or recorded here yet. This view will show what Nexuus knows once
-              there is something to show.
-            </p>
-          </section>
         )}
       </main>
 
