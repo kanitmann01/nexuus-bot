@@ -30,13 +30,14 @@ export const defaultMailFolder = (env: NodeJS.ProcessEnv = process.env): string 
 /** The chosen mail folder, an explicit override, or the OneDrive default. */
 export const getMailFolder = (
   database: SettingsDatabase,
-  fallback: string | null = defaultMailFolder(),
+  fallback?: string | null,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null => {
   const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
   if (stored !== null && stored.trim().length > 0) return stored
   const override = (env.NEXUUS_MAIL_FOLDER ?? '').trim()
-  return override.length > 0 ? override : fallback
+  if (override.length > 0) return override
+  return fallback === undefined ? defaultMailFolder(env) : fallback
 }
 
 /**
