@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { modelReplySchema } from './model'
+import { pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
 
@@ -43,6 +44,11 @@ export const ipcErrorCodeSchema = z.enum([
   'MEMORY_NOT_ACTIVE',
   'MEMORY_DUPLICATE',
   'MEMORY_UNAVAILABLE',
+  'PLUGIN_NOT_INSTALLED',
+  'PLUGIN_TAMPERED',
+  'PLUGIN_UNTRUSTED',
+  'PLUGIN_INELIGIBLE',
+  'PLUGIN_RUN_FAILED',
   'STUDIO_NOT_FOUND',
   'STUDIO_DUPLICATE_ID',
   'STUDIO_REVISION_CONFLICT',
@@ -316,3 +322,11 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>
 export const workViewGetRequestSchema = z.strictObject({})
 export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
 export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
+
+/** The installed plugins and their eligibility. It takes no arguments. */
+export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)
+export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>
+
+/** One plugin's rendered card. The request names the plugin id. */
+export const pluginRunIpcResultSchema = ipcResultSchema(pluginRunResultSchema)
+export type PluginRunIpcResult = z.infer<typeof pluginRunIpcResultSchema>

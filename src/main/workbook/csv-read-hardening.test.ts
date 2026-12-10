@@ -18,11 +18,7 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { handleWorkbookDelta } from '../ipc'
 import { WorkbookParseError } from './csv-workbook'
-import {
-  MAX_WORKBOOK_CSV_BYTES,
-  readWorkbookDelta,
-  WorkbookDeltaError,
-} from './workbook-delta-service'
+import { MAX_WORKBOOK_BYTES, readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
 
 // Issue #112 (D45, D61): the synchronous workbook read has a byte ceiling, follows symlinks by
 // `stat`, and parses each stored snapshot at most once per read.
@@ -52,7 +48,7 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
-const ceilingBytes = (): number => MAX_WORKBOOK_CSV_BYTES
+const ceilingBytes = (): number => MAX_WORKBOOK_BYTES
 
 /** A valid one-row workbook of exactly `bytes` bytes (ASCII padding in the text field). */
 const workbookOfExactSize = (bytes: number): string => {
