@@ -162,6 +162,21 @@ describe('commitments store: a document it cannot trust', () => {
     ['not json', '{'],
     ['wrong version', JSON.stringify({ version: 2, commitments: [] })],
     ['a row of the wrong shape', JSON.stringify({ version: 1, commitments: [{ id: 'x' }] })],
+    [
+      'a row longer than the cap',
+      JSON.stringify({
+        version: 1,
+        commitments: [
+          {
+            id: id(1),
+            text: 'x'.repeat(MAX_COMMITMENT_TEXT + 1),
+            status: 'active',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+      }),
+    ],
   ])('reports %s as unavailable and never replaces it', (_name, raw) => {
     const db = fresh()
     setSetting(db, COMMITMENTS_SETTING_KEY, raw)

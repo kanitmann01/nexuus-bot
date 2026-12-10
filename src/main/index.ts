@@ -156,6 +156,11 @@ void app.whenReady().then(() => {
     callback({ cancel: !details.url.startsWith('https://') })
   })
 
+  // One combined read, so the work view and the digest never disagree about
+  // how a source is read, and a caller can pin the time it was read at.
+  const readWorkView = (now = Date.now()) =>
+    composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now })
+
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
@@ -205,18 +210,13 @@ void app.whenReady().then(() => {
       if (!result.narrative) throw new Error('Brief narrative unavailable')
       return result.narrative
     },
-    readWorkView: () =>
-      composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
-    readDigest: async () => {
+    readWorkView: () => readWorkView(),
+    readDigest: async (omitSources) => {
       const now = Date.now()
       const listed = listCommitments(opened)
       if (!listed.ok) throw new CommitmentsError(listed.error.code, listed.error.message)
-      const view = await composeWorkView({
-        database: opened,
-        dataSourcePath: dataSource.get().path,
-        now,
-      })
-      return composeDigest({ commitments: listed.data, view, now })
+      const view = await readWorkView(now)
+      return composeDigest({ commitments: listed.data, view, now, omitSources })
     },
     addCommitment: (text) =>
       commitmentEnvelope(addCommitment(opened, { text, id: randomUUID(), now: Date.now() })),

@@ -65,8 +65,6 @@ describe('the digest over the real stores', () => {
     const digest = await readDigest(db, dataSourcePath)
     expect(digest.commitments.map((row) => row.text)).toEqual(['Send the invoice'])
     expect(digest.changes.map((row) => row.title)).toEqual(['Renewal question'])
-    expect(digest.note).toBe(
-      '1 commitment and 1 change in your digest. The workbook and the calendar are not available, so this is partial.',
-    )
+    expect(digest.note).toBe('1 commitment and 1 change in your digest.')
   })
 })

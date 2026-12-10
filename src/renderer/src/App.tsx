@@ -28,6 +28,12 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
+// Each source renders on exactly one card per screen: the brief owns the
+// workbook and the inbox, so the digest on the Desk takes the rest.
+const DIGEST_OMITS = ['workbook', 'mail'] as const
+// On the calendar screen the combined view is the calendar's own reading.
+const CALENDAR_OMITS = ['workbook', 'mail'] as const
+
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [conversation] = useState(createConversationStore)
@@ -89,14 +95,15 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
-            <DigestView />
+            <DigestView omitSources={DIGEST_OMITS} />
             <AskView store={conversation} />
-            <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">
             <InboxView />
           </div>
+        ) : active === 'calendar' ? (
+          <WorkView omitSources={CALENDAR_OMITS} />
         ) : active === 'ledger' ? (
           <LedgerView />
         ) : active === 'settings' ? (

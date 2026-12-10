@@ -155,4 +155,54 @@ describe('DigestView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The commitments list is full.')
     expect(getDigest).toHaveBeenCalledTimes(1)
   })
+
+  it('shows each source state and offers a retry when one is unavailable', async () => {
+    getDigest.mockResolvedValue({
+      ok: true,
+      data: {
+        ...digest,
+        sources: [
+          {
+            id: 'workbook',
+            status: 'unavailable',
+            count: 0,
+            note: 'The workbook file was not found.',
+          },
+          { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
+          { id: 'mail', status: 'ready', count: 1, note: '1 unread message.' },
+        ],
+      },
+    })
+    render(<DigestView />)
+    const sources = await screen.findByRole('list', { name: 'Digest sources' })
+    expect(sources).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByText('The workbook file was not found.')).toBeInTheDocument()
+    // Degradation is announced, not carried by colour alone.
+    expect(screen.getByText('Unavailable:')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('asks only for the sources it was told to omit', async () => {
+    const omitSources = ['workbook', 'mail'] as const
+    render(<DigestView omitSources={omitSources} />)
+    await screen.findByText(digest.note)
+    expect(getDigest).toHaveBeenCalledWith({ omitSources: ['workbook', 'mail'] })
+  })
+
+  it('counts the cap in code points and never sends a text over it', async () => {
+    render(<DigestView />)
+    await screen.findByText(digest.note)
+    const field = screen.getByLabelText('Add a commitment')
+    // 280 emoji are 560 UTF-16 units: a code-unit cap would have refused them.
+    fireEvent.change(field, { target: { value: '👍'.repeat(280) } })
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled()
+    fireEvent.change(field, { target: { value: '👍'.repeat(281) } })
+    expect(screen.getByText('At most 280 characters; this is 281.')).toBeInTheDocument()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+    expect(addCommitment).not.toHaveBeenCalled()
+  })
 })

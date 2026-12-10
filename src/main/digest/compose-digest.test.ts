@@ -13,9 +13,9 @@ const source = (id: WorkSourceState['id'], status: WorkSourceState['status']): W
   note: `${id} is ${status}.`,
 })
 
-const item = (n: number): WorkItem => ({
-  key: `mail:${n}`,
-  source: 'mail',
+const item = (n: number, sourceId: WorkItem['source'] = 'mail'): WorkItem => ({
+  key: `${sourceId}:${n}`,
+  source: sourceId,
   title: `Thread ${n}`,
   detail: '',
   at: NOW - n,
@@ -53,12 +53,12 @@ describe('composeDigest', () => {
     expect(digest.generatedAt).toBe(NOW)
     expect(digest.commitments).toEqual([])
     expect(digest.changes).toEqual([])
-    expect(digest.note.startsWith('Nothing in your digest yet.')).toBe(true)
-    // Every source state stays in the payload; the renderer shows them.
+    expect(digest.note).toBe('Nothing in your digest yet.')
+    // Every source state stays in the payload; the card renders them.
     expect(digest.sources.map((entry) => entry.id)).toEqual(['workbook', 'calendar', 'mail'])
   })
 
-  it('lists only open commitments, in order, capped', () => {
+  it('lists only open commitments, in order, and says what it left out', () => {
     const many = Array.from({ length: MAX_DIGEST_COMMITMENTS + 5 }, (_, n) => commitment(n))
     const digest = composeDigest({
       commitments: [...many, commitment(99, 'done'), commitment(100, 'dismissed')],
@@ -68,29 +68,30 @@ describe('composeDigest', () => {
     expect(digest.commitments).toHaveLength(MAX_DIGEST_COMMITMENTS)
     expect(digest.commitments[0]?.text).toBe('Commitment 0')
     expect(digest.commitments.some((row) => row.status !== 'active')).toBe(false)
+    expect(digest.note).toBe(
+      `${MAX_DIGEST_COMMITMENTS} commitments in your digest. 5 more entries are in their stores.`,
+    )
   })
 
-  it('lists the pooled changes in the work view order, capped', () => {
+  it('lists the pooled changes in the work view order, capped with a note', () => {
     const items = Array.from({ length: MAX_DIGEST_CHANGES + 3 }, (_, n) => item(n))
     const digest = composeDigest({ commitments: [], view: view(items), now: NOW })
     expect(digest.changes).toHaveLength(MAX_DIGEST_CHANGES)
     expect(digest.changes.map((row) => row.key)).toEqual(
       items.slice(0, MAX_DIGEST_CHANGES).map((row) => row.key),
     )
+    expect(digest.note).toBe(
+      `${MAX_DIGEST_CHANGES} changes in your digest. 3 more entries are in their stores.`,
+    )
   })
 
-  it('counts both lists in one sentence and names an unavailable source', () => {
+  it('counts both lists in one sentence', () => {
     const digest = composeDigest({
       commitments: [commitment(1)],
-      view: view(
-        [item(2)],
-        [source('workbook', 'unavailable'), source('calendar', 'ready'), source('mail', 'ready')],
-      ),
+      view: view([item(2)]),
       now: NOW,
     })
-    expect(digest.note).toBe(
-      '1 commitment and 1 change in your digest. The workbook is not available, so this is partial.',
-    )
+    expect(digest.note).toBe('1 commitment and 1 change in your digest.')
   })
 
   it('reads a single list without a zero on the other side', () => {
@@ -102,11 +103,26 @@ describe('composeDigest', () => {
     )
   })
 
+  it('drops omitted sources from the changes, the sources and the count', () => {
+    const digest = composeDigest({
+      commitments: [],
+      view: view(
+        [item(1, 'workbook'), item(2, 'calendar'), item(3, 'mail')],
+        [source('workbook', 'ready'), source('calendar', 'ready'), source('mail', 'ready')],
+      ),
+      now: NOW,
+      omitSources: ['workbook', 'mail'],
+    })
+    expect(digest.changes.map((row) => row.source)).toEqual(['calendar'])
+    expect(digest.sources.map((row) => row.id)).toEqual(['calendar'])
+    expect(digest.note).toBe('1 change in your digest.')
+  })
+
   it('does not mutate the commitments or the view it was given', () => {
     const commitments = [commitment(1)]
     const input = view([item(1)])
     const before = JSON.stringify({ commitments, input })
-    composeDigest({ commitments, view: input, now: NOW })
+    composeDigest({ commitments, view: input, now: NOW, omitSources: ['mail'] })
     expect(JSON.stringify({ commitments, input })).toBe(before)
   })
 })

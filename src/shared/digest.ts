@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { workItemSchema, workSourceStateSchema } from './work-view'
+import { workItemSchema, workSourceIdSchema, workSourceStateSchema } from './work-view'
 
 /**
  * The digest: what the day is asking of this person. It pools the commitments
@@ -10,6 +10,9 @@ import { workItemSchema, workSourceStateSchema } from './work-view'
 /** Longest commitment text, counted in code points so an emoji is one character. */
 export const MAX_COMMITMENT_TEXT = 280
 
+const withinTextLimit = (text: string): boolean => [...text].length <= MAX_COMMITMENT_TEXT
+const textLimitMessage = `A commitment is at most ${MAX_COMMITMENT_TEXT} characters.`
+
 /**
  * A commitment's text: one line, trimmed, with runs of whitespace folded to a
  * single space so a pasted paragraph cannot smuggle layout into the list.
@@ -18,9 +21,7 @@ export const commitmentTextSchema = z
   .string()
   .trim()
   .min(1)
-  .refine((text) => [...text].length <= MAX_COMMITMENT_TEXT, {
-    message: `A commitment is at most ${MAX_COMMITMENT_TEXT} characters.`,
-  })
+  .refine(withinTextLimit, { message: textLimitMessage })
 
 /** A commitment is open until it is finished or set aside; neither is deleted. */
 export const commitmentStatusSchema = z.enum(['active', 'done', 'dismissed'])
@@ -28,7 +29,9 @@ export type CommitmentStatus = z.infer<typeof commitmentStatusSchema>
 
 export const commitmentSchema = z.strictObject({
   id: z.string().uuid(),
-  text: z.string(),
+  // The cap is part of the stored shape too, so a hand-edited or older
+  // document with an overlong row is refused rather than rendered whole.
+  text: z.string().refine(withinTextLimit, { message: textLimitMessage }),
   status: commitmentStatusSchema,
   /** Epoch milliseconds. */
   createdAt: z.number().int().safe(),
@@ -45,12 +48,20 @@ export const digestSchema = z.strictObject({
   commitments: z.array(commitmentSchema),
   changes: z.array(workItemSchema),
   /** Each source's own state, kept visible rather than folded into the note. */
-  sources: z.array(workSourceStateSchema).length(3),
+  sources: z.array(workSourceStateSchema),
 })
 export type Digest = z.infer<typeof digestSchema>
 
-/** The digest takes no arguments. */
-export const digestGetRequestSchema = z.strictObject({})
+/**
+ * The digest request names the sources the card does not show, because another
+ * surface on the same screen already renders them. Nothing is read differently:
+ * the omitted sources still feed the sources list's omission and the note only
+ * counts what is shown.
+ */
+export const digestGetRequestSchema = z.strictObject({
+  omitSources: z.array(workSourceIdSchema).max(3),
+})
+export type DigestGetRequest = z.infer<typeof digestGetRequestSchema>
 
 export const commitmentAddRequestSchema = z.strictObject({ text: commitmentTextSchema })
 export type CommitmentAddRequest = z.infer<typeof commitmentAddRequestSchema>

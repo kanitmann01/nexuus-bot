@@ -1,16 +1,19 @@
-import { type FormEvent, type JSX, useCallback, useState } from 'react'
+import { type FormEvent, type JSX, useCallback, useId, useState } from 'react'
 import { type Digest, MAX_COMMITMENT_TEXT } from '../../shared/digest'
 import type { IpcError, IpcResult } from '../../shared/ipc-contract'
+import type { WorkSourceId } from '../../shared/work-view'
 import { useIpcResult } from './use-ipc-result'
 
 const formatAt = (at: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(at)
 
-const SOURCE_LABEL = {
+const SOURCE_LABEL: Record<WorkSourceId, string> = {
   workbook: 'Workbook',
   calendar: 'Calendar',
   mail: 'Mail',
-} as const
+}
+
+const NO_SOURCES: readonly WorkSourceId[] = []
 
 const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
@@ -19,17 +22,29 @@ const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process d
  * card. A commitment can be added, finished or set aside here, and every
  * change is written to its store before the list is read again - so it is
  * still there after a relaunch.
+ *
+ * `omitSources` names the sources another card on the same screen already
+ * renders, so the same entry never appears twice.
  */
-export function DigestView(): JSX.Element {
+export function DigestView({
+  omitSources = NO_SOURCES,
+}: {
+  omitSources?: readonly WorkSourceId[]
+} = {}): JSX.Element {
   const [revision, setRevision] = useState(0)
   const [text, setText] = useState('')
   const [pending, setPending] = useState(false)
   const [problem, setProblem] = useState<IpcError | null>(null)
+  const hintId = useId()
+  // A joined key keeps the callback stable when a caller passes a fresh array.
+  const omitKey = omitSources.join(',')
   const getDigest = useCallback(() => {
     // `revision` is read on purpose: a change must change the callback identity.
     void revision
-    return window.desk.getDigest()
-  }, [revision])
+    return window.desk.getDigest({
+      omitSources: omitKey === '' ? [] : (omitKey.split(',') as WorkSourceId[]),
+    })
+  }, [revision, omitKey])
   const digest = useIpcResult(getDigest, { label: 'Reading your digest' })
   const refresh = (): void => setRevision((value) => value + 1)
 
@@ -53,10 +68,13 @@ export function DigestView(): JSX.Element {
     }
   }
 
+  const length = [...text].length
+  const tooLong = length > MAX_COMMITMENT_TEXT
+
   const add = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
     const value = text.trim()
-    if (value === '') return
+    if (value === '' || tooLong) return
     void mutate(() => window.desk.addCommitment({ text: value })).then((accepted) => {
       if (accepted) setText('')
     })
@@ -85,6 +103,7 @@ export function DigestView(): JSX.Element {
 
   const data: Digest = digest.data
   const empty = data.commitments.length === 0 && data.changes.length === 0
+  const partial = data.sources.some((source) => source.status === 'unavailable')
 
   return (
     <section
@@ -101,14 +120,20 @@ export function DigestView(): JSX.Element {
           <input
             value={text}
             onChange={(event) => setText(event.target.value)}
-            maxLength={MAX_COMMITMENT_TEXT}
+            aria-describedby={tooLong ? hintId : undefined}
+            aria-invalid={tooLong}
             className="rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
           />
         </label>
-        <button type="submit" disabled={pending || text.trim() === ''}>
+        <button type="submit" disabled={pending || text.trim() === '' || tooLong}>
           Add
         </button>
       </form>
+      {tooLong ? (
+        <p id={hintId} className="mt-2 mb-0 text-xs text-[var(--bad)]">
+          At most {MAX_COMMITMENT_TEXT} characters; this is {length}.
+        </p>
+      ) : null}
 
       {problem === null ? null : (
         <p role="alert" data-error-code={problem.code} className="mt-3 mb-0 text-[var(--bad)]">
@@ -184,6 +209,43 @@ export function DigestView(): JSX.Element {
             </li>
           ))}
         </ul>
+      ) : null}
+
+      {data.sources.length > 0 ? (
+        <ul
+          aria-label="Digest sources"
+          aria-live="polite"
+          className="mt-5 mb-0 flex list-none flex-col gap-1 p-0 text-xs leading-[1.5]"
+        >
+          {data.sources.map((source) => (
+            <li
+              key={source.id}
+              data-source={source.id}
+              data-source-status={source.status}
+              className="flex gap-3"
+            >
+              <span className="w-[68px] shrink-0 font-medium text-[var(--text-2)]">
+                {SOURCE_LABEL[source.id]}
+              </span>
+              <span
+                className={
+                  source.status === 'unavailable' ? 'text-[var(--bad)]' : 'text-[var(--muted)]'
+                }
+              >
+                {source.status === 'unavailable' ? (
+                  <span className="sr-only">Unavailable: </span>
+                ) : null}
+                {source.note}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {partial ? (
+        <button type="button" onClick={refresh} className="mt-3">
+          Try again
+        </button>
       ) : null}
     </section>
   )

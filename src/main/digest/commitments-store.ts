@@ -42,7 +42,7 @@ const documentSchema = z.strictObject({
 })
 type CommitmentsDocument = z.infer<typeof documentSchema>
 
-const EMPTY: CommitmentsDocument = { version: 1, commitments: [] }
+const emptyDocument = (): CommitmentsDocument => ({ version: 1, commitments: [] })
 
 /**
  * A commitment read that could not be trusted: the digest names the code
@@ -73,7 +73,7 @@ const unavailable = <T>(): CommitmentsResult<T> =>
  */
 const read = (database: CommitmentsDatabase): CommitmentsResult<CommitmentsDocument> => {
   const raw = getSetting(database, COMMITMENTS_SETTING_KEY)
-  if (raw === null) return { ok: true, data: EMPTY }
+  if (raw === null) return { ok: true, data: emptyDocument() }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
