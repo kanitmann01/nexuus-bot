@@ -19,7 +19,7 @@ beforeEach(() => {
   })
 })
 
-it('keeps an unconfigured brief calm: no alert, no empty sources, no dead Retry', async () => {
+it('keeps an unconfigured brief calm: no alert, no empty sources, no dead controls', async () => {
   getBrief.mockResolvedValue({
     ok: true,
     data: {
@@ -39,6 +39,10 @@ it('keeps an unconfigured brief calm: no alert, no empty sources, no dead Retry'
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByText('What I used')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  // #182 landed the endpoint screen, but DeskView still has no handler that
+  // opens it: an "Open settings" control here would be the same dead end #217
+  // removes for Retry. Pin its absence until the deep link is actually wired.
+  expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
   // The deterministic brief is not blocked by the missing connection.
   expect(screen.getByRole('region', { name: 'Opening brief' })).toHaveAttribute(
     'data-brief-state',
