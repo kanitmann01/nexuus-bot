@@ -4,6 +4,7 @@ import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
+import { StarterQuestions, useStarterQuestions } from './ask-starters'
 import { BUTTON } from './control-styles'
 import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
@@ -246,6 +247,8 @@ export function AskView({
   const question = useSyncExternalStore(conversation.subscribe, conversation.draft)
   const active = answers.some((a) => a.state === 'streaming')
   const last = answers.at(-1)
+  // Starters are for the first question: they disappear once one is typed or sent.
+  const starters = useStarterQuestions(answers.length === 0 && question === '')
   useFaceWait(useId(), {
     active,
     label: 'Answering your question',
@@ -368,6 +371,13 @@ export function AskView({
           </div>
         )
       })}
+      <StarterQuestions
+        starters={starters}
+        onPick={(starter) => {
+          conversation.setDraft('')
+          conversation.submit(starter)
+        }}
+      />
       <form onSubmit={submit} className={`mt-4 flex flex-col gap-2 ${MEASURE}`}>
         <label
           htmlFor={inputId}

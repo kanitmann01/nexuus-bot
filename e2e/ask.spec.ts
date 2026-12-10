@@ -63,6 +63,11 @@ test('packaged ask: streams an answer with a source, then approves one action an
       const askButton = window.getByRole('button', { name: 'Ask' })
       const answers = window.locator('[data-answer-state]')
 
+      // Starters come from the real desk: the workbook change and the unread mail.
+      const starters = window.getByRole('list', { name: 'Starter questions' })
+      await expect(starters).toBeVisible()
+      await expect(starters).toContainText(APPROVE_TITLE)
+
       // Statement 1: ask in the box; the answer streams in and names a source.
       await input.fill('E2E-APPROVE please mark this inbox item read')
       await askButton.click()
