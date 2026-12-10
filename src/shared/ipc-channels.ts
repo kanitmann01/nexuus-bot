@@ -15,6 +15,8 @@ export const IPC_CHANNELS = {
   secretGet: 'secret:get',
   secretHas: 'secret:has',
   secretDelete: 'secret:delete',
+  arrivalGet: 'arrival:get',
+  arrivalComplete: 'arrival:complete',
   modelChat: 'model:chat',
   askStart: 'ask:start',
   askCancel: 'ask:cancel',

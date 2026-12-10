@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import type { IpcResult } from '../../shared/ipc-contract'
 import { ArrivalView } from './arrival-view'
 import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
@@ -8,29 +9,39 @@ export interface FirstRunGateProps {
   readonly children: ReactNode
 }
 
+interface FirstRunState {
+  readonly hasKey: boolean
+  readonly completed: boolean
+}
+
 /**
- * Decides between Arrival and the desk: with a stored AI key the app goes
- * straight in, without one it asks for the key and the data source. The check
- * runs in the renderer over `secret:has`, so the key itself never crosses the
- * bridge just to decide whether Arrival is needed.
+ * Decides between Arrival and the desk: a stored AI key or a completed Arrival
+ * both go straight in. The check runs in the renderer over `secret:has` and
+ * `arrival:get`, so no secret value crosses the bridge just to decide.
  */
 export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   const [arrived, setArrived] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
-  const getKey = useCallback(() => {
+  const getFirstRun = useCallback(async (): Promise<IpcResult<FirstRunState>> => {
     // `attempt` is read on purpose: a retry must change the callback identity
     // so useIpcResult runs the request again.
     void attempt
-    return window.desk.hasSecret(AI_KEY_SECRET_NAME)
+    const [key, arrival] = await Promise.all([
+      window.desk.hasSecret(AI_KEY_SECRET_NAME),
+      window.desk.getArrivalState(),
+    ])
+    if (!key.ok) return key
+    if (!arrival.ok) return arrival
+    return { ok: true, data: { hasKey: key.data.exists, completed: arrival.data.completed } }
   }, [attempt])
-  const key = useIpcResult(getKey)
+  const firstRun = useIpcResult(getFirstRun)
 
   if (arrived) {
     return <>{children}</>
   }
 
-  if (key.status === 'loading') {
+  if (firstRun.status === 'loading') {
     return (
       <main className="flex min-h-full items-center justify-center px-6">
         <p role="status" className="m-0 text-sm text-[var(--muted)]">
@@ -40,16 +51,16 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     )
   }
 
-  if (key.status === 'error') {
+  if (firstRun.status === 'error') {
     return (
       <main className="flex min-h-full items-center justify-center px-6">
         <div className="flex max-w-[420px] flex-col items-start gap-3">
           <p
             role="alert"
-            data-error-code={key.error.code}
+            data-error-code={firstRun.error.code}
             className="m-0 text-sm text-[var(--bad)]"
           >
-            {key.error.message}
+            {firstRun.error.message}
           </p>
           <button type="button" className={BUTTON} onClick={() => setAttempt((value) => value + 1)}>
             Try again
@@ -59,7 +70,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     )
   }
 
-  if (key.data.exists) {
+  if (firstRun.data.hasKey || firstRun.data.completed) {
     return <>{children}</>
   }
 

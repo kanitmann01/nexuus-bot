@@ -9,6 +9,8 @@ import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartR
 
 import type {
   AppGetVersionResult,
+  ArrivalCompleteResult,
+  ArrivalGetResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
   CommitmentListResult,
@@ -94,6 +96,8 @@ export interface DeskApi {
   getSecret(name: string): Promise<SecretGetResult>
   hasSecret(name: string): Promise<SecretHasResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>
+  getArrivalState(): Promise<ArrivalGetResult>
+  completeArrival(): Promise<ArrivalCompleteResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
   getBrief(): Promise<BriefIpcResult>
