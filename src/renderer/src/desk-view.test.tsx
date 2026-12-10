@@ -355,13 +355,24 @@ describe('DeskView pinned copy', () => {
   it('leads with the desk state, never the failed narrative', async () => {
     for (const [brief, state, lead] of [
       [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
-      [BRIEFS['no-baseline'], 'no-baseline', "I've noted where things stand"],
-      [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'Your desk is quiet.'],
+      [BRIEFS['no-baseline'], 'no-baseline', "First look: I've recorded where things stand."],
+      [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
       [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
     ] as const) {
       const { root } = await renderBrief({ ...brief, narrative: failedNarrative }, state)
       expect(root.querySelector('[data-brief-voice="lead"]')).toHaveTextContent(lead)
     }
+  })
+
+  it('does not call the desk quiet while the inbox has items', async () => {
+    const { root } = await renderBrief(
+      okBrief({ windowCovered: true, counts: emptyCounts, highlights: [] }),
+      'ok-empty-covered',
+    )
+
+    const lead = root.querySelector('[data-brief-voice="lead"]')
+    expect(lead).toHaveTextContent('I found 7 things waiting in your inbox.')
+    expect(lead).not.toHaveTextContent('Your desk is quiet.')
   })
 
   it('no-baseline says First look', async () => {

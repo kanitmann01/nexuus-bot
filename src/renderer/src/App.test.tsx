@@ -118,7 +118,7 @@ describe('desk shell', () => {
     const first = render(<App />)
 
     await screen.findByRole('region', { name: 'Opening brief' })
-    await waitFor(() => expect(screen.queryByText('Reading plugins…')).not.toBeInTheDocument())
+    await waitFor(() => expect(listPlugins).toHaveBeenCalled())
     expect(screen.queryByText('No plugin actions are enabled.')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Plugin actions' })).not.toBeInTheDocument()
     first.unmount()

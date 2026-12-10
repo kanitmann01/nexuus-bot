@@ -37,12 +37,16 @@ const agentLead = (state: State): string => {
       ? 'First look: workbook not found yet.'
       : "First look: I can't reach your data folder, so I have no workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
-  if (workbook.status === 'no-baseline')
-    return "I've noted where things stand. Next time I'll tell you what moved."
+  if (workbook.status === 'no-baseline') return "First look: I've recorded where things stand."
   const { added, changed, removed } = workbook.counts
-  return added + changed + removed === 0
-    ? 'Your desk is quiet.'
-    : 'Here is what moved since I last looked.'
+  const moved = added + changed + removed
+  const waiting = state.data.inbox.unreadCount || state.data.inbox.items.length
+  if (moved > 0 && waiting > 0)
+    return 'Here is what moved since I last looked, and there is mail waiting in your inbox.'
+  if (moved > 0) return 'Here is what moved since I last looked.'
+  if (waiting > 0)
+    return `I found ${waiting} ${waiting === 1 ? 'thing' : 'things'} waiting in your inbox.`
+  return 'Your desk is quiet.'
 }
 
 const announcement = (state: State): string => {
@@ -63,7 +67,7 @@ const announcement = (state: State): string => {
     : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
 }
 
-function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element {
+function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
   if (workbook.status === 'missing') {
     return workbook.reason === 'file_missing' ? (
       <p>Add it to your data folder and I'll take another look.</p>
@@ -74,7 +78,7 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   if (workbook.status === 'invalid') {
     return <p>The workbook could not be read. Check the file size and format, then try again.</p>
   }
-  if (workbook.status === 'no-baseline') return <p>First look: workbook snapshot recorded.</p>
+  if (workbook.status === 'no-baseline') return null
 
   const timestamp = formatTimestamp(workbook.baselineCapturedAt)
   const { added, changed, removed } = workbook.counts
@@ -284,7 +288,7 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="text-base font-semibold">Opening brief</h2>
+          <h2 className="mb-2 text-base font-semibold">Opening brief</h2>
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}
@@ -295,7 +299,7 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="text-base font-semibold">Inbox</h2>
+          <h2 className="mb-2 text-base font-semibold">Inbox</h2>
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (

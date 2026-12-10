@@ -251,7 +251,7 @@ export function PluginDesk(): JSX.Element | null {
 
   const runnable =
     state.status === 'success' ? state.data.filter((item) => item.enabled && item.eligible) : []
-  if (state.status === 'success' && runnable.length === 0) return null
+  if (state.status !== 'error' && runnable.length === 0) return null
   return (
     <section aria-label="Plugin actions" className="max-w-[620px] text-sm leading-relaxed">
       <h2 className="text-base font-semibold">Plugin actions</h2>
