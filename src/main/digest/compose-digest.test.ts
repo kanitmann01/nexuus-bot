@@ -118,6 +118,17 @@ describe('composeDigest', () => {
     expect(digest.note).toBe('1 change in your digest.')
   })
 
+  it('keeps a second entry from the same source when only the first is omitted', () => {
+    const digest = composeDigest({
+      commitments: [],
+      view: view([item(1, 'mail'), item(2, 'mail')]),
+      now: NOW,
+      omitEntries: ['mail:1'],
+    })
+    expect(digest.changes.map((row) => row.key)).toEqual(['mail:2'])
+    expect(digest.note).toBe('1 change in your digest.')
+  })
+
   it('does not mutate the commitments or the view it was given', () => {
     const commitments = [commitment(1)]
     const input = view([item(1)])

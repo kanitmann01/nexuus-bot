@@ -1,5 +1,10 @@
 import { type FormEvent, type JSX, useCallback, useId, useState } from 'react'
-import { type Digest, MAX_COMMITMENT_TEXT } from '../../shared/digest'
+import {
+  type Digest,
+  MAX_COMMITMENT_TEXT,
+  MAX_OMIT_ENTRIES,
+  MAX_OMIT_ENTRY,
+} from '../../shared/digest'
 import type { IpcError, IpcResult } from '../../shared/ipc-contract'
 import type { WorkSourceId } from '../../shared/work-view'
 import { useIpcResult } from './use-ipc-result'
@@ -15,6 +20,16 @@ const SOURCE_LABEL: Record<WorkSourceId, string> = {
 
 const NO_ENTRIES: readonly string[] = []
 
+/**
+ * The entries a request may name. An entry that cannot be named - empty, or
+ * longer than the contract allows - is simply not omitted: it may render twice,
+ * which beats failing the whole digest as INVALID_PAYLOAD.
+ */
+const requestEntries = (entries: readonly string[]): string[] =>
+  entries
+    .filter((entry) => entry.length > 0 && entry.length <= MAX_OMIT_ENTRY)
+    .slice(0, MAX_OMIT_ENTRIES)
+
 const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
 /**
@@ -24,8 +39,8 @@ const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process d
  * still there after a relaunch.
  *
  * `omitEntries` names the entries another card on the same screen already
- * renders, so the same entry never appears twice. It must be a stable array:
- * a fresh array on every render would re-read the digest on every render.
+ * renders, so the same entry never appears twice. A fresh array with the same
+ * contents is harmless: the request is keyed by its JSON, not its identity.
  */
 export function DigestView({
   omitEntries = NO_ENTRIES,
@@ -37,11 +52,14 @@ export function DigestView({
   const [pending, setPending] = useState(false)
   const [problem, setProblem] = useState<IpcError | null>(null)
   const hintId = useId()
+  // JSON keeps the callback stable for a fresh array and survives a newline in
+  // an id, which a joined key would silently split.
+  const omitKey = JSON.stringify(requestEntries(omitEntries))
   const getDigest = useCallback(() => {
     // `revision` is read on purpose: a change must change the callback identity.
     void revision
-    return window.desk.getDigest({ omitEntries: [...omitEntries] })
-  }, [revision, omitEntries])
+    return window.desk.getDigest({ omitEntries: JSON.parse(omitKey) as string[] })
+  }, [revision, omitKey])
   const digest = useIpcResult(getDigest, { label: 'Reading your digest' })
   const refresh = (): void => setRevision((value) => value + 1)
 

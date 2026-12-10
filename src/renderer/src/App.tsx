@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useMemo, useState } from 'react'
+import { type JSX, useCallback, useEffect, useState } from 'react'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import { DigestView } from './digest-view'
@@ -42,14 +42,17 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
-  // The brief's shown entries, as one stable string so the digest's request
-  // identity changes only when the brief actually changes.
-  const [briefEntries, setBriefEntries] = useState('')
-  const reportBrief = useCallback((entries: string[]) => setBriefEntries(entries.join('\n')), [])
-  const omitEntries = useMemo(
-    () => (briefEntries === '' ? NO_ENTRIES : briefEntries.split('\n')),
-    [briefEntries],
-  )
+  // The brief's shown entries. Matching contents keep the previous array, so
+  // the digest's request identity changes only when the brief really changes.
+  const [omitEntries, setOmitEntries] = useState<readonly string[]>(NO_ENTRIES)
+  const reportBrief = useCallback((entries: string[]) => {
+    setOmitEntries((previous) =>
+      previous.length === entries.length &&
+      previous.every((entry, index) => entry === entries[index])
+        ? previous
+        : entries,
+    )
+  }, [])
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)

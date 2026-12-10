@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DigestGetRequest } from '../../shared/digest'
 import type {
   AppGetVersionResult,
   AppInfo,
@@ -42,7 +43,9 @@ const emptyDigest: DigestIpcResult = {
     ],
   },
 }
-const getDigest = vi.fn(async (): Promise<DigestIpcResult> => emptyDigest)
+const getDigest = vi.fn<(request: DigestGetRequest) => Promise<DigestIpcResult>>(
+  async () => emptyDigest,
+)
 
 beforeEach(() => {
   getVersion.mockReset()
@@ -167,6 +170,21 @@ describe('desk shell', () => {
         omitEntries: ['workbook:added:row-1', 'mail:m-1'],
       })
     })
+  })
+
+  it('omits nothing when the opening brief errors, so the digest is not hidden', async () => {
+    getBrief.mockResolvedValue({
+      ok: false,
+      error: { code: 'WORKBOOK_INVALID', message: 'The workbook could not be read.' },
+    })
+
+    render(<App />)
+
+    await screen.findByText(/The opening brief could not be loaded/)
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalled()
+    })
+    expect(getDigest.mock.calls.at(-1)?.[0]).toEqual({ omitEntries: [] })
   })
 
   it('shows the version reported by the main process in the footer', async () => {

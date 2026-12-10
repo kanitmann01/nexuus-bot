@@ -290,7 +290,7 @@ export const workViewGetRequestSchema = z.strictObject({})
 export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
 export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
 
-/** The digest: open commitments plus the pooled changes. It takes no arguments. */
+/** The digest: open commitments plus the pooled changes, minus the entries another card shows. */
 export const digestIpcResultSchema = ipcResultSchema(digestSchema)
 export type DigestIpcResult = z.infer<typeof digestIpcResultSchema>
 
