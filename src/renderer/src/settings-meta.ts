@@ -34,8 +34,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       'llm_base',
       'llm_model',
       'llm_key',
-      'embeddings_model',
       'semantic_memory',
+      'embeddings_model',
       'assistant_timeout_s',
       'presentation_timeout_s',
       'research_provider_url',
@@ -79,7 +79,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       'suggest_headers_only',
     ],
   },
-  { title: 'Updates', keys: ['auto_update', 'auto_update_plugins'] },
+  // Not "Updates": the Updates panel already owns that region name, and two
+  // regions with one accessible name are ambiguous to a screen reader.
+  { title: 'Update behaviour', keys: ['auto_update', 'auto_update_plugins'] },
   { title: 'Advanced', keys: ['registry_path', 'extra_allowed_hosts'] },
 ]
 
@@ -95,6 +97,28 @@ export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
   'llm_key',
   'update_channel',
 ])
+
+/**
+ * A row that only means something while its parent is on. The child is drawn
+ * under the parent and disabled when the parent is off.
+ */
+export const SETTING_PARENTS: Readonly<Record<string, string>> = {
+  llm_base: 'endpoint_enabled',
+  llm_model: 'endpoint_enabled',
+  llm_key: 'endpoint_enabled',
+  embeddings_model: 'semantic_memory',
+  auto_update_plugins: 'auto_update',
+  recommend_deadlines: 'recommendations',
+  recommend_meetings: 'recommendations',
+  recommend_model_rank: 'recommendations',
+  recommend_horizon_days: 'recommendations',
+  recommend_threshold: 'recommendations',
+  memory_auto_approve: 'memory_capture',
+  memory_capture_assistant: 'memory_capture',
+  memory_capture_research: 'memory_capture',
+  memory_capture_workbook: 'memory_capture',
+  memory_capture_agents: 'memory_capture',
+}
 
 export const SETTING_LABELS: Readonly<Record<string, string>> = {
   excel_enabled: 'Sales workbook watching',

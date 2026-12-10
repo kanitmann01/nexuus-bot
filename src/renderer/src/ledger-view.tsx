@@ -2,6 +2,7 @@ import { type JSX, useCallback, useEffect, useId, useState } from 'react'
 import type { z } from 'zod'
 import type { IpcError, ledgerEntrySchema } from '../../shared/ipc-contract'
 import { useFaceWait } from './face/useFaceWait'
+import { ledgerTime, outcomeLabel } from './ledger-time'
 
 type LedgerEntry = z.infer<typeof ledgerEntrySchema>
 const CARD =
@@ -9,6 +10,12 @@ const CARD =
 const BUTTON =
   'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-default disabled:opacity-50'
 const PAGE_SIZE = 50
+const OUTCOME_STYLE: Readonly<Record<string, string>> = {
+  complete: 'border-[var(--accent)] bg-[var(--accent-tint)] text-[var(--accent-text)]',
+  error: 'border-[var(--bad)] text-[var(--bad)]',
+  in_progress: 'border-[var(--live)] text-[var(--live)]',
+}
+const OUTCOME_FALLBACK = 'border-[var(--rule-strong)] text-[var(--muted)]'
 
 const timestamp = (value: number): string | undefined => {
   const date = new Date(value)
@@ -33,6 +40,7 @@ export function LedgerView(): JSX.Element {
   const [nextOffset, setNextOffset] = useState(0)
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<LedgerEntry | null>(null)
+  const now = Date.now()
   useFaceWait(useId(), {
     active: busy,
     label: 'Reading the ledger',
@@ -106,18 +114,32 @@ export function LedgerView(): JSX.Element {
             <li key={row.id} data-ledger-row>
               <button
                 type="button"
-                className={`${CARD} w-full cursor-pointer text-left`}
+                className={`${CARD} flex w-full cursor-pointer items-center justify-between gap-3 text-left`}
                 onClick={() => setSelected(row)}
               >
-                <span data-ledger-endpoint>{row.endpoint}</span>
-                {' · '}
-                <time data-ledger-time dateTime={timestamp(row.startedAt)}>
-                  {timestamp(row.startedAt) ?? 'Invalid time'}
-                </time>
-                {' · '}
-                <span data-ledger-purpose>{row.purpose}</span>
-                {' · '}
-                <span data-ledger-outcome>{row.outcome}</span>
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate text-sm font-medium" data-ledger-endpoint>
+                    {row.endpoint}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
+                    <time
+                      data-ledger-time
+                      dateTime={timestamp(row.startedAt)}
+                      title={timestamp(row.startedAt)}
+                    >
+                      {ledgerTime(row.startedAt, now)}
+                    </time>
+                    <span aria-hidden="true">·</span>
+                    <span data-ledger-purpose>{row.purpose}</span>
+                  </span>
+                </span>
+                <span
+                  data-ledger-outcome
+                  data-outcome={row.outcome}
+                  className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs ${OUTCOME_STYLE[row.outcome] ?? OUTCOME_FALLBACK}`}
+                >
+                  {outcomeLabel(row.outcome)}
+                </span>
               </button>
             </li>
           ))}

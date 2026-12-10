@@ -5,6 +5,7 @@ import { SETTING_DEFINITIONS } from '../../shared/settings'
 import { SettingsView } from './settings-view'
 
 const entries: SettingEntry[] = [
+  { key: 'endpoint_enabled', kind: 'boolean', value: true },
   { key: 'excel_enabled', kind: 'boolean', value: true },
   { key: 'daily_cap', kind: 'choice', value: 3, options: [3, 1, 0] },
   { key: 'llm_base', kind: 'text', value: '' },
@@ -58,19 +59,49 @@ describe('SettingsView', () => {
 
     expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(46)
     expect(screen.queryByRole('heading', { name: 'Other' })).not.toBeInTheDocument()
+    expect(container.querySelectorAll('[data-setting-inert]')).toHaveLength(42)
+    expect(container.querySelector('[data-setting-parity]')).toBeInTheDocument()
+    expect(screen.getByText('Stored for parity (42)')).toBeInTheDocument()
+    // The Updates panel owns that region name; a second region called Updates
+    // makes the settings surface ambiguous to a screen reader and to e2e.
+    expect(container.querySelector('[aria-label="Updates"]')).toBeNull()
   })
 
   it('saves a toggle at once and shows what the main process stored', async () => {
     const desk = install()
     render(<SettingsView />)
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sales workbook watching' }))
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    )
 
     await waitFor(() =>
-      expect(desk.setSetting).toHaveBeenCalledWith({ key: 'excel_enabled', value: false }),
+      expect(desk.setSetting).toHaveBeenCalledWith({ key: 'endpoint_enabled', value: false }),
     )
-    expect(await screen.findByRole('status')).toHaveTextContent('Sales workbook watching saved.')
-    expect(screen.getByRole('checkbox', { name: 'Sales workbook watching' })).not.toBeChecked()
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'AI calls (assistant and research) saved.',
+    )
+    expect(
+      screen.getByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    ).not.toBeChecked()
+  })
+
+  it('nests a dependent row under its parent and disables it when the parent is off', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: entries.map((entry) =>
+          entry.key === 'endpoint_enabled' ? { ...entry, value: false } : entry,
+        ),
+      })),
+    })
+    const { container } = render(<SettingsView />)
+
+    const endpoint = await screen.findByLabelText('AI endpoint')
+    expect(endpoint).toBeDisabled()
+    expect(container.querySelector('[data-setting-parent-off]')).toHaveTextContent(
+      'Turn on AI calls (assistant and research) to use this.',
+    )
   })
 
   it('saves a choice at once and shows the stored value', async () => {

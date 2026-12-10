@@ -24,6 +24,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
       await openSettings(window)
+      await window.locator('[data-setting-parity] summary').click()
       const workbook = window.getByRole('checkbox', { name: 'Sales workbook watching' })
       await expect(workbook).toBeChecked()
       await expect(window.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('3')
@@ -67,6 +68,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       const window = await second.firstWindow()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await openSettings(window)
+      await window.locator('[data-setting-parity] summary').click()
       await expect(
         window.getByRole('checkbox', { name: 'Sales workbook watching' }),
       ).not.toBeChecked()

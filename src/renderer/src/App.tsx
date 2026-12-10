@@ -1,7 +1,6 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
-import { EndpointView } from './endpoint-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
@@ -100,7 +99,6 @@ export function App(): JSX.Element {
           <LedgerView />
         ) : active === 'settings' ? (
           <>
-            <EndpointView />
             <SettingsView />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}

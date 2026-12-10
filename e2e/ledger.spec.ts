@@ -145,7 +145,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       )
       await expect(row.locator('[data-ledger-time]')).not.toBeEmpty()
       await expect(row.locator('[data-ledger-purpose]')).toHaveText('ask')
-      await expect(row).toContainText('complete')
+      await expect(row).toContainText('Complete')
       await row.getByRole('button').click()
       const detail = window.getByRole('region', { name: 'Ledger detail' })
       const fields: [string, string][] = [
