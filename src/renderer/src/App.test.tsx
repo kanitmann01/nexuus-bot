@@ -266,6 +266,12 @@ describe('desk shell', () => {
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
   const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Settings'] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
+  const setPlatform = (platform: string): (() => void) => {
+    const original = navigator.platform
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: platform })
+    return () =>
+      Object.defineProperty(navigator, 'platform', { configurable: true, value: original })
+  }
 
   it.each(VIEWS)('opens the shared conversation from %s and closes it on Escape', (view) => {
     render(<App />)
@@ -281,12 +287,54 @@ describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
     expect(dialog()).toBeNull()
   })
 
-  it('accepts Cmd+K as well as Ctrl+K', () => {
+  it('uses Ctrl on Windows/Linux and ignores Win+K', () => {
     render(<App />)
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(dialog()).toBeNull()
 
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     expect(dialog()).not.toBeNull()
+  })
+
+  it('uses Cmd on macOS and does not swallow Ctrl+K there', () => {
+    const restore = setPlatform('MacIntel')
+    try {
+      render(<App />)
+
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+      expect(dialog()).toBeNull()
+
+      fireEvent.keyDown(window, { key: 'k', metaKey: true })
+      expect(dialog()).not.toBeNull()
+    } finally {
+      restore()
+    }
+  })
+
+  it.each<[string, KeyboardEventInit]>([
+    ['plain k', { key: 'k' }],
+    ['Ctrl+Shift+K', { key: 'k', ctrlKey: true, shiftKey: true }],
+    ['Ctrl+Alt+K', { key: 'k', ctrlKey: true, altKey: true }],
+  ])('does not open on %s', (_name, init) => {
+    render(<App />)
+
+    fireEvent.keyDown(window, init)
+
+    expect(dialog()).toBeNull()
+  })
+
+  it('leaves Escape alone when the drawer is closed', () => {
+    render(<App />)
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('focuses the question input and selects its text every time the shortcut opens', () => {
@@ -302,6 +350,36 @@ describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
 
     expect(input).toHaveFocus()
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'draft question'.length])
+  })
+
+  it('keeps the draft when Escape closes the drawer', () => {
+    render(<App />)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const input = within(dialog() as HTMLElement).getByRole('textbox', { name: /ask/i })
+    fireEvent.change(input, { target: { value: 'half written' } })
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(dialog()).toBeNull()
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(within(dialog() as HTMLElement).getByRole('textbox', { name: /ask/i })).toHaveValue(
+      'half written',
+    )
+  })
+
+  it('keeps one conversation when the shortcut opens over the Desk', () => {
+    render(<App />)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    // The Desk Ask unmounts while the drawer is open: one conversation, one live control set.
+    expect(screen.getAllByRole('textbox', { name: /ask/i })).toHaveLength(1)
+    const input = within(dialog() as HTMLElement).getByRole('textbox', { name: /ask/i })
+    fireEvent.change(input, { target: { value: 'Desk shared question' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    const desk = screen.getByRole('region', { name: 'Conversation' })
+    expect(within(desk).getAllByText('Desk shared question')).toHaveLength(1)
   })
 
   it('keeps one conversation across the shortcut, Escape and the Desk Ask', () => {
@@ -334,5 +412,21 @@ describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(document.querySelector('[data-face-slot="modal"]')).toBeNull()
     expect(document.querySelector('[data-face-slot="rail"]')).not.toBeNull()
+  })
+
+  it('makes the background inert while open and returns focus to the opener on close', () => {
+    render(<App />)
+    const inbox = screen.getByRole('button', { name: 'Inbox' })
+    inbox.focus()
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(within(dialog() as HTMLElement).getByRole('textbox', { name: /ask/i })).toHaveFocus()
+    expect(document.querySelector('aside')).toHaveAttribute('inert')
+    expect(document.querySelector('main')).toHaveAttribute('inert')
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(inbox).toHaveFocus()
+    expect(document.querySelector('aside')).not.toHaveAttribute('inert')
+    expect(document.querySelector('main')).not.toHaveAttribute('inert')
   })
 })

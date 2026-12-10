@@ -26,13 +26,19 @@ export function AskDrawer({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusSignal is the trigger to re-focus and re-select on every shortcut press.
   useEffect(() => {
-    const input = drawer.current?.querySelector<HTMLInputElement>('input')
+    const input = drawer.current?.querySelector<HTMLInputElement>('[data-ask-question]')
     input?.focus()
     input?.select()
   }, [focusSignal])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--scrim)]">
+    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop is a pointer-only close affordance; Escape and the Close button are the keyboard path.
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[var(--scrim)]"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
       <section
         ref={drawer}
         role="dialog"

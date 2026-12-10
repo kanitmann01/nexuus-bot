@@ -31,6 +31,10 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
+/** The shortcut's modifier follows the platform: Cmd on macOS, Ctrl elsewhere. */
+const isMacPlatform = (): boolean =>
+  /mac/i.test(navigator.platform) || /mac/i.test(navigator.userAgent)
+
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
@@ -75,12 +79,10 @@ export function App(): JSX.Element {
         closeAsk()
         return
       }
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 'k'
-      ) {
+      const nativeModifier = isMacPlatform()
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey
+      if (nativeModifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         openAsk()
       }
@@ -94,7 +96,10 @@ export function App(): JSX.Element {
 
   return (
     <div className="grid h-full grid-cols-[232px_1fr]">
-      <aside className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5">
+      <aside
+        inert={askOpen}
+        className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5"
+      >
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
           <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
@@ -131,7 +136,7 @@ export function App(): JSX.Element {
         </div>
       </aside>
 
-      <main className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
+      <main inert={askOpen} className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
         <header className="flex items-start justify-between gap-4">
           <div>
             <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
@@ -145,7 +150,7 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
-            <AskView store={conversation} onOpenSettings={openSettingsAt} />
+            {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
             <WorkView omitSources={['workbook', 'mail']} />

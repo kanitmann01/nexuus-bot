@@ -63,11 +63,18 @@ test('the packaged desk shell opens and switches views', async () => {
       )
       await expect(window.getByText('Memory is not available yet')).toBeVisible()
 
-      // #204: the global shortcut opens the one Ask conversation from any view, and Escape closes it.
-      await window.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K')
+      // #204: the global shortcut opens the one Ask conversation from any view, focuses
+      // and selects its input (typing replaces the whole draft), and Escape closes it.
+      const shortcut = process.platform === 'darwin' ? 'Meta+K' : 'Control+K'
+      await window.keyboard.press(shortcut)
       const askDialog = window.getByRole('dialog', { name: 'Ask conversation' })
       await expect(askDialog).toBeVisible()
-      await expect(askDialog.getByLabel('Ask a question')).toBeFocused()
+      const askInput = askDialog.getByLabel('Ask a question')
+      await expect(askInput).toBeFocused()
+      await askInput.fill('draft question')
+      await window.keyboard.press(shortcut)
+      await window.keyboard.type('X')
+      await expect(askInput).toHaveValue('X')
       await window.keyboard.press('Escape')
       await expect(askDialog).toBeHidden()
     } finally {
