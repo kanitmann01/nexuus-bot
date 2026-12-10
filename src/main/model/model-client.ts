@@ -112,34 +112,40 @@ const errorBody = async (response: Response): Promise<string> => {
   }
 }
 
-const providerErrorText = (body: string): string => {
+/** The provider's error object, or the top-level object when it has no `error` wrapper. */
+const providerError = (body: string): Record<string, unknown> | undefined => {
   let parsed: unknown
   try {
     parsed = JSON.parse(body)
   } catch {
-    return ''
+    return undefined
   }
-  if (!parsed || typeof parsed !== 'object') return ''
+  if (!parsed || typeof parsed !== 'object') return undefined
   const record = parsed as Record<string, unknown>
-  const error =
-    record.error && typeof record.error === 'object'
-      ? (record.error as Record<string, unknown>)
-      : record
-  return ['code', 'param', 'type', 'message']
-    .map((field) => error[field])
-    .filter((value): value is string => typeof value === 'string')
-    .join(' ')
+  return record.error && typeof record.error === 'object'
+    ? (record.error as Record<string, unknown>)
+    : record
 }
 
 /** A 400/404 only blames the model when the provider says the model is the problem. */
 const isModelNotFound = (body: string): boolean => {
-  const text = providerErrorText(body)
-  if (!text) return false
-  if (/(^|\s)param\s*:?\s*model(\s|$)/i.test(text)) return true
-  if (/model_not_found|unknown_model|invalid_model/i.test(text)) return true
+  const error = providerError(body)
+  if (!error) return false
+  const field = (name: string): string =>
+    typeof error[name] === 'string' ? (error[name] as string) : ''
+  // Codes and types are exact, so they are matched exactly: a context-length
+  // 400 is also an `invalid_request_error` and must not be read as a model error.
+  if (
+    /model_not_found|unknown_model|invalid_model|model_not_supported/i.test(
+      `${field('code')} ${field('type')}`,
+    )
+  ) {
+    return true
+  }
+  const message = field('message')
   return (
-    /\bmodel\b/i.test(text) &&
-    /(not found|does not exist|unknown|invalid|not supported|no such|unrecognized)/i.test(text)
+    (field('param') === 'model' || /\bmodel\b/i.test(message)) &&
+    /(not found|does not exist|unknown|no such|unrecognized|not supported)/i.test(message)
   )
 }
 

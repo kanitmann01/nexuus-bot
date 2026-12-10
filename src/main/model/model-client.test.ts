@@ -147,6 +147,31 @@ describe('model client', () => {
     if (!outcome.ok) expect(outcome.error.message).toContain('gpt-4o-mini')
   })
 
+  it('does not call a context-length 400 a model-not-found error', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            message:
+              "This model's maximum context length is 128000 tokens. However, your messages resulted in 200000 tokens.",
+            type: 'invalid_request_error',
+            param: 'messages',
+            code: 'context_length_exceeded',
+          },
+        },
+        400,
+      ),
+    )
+
+    const outcome = await clientWith(fetchMock, { model: 'my-model' }).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.error.message).not.toContain('does not recognise the model')
+      expect(outcome.error.message).toContain('HTTP 400')
+    }
+  })
+
   it('keeps the base-URL guidance for a bare 404', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
