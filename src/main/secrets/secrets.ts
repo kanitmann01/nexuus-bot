@@ -9,10 +9,12 @@ import { secrets } from '../database/schema'
  * which delegates the key material to the OS keychain. It is injected so the
  * store can be unit tested without a running Electron app.
  *
- * Fallback policy: when encryption is unavailable, reads and writes fail with
- * `SecretStorageUnavailableError` instead of falling back to plaintext. Deleting
- * a secret still works because it needs no key. Nothing is ever written to disk
- * unencrypted.
+ * Fallback policy: a write fails with `SecretStorageUnavailableError` when
+ * encryption is unavailable instead of falling back to plaintext. A read only
+ * needs the cipher when a row exists: an absent secret is `null` even on a
+ * machine without encryption, while an existing row that cannot be decrypted
+ * raises `SecretReadError`. Deleting a secret still works because it needs no
+ * key. Nothing is ever written to disk unencrypted.
  */
 
 export interface SecretCipher {
@@ -28,6 +30,18 @@ export class SecretStorageUnavailableError extends Error {
   constructor() {
     super('Secret storage is unavailable on this machine.')
     this.name = 'SecretStorageUnavailableError'
+  }
+}
+
+/**
+ * A stored secret exists but its plaintext could not be recovered: the OS
+ * keychain refused the key or the ciphertext no longer decrypts. Distinct from
+ * a missing secret (`null`) and from a failed write.
+ */
+export class SecretReadError extends Error {
+  constructor() {
+    super('The saved secret could not be read from secure storage.')
+    this.name = 'SecretReadError'
   }
 }
 
@@ -65,16 +79,30 @@ export const setSecret = (
     .run()
 }
 
-/** Returns the decrypted secret, or null when no secret has that name. */
+/**
+ * Returns the decrypted secret, or null when no secret has that name. The
+ * cipher is only consulted for an existing row, so a fresh profile on a machine
+ * without keychain encryption reports "no key" instead of a storage failure.
+ */
 export const getSecret = (
   database: SecretDatabase,
   cipher: SecretCipher,
   name: string,
 ): string | null => {
-  requireEncryption(cipher)
-
   const row = database.orm.select().from(secrets).where(eq(secrets.name, name)).get()
-  return row ? decrypt(cipher, row.encryptedValue) : null
+  if (!row) {
+    return null
+  }
+  try {
+    // A backend that throws instead of answering must still read as an
+    // unreadable secret, not as an unknown connection error.
+    if (!cipher.isEncryptionAvailable()) {
+      throw new SecretReadError()
+    }
+    return decrypt(cipher, row.encryptedValue)
+  } catch {
+    throw new SecretReadError()
+  }
 }
 
 /**
