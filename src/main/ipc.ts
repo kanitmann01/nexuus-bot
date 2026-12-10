@@ -47,8 +47,12 @@ import {
   type SecretGetResult,
   type SecretHasResult,
   type SecretSetResult,
+  type SettingsListResult,
+  type SettingsSetResult,
   secretNameRequestSchema,
   secretSetRequestSchema,
+  settingsListRequestSchema,
+  settingsSetRequestSchema,
   type UpdateChannel,
   type UpdateFeed,
   type UpdateStateResult,
@@ -63,6 +67,7 @@ import {
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { PluginRunResult, PluginSummary } from '../shared/plugins'
+import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
@@ -76,6 +81,7 @@ import type { ModelClient } from './model/model-client'
 import { handlePluginListRequest, handlePluginRunRequest } from './plugins/plugin-ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import { listSettingEntries, setSettingEntry } from './settings/settings-store'
 import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
@@ -196,11 +202,59 @@ export const handleLedgerList = (input: {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
-  if (!ledgerListRequestSchema.safeParse(input.payload).success) {
+  const request = ledgerListRequestSchema.safeParse(input.payload)
+  if (!request.success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.database) return failure('INTERNAL', 'The ledger is unavailable.')
-  return { ok: true, data: ledgerEntrySchema.array().parse(listModelCalls(input.database)) }
+  return {
+    ok: true,
+    data: ledgerEntrySchema.array().parse(listModelCalls(input.database, request.data)),
+  }
+}
+
+export interface SettingsListInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'orm'> | undefined
+  readonly secrets: Pick<SecretStore, 'has'>
+}
+
+/** Trust and validate, then read every setting with its effective value. */
+export const handleSettingsList = (input: SettingsListInput): SettingsListResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!settingsListRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'Settings are unavailable.')
+  return { ok: true, data: listSettingEntries(input.database, input.secrets) }
+}
+
+export interface SettingsSetInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'orm'> | undefined
+}
+
+/** Trust and validate, then store one value; the next read sees it at once. */
+export const handleSettingsSet = (input: SettingsSetInput): SettingsSetResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = settingsSetRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!SETTINGS_IN_EFFECT.has(request.data.key)) {
+    return failure('INVALID_PAYLOAD', `${request.data.key} is not used by this build.`)
+  }
+  if (!input.database) return failure('INTERNAL', 'Settings are unavailable.')
+  const write = setSettingEntry(input.database, request.data.key, request.data.value)
+  return write.ok ? { ok: true, data: write.entry } : failure('INVALID_PAYLOAD', write.message)
 }
 
 export interface DataSourceInput {
@@ -981,6 +1035,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     guardIpcHandler(() =>
       handleLedgerList({
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.settingsList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleSettingsList({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+        secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.settingsSet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleSettingsSet({
+        senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,

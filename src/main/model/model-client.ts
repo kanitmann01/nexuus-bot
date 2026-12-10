@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
+import { isLoopbackUrl } from './loopback'
 import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 
@@ -8,6 +9,8 @@ export interface ModelConfig {
   readonly baseUrl: string
   readonly model: string
   readonly apiKey: string | null
+  /** True when the user turned AI calls off; nothing may be sent. */
+  readonly disabled?: boolean
   /**
    * Sampling temperature. Production never sets it (the legacy adapter's 0);
    * an eval harness may, because some reasoning models reject 0.
@@ -141,13 +144,17 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
       return failure('not-configured', 'The AI connection could not be read.')
     }
 
+    if (config.disabled) {
+      return failure('not-configured', 'AI calls are turned off in settings.')
+    }
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (endpoint === null) {
       return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')
     }
 
     const apiKey = config.apiKey?.trim() ?? ''
-    if (!apiKey) {
+    const loopback = isLoopbackUrl(config.baseUrl)
+    if (!apiKey && !loopback) {
       return failure('not-configured', 'No AI key is saved; add the key in settings.')
     }
 
@@ -158,7 +165,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...(loopback ? {} : { Authorization: `Bearer ${apiKey}` }),
         },
         body: chatRequestBody(config, request.prompt),
         signal,
@@ -217,7 +224,7 @@ export const createModelClient = (
       return failure('not-configured', 'The AI connection could not be read.')
     }
     const endpoint = chatCompletionsUrl(config.baseUrl)
-    if (!endpoint || !config.apiKey?.trim())
+    if (!endpoint || (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)))
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
     let finish: ReturnType<ModelCallLedger['begin']> | undefined
     try {

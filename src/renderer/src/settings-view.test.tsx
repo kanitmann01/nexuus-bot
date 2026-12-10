@@ -1,0 +1,199 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { SettingEntry } from '../../shared/ipc-contract'
+import { SETTING_DEFINITIONS } from '../../shared/settings'
+import { SettingsView } from './settings-view'
+
+const entries: SettingEntry[] = [
+  { key: 'endpoint_enabled', kind: 'boolean', value: true },
+  { key: 'excel_enabled', kind: 'boolean', value: true },
+  { key: 'daily_cap', kind: 'choice', value: 3, options: [3, 1, 0] },
+  { key: 'llm_base', kind: 'text', value: '' },
+  { key: 'llm_model', kind: 'text', value: '' },
+  { key: 'llm_key', kind: 'secret', value: null, hasValue: false },
+]
+
+const install = (overrides: Record<string, unknown> = {}) => {
+  const desk = {
+    listSettings: vi.fn(async () => ({ ok: true, data: entries })),
+    setSetting: vi.fn(async ({ key, value }: { key: string; value: unknown }) => ({
+      ok: true,
+      data: { ...(entries.find((entry) => entry.key === key) as SettingEntry), value },
+    })),
+    setSecret: vi.fn(async () => ({ ok: true, data: { name: 'ai-provider-key' } })),
+    ...overrides,
+  }
+  Object.defineProperty(window, 'desk', { configurable: true, value: desk })
+  return desk
+}
+
+const rowOf = (element: HTMLElement) => {
+  const row = element.closest('[data-setting-key]')
+  if (!(row instanceof HTMLElement)) throw new Error('setting row missing')
+  return within(row)
+}
+
+describe('SettingsView', () => {
+  it('renders the settings this build reads with their effective value', async () => {
+    install()
+    render(<SettingsView />)
+
+    expect(
+      await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    ).toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Base URL')).toHaveValue('')
+    expect(screen.getByLabelText('Model')).toHaveValue('')
+    expect(screen.getByLabelText(/^AI key/)).toHaveAttribute('type', 'password')
+    expect(screen.getByText('Not saved')).toBeInTheDocument()
+  })
+
+  it('shows only the live keys and no stored-for-parity controls', async () => {
+    const all: SettingEntry[] = SETTING_DEFINITIONS.map((definition) => ({
+      key: definition.key,
+      kind: definition.kind,
+      value: definition.kind === 'secret' ? null : definition.defaultValue,
+      ...(definition.options ? { options: [...definition.options] } : {}),
+      ...(definition.kind === 'secret' ? { hasValue: false } : {}),
+    }))
+    install({ listSettings: vi.fn(async () => ({ ok: true, data: all })) })
+    const { container } = render(<SettingsView />)
+
+    await screen.findByRole('heading', { name: 'Preferences' })
+
+    // endpoint_enabled and llm_key are the only live rows left as settings
+    // rows; llm_base and llm_model live inside the endpoint control and
+    // update_channel belongs to the Updates panel.
+    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(2)
+    expect(container.querySelector('[data-setting-parity]')).toBeNull()
+    expect(screen.queryByText(/Stored for parity/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('combobox', { name: 'Notifications per day' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: 'Sales workbook watching' }),
+    ).not.toBeInTheDocument()
+    // The Updates panel owns that region name; a second region called Updates
+    // makes the settings surface ambiguous to a screen reader and to e2e.
+    expect(container.querySelector('[aria-label="Updates"]')).toBeNull()
+  })
+
+  it('saves a toggle at once and shows what the main process stored', async () => {
+    const desk = install()
+    render(<SettingsView />)
+
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    )
+
+    await waitFor(() =>
+      expect(desk.setSetting).toHaveBeenCalledWith({ key: 'endpoint_enabled', value: false }),
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'AI calls (assistant and research) saved.',
+    )
+    expect(
+      screen.getByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    ).not.toBeChecked()
+  })
+
+  it('disables the endpoint control when the master switch is off', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: entries.map((entry) =>
+          entry.key === 'endpoint_enabled' ? { ...entry, value: false } : entry,
+        ),
+      })),
+    })
+    const { container } = render(<SettingsView />)
+
+    expect(await screen.findByLabelText('Base URL')).toBeDisabled()
+    expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toBeDisabled()
+    expect(container.querySelector('[data-setting-parent-off]')).toHaveTextContent(
+      'Turn on AI calls (assistant and research) to use this.',
+    )
+  })
+
+  it('saves the base URL only from the endpoint control action', async () => {
+    const desk = install()
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText('Base URL')
+    fireEvent.change(field, { target: { value: 'https://next.example/v1' } })
+    expect(desk.setSetting).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    await waitFor(() =>
+      expect(desk.setSetting).toHaveBeenCalledWith({
+        key: 'llm_base',
+        value: 'https://next.example/v1',
+      }),
+    )
+  })
+
+  it('keeps a failed endpoint save visible instead of dropping the draft', async () => {
+    install({
+      setSetting: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INVALID_PAYLOAD', message: 'llm_base must be an http(s) URL.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText('Base URL')
+    fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter an http(s) URL, for example https://api.openai.com/v1.',
+    )
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveValue('ftp://example.test/v1')
+  })
+
+  it('refuses a settings list that does not match the contract', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: [{ key: 'llm_base', kind: 'not-a-kind', value: 'https://example.test' }],
+      })),
+    })
+    render(<SettingsView />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The settings answer was not valid.')
+    expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
+  })
+
+  it('sends a secret through the encrypted store and never through settings', async () => {
+    const desk = install()
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText(/^AI key/)
+    fireEvent.change(field, { target: { value: 'sk-new' } })
+    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(desk.setSecret).toHaveBeenCalledWith('ai-provider-key', 'sk-new'))
+    expect(desk.setSetting).not.toHaveBeenCalled()
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('keeps a failed secret draft so the key can be retried', async () => {
+    install({
+      setSecret: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INTERNAL', message: 'The key could not be saved.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    const field = await screen.findByLabelText(/^AI key/)
+    fireEvent.change(field, { target: { value: 'sk-retry' } })
+    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The key could not be saved.')
+    expect(field).toHaveValue('sk-retry')
+    expect(screen.getByText('Not saved')).toBeInTheDocument()
+  })
+})

@@ -17,6 +17,7 @@ import type {
   DataSourceSetResult,
   InboxListResult,
   IpcResult,
+  LedgerListRequest,
   LedgerListResult,
   MailConnectResult,
   MailGetStateResult,
@@ -36,6 +37,9 @@ import type {
   SecretGetResult,
   SecretHasResult,
   SecretSetResult,
+  SettingsListResult,
+  SettingsSetRequest,
+  SettingsSetResult,
   UpdateChannel,
   UpdateChannelResult,
   UpdateFeedResult,
@@ -73,7 +77,9 @@ export interface DeskApi {
   dismissAction(request: DismissActionRequest): Promise<IpcResult<DismissActionData>>
   getVersion(): Promise<AppGetVersionResult>
   listInbox(): Promise<InboxListResult>
-  listLedger(): Promise<LedgerListResult>
+  listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
+  listSettings(): Promise<SettingsListResult>
+  setSetting(request: SettingsSetRequest): Promise<SettingsSetResult>
   getDataSource(): Promise<DataSourceGetResult>
   setDataSource(path: string | null): Promise<DataSourceSetResult>
   pickDataSource(): Promise<DataSourcePickResult>

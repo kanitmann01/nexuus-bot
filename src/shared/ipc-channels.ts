@@ -6,6 +6,8 @@ export const IPC_CHANNELS = {
   appGetVersion: 'app:get-version',
   inboxList: 'inbox:list',
   ledgerList: 'ledger:list',
+  settingsList: 'settings:list',
+  settingsSet: 'settings:set',
   dataSourceGet: 'data-source:get',
   dataSourceSet: 'data-source:set',
   dataSourcePick: 'data-source:pick',

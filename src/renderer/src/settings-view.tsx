@@ -1,0 +1,268 @@
+import { type JSX, useCallback, useId, useState } from 'react'
+import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
+import { settingDefinition } from '../../shared/settings'
+import { EndpointView } from './endpoint-view'
+import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
+import { useIpcResult } from './use-ipc-result'
+
+const CARD =
+  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
+const FIELD =
+  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
+const BUTTON =
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
+
+const labelFor = (key: string): string => SETTING_LABELS[key] ?? key
+
+type SaveValue = (key: string, value: boolean | number | string) => Promise<void>
+type SaveSecret = (entry: SettingEntry, value: string) => Promise<boolean>
+
+const Hint = ({ setting }: { setting: string }): JSX.Element | null => {
+  const hint = SETTING_HINTS[setting]
+  return hint ? <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">{hint}</p> : null
+}
+
+function ToggleRow({
+  entry,
+  disabled,
+  onSave,
+}: {
+  entry: SettingEntry
+  disabled: boolean
+  onSave: SaveValue
+}): JSX.Element {
+  const id = useId()
+  return (
+    <div
+      className="flex flex-col gap-1"
+      data-setting-key={entry.key}
+      data-setting-kind={entry.kind}
+    >
+      <label htmlFor={id} className="flex items-center gap-2 text-sm">
+        <input
+          id={id}
+          type="checkbox"
+          className="accent-[var(--accent)]"
+          disabled={disabled}
+          checked={entry.value === true}
+          onChange={(event) => void onSave(entry.key, event.target.checked)}
+        />
+        {labelFor(entry.key)}
+      </label>
+      <Hint setting={entry.key} />
+    </div>
+  )
+}
+
+function SecretRow({
+  entry,
+  disabled,
+  onSaveSecret,
+}: {
+  entry: SettingEntry
+  disabled: boolean
+  onSaveSecret: SaveSecret
+}): JSX.Element {
+  const id = useId()
+  const [draft, setDraft] = useState('')
+  const secretName = settingDefinition(entry.key)?.secretName
+  return (
+    <div
+      className="flex flex-col gap-1"
+      data-setting-key={entry.key}
+      data-setting-kind={entry.kind}
+    >
+      <label htmlFor={id} className="text-sm">
+        {labelFor(entry.key)}{' '}
+        <span className="text-xs text-[var(--muted)]">
+          {entry.hasValue ? 'Saved' : 'Not saved'}
+        </span>
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={id}
+          type="password"
+          autoComplete="off"
+          className={`${FIELD} min-w-0 flex-1`}
+          disabled={disabled}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={disabled || !draft || !secretName}
+          onClick={() => {
+            if (!secretName) return
+            void onSaveSecret(entry, draft).then((saved) => {
+              if (saved) setDraft('')
+            })
+          }}
+        >
+          Save
+        </button>
+      </div>
+      <Hint setting={entry.key} />
+    </div>
+  )
+}
+
+/**
+ * The settings this build reads, with their effective value. The whole v0.1.2
+ * surface is still stored and round-tripped by the main process, but showing 42
+ * controls nothing reads would promise behaviour this build does not have, so
+ * only `SETTINGS_IN_EFFECT` appears here. The endpoint is one control (provider
+ * catalogue plus base URL and model) and its fields are disabled while the
+ * `endpoint_enabled` master switch is off. The Updates panel owns
+ * `update_channel`. Each save replaces the row from the main process's answer.
+ */
+export function SettingsView(): JSX.Element {
+  const load = useCallback(() => window.desk.listSettings(), [])
+  const loaded = useIpcResult(load)
+  const [saved, setSaved] = useState<Readonly<Record<string, SettingEntry>>>({})
+  const [saveError, setSaveError] = useState<IpcError | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const save = useCallback<SaveValue>(async (key, value) => {
+    setSaveError(null)
+    setNotice(null)
+    try {
+      const result = await window.desk.setSetting({ key, value })
+      if (!result.ok) {
+        setSaveError(result.error)
+        return
+      }
+      setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
+      setNotice(`${labelFor(key)} saved.`)
+    } catch {
+      setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })
+    }
+  }, [])
+
+  /**
+   * Saves the endpoint as one action and returns a human refusal for the
+   * field that caused it; EndpointView shows it beside that field.
+   */
+  const saveEndpoint = useCallback(
+    async (change: {
+      baseUrl?: string
+      model?: string
+    }): Promise<{ field: 'base-url' | 'model'; message: string } | null> => {
+      const writes: Array<['base-url' | 'model', string, string]> = [
+        ...(change.baseUrl === undefined
+          ? []
+          : [['base-url', 'llm_base', change.baseUrl] as ['base-url', string, string]]),
+        ...(change.model === undefined
+          ? []
+          : [['model', 'llm_model', change.model] as ['model', string, string]]),
+      ]
+      try {
+        for (const [field, key, value] of writes) {
+          const result = await window.desk.setSetting({ key, value })
+          if (!result.ok) {
+            return {
+              field,
+              message: result.error.message.includes('http(s) URL')
+                ? 'Enter an http(s) URL, for example https://api.openai.com/v1.'
+                : result.error.message,
+            }
+          }
+          setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
+        }
+        return null
+      } catch {
+        return {
+          field: writes[0]?.[0] ?? 'base-url',
+          message: 'The main process did not respond. Try again.',
+        }
+      }
+    },
+    [],
+  )
+
+  const saveSecret = useCallback<SaveSecret>(async (entry, value) => {
+    setSaveError(null)
+    setNotice(null)
+    const secretName = settingDefinition(entry.key)?.secretName
+    if (!secretName) return false
+    try {
+      const result = await window.desk.setSecret(secretName, value)
+      if (!result.ok) {
+        setSaveError(result.error)
+        return false
+      }
+      setSaved((previous) => ({ ...previous, [entry.key]: { ...entry, hasValue: true } }))
+      setNotice(`${labelFor(entry.key)} saved.`)
+      return true
+    } catch {
+      setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })
+      return false
+    }
+  }, [])
+
+  if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
+  if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
+
+  // The bridge is typed, but the renderer still checks the shape it received
+  // before reading it, the same contract-first rule the main handlers follow.
+  const parsed = settingEntrySchema.array().safeParse(loaded.data)
+  if (!parsed.success) {
+    return <p role="alert">The settings answer was not valid.</p>
+  }
+
+  const entries = parsed.data.map((entry) => saved[entry.key] ?? entry)
+  const read = (key: string): SettingEntry | undefined => entries.find((entry) => entry.key === key)
+  const endpointEnabled = read('endpoint_enabled')
+  const baseUrl = read('llm_base')
+  const model = read('llm_model')
+  const keyEntry = read('llm_key')
+  const parentOff = endpointEnabled?.value === false
+
+  return (
+    <section aria-label="Settings" className="flex max-w-[620px] flex-col gap-4">
+      <section className={CARD}>
+        <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
+        <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
+          The AI connection and update channel apply at once. Other 0.1.2 preferences stay stored
+          locally for parity.
+        </p>
+        {notice ? (
+          <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">
+            {notice}
+          </p>
+        ) : null}
+        {saveError ? (
+          <p
+            role="alert"
+            data-error-code={saveError.code}
+            className="mt-3 mb-0 text-sm text-[var(--bad)]"
+          >
+            {saveError.message}
+          </p>
+        ) : null}
+      </section>
+
+      <section className={CARD} aria-label="Your AI">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Your AI</h3>
+        <div className="flex flex-col gap-4">
+          {endpointEnabled ? (
+            <ToggleRow entry={endpointEnabled} disabled={false} onSave={save} />
+          ) : null}
+          <div className="ml-4 flex flex-col gap-4 border-l border-[var(--rule)] pl-3">
+            {baseUrl && model ? (
+              <EndpointView
+                baseUrl={typeof baseUrl.value === 'string' ? baseUrl.value : ''}
+                model={typeof model.value === 'string' ? model.value : ''}
+                disabled={parentOff}
+                onSave={saveEndpoint}
+              />
+            ) : null}
+            {keyEntry ? (
+              <SecretRow entry={keyEntry} disabled={parentOff} onSaveSecret={saveSecret} />
+            ) : null}
+          </div>
+        </div>
+      </section>
+    </section>
+  )
+}

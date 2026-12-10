@@ -129,9 +129,38 @@ export const ledgerEntrySchema = z.object({
   requestBytes: z.number().nullable(),
   responseBytes: z.number().nullable(),
 })
-export const ledgerListRequestSchema = z.void()
+/** A page of ledger rows. Omitted fields mean the newest 50. */
+export const ledgerListRequestSchema = z
+  .object({
+    offset: z.number().int().min(0).max(1_000_000).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict()
+  .optional()
+export type LedgerListRequest = z.infer<typeof ledgerListRequestSchema>
 export const ledgerListResultSchema = ipcResultSchema(z.array(ledgerEntrySchema))
 export type LedgerListResult = z.infer<typeof ledgerListResultSchema>
+
+/** One v0.1.2 setting with its effective value; secret values never cross. */
+export const settingEntrySchema = z.object({
+  key: z.string(),
+  kind: z.enum(['boolean', 'choice', 'text', 'secret']),
+  value: z.union([z.boolean(), z.number(), z.string(), z.null()]),
+  options: z.array(z.union([z.number(), z.string()])).optional(),
+  /** For a secret setting only: whether a value is stored, never the value. */
+  hasValue: z.boolean().optional(),
+})
+export type SettingEntry = z.infer<typeof settingEntrySchema>
+export const settingsListRequestSchema = z.void()
+export const settingsListResultSchema = ipcResultSchema(z.array(settingEntrySchema))
+export type SettingsListResult = z.infer<typeof settingsListResultSchema>
+export const settingsSetRequestSchema = z.strictObject({
+  key: z.string().trim().min(1).max(128),
+  value: z.union([z.boolean(), z.number().finite(), z.string().max(64 * 1024)]),
+})
+export type SettingsSetRequest = z.infer<typeof settingsSetRequestSchema>
+export const settingsSetResultSchema = ipcResultSchema(settingEntrySchema)
+export type SettingsSetResult = z.infer<typeof settingsSetResultSchema>
 
 /** `inbox:list` takes no arguments. */
 export const inboxListRequestSchema = z.void()
