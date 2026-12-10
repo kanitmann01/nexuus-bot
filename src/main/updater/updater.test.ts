@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { createUpdater } from './updater'
 
@@ -83,5 +85,31 @@ describe('updater', () => {
     await expect(updater.download()).rejects.toThrow('sha512 mismatch')
     expect(() => updater.install()).toThrow()
     expect(engine.quitAndInstall).not.toHaveBeenCalled()
+  })
+})
+
+// electron-updater (and the build toolchain) memoise through vendor/lazy-val; callers depend on
+// receiving the very same promise on every read, so resolve it the way electron-updater does.
+describe('vendored lazy-val as used by electron-updater', () => {
+  const fromUpdater = createRequire(
+    resolve(dirname(createRequire(import.meta.url).resolve('electron-updater')), 'x.js'),
+  )
+  const { Lazy } = fromUpdater('lazy-val') as {
+    Lazy: new <T>(creator: () => T) => { value: T; readonly hasValue: boolean }
+  }
+
+  it('runs the creator once, returns the identical reference, and reports hasValue', () => {
+    const creator = vi.fn(() => Promise.resolve({ publisherName: ['a'] }))
+    const lazy = new Lazy(creator)
+    expect(lazy.hasValue).toBe(false)
+    expect(creator).not.toHaveBeenCalled()
+    const first = lazy.value
+    expect(lazy.hasValue).toBe(true)
+    expect(lazy.value).toBe(first)
+    expect(creator).toHaveBeenCalledTimes(1)
+
+    const nullish = new Lazy(() => undefined)
+    expect(nullish.value).toBeUndefined()
+    expect(nullish.hasValue).toBe(true)
   })
 })
