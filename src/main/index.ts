@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -9,7 +9,12 @@ import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
-import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import {
+  type ComposeBriefInput,
+  captureInbox,
+  captureWorkbook,
+  composeBrief,
+} from './brief/compose-brief'
 import { composeCalendarView } from './calendar/calendar-view'
 import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
@@ -23,6 +28,7 @@ import {
   recordRunningVersion,
   setUpdateChannel,
 } from './database/settings-repository'
+import { hasSnapshots } from './database/workbook-snapshot-repository'
 import { registerIpcHandlers } from './ipc'
 import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
@@ -312,8 +318,9 @@ void app.whenReady().then(() => {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
         ),
-        inbox: listInboxItems(opened),
+        inbox: captureInbox(() => listInboxItems(opened)),
         dataSourcePath,
+        hadBaseline: hasSnapshots(opened, resolve(dataSourcePath)),
         sample: sampleDesk.isActive(),
         now,
       }

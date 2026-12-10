@@ -1,14 +1,21 @@
 // @vitest-environment node
+
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type Brief, briefSchema } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
-import { type ComposeBriefInput, captureWorkbook, composeBrief } from './compose-brief'
+import {
+  type ComposeBriefInput,
+  captureInbox,
+  captureWorkbook,
+  composeBrief,
+} from './compose-brief'
 
 const NOW = 1_772_611_200_000
 const HOUR_MS = 3_600_000
@@ -88,6 +95,23 @@ describe('composeBrief: workbook states', () => {
     expect(compose({ ok: false, code: 'invalid_csv' }).workbook).toEqual({
       status: 'invalid',
       expectedPath: EXPECTED_PATH,
+    })
+  })
+
+  it('keeps a recorded baseline on a missing section, so health can tell a break from a first look', () => {
+    const brief = composeBrief({
+      workbook: { ok: false, code: 'file_missing' },
+      inbox: [],
+      dataSourcePath: DATA_SOURCE,
+      hadBaseline: true,
+      now: NOW,
+    })
+
+    expect(brief.workbook).toEqual({
+      status: 'missing',
+      reason: 'file_missing',
+      expectedPath: EXPECTED_PATH,
+      hadBaseline: true,
     })
   })
 
@@ -468,25 +492,66 @@ describe('captureWorkbook', () => {
     expect(calls).toBe(1)
   })
 
+  it.each([['ENOENT'], ['EACCES'], ['EPERM']])(
+    'attributes a filesystem error (%s) to the workbook as unreadable',
+    async (code) => {
+      const fsError = Object.assign(new Error(code), { code })
+      expect(
+        await captureWorkbook(() => {
+          throw fsError
+        }),
+      ).toEqual({ ok: false, code: 'unreadable' })
+    },
+  )
+
   it.each([
     ['an Error', new Error('disk I/O error')],
     ['a TypeError', new TypeError('x is not a function')],
+    ['a SQLite error', new Database.SqliteError('database is locked', 'SQLITE_BUSY')],
     [
       'an Error that only looks like a delta error',
       Object.assign(new Error('look-alike'), { code: 'file_missing' }),
     ],
     ['a thrown string', 'boom'],
   ])('rethrows %s unchanged', async (_name, thrown) => {
-    let caught: unknown
-    try {
-      await captureWorkbook(() => {
+    await expect(
+      captureWorkbook(() => {
         throw thrown
-      })
-    } catch (error) {
-      caught = error
-    }
+      }),
+    ).rejects.toBe(thrown)
+  })
+})
 
-    expect(caught).toBe(thrown)
+describe('captureInbox', () => {
+  it('passes a successful read through', () => {
+    const items: InboxItem[] = []
+    expect(captureInbox(() => items)).toBe(items)
+  })
+
+  it('names a SQLite store failure', () => {
+    expect(() =>
+      captureInbox(() => {
+        throw new Database.SqliteError('database is locked', 'SQLITE_BUSY')
+      }),
+    ).toThrow('The inbox store could not be read.')
+  })
+
+  it('names a SQLite failure wrapped by the query layer', () => {
+    const cause = new Database.SqliteError('unable to open database file', 'SQLITE_CANTOPEN')
+    expect(() =>
+      captureInbox(() => {
+        throw new Error('query failed', { cause })
+      }),
+    ).toThrow('The inbox store could not be read.')
+  })
+
+  it('rethrows a programmer error unchanged', () => {
+    const bug = new TypeError('rows.map is not a function')
+    expect(() =>
+      captureInbox(() => {
+        throw bug
+      }),
+    ).toThrow(bug)
   })
 })
 

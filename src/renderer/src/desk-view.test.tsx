@@ -97,6 +97,12 @@ const BRIEFS = {
     reason: 'file_missing',
     expectedPath: EXPECTED_PATH,
   }),
+  'missing-baseline': briefWith({
+    status: 'missing',
+    reason: 'file_missing',
+    expectedPath: EXPECTED_PATH,
+    hadBaseline: true,
+  }),
   invalid: briefWith({ status: 'invalid', expectedPath: EXPECTED_PATH }),
   'no-baseline': briefWith({ status: 'no-baseline' }),
   'ok-empty-covered': okBrief({ windowCovered: true, counts: emptyCounts, highlights: [] }),
@@ -331,6 +337,15 @@ describe('DeskView pinned copy', () => {
       expect(within(root).getByRole('button', { name: 'Use the sample desk' })).toBeInTheDocument()
     },
   )
+
+  it('missing-baseline keeps the story that the desk read it before, without first-look recovery', async () => {
+    const { root, text } = await renderBrief(BRIEFS['missing-baseline'], 'missing-baseline')
+
+    expect(text).toContain('I had read your workbook before')
+    expect(text).not.toContain('No workbook is set up yet')
+    expect(within(root).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(within(root).queryByRole('button', { name: 'Choose folder' })).toBeNull()
+  })
 
   it('invalid says the workbook could not be read, without the CSV header', async () => {
     const narrative = {

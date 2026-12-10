@@ -88,6 +88,15 @@ describe('briefSchema', () => {
       'missing (file missing)',
       { status: 'missing', reason: 'file_missing', expectedPath: '/data/workbook.csv' },
     ],
+    [
+      'missing with a recorded baseline',
+      {
+        status: 'missing',
+        reason: 'file_missing',
+        expectedPath: '/data/workbook.csv',
+        hadBaseline: true,
+      },
+    ],
     ['invalid', { status: 'invalid', expectedPath: '/data/workbook.csv' }],
     ['no-baseline', { status: 'no-baseline' }],
     ['ok', okWorkbook],

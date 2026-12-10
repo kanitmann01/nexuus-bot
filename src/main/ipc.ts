@@ -95,6 +95,7 @@ import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
+import { InboxUnavailableError } from './brief/compose-brief'
 import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
@@ -785,7 +786,13 @@ export const handleBriefRequest = async (input: {
   if (!briefGetRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
-  return { ok: true, data: briefSchema.parse(await input.readBrief()) }
+  try {
+    return { ok: true, data: briefSchema.parse(await input.readBrief()) }
+  } catch (error) {
+    if (error instanceof InboxUnavailableError)
+      return failure('INBOX_UNAVAILABLE', 'The inbox store could not be read.')
+    throw error
+  }
 }
 
 /**

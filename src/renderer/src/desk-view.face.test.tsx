@@ -10,13 +10,15 @@
 // All of this is RED until C2 lands. The existing desk-view tests are untouched.
 // Time is vitest fake timers; `window.desk.getBrief` is a deferred promise per attempt.
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { StrictMode } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
-import type { BriefIpcResult } from '../../shared/ipc-contract'
+import { DESK_HEALTH_RETRY_MS, type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
+import type { BriefIpcResult, DataSourceCheckResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { DONE_DURATION_MS } from './face/moods'
 import { getSnapshot, listFaceActivities, resetFaceStore } from './face/store'
+import { useFaceActivity } from './face/useFaceActivity'
 
 const LABEL = 'Reading your desk'
 
@@ -50,6 +52,12 @@ const BRIEF_ERROR: BriefIpcResult = {
 }
 
 const getBrief = vi.fn<() => Promise<BriefIpcResult>>()
+const checkDataSource = vi.fn<(path: string | null) => Promise<DataSourceCheckResult>>()
+const getDataSource = vi.fn(async () => ({
+  ok: true as const,
+  data: { path: 'C:/desk', isDefault: true },
+}))
+const listInbox = vi.fn(async () => ({ ok: true as const, data: [] }))
 
 const mood = () => getSnapshot().mood
 const label = () => getSnapshot().label
@@ -81,7 +89,14 @@ beforeEach(() => {
   errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   resetFaceStore()
   getBrief.mockReset()
-  Object.defineProperty(window, 'desk', { configurable: true, value: { getBrief } })
+  checkDataSource.mockReset()
+  checkDataSource.mockResolvedValue({ ok: true, data: { status: 'found' } })
+  listInbox.mockReset()
+  listInbox.mockResolvedValue({ ok: true, data: [] })
+  Object.defineProperty(window, 'desk', {
+    configurable: true,
+    value: { getBrief, checkDataSource, getDataSource, listInbox },
+  })
 })
 
 afterEach(() => {
@@ -212,6 +227,93 @@ describe('DeskView: a failed brief ends quietly (D34/D43)', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(moodsAcross([0, 100, DONE_DURATION_MS]).filter((m) => m !== 'idle')).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+// The shell owns the face; DeskView only publishes the signal it derives.
+function HealthShell() {
+  const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
+  useFaceActivity({
+    mood: 'blocked',
+    label: deskHealthLabel(health),
+    active: health.status === 'blocked',
+  })
+  return (
+    <>
+      <FaceSlot slot="rail" />
+      <DeskView onHealthChange={setHealth} />
+    </>
+  )
+}
+
+describe('DeskView: health at rest (#113)', () => {
+  const BROKEN: BriefIpcResult = {
+    ok: true,
+    data: {
+      generatedAt: 1_772_611_200_000,
+      workbook: { status: 'invalid', expectedPath: 'C:/desk/workbook.csv' },
+      inbox: { unreadCount: 0, items: [] },
+    },
+  }
+
+  const mountBlockedDesk = async (): Promise<void> => {
+    const first = defer<BriefIpcResult>()
+    getBrief.mockReturnValueOnce(first.promise).mockResolvedValue(BRIEF)
+    render(<HealthShell />)
+    await settle(() => first.resolve(BROKEN))
+    advance(0)
+    advance(DONE_DURATION_MS)
+    expect(mood()).toBe('blocked')
+  }
+
+  it('refreshes health at rest, then reconciles the desk once without narrating', async () => {
+    await mountBlockedDesk()
+    const narrative = vi.fn()
+    window.desk.getBriefNarrative = narrative
+    const source = defer<DataSourceCheckResult>()
+    checkDataSource.mockReturnValueOnce(source.promise)
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => source.resolve({ ok: true, data: { status: 'found' } }))
+    await settle(() => {})
+
+    expect(mood()).toBe('idle')
+    // One foreground read to reconcile the card and pill; never a narrative.
+    expect(getBrief).toHaveBeenCalledTimes(2)
+    expect(narrative).not.toHaveBeenCalled()
+    expect(checkDataSource).toHaveBeenCalledTimes(1)
+    expect(listInbox).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps blocked and retries after a transient background failure', async () => {
+    await mountBlockedDesk()
+    checkDataSource.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'the main process did not answer' },
+    })
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    expect(mood()).toBe('blocked')
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    expect(mood()).toBe('idle')
+    expect(checkDataSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not stack a second read while one is in flight', async () => {
+    await mountBlockedDesk()
+    const source = defer<DataSourceCheckResult>()
+    checkDataSource.mockReturnValueOnce(source.promise)
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    advance(DESK_HEALTH_RETRY_MS)
+    expect(checkDataSource).toHaveBeenCalledTimes(1)
+
+    await settle(() => source.resolve({ ok: true, data: { status: 'found' } }))
+    expect(mood()).toBe('idle')
   })
 })
 

@@ -21,6 +21,8 @@ export const briefWorkbookSchema = z.discriminatedUnion('status', [
     status: z.literal('missing'),
     reason: z.enum(['no_data_source', 'file_missing']),
     expectedPath: z.string(),
+    /** A snapshot exists for this source, so its absence is a break, not a first look. */
+    hadBaseline: z.boolean().optional(),
   }),
   z.strictObject({ status: z.literal('invalid'), expectedPath: z.string() }),
   z.strictObject({ status: z.literal('no-baseline') }),

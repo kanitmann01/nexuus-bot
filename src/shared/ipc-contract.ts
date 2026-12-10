@@ -67,6 +67,7 @@ export const ipcErrorCodeSchema = z.enum([
   'WORKBOOK_READ_FAILED',
   'CALENDAR_UNAVAILABLE',
   'ONBOARDING_UNAVAILABLE',
+  'INBOX_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>

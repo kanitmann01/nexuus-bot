@@ -11,7 +11,7 @@
 // check computes the order the browser would use (document order over focusable, tabindex >= 0
 // elements) and asserts the first stop; the packaged-app spec (e2e/face-rail.spec.ts) presses the
 // real Tab key.
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AppGetVersionResult,
@@ -48,13 +48,17 @@ const getVersion = vi.fn(
   }),
 )
 
+const getBrief = vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF)
+
 beforeEach(() => {
   resetFaceStore()
+  getBrief.mockReset()
+  getBrief.mockResolvedValue(EMPTY_BRIEF)
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
       getVersion,
-      getBrief: vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF),
+      getBrief,
       getWorkView: vi.fn(async () => ({
         ok: true as const,
         data: {
@@ -65,6 +69,14 @@ beforeEach(() => {
         },
       })),
       listInbox: vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] })),
+      checkDataSource: vi.fn(async () => ({
+        ok: true as const,
+        data: { status: 'found' as const },
+      })),
+      getDataSource: vi.fn(async () => ({
+        ok: true as const,
+        data: { path: 'C:/desk', isDefault: true },
+      })),
     },
   })
 })
@@ -192,6 +204,35 @@ describe('the rest of the rail is unchanged', () => {
   it('still opens on the Desk heading', async () => {
     await renderApp()
     expect(screen.getByRole('heading', { level: 1, name: 'Desk' })).toBeInTheDocument()
+  })
+
+  it('keeps the rail face blocked across desk tabs while the desk is still broken', async () => {
+    getBrief.mockResolvedValue({
+      ok: true,
+      data: {
+        generatedAt: 1_772_611_200_000,
+        workbook: { status: 'invalid', expectedPath: 'C:/desk/workbook.csv' },
+        inbox: { unreadCount: 0, items: [] },
+      },
+    })
+    const { container } = await renderApp()
+    const face = railSlot(container).querySelector('.face-box')
+    await waitFor(() => expect(face).toHaveAttribute('data-mood', 'blocked'), {
+      timeout: 3000,
+    })
+    expect(screen.getByText('Desk needs attention: Workbook unavailable.')).toBeInTheDocument()
+
+    // The face lives in the rail, so leaving the Desk tab must not clear it.
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toBeInTheDocument(),
+    )
+    expect(face).toHaveAttribute('data-mood', 'blocked')
+    expect(screen.getByText('Desk needs attention: Workbook unavailable.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desk' }))
+    await screen.findByRole('region', { name: 'Opening brief' })
+    await waitFor(() => expect(face).toHaveAttribute('data-mood', 'blocked'))
   })
 })
 

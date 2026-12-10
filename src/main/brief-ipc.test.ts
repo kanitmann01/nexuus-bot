@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import Database from 'better-sqlite3'
 import type { IpcMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Brief, briefSchema } from '../shared/brief'
 import type { AppInfo } from '../shared/ipc-contract'
 import { IPC_CHANNELS } from '../shared/ipc-contract'
-import { captureWorkbook, composeBrief } from './brief/compose-brief'
+import { captureInbox, captureWorkbook, composeBrief } from './brief/compose-brief'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -146,6 +147,23 @@ describe('handleBriefRequest', () => {
       error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
     })
     expect(JSON.stringify(result)).not.toContain(leak)
+  })
+
+  it('reports a named inbox store failure as INBOX_UNAVAILABLE, without its detail', async () => {
+    const result = await request({
+      readBrief: () => {
+        captureInbox(() => {
+          throw new Database.SqliteError('C:/private/nexuus.db is locked', 'SQLITE_BUSY')
+        })
+        return sampleBrief
+      },
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INBOX_UNAVAILABLE', message: 'The inbox store could not be read.' },
+    })
+    expect(JSON.stringify(result)).not.toContain('C:/private')
   })
 })
 
@@ -312,7 +330,7 @@ describe('brief:get with the real workbook service and inbox store', () => {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db, dataSourcePath, now: current }),
         ),
-        inbox: listInboxItems(db),
+        inbox: captureInbox(() => listInboxItems(db)),
         dataSourcePath,
         now: current,
       })

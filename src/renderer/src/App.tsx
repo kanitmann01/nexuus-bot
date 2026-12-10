@@ -1,10 +1,13 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
+import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { CalendarView } from './calendar-view'
+import { DeskHealthStatus } from './desk-health-status'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
+import { useFaceActivity } from './face/useFaceActivity'
 import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
 import { MailSettings } from './mail-settings'
@@ -54,6 +57,13 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
+  // The desk's health outlives the Desk tab, because the rail face does.
+  const [deskHealth, setDeskHealth] = useState<DeskHealth>({ status: 'unknown' })
+  useFaceActivity({
+    mood: 'blocked',
+    label: deskHealthLabel(deskHealth),
+    active: deskHealth.status === 'blocked',
+  })
   const [askOpen, setAskOpen] = useState(false)
   const [askFocusSignal, setAskFocusSignal] = useState(0)
   const askReturnFocus = useRef<HTMLElement | null>(null)
@@ -109,6 +119,7 @@ export function App(): JSX.Element {
           <FaceSlot slot="rail" />
           <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
         </div>
+        <DeskHealthStatus health={deskHealth} />
 
         <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
           {VIEW_ORDER.map((id) => (
@@ -168,7 +179,7 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView />
+            <DeskView onHealthChange={setDeskHealth} />
             {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
