@@ -62,24 +62,25 @@ const announcement = (state: State): string => {
   if (state.status === 'loading') return 'Loading opening brief…'
   if (state.status === 'error') return ''
   const workbook = state.data.workbook
-  const lookedAgain =
+  const suffix =
     state.lookedAgainAt === undefined
       ? ''
-      : ` I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
-  if (workbook.status === 'missing')
-    return `${
-      workbook.reason === 'file_missing'
+      : `I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
+  const base = ((): string => {
+    if (workbook.status === 'missing')
+      return workbook.reason === 'file_missing'
         ? 'Workbook not found. Add it and try again.'
         : 'No data folder is available. Check it and try again.'
-    }${lookedAgain}`
-  if (workbook.status === 'invalid')
-    return `The workbook could not be read. Check it and try again.${lookedAgain}`
-  if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
-  const { added, changed, removed } = workbook.counts
-  if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
-  return workbook.windowCovered
-    ? 'Nothing changed in the last 24 hours.'
-    : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
+    if (workbook.status === 'invalid')
+      return 'The workbook could not be read. Check it and try again.'
+    if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
+    const { added, changed, removed } = workbook.counts
+    if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
+    return workbook.windowCovered
+      ? 'Nothing changed in the last 24 hours.'
+      : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
+  })()
+  return suffix ? `${base} ${suffix}` : base
 }
 
 function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
@@ -208,7 +209,7 @@ function NarrativeSection({
     return (
       <div data-narrative-state="unavailable" data-narrative-gap={gap}>
         <h2 className={SUMMARY_HEADING}>Summary</h2>
-        <p role="status" className="m-0 text-sm text-[var(--muted)]">
+        <p className="m-0 text-sm text-[var(--muted)]">
           {gapLine(gap, narrative.status === 'error' ? narrative.message : '')}
         </p>
       </div>
@@ -257,6 +258,10 @@ export function DeskView(): JSX.Element {
   useEffect(() => {
     let active = true
     const run = async (): Promise<void> => {
+      // Consume the click once, at the start of the load: a failed or cancelled
+      // retry must not leak its acknowledgement into the next reload.
+      const retried = retryRequested.current
+      retryRequested.current = false
       try {
         const result = await window.desk.getBrief()
         if (!active) return
@@ -267,11 +272,10 @@ export function DeskView(): JSX.Element {
         const needsNarrative =
           !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
         const lookedAgainAt =
-          retryRequested.current &&
+          retried &&
           (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
             ? result.data.generatedAt
             : undefined
-        retryRequested.current = false
         setState({
           status: 'success',
           data: result.data,

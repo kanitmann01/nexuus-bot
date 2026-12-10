@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const HEADER = 'id,text,amount_cents,updated_at'
 const BASELINE_AT = new Date('2026-03-03T08:00:00.000Z').getTime()
@@ -385,6 +386,26 @@ describe('DeskView pinned copy', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       `I looked again at ${at(second.generatedAt)}`,
     )
+  })
+
+  it('does not acknowledge a retry that failed once the inbox reloads', async () => {
+    getBrief
+      .mockResolvedValueOnce(ok(BRIEFS['first-look-missing']))
+      .mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: 'x' } })
+      .mockResolvedValueOnce(
+        ok({ ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT + 3_600_000 }),
+      )
+
+    const { container } = render(<DeskView />)
+    await waitForState(container, 'first-look-missing')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitForState(container, 'error')
+
+    act(() => notifyInboxChanged())
+    await waitForState(container, 'first-look-missing')
+
+    expect(textOf(stateRoot(container))).not.toContain('I looked again')
+    expect(screen.getByRole('status')).not.toHaveTextContent('I looked again')
   })
 
   it('does not call the desk quiet while the inbox has items', async () => {
