@@ -64,7 +64,7 @@
             },
             "parameters": {
               "folderPath": "/Nexuus Mail",
-              "name": "@concat(formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'yyyyMMdd-HHmmss'), '-', replace(replace(coalesce(triggerOutputs()?['body/subject'], 'message'), '/', '-'), ':', '-'), '.eml')",
+              "name": "@concat(formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'yyyyMMdd-HHmmss'), '-', replace(replace(coalesce(triggerOutputs()?['body/subject'], 'message'), '/', '-'), ':', '-'), '-', guid(), '.eml')",
               "body": "@outputs('Export_email_(V2)')?['body']"
             },
             "authentication": "@parameters('$authentication')"

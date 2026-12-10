@@ -1,15 +1,23 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { mailStatusSchema } from '../../shared/ipc-contract'
 import type { MailStatus } from '../../shared/mail'
 import { emptyMailStatus, MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
 import type { DatabaseHandle } from '../database/database'
 import {
+  deleteInboxItem,
   findInboxItem,
   type MailItemUpsert,
   markInboxItemRead,
+  pruneMailThreadItems,
   upsertMailThreadItem,
 } from '../database/inbox-repository'
-import { getMailFolder, MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
+import {
+  getMailFolder,
+  hasMailFolderChoice,
+  MAIL_FOLDER_SETTING_KEY,
+  setSetting,
+} from '../database/settings-repository'
 import {
   asMailFolderError,
   latestByThread,
@@ -33,13 +41,8 @@ export const mailThreadItemId = (thread: string): string =>
 
 const readStatusFile = (path: string): MailStatus => {
   try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<MailStatus>
-    return {
-      ...emptyMailStatus(),
-      ...parsed,
-      state:
-        parsed.state === 'watching' || parsed.state === 'error' ? parsed.state : 'unconfigured',
-    }
+    const parsed = mailStatusSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')))
+    return parsed.success ? parsed.data : emptyMailStatus()
   } catch {
     return emptyMailStatus()
   }
@@ -58,10 +61,12 @@ export interface MailWatchOptions {
   readonly dataDirectory: string
   /** Epoch milliseconds; injected so tests never read the wall clock. */
   readonly clock: () => number
-  /** Called after a pass that changed the inbox, so the UI can refetch. */
+  /** Called after every pass so the UI never shows a stale status. */
   readonly onChanged?: () => void
   /** Overrides the OneDrive default; tests pass null to stay hermetic. */
   readonly folderFallback?: string | null | undefined
+  /** The environment the folder default is read from; injectable for tests. */
+  readonly env?: NodeJS.ProcessEnv | undefined
 }
 
 /**
@@ -87,10 +92,10 @@ export class MailWatch {
     return this.lastStatus
   }
 
-  /** The folder currently chosen, if any. */
+  /** The folder currently watched: the stored choice, an override, or OneDrive. */
   folder(): string | null {
     try {
-      return getMailFolder(this.options.database, this.options.folderFallback)
+      return getMailFolder(this.options.database, this.options.folderFallback, this.options.env)
     } catch {
       return null
     }
@@ -100,6 +105,15 @@ export class MailWatch {
   async setFolder(raw: string | null): Promise<MailStatus> {
     const folder = normalizeMailFolder(raw)
     setSetting(this.options.database, MAIL_FOLDER_SETTING_KEY, folder ?? '')
+    // A pass already reading the old folder must settle before the new one is
+    // read, or the status right after a change would describe the old folder.
+    while (this.inFlight !== null) {
+      try {
+        await this.inFlight
+      } catch {
+        // runOnce never rejects; this is only belt and braces.
+      }
+    }
     return this.poll()
   }
 
@@ -112,12 +126,19 @@ export class MailWatch {
     return this.inFlight
   }
 
-  /** Marks one mail thread handled and its inbox line read. */
+  /**
+   * Marks one mail thread handled and retires its inbox line.
+   *
+   * The marker is deliberately durable - one small row per thread the user ever
+   * handled - so handled mail never comes back on a later poll. The line is
+   * deleted rather than left read, so a second press has nothing to act on.
+   */
   markHandled(itemId: string): boolean {
     const item = findInboxItem(this.options.database, itemId)
     if (item === null) return false
     markHandled(this.options.database, item.source, () => Math.floor(this.options.clock() / 1000))
     markInboxItemRead(this.options.database, item.id)
+    deleteInboxItem(this.options.database, item.id)
     return true
   }
 
@@ -136,6 +157,8 @@ export class MailWatch {
         checkedAt,
       })
     }
+
+    const explicit = hasMailFolderChoice(this.options.database, this.options.env)
 
     try {
       const read = readMailFolderReported(folder)
@@ -161,7 +184,14 @@ export class MailWatch {
         })
         if (result !== 'unchanged') filed += 1
       }
-      const status = this.record({
+      // A thread that left the folder must not keep a line forever. Handled
+      // markers stay by design, so a returning thread is still suppressed.
+      pruneMailThreadItems(
+        this.options.database,
+        new Set([...latest.keys()].map((thread) => mailThreadItemId(thread))),
+        MAIL_THREAD_ITEM_PREFIX,
+      )
+      return this.record({
         state: 'watching',
         folder,
         checkedAt,
@@ -170,10 +200,13 @@ export class MailWatch {
         filed,
         lastError: '',
       })
-      if (filed > 0) this.options.onChanged?.()
-      return status
     } catch (error) {
       const mailError = asMailFolderError(error)
+      // The OneDrive default may simply not exist yet: that is the waiting
+      // state, not a red error. A folder the user chose must be readable.
+      if (!explicit && (mailError.code === 'not_found' || mailError.code === 'not_a_directory')) {
+        return this.record({ ...emptyMailStatus(), checkedAt })
+      }
       return this.record({
         state: 'error',
         folder,
@@ -193,6 +226,7 @@ export class MailWatch {
     } catch {
       // A status write failure must never turn a pass into a crash.
     }
+    this.options.onChanged?.()
     return status
   }
 }

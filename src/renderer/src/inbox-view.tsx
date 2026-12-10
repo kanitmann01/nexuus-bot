@@ -16,6 +16,7 @@ const formatReceivedAt = (receivedAt: number): string =>
 export function InboxView(): JSX.Element {
   const [revision, setRevision] = useState(0)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [handling, setHandling] = useState<string | null>(null)
   useEffect(() => subscribeInboxChanged(() => setRevision((value) => value + 1)), [])
   useEffect(() => {
     if (typeof window.desk.onMailChanged !== 'function') return
@@ -69,24 +70,30 @@ export function InboxView(): JSX.Element {
             <article className={`${CARD} flex flex-col gap-1.5`}>
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="m-0 text-base font-semibold">{item.title}</h2>
-                <time
-                  dateTime={new Date(item.receivedAt).toISOString()}
-                  className="shrink-0 text-xs text-[var(--muted)]"
-                >
-                  {formatReceivedAt(item.receivedAt)}
-                </time>
+                {item.receivedAt > 0 ? (
+                  <time
+                    dateTime={new Date(item.receivedAt).toISOString()}
+                    className="shrink-0 text-xs text-[var(--muted)]"
+                  >
+                    {formatReceivedAt(item.receivedAt)}
+                  </time>
+                ) : (
+                  <span className="shrink-0 text-xs text-[var(--muted)]">undated</span>
+                )}
               </div>
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
               <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
                 <p className="m-0">
-                  {item.source}
-                  {item.read ? '' : ' · unread'}
+                  {isMailThreadItemId(item.id) ? '' : item.source}
+                  {item.read ? '' : isMailThreadItemId(item.id) ? 'unread' : ' · unread'}
                 </p>
                 {isMailThreadItemId(item.id) ? (
                   <button
                     type="button"
-                    className="cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80"
+                    disabled={handling === item.id}
+                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50"
                     onClick={() => {
+                      setHandling(item.id)
                       void window.desk
                         .markMailHandled({ itemId: item.id })
                         .then((result) => {
@@ -98,6 +105,7 @@ export function InboxView(): JSX.Element {
                           notifyInboxChanged()
                         })
                         .catch(() => setActionError('The main process did not respond.'))
+                        .finally(() => setHandling(null))
                     }}
                   >
                     Mark handled

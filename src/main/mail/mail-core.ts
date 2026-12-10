@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 /**
@@ -123,11 +123,15 @@ const decodeMailFile = (raw: Buffer): string => {
   return raw.toString('utf8').replace(/^\uFEFF/, '')
 }
 
-/** The header block only: everything before the first blank line. */
-const headerBlock = (text: string): string => {
+/**
+ * The header block only: everything before the first blank line. A file with
+ * no separator is not trusted to be headers all the way down - a body line
+ * can look exactly like one - so it yields nothing and is counted unparsed.
+ */
+const headerBlock = (text: string): string | null => {
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const end = normalized.indexOf('\n\n')
-  return end < 0 ? normalized : normalized.slice(0, end)
+  return end < 0 ? null : normalized.slice(0, end)
 }
 
 const headerFields = (block: string): Map<string, string> => {
@@ -171,7 +175,8 @@ const fallbackMessageId = (relName: string, message: MailMessage): string => {
 
 /** Parses one .eml text into its named headers, discarding the body. */
 export const parseEml = (text: string): MailMessage => {
-  const fields = headerFields(headerBlock(text.replace(/^\uFEFF/, '')))
+  const block = headerBlock(text.replace(/^\uFEFF/, ''))
+  const fields = block === null ? new Map<string, string>() : headerFields(block)
   const header = (name: string): string => {
     const value = fields.get(name)
     return value === undefined ? '' : decodeHeaderValue(value)
@@ -196,14 +201,20 @@ const isMailFile = (name: string): boolean => name.toLowerCase().endsWith('.eml'
 /** Every .eml under the folder, recursively, in a stable order. */
 const mailFiles = (folder: string): string[] => {
   const found: string[] = []
-  const walk = (directory: string): void => {
-    const entries = readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
-      a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-    )
+  const walk = (directory: string, root: boolean): void => {
+    let entries: Dirent[]
+    try {
+      entries = readdirSync(directory, { withFileTypes: true })
+    } catch (error) {
+      // One unreadable subfolder must not abort the whole read; the root must.
+      if (root) throw error
+      return
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     for (const entry of entries) {
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.')) walk(path)
+        if (!entry.name.startsWith('.')) walk(path, false)
         continue
       }
       if (!entry.isFile()) continue
@@ -211,7 +222,7 @@ const mailFiles = (folder: string): string[] => {
       if (isMailFile(entry.name)) found.push(path)
     }
   }
-  walk(folder)
+  walk(folder, true)
   return found
 }
 
@@ -230,20 +241,19 @@ export interface MailFolderRead {
  * the recovery sentence instead of a stack trace.
  */
 export const readMailFolderReported = (folder: string): MailFolderRead => {
-  let entries: string[]
+  let files: string[]
   try {
-    entries = readdirSync(folder)
-    void entries
     if (!statSync(folder).isDirectory()) {
       throw new MailFolderError('not_a_directory', MAIL_FOLDER_MESSAGES.not_a_directory)
     }
+    files = mailFiles(folder)
   } catch (error) {
     throw asMailFolderError(error)
   }
 
   const messages: MailMessage[] = []
   let unparsed = 0
-  for (const path of mailFiles(folder)) {
+  for (const path of files) {
     const relName = relative(folder, path).split('\\').join('/')
     try {
       const text = decodeMailFile(readFileSync(path))
@@ -282,7 +292,9 @@ export const threadOf = (message: MailMessage, byId: ReadonlyMap<string, MailMes
     if (parent === undefined) break
     current = parent
   }
-  return current.subject.replace(REPLY_PREFIX, '').trim()
+  let subject = current.subject
+  while (REPLY_PREFIX.test(subject)) subject = subject.replace(REPLY_PREFIX, '')
+  return subject.trim()
 }
 
 /** Fills every message's thread field, keeping the date-ascending order. */

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -40,6 +40,7 @@ const watch = (database: DatabaseHandle, data: string, clock = 1_000): MailWatch
     dataDirectory: data,
     clock: () => clock,
     folderFallback: null,
+    env: {},
   })
 
 const first = <T>(items: T[]): T => {
@@ -104,12 +105,13 @@ describe('mail watch', () => {
 
     expect(watcher.markHandled(item.id)).toBe(true)
     expect(handled(database).has('North contract')).toBe(true)
+    expect(listInboxItems(database)).toEqual([])
     writeFileSync(
       join(mail, 'c.eml'),
       eml('North contract', '3@x', 'In-Reply-To: <1@x>\n', 'Wed, 11 Nov 2026 15:00:00 GMT'),
     )
     await watcher.poll()
-    expect(listInboxItems(database)).toHaveLength(1)
+    expect(listInboxItems(database)).toEqual([])
   })
 
   it('returns a typed error state for an unreadable folder and keeps it', async () => {
@@ -132,6 +134,34 @@ describe('mail watch', () => {
     expect(first).toBe(second)
     await first
     expect(watcher.poll()).not.toBe(first)
+  })
+
+  it('prunes a mail line whose thread left the folder', async () => {
+    const { database, data, mail } = fresh()
+    mkdirSync(mail, { recursive: true })
+    writeFileSync(join(mail, 'a.eml'), eml('North contract', '1@x'))
+    writeFileSync(join(mail, 'b.eml'), eml('Other thread', '2@x'))
+    const watcher = watch(database, data)
+    await watcher.setFolder(mail)
+    expect(listInboxItems(database)).toHaveLength(2)
+
+    unlinkSync(join(mail, 'b.eml'))
+    await watcher.poll()
+    expect(listInboxItems(database).map((item) => item.title)).toEqual(['North contract'])
+  })
+
+  it('waits, rather than erroring, when the OneDrive default is not there yet', async () => {
+    const { database, data } = fresh()
+    const watcher = new MailWatch({
+      database,
+      dataDirectory: data,
+      clock: () => 1_000,
+      folderFallback: join(data, 'not-synced-yet'),
+      env: {},
+    })
+    const status = await watcher.poll()
+    expect(status.state).toBe('unconfigured')
+    expect(status.lastError).toBe('')
   })
 
   it('reports a missing inbox item instead of pretending it handled one', async () => {

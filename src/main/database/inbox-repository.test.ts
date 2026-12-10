@@ -104,4 +104,13 @@ describe('inbox repository', () => {
       },
     ])
   })
+
+  it('does not re-seed an Inbox the user emptied', () => {
+    const database = freshDatabase()
+    expect(seedInboxIfEmpty(database)).toBe(2)
+    database.sqlite.prepare('DELETE FROM inbox_items').run()
+
+    expect(seedInboxIfEmpty(database)).toBe(0)
+    expect(listInboxItems(database)).toEqual([])
+  })
 })

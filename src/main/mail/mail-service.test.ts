@@ -31,6 +31,7 @@ describe('mail service', () => {
       dataDirectory: data,
       clock: () => 1,
       folderFallback: null,
+      env: {},
       openExternal: async () => {},
     }).getState()
     expect(state.status.state).toBe('unconfigured')
@@ -47,6 +48,7 @@ describe('mail service', () => {
       dataDirectory: data,
       clock: () => 1,
       folderFallback: null,
+      env: {},
       openExternal: async (url) => {
         opened.push(url)
       },
@@ -73,6 +75,7 @@ describe('mail service', () => {
       dataDirectory: data,
       clock: () => 1,
       folderFallback: null,
+      env: {},
       openExternal: async () => {},
       prepareFlowPackage,
     })
@@ -90,6 +93,7 @@ describe('mail service', () => {
       dataDirectory: data,
       clock: () => 1,
       folderFallback: null,
+      env: {},
       openExternal: async () => {},
     })
     await expect(service.setFolder('C:/a\u0000b')).rejects.toBeInstanceOf(MailFolderError)
@@ -102,6 +106,7 @@ describe('mail service', () => {
       dataDirectory: data,
       clock: () => 1,
       folderFallback: null,
+      env: {},
       openExternal: async () => {},
     })
     service.start()

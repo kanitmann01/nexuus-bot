@@ -67,7 +67,7 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
     await testInfo.attach('mail-settings.png', { path: settingsShot, contentType: 'image/png' })
     await window.getByRole('button', { name: 'Connect' }).click()
     await expect(
-      window.getByText(/The flow package was written and shown in Explorer/),
+      window.getByText(/The flow package was written to Downloads and its folder was opened/),
     ).toBeVisible()
     const opened = await app.evaluate(
       () => (globalThis as unknown as { __mailOpened?: string[] }).__mailOpened ?? [],
@@ -86,9 +86,11 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
     expect(envelope.ok).toBe(true)
 
     await window.getByRole('button', { name: 'Inbox' }).click()
-    await expect(window.getByRole('heading', { name: 'North contract' })).toBeVisible()
+    const mailHeading = window.getByRole('heading', { name: 'North contract' })
+    await expect(mailHeading).toBeVisible()
     await expect(window.getByText('Priya Sharma <priya@example.com> · 1 message')).toBeVisible()
     await expect(window.getByText(BODY_SENTINEL)).toHaveCount(0)
+    const inboxTitle = await mailHeading.textContent()
 
     const screenshotPath = testInfo.outputPath('mail-inbox.png')
     await window.screenshot({ path: screenshotPath })
@@ -96,6 +98,7 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
 
     await window.getByRole('button', { name: 'Mark handled' }).click()
     await expect(window.getByText('North contract · unread')).toHaveCount(0)
+    await expect(mailHeading).toHaveCount(0)
 
     const evidence = {
       recordedAt: new Date().toISOString(),
@@ -106,7 +109,8 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
         folderWatched: mailFolder,
         setupUrls: opened,
         packageWritten: existsSync(packagePath),
-        inboxTitle: await window.getByRole('heading', { name: 'North contract' }).textContent(),
+        inboxTitle,
+        itemRetiredAfterHandled: (await mailHeading.count()) === 0,
         inboxBodyLine: 'Priya Sharma <priya@example.com> · 1 message',
         bodySentinelVisible: await window.getByText(BODY_SENTINEL).count(),
         unreadAfterHandled: await window.getByText('North contract · unread').count(),

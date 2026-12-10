@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MailGetStateResult, MailStateViewIpc } from '../../shared/ipc-contract'
+import type {
+  MailConnectResult,
+  MailGetStateResult,
+  MailStateViewIpc,
+} from '../../shared/ipc-contract'
 import { MailSettings } from './mail-settings'
 
 const unconfigured: MailStateViewIpc = {
@@ -35,8 +39,8 @@ const getMailState = vi.fn<() => Promise<MailGetStateResult>>(async () => ({
   ok: true,
   data: unconfigured,
 }))
-const connectMail = vi.fn(async () => ({
-  ok: true as const,
+const connectMail = vi.fn<() => Promise<MailConnectResult>>(async () => ({
+  ok: true,
   data: { opened: true, packagePath: 'C:/Downloads/nexuus-mail-flow.zip' },
 }))
 const pickMailFolder = vi.fn(async () => ({ ok: true as const, data: watching }))
@@ -69,15 +73,30 @@ describe('MailSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await waitFor(() => expect(connectMail).toHaveBeenCalledTimes(1))
     expect(
-      await screen.findByText(/The flow package was written and shown in Explorer/),
+      await screen.findByText(
+        /The flow package was written to Downloads and its folder was opened/,
+      ),
     ).toBeInTheDocument()
+  })
+
+  it('reports what Connect actually did when the package could not be written', async () => {
+    connectMail.mockResolvedValueOnce({
+      ok: true,
+      data: { opened: true, packagePath: null },
+    })
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The flow package could not be written to Downloads.')
+    expect(alert).toHaveTextContent('Power Automate is open in your browser.')
   })
 
   it('shows the watching status and keeps Change folder as the escape hatch', async () => {
     getMailState.mockResolvedValue({ ok: true, data: watching })
     render(<MailSettings />)
     expect(await screen.findByText(/Watching/)).toHaveTextContent(
-      '3 messages read, 2 inbox lines filed',
+      '3 messages read, 2 items added to your Inbox',
     )
     expect(screen.getByText(/1 file could not be read/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Change folder' }))

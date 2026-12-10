@@ -31,12 +31,32 @@ export const defaultMailFolder = (env: NodeJS.ProcessEnv = process.env): string 
 export const getMailFolder = (
   database: SettingsDatabase,
   fallback: string | null = defaultMailFolder(),
+  env: NodeJS.ProcessEnv = process.env,
 ): string | null => {
   const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
   if (stored !== null && stored.trim().length > 0) return stored
-  const override = (process.env.NEXUUS_MAIL_FOLDER ?? '').trim()
+  const override = (env.NEXUUS_MAIL_FOLDER ?? '').trim()
   return override.length > 0 ? override : fallback
 }
+
+/**
+ * Whether the folder was chosen on purpose (saved, or an explicit override),
+ * rather than being the OneDrive default. A missing default is a waiting
+ * state; a missing chosen folder is an error.
+ */
+export const hasMailFolderChoice = (
+  database: SettingsDatabase,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean => {
+  const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
+  return (
+    (stored !== null && stored.trim().length > 0) ||
+    (env.NEXUUS_MAIL_FOLDER ?? '').trim().length > 0
+  )
+}
+
+/** Set once starter inbox items have been considered, so deleting them stays deleted. */
+export const INBOX_SEEDED_SETTING_KEY = 'inbox_seeded'
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type SettingsDatabase = Pick<DatabaseHandle, 'orm'>

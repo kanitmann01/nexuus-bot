@@ -99,9 +99,32 @@ describe('InboxView', () => {
     })
 
     render(<InboxView />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark handled' }))
+    // The subject is the heading once; the source line must not repeat it.
+    expect(await screen.findByRole('heading', { name: 'North contract' })).toBeInTheDocument()
+    expect(screen.getAllByText('North contract')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark handled' }))
 
     await waitFor(() => expect(markMailHandled).toHaveBeenCalledWith({ itemId: mailItem.id }))
     await waitFor(() => expect(listInbox).toHaveBeenCalledTimes(2))
+  })
+
+  it('says undated instead of rendering the epoch', async () => {
+    listInbox.mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 'mail-thread:Undated',
+          title: 'Undated',
+          body: 'An unknown sender · 1 message · undated',
+          source: 'Undated',
+          receivedAt: 0,
+          read: false,
+        },
+      ],
+    })
+    render(<InboxView />)
+    expect(await screen.findByText('undated')).toBeInTheDocument()
+    expect(screen.queryByText(/1969|1970/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('time')).not.toBeInTheDocument()
   })
 })

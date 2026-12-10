@@ -100,12 +100,12 @@ export function App(): JSX.Element {
           <LedgerView />
         ) : active === 'settings' ? (
           <>
+            <MailSettings />
             <EndpointView />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}
               onDismiss={setDismissedUpdateVersion}
             />
-            <MailSettings />
           </>
         ) : (
           <section

@@ -6,7 +6,7 @@ const CARD =
 const BUTTON =
   'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
 const PRIMARY =
-  'cursor-pointer rounded-[var(--r-field)] border border-transparent bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--accent-ink)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
+  'cursor-pointer rounded-[var(--r-field)] border border-transparent bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
 
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
@@ -70,6 +70,44 @@ export function MailSettings(): JSX.Element {
     }
   }
 
+  const connect = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    setNotice('')
+    try {
+      const result = await window.desk.connectMail()
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      const { opened, packagePath } = result.data
+      const packageLine =
+        packagePath === null
+          ? 'The flow package could not be written to Downloads.'
+          : 'The flow package was written to Downloads and its folder was opened.'
+      const browserLine = opened
+        ? 'Power Automate is open in your browser.'
+        : 'Power Automate could not be opened in your browser.'
+      if (packagePath !== null && opened) {
+        setNotice(`${packageLine} ${browserLine}`)
+      } else {
+        setError({
+          code: 'INTERNAL',
+          message: `${packageLine} ${browserLine} Try Connect again, or open make.powerautomate.com yourself.`,
+        })
+      }
+      await load()
+    } catch {
+      setError({
+        code: 'INTERNAL',
+        message:
+          'Power Automate could not be opened. Try Connect again, or open make.powerautomate.com yourself.',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const status = mail?.status
   const folder = status?.folder ?? null
 
@@ -83,10 +121,7 @@ export function MailSettings(): JSX.Element {
           className={PRIMARY}
           disabled={busy}
           onClick={() => {
-            void run(
-              () => window.desk.connectMail(),
-              'The flow package was written and shown in Explorer. Power Automate is open in your browser.',
-            )
+            void connect()
           }}
         >
           Connect
@@ -122,8 +157,8 @@ export function MailSettings(): JSX.Element {
           ) : (
             <p role="status" className="m-0 text-[var(--text-2)]">
               Watching <span className="break-all text-[var(--text)]">{status.folder}</span> -{' '}
-              {plural(status.messages, 'message')} read, {plural(status.filed, 'inbox line')} filed,
-              checked at {when(status.checkedAt)}.
+              {plural(status.messages, 'message')} read, {plural(status.filed, 'item')} added to
+              your Inbox, checked at {when(status.checkedAt)}.
               {status.unparsed > 0 ? ` ${plural(status.unparsed, 'file')} could not be read.` : ''}
             </p>
           )}
