@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type ElectronApplication, expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
@@ -16,6 +16,16 @@ interface ExportedEvent {
   readonly eventName: string
   readonly stepId: string
   readonly properties: Record<string, unknown>
+}
+
+/** The few renderer globals the layout probe touches (the e2e tsconfig has no DOM lib). */
+interface RendererGlobals {
+  readonly document: {
+    querySelector: (
+      selector: string,
+    ) => { readonly scrollWidth: number; readonly clientWidth: number } | null
+    readonly documentElement: { readonly scrollWidth: number; readonly clientWidth: number }
+  }
 }
 
 /** The local log, read from the profile's database (the export itself is exercised below). */
@@ -92,23 +102,34 @@ test('a clean profile records the funnel locally and exports real saved, cancell
       await expect(exportButton).toBeVisible()
 
       // Cancelling the native dialog is a cancel in the UI, never a success.
+      const exportStatus = window.locator(
+        'section[aria-label="Onboarding log export"] [role="status"]',
+      )
       const cancelledPath = join(userDataDir, 'cancelled.json')
       await stubSaveDialog(app, { canceled: true })
       await exportButton.click()
-      await expect(window.getByText('Export cancelled. Nothing was written.')).toBeVisible()
+      await expect(exportStatus).toHaveText('Export cancelled. Nothing was written.')
       expect(existsSync(cancelledPath)).toBe(false)
 
-      // A real save names the destination and writes the document to disk.
-      const savedPath = join(userDataDir, 'onboarding-events.json')
+      // A real save names the destination and writes the document to disk. The
+      // long unbreakable folder segment is the overflow proof: the status line,
+      // the card and the main pane must not grow a horizontal scrollbar.
+      const savedDir = join(userDataDir, 'a'.repeat(120))
+      mkdirSync(savedDir, { recursive: true })
+      const savedPath = join(savedDir, 'onboarding-events.json')
       await stubSaveDialog(app, { canceled: false, filePath: savedPath })
       await exportButton.click()
-      await expect(window.getByText(`Saved to ${savedPath}.`)).toBeVisible()
+      await expect(exportStatus).toContainText(savedPath)
       const savedJson = readFileSync(savedPath, 'utf8')
       const payload = JSON.parse(savedJson) as {
         formatVersion: number
         events: ExportedEvent[]
       }
       expect(payload.formatVersion).toBe(1)
+      const eventCount = payload.events.length
+      await expect(exportStatus).toHaveText(
+        `Saved ${eventCount} onboarding event${eventCount === 1 ? '' : 's'} to ${savedPath}.`,
+      )
       expect(payload.events.map((event) => event.eventName)).toEqual(
         expect.arrayContaining(['arrival_viewed', 'onboarding_activated']),
       )
@@ -125,6 +146,37 @@ test('a clean profile records the funnel locally and exports real saved, cancell
       expect(savedJson).not.toMatch(/sk-/)
       expect(savedJson).not.toContain(userDataDir)
       expect(savedJson).not.toContain('What changed')
+
+      for (const [width, height] of [
+        [900, 600],
+        [1600, 1000],
+      ] as const) {
+        await app.evaluate(
+          ({ BrowserWindow }, size) => {
+            BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height)
+          },
+          { width, height },
+        )
+        await window.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+        const widths = await window.evaluate(() => {
+          const renderer = globalThis as unknown as RendererGlobals
+          const main = renderer.document.querySelector('main')
+          const card = renderer.document.querySelector(
+            'section[aria-label="Onboarding log export"]',
+          )
+          return {
+            mainScroll: main?.scrollWidth ?? 0,
+            mainClient: main?.clientWidth ?? 0,
+            cardScroll: card?.scrollWidth ?? 0,
+            cardClient: card?.clientWidth ?? 0,
+            docScroll: renderer.document.documentElement.scrollWidth,
+            docClient: renderer.document.documentElement.clientWidth,
+          }
+        })
+        expect(widths.mainScroll).toBeLessThanOrEqual(widths.mainClient + 1)
+        expect(widths.cardScroll).toBeLessThanOrEqual(widths.cardClient + 1)
+        expect(widths.docScroll).toBeLessThanOrEqual(widths.docClient + 1)
+      }
 
       // A write that cannot happen is an error, not a saved message.
       await stubSaveDialog(app, {

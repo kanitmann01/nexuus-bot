@@ -161,6 +161,7 @@ export function SettingsView({
   const [exportNotice, setExportNotice] = useState<string | null>(null)
   const [exportError, setExportError] = useState<IpcError | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [exportAttempted, setExportAttempted] = useState(false)
   const exportingRef = useRef(false)
 
   useEffect(() => {
@@ -310,6 +311,7 @@ export function SettingsView({
     if (exportingRef.current) return
     exportingRef.current = true
     setExporting(true)
+    setExportAttempted(true)
     setExportNotice(null)
     setExportError(null)
     try {
@@ -320,7 +322,7 @@ export function SettingsView({
       }
       setExportNotice(
         result.data.saved
-          ? `Saved to ${result.data.path ?? 'the file you chose'}.`
+          ? `Saved ${result.data.count} onboarding event${result.data.count === 1 ? '' : 's'} to ${result.data.path ?? 'the file you chose'}.`
           : 'Export cancelled. Nothing was written.',
       )
     } catch {
@@ -386,14 +388,17 @@ export function SettingsView({
         <button
           type="button"
           className={`${BUTTON} mt-3`}
-          disabled={exporting}
+          aria-busy={exporting || undefined}
           onClick={() => void exportOnboardingLog()}
         >
           {exporting ? 'Exporting…' : 'Export onboarding log'}
         </button>
-        {exportNotice ? (
-          <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">
-            {exportNotice}
+        {exportAttempted ? (
+          <p
+            role="status"
+            className="mt-3 mb-0 min-w-0 text-sm break-words text-[var(--accent-text)] [overflow-wrap:anywhere]"
+          >
+            {exportNotice ?? ''}
           </p>
         ) : null}
         {exportError ? (

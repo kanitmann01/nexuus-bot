@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OnboardingExport, OnboardingProperties } from '../../shared/onboarding'
+import { sanitizeOnboardingProperties } from '../../shared/onboarding'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createOnboardingLog, type OnboardingLog } from './onboarding-store'
 
@@ -115,6 +116,13 @@ describe('onboarding store', () => {
     const events = exported().events
     expect(events).toHaveLength(1)
     expect(events[0]?.properties).toEqual({ result: 'ok' })
+  })
+
+  it('keeps a legitimate code but drops an AWS key id', () => {
+    expect(sanitizeOnboardingProperties({ code: 'ASK_QUEUE_FULL' })).toEqual({
+      code: 'ASK_QUEUE_FULL',
+    })
+    expect(sanitizeOnboardingProperties({ code: 'AKIAIOSFODNN7EXAMPLE' })).toEqual({})
   })
 
   it('exports only local events, never a forbidden shape', () => {

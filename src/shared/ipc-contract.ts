@@ -517,6 +517,11 @@ export type OnboardingRecordResult = z.infer<typeof onboardingRecordResultSchema
 /** `onboarding:export` takes no arguments; it writes the whole local log to a chosen file. */
 export const onboardingExportRequestSchema = z.void()
 export const onboardingExportResultSchema = ipcResultSchema(
-  z.strictObject({ saved: z.boolean(), path: z.string().optional() }),
+  z.strictObject({
+    saved: z.boolean(),
+    path: z.string().optional(),
+    /** How many events the document held, even when nothing was written. */
+    count: z.number().int().nonnegative(),
+  }),
 )
 export type OnboardingExportResult = z.infer<typeof onboardingExportResultSchema>

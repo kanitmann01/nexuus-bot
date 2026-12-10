@@ -665,7 +665,8 @@ export const handleOnboardingExport = async (
   if (!input.saveExport) return failure('INTERNAL', 'The export destination is unavailable.')
   const document = input.onboarding.export()
   try {
-    return { ok: true, data: await input.saveExport(document.json) }
+    const outcome = await input.saveExport(document.json)
+    return { ok: true, data: { ...outcome, count: document.count } }
   } catch {
     return failure('INTERNAL', 'The onboarding log could not be saved.')
   }

@@ -108,7 +108,7 @@ describe('onboarding IPC', () => {
 
     expect(result).toEqual({
       ok: true,
-      data: { saved: true, path: 'C:/exports/onboarding-events.json' },
+      data: { saved: true, path: 'C:/exports/onboarding-events.json', count: 1 },
     })
     const payload = JSON.parse(written) as OnboardingExport
     expect(payload.events[0]).toMatchObject({
@@ -121,7 +121,7 @@ describe('onboarding IPC', () => {
   it('reports a cancelled save as saved:false, never as success', async () => {
     await expect(
       handleOnboardingExport(input({ saveExport: async () => ({ saved: false }) })),
-    ).resolves.toEqual({ ok: true, data: { saved: false } })
+    ).resolves.toEqual({ ok: true, data: { saved: false, count: 0 } })
   })
 
   it('turns a failed write into a typed error instead of a saved message', async () => {
@@ -172,7 +172,7 @@ describe('onboarding IPC', () => {
     })
     await expect(exportLog(event)).resolves.toEqual({
       ok: true,
-      data: { saved: true, path: 'C:/exports/log.json' },
+      data: { saved: true, path: 'C:/exports/log.json', count: 1 },
     })
   })
 })
