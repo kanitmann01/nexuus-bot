@@ -105,7 +105,8 @@ const modelLabel = (model: string): string => model.trim() || DEFAULT_MODEL_NAME
 /** Reads an error body without letting a broken stream hide the HTTP status. */
 const errorBody = async (response: Response): Promise<string> => {
   try {
-    return await response.text()
+    // Only a diagnostic excerpt is needed; a huge HTML page must not stall the error path.
+    return (await response.text()).slice(0, 4096)
   } catch {
     return ''
   }
@@ -134,13 +135,12 @@ const providerErrorText = (body: string): string => {
 const isModelNotFound = (body: string): boolean => {
   const text = providerErrorText(body)
   if (!text) return false
-  if (
+  if (/(^|\s)param\s*:?\s*model(\s|$)/i.test(text)) return true
+  if (/model_not_found|unknown_model|invalid_model/i.test(text)) return true
+  return (
     /\bmodel\b/i.test(text) &&
     /(not found|does not exist|unknown|invalid|not supported|no such|unrecognized)/i.test(text)
-  ) {
-    return true
-  }
-  return /model_not_found|unknown_model|invalid_model/i.test(text)
+  )
 }
 
 const retryAfterSeconds = (value: string | null): number | undefined => {
@@ -152,8 +152,9 @@ const retryAfterSeconds = (value: string | null): number | undefined => {
   return Math.max(0, Math.ceil((date - Date.now()) / 1000))
 }
 
+/** Out-of-credit wording only; a bare mention of quota or billing is an ordinary 429. */
 const isQuotaExhausted = (body: string): boolean =>
-  /insufficient_quota|exceeded your current quota|quota|out of credit|credit balance|billing|insufficient funds/i.test(
+  /insufficient_quota|exceeded your current quota|out of credit|credit balance|insufficient funds|billing hard limit/i.test(
     body,
   )
 
@@ -177,17 +178,18 @@ export const httpError = async (response: Response, model: string): Promise<Mode
     }
   }
   if (status === 429) {
-    if (isQuotaExhausted(body)) {
-      return {
-        kind: 'rate-limited',
-        message: `The AI provider reports the account is out of quota or credit (HTTP 429); check the plan or billing, then try again.`,
-      }
-    }
+    // A real wait is more actionable than an ambiguous body, so it wins first.
     const retry = retryAfterSeconds(response.headers.get('Retry-After'))
     if (retry !== undefined) {
       return {
         kind: 'rate-limited',
         message: `The AI provider is rate limiting requests (HTTP 429); retry in ${retry} second${retry === 1 ? '' : 's'}.`,
+      }
+    }
+    if (isQuotaExhausted(body)) {
+      return {
+        kind: 'rate-limited',
+        message: `The AI provider reports the account is out of quota or credit (HTTP 429); check the plan or billing, then try again.`,
       }
     }
     return {

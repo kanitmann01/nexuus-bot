@@ -160,7 +160,7 @@ describe('model client', () => {
 
   it.each<[string, string | RegExp]>([
     ['30', '30 seconds'],
-    [new Date(Date.now() + 45_000).toUTCString(), /retry in \d+ seconds/],
+    [new Date(Date.now() + 45_000).toUTCString(), /retry in 4[45] seconds/],
     ['later', 'try again shortly'],
   ])('surfaces Retry-After %s on HTTP 429', async (header, expected) => {
     const fetchMock = vi
@@ -174,6 +174,50 @@ describe('model client', () => {
       expect(outcome.error.kind).toBe('rate-limited')
       expect(outcome.error.message).toMatch(expected)
     }
+  })
+
+  it('treats a vague quota mention as an ordinary 429', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        {
+          error: { message: 'Rate limit reached for requests; see your quota and billing page.' },
+        },
+        429,
+      ),
+    )
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).toContain('try again shortly')
+  })
+
+  it('shows the Retry-After wait even when the body mentions quota', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'quota reached for requests' } }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '7' },
+      }),
+    )
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).toContain('7 seconds')
+  })
+
+  it('does not call an HTML error page an out-of-credit account', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('<html>quota billing</html>', {
+        status: 429,
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    )
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).not.toContain('out of quota')
   })
 
   it('recognises a model error from its code alone', async () => {
