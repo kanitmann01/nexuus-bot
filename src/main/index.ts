@@ -27,6 +27,7 @@ import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
 import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
@@ -213,6 +214,12 @@ void app.whenReady().then(() => {
     trust: pluginTrust,
     riskTiers: pluginRiskTiers,
   })
+  const marketplace = createMarketplaceHost({
+    marketplaceDir,
+    installRoot: pluginRoot,
+    trust: pluginTrust,
+    riskTiers: pluginRiskTiers,
+  })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
@@ -300,6 +307,9 @@ void app.whenReady().then(() => {
     pickMailFolder,
     listPlugins: () => pluginHost.list(),
     runPlugin: (pluginId) => pluginHost.run(pluginId),
+    listMarketplace: () => marketplace.list(),
+    installMarketplacePlugin: (pluginId, version) => marketplace.install(pluginId, version),
+    setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
   })
   mail.start()
   stopMailPolling = () => mail.stop()

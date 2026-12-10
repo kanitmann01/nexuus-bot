@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   isSafePluginName,
@@ -62,6 +62,15 @@ export interface PluginState {
 }
 
 const STATE_FILE = 'plugin-state.json'
+
+/** Persist the enabled map. The file is on-disk input, so it is written whole. */
+export const writePluginState = (installRoot: string, state: PluginState): void => {
+  mkdirSync(installRoot, { recursive: true })
+  const target = join(installRoot, STATE_FILE)
+  const temporary = `${target}.${process.pid}.tmp`
+  writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, 'utf8')
+  renameSync(temporary, target)
+}
 
 export const readPluginState = (installRoot: string): PluginState => {
   try {
