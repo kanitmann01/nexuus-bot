@@ -1,18 +1,11 @@
-import {
-  type FormEvent,
-  type JSX,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { type FormEvent, type JSX, useEffect, useId, useRef, useSyncExternalStore } from 'react'
 import { type Proposal, proposalSchema } from '../../shared/action'
 import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
 import { BUTTON } from './control-styles'
+import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
 import type { SettingsFocusTarget } from './settings-focus'
 
@@ -41,6 +34,7 @@ const FIELD =
 /** Renderer-lifetime conversation. Requests are disposed when the owning view leaves. */
 export function createConversationStore() {
   let answers: Answer[] = []
+  let draft = ''
   let proposal: Proposal | null = null
   let stopProposal: (() => void) | null = null
   // Terminal card outcomes live here, not in the card, so a consumed proposal
@@ -93,6 +87,12 @@ export function createConversationStore() {
       return () => subscribers.delete(listener)
     },
     snapshot: () => answers,
+    draft: () => draft,
+    setDraft(value: string) {
+      if (value === draft) return
+      draft = value
+      notify()
+    },
     proposal: () => proposal,
     cardState: (proposalId: string): CardState => cardStates[proposalId] ?? 'idle',
     setCardState(proposalId: string, state: CardState): void {
@@ -196,11 +196,14 @@ export type ConversationStore = ReturnType<typeof createConversationStore>
 export function AskView({
   store,
   onOpenSettings,
+  faceScope,
 }: {
   store?: ConversationStore
   onOpenSettings?: ((focus: SettingsFocusTarget) => void) | undefined
+  faceScope?: FaceScope | undefined
 } = {}): JSX.Element {
   const own = useRef<ConversationStore | null>(null)
+  const inputId = useId()
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
   const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
@@ -208,7 +211,7 @@ export function AskView({
   const cardState = useSyncExternalStore(conversation.subscribe, () =>
     conversation.cardState(proposal?.proposalId ?? ''),
   )
-  const [question, setQuestion] = useState('')
+  const question = useSyncExternalStore(conversation.subscribe, conversation.draft)
   const active = answers.some((a) => a.state === 'streaming')
   const last = answers.at(-1)
   useFaceWait(useId(), {
@@ -216,6 +219,7 @@ export function AskView({
     label: 'Answering your question',
     mood: 'working',
     quiet: last?.state === 'failed' || last?.state === 'cancelled',
+    ...(faceScope ? { scope: faceScope } : {}),
   })
   useEffect(() => {
     conversation.start()
@@ -229,7 +233,7 @@ export function AskView({
     event.preventDefault()
     const trimmed = question.trim()
     if (!trimmed || trimmed.length > 32 * 1024) return
-    setQuestion('')
+    conversation.setDraft('')
     conversation.submit(trimmed)
   }
   return (
@@ -300,17 +304,18 @@ export function AskView({
       ))}
       <form onSubmit={submit} className="mt-4 flex max-w-[620px] flex-col gap-2">
         <label
-          htmlFor="ask-question"
+          htmlFor={inputId}
           className="text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase"
         >
           Ask a question
         </label>
         <input
-          id="ask-question"
+          id={inputId}
+          data-ask-question
           className={FIELD}
           placeholder="What would you like to know?"
           value={question}
-          onChange={(event) => setQuestion(event.target.value)}
+          onChange={(event) => conversation.setDraft(event.target.value)}
           maxLength={32 * 1024}
         />
         <button type="submit" className={`${BUTTON} self-start`}>

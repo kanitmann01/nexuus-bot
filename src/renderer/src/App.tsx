@@ -1,4 +1,5 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
+import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
@@ -30,6 +31,10 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
+/** The shortcut's modifier follows the platform: Cmd on macOS, Ctrl elsewhere. */
+const isMacPlatform = (): boolean =>
+  /mac/i.test(navigator.platform) || /mac/i.test(navigator.userAgent)
+
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
@@ -44,13 +49,57 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
+  const [askOpen, setAskOpen] = useState(false)
+  const [askFocusSignal, setAskFocusSignal] = useState(0)
+  const askReturnFocus = useRef<HTMLElement | null>(null)
+  const openAsk = useCallback(() => {
+    if (!askOpen) askReturnFocus.current = document.activeElement as HTMLElement | null
+    setAskOpen(true)
+    setAskFocusSignal((signal) => signal + 1)
+  }, [askOpen])
+  const closeAsk = useCallback(() => setAskOpen(false), [])
+  const openSettingsFromAsk = useCallback(
+    (focus: SettingsFocusTarget) => {
+      // The settings field is the intended focus target; do not pull it back.
+      askReturnFocus.current = null
+      setAskOpen(false)
+      openSettingsAt(focus)
+    },
+    [openSettingsAt],
+  )
+  useEffect(() => {
+    if (askOpen) return
+    askReturnFocus.current?.focus()
+    askReturnFocus.current = null
+  }, [askOpen])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && askOpen) {
+        event.preventDefault()
+        closeAsk()
+        return
+      }
+      const nativeModifier = isMacPlatform()
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey
+      if (nativeModifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        openAsk()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [askOpen, openAsk, closeAsk])
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)
 
   return (
     <div className="grid h-full grid-cols-[232px_1fr]">
-      <aside className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5">
+      <aside
+        inert={askOpen}
+        className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5"
+      >
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
           <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
@@ -87,7 +136,7 @@ export function App(): JSX.Element {
         </div>
       </aside>
 
-      <main className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
+      <main inert={askOpen} className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
         <header className="flex items-start justify-between gap-4">
           <div>
             <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
@@ -101,7 +150,7 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
-            <AskView store={conversation} onOpenSettings={openSettingsAt} />
+            {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
             <WorkView omitSources={['workbook', 'mail']} />
@@ -134,6 +183,15 @@ export function App(): JSX.Element {
           </section>
         )}
       </main>
+
+      {askOpen ? (
+        <AskDrawer
+          store={conversation}
+          focusSignal={askFocusSignal}
+          onClose={closeAsk}
+          onOpenSettings={openSettingsFromAsk}
+        />
+      ) : null}
     </div>
   )
 }
