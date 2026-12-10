@@ -62,8 +62,13 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
     )
 
     await window.getByRole('button', { name: 'Settings' }).click()
+    const settingsShot = testInfo.outputPath('mail-settings.png')
+    await window.screenshot({ path: settingsShot })
+    await testInfo.attach('mail-settings.png', { path: settingsShot, contentType: 'image/png' })
     await window.getByRole('button', { name: 'Connect' }).click()
-    await expect(window.getByText(/Power Automate is open/)).toBeVisible()
+    await expect(
+      window.getByText(/The flow package was written and shown in Explorer/),
+    ).toBeVisible()
     const opened = await app.evaluate(
       () => (globalThis as unknown as { __mailOpened?: string[] }).__mailOpened ?? [],
     )
@@ -97,6 +102,8 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
       platform: process.platform,
       arch: process.arch,
       assertions: {
+        connectBeforeFiling: true,
+        folderWatched: mailFolder,
         setupUrls: opened,
         packageWritten: existsSync(packagePath),
         inboxTitle: await window.getByRole('heading', { name: 'North contract' }).textContent(),

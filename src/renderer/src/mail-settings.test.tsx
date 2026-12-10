@@ -52,11 +52,14 @@ beforeEach(() => {
 })
 
 describe('MailSettings', () => {
-  it('explains the OneDrive folder design and never claims an Outlook connection', async () => {
+  it('keeps one short line about the OneDrive copy and no Outlook claim', async () => {
     render(<MailSettings />)
     expect(await screen.findByText(/Waiting for OneDrive/)).toBeInTheDocument()
-    expect(screen.getByText(/never signs in to Outlook/)).toBeInTheDocument()
-    expect(screen.getByText(/never stores a message body/)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'The flow keeps a full copy of each message in OneDrive, and Nexuus reads only the headers.',
+      ),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/connected to Outlook/i)).not.toBeInTheDocument()
   })
 
@@ -66,7 +69,7 @@ describe('MailSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await waitFor(() => expect(connectMail).toHaveBeenCalledTimes(1))
     expect(
-      await screen.findByText(/Import the flow package that was saved to Downloads/),
+      await screen.findByText(/The flow package was written and shown in Explorer/),
     ).toBeInTheDocument()
   })
 

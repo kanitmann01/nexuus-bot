@@ -76,10 +76,6 @@ export function MailSettings(): JSX.Element {
   return (
     <section className={CARD} aria-label="Mail">
       <h2 className="mt-0 mb-2 text-base font-semibold">Mail</h2>
-      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-        Nexuus reads the mail your Power Automate flow copies into OneDrive. It never signs in to
-        Outlook, and it never stores a message body.
-      </p>
 
       <div className="mt-4 flex flex-wrap gap-2">
         <button
@@ -89,7 +85,7 @@ export function MailSettings(): JSX.Element {
           onClick={() => {
             void run(
               () => window.desk.connectMail(),
-              'Power Automate is open. Import the flow package that was saved to Downloads.',
+              'The flow package was written and shown in Explorer. Power Automate is open in your browser.',
             )
           }}
         >
@@ -110,8 +106,7 @@ export function MailSettings(): JSX.Element {
       </div>
 
       <p className="mt-4 mb-0 text-xs leading-relaxed text-[var(--muted)]">
-        The flow keeps a full copy of each message in OneDrive, governed by your organisation&apos;s
-        data-loss rules. Nexuus reads only the headers.
+        The flow keeps a full copy of each message in OneDrive, and Nexuus reads only the headers.
       </p>
 
       {status ? (
