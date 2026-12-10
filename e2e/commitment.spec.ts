@@ -6,6 +6,7 @@ import { expect, type Page, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import type { DeskApi } from '../src/shared/desk-api'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -49,9 +50,7 @@ test('a proposed commitment is approved in the card and survives a relaunch', as
     try {
       const window = await first.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
-      await expect(heading).toHaveText('Arrival')
-      await window.getByLabel('AI key').fill('sk-e2e-commitment')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-commitment')
       await expect(heading).toHaveText('Desk')
     } finally {
       await first.close()

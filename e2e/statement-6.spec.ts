@@ -13,9 +13,10 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { basename, join } from 'node:path'
-import { type ElectronApplication, expect, type Page, test } from '@playwright/test'
+import { type ElectronApplication, expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { launch } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const CSV_HEADER = 'id,text,amount_cents,updated_at'
@@ -178,16 +179,6 @@ const seedProfile = (userDataDir: string, modelBase: string, calendarPath: strin
   }
 }
 
-const enterDesk = async (window: Page): Promise<void> => {
-  const heading = window.getByRole('heading', { level: 1 })
-  await expect(heading).toHaveText(/^(Arrival|Desk)$/)
-  if ((await heading.textContent()) === 'Arrival') {
-    await window.getByLabel('AI key').fill('sk-e2e-statement-6')
-    await window.getByRole('button', { name: 'Enter the desk' }).click()
-  }
-  await expect(heading).toHaveText('Desk')
-}
-
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
 test('statement 6: workbook, calendar and mail inform one view, answer together, and degrade visibly', async ({}, testInfo) => {
   const steps: Step[] = []
@@ -209,7 +200,6 @@ test('statement 6: workbook, calendar and mail inform one view, answer together,
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Arrival')
       await enterDesk(window)
       await expect(window.getByRole('region', { name: 'Opening brief' })).toBeVisible()
     } finally {

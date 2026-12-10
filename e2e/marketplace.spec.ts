@@ -19,8 +19,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { type ElectronApplication, expect, type Page, test } from '@playwright/test'
+import { type ElectronApplication, expect, test } from '@playwright/test'
 import { launch } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const NOW = new Date().toISOString()
@@ -275,16 +276,6 @@ const writeCatalog = (marketplaceDir: string, plugins: readonly CatalogPlugin[])
       ],
     })),
   })
-}
-
-const enterDesk = async (window: Page): Promise<void> => {
-  const heading = window.getByRole('heading', { level: 1 })
-  await expect(heading).toHaveText(/^(Arrival|Desk)$/)
-  if ((await heading.textContent()) === 'Arrival') {
-    await window.getByLabel('AI key').fill('sk-e2e-marketplace')
-    await window.getByRole('button', { name: 'Enter the desk' }).click()
-  }
-  await expect(heading).toHaveText('Desk')
 }
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.

@@ -57,12 +57,16 @@ import {
   memoryEntrySchema,
   memoryForgetRequestSchema,
   memoryListRequestSchema,
+  type SampleDeskClearResult,
+  type SampleDeskUseResult,
   type SecretDeleteResult,
   type SecretGetResult,
   type SecretHasResult,
   type SecretSetResult,
   type SettingsListResult,
   type SettingsSetResult,
+  sampleDeskClearRequestSchema,
+  sampleDeskUseRequestSchema,
   secretNameRequestSchema,
   secretSetRequestSchema,
   settingsListRequestSchema,
@@ -106,6 +110,7 @@ import {
   handlePluginRunRequest,
   handlePluginSetEnabledRequest,
 } from './plugins/plugin-ipc'
+import type { SampleDeskApi } from './sample-desk'
 import { SecretReadError, SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { listSettingEntries, setSettingEntry } from './settings/settings-store'
@@ -179,6 +184,7 @@ export interface IpcHandlerOptions {
   readonly navigationTargets: NavigationTargets
   readonly listInbox: () => InboxItem[]
   readonly dataSource: DataSourceApi
+  readonly sampleDesk?: SampleDeskApi | undefined
   readonly secrets: SecretStore
   readonly model: ModelClient
   readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
@@ -543,12 +549,49 @@ export const handleGetArrival = (input: ArrivalInput): ArrivalGetResult => {
 export const handleCompleteArrival = (input: ArrivalInput): ArrivalCompleteResult => {
   const untrusted = trustedArrivalSender(input)
   if (untrusted) return { ok: false, error: untrusted }
-  if (!arrivalCompleteRequestSchema.safeParse(input.payload).success) {
+  const request = arrivalCompleteRequestSchema.safeParse(input.payload)
+  if (!request.success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.database) return failure('INTERNAL', 'Arrival state is unavailable.')
   markArrivalCompleted(input.database)
   return { ok: true, data: { completed: true } }
+}
+
+export interface SampleDeskInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly sampleDesk?: SampleDeskApi | undefined
+}
+
+const trustedSampleSender = (input: SampleDeskInput): IpcError | null => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return { code: 'UNTRUSTED_SENDER', message: 'The request did not come from the app renderer.' }
+  }
+  return null
+}
+
+/** Pure handler for `sample-desk:use`: writes the labelled sample once and selects it. */
+export const handleUseSampleDesk = (input: SampleDeskInput): SampleDeskUseResult => {
+  const untrusted = trustedSampleSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!sampleDeskUseRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.sampleDesk) return failure('INTERNAL', 'The sample desk is unavailable.')
+  return { ok: true, data: input.sampleDesk.use() }
+}
+
+/** Pure handler for `sample-desk:clear`: removes seeded rows; a no-op when inactive. */
+export const handleClearSampleDesk = (input: SampleDeskInput): SampleDeskClearResult => {
+  const untrusted = trustedSampleSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!sampleDeskClearRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.sampleDesk) return failure('INTERNAL', 'The sample desk is unavailable.')
+  return { ok: true, data: input.sampleDesk.clear() }
 }
 
 const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
@@ -1408,6 +1451,28 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.sampleDeskUse, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleUseSampleDesk({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        sampleDesk: options.sampleDesk,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.sampleDeskClear, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleClearSampleDesk({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        sampleDesk: options.sampleDesk,
       }),
     ),
   )

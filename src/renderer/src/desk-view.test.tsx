@@ -110,6 +110,7 @@ const BRIEF_STATES = Object.entries(BRIEFS) as Array<[keyof typeof BRIEFS, Brief
 const getBrief = vi.fn<() => Promise<BriefIpcResult>>()
 const setDataSource = vi.fn()
 const pickDataSource = vi.fn()
+const clearSampleDesk = vi.fn()
 
 const ok = (brief: Brief): BriefIpcResult => ({ ok: true, data: brief })
 
@@ -133,10 +134,12 @@ beforeEach(() => {
   getBrief.mockReset()
   setDataSource.mockReset()
   pickDataSource.mockReset()
+  clearSampleDesk.mockReset()
+  clearSampleDesk.mockResolvedValue({ ok: true, data: { cleared: true } })
   getBrief.mockResolvedValue(ok(briefWith({ status: 'no-baseline' })))
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getBrief, setDataSource, pickDataSource },
+    value: { getBrief, setDataSource, pickDataSource, clearSampleDesk },
   })
 })
 
@@ -315,7 +318,7 @@ describe('DeskView pinned copy', () => {
   })
 
   it.each(['no_data_source', 'file_missing'] as const)(
-    'first-look-missing (%s) offers no control that changes the data source',
+    'first-look-missing (%s) offers a way to choose a data source',
     async (reason) => {
       const { root, text } = await renderBrief(
         briefWith({ status: 'missing', reason, expectedPath: EXPECTED_PATH }),
@@ -324,15 +327,8 @@ describe('DeskView pinned copy', () => {
 
       expect(text).not.toContain(EXPECTED_PATH)
       expect(text).not.toContain(HEADER)
-      expect(root.querySelector('input[type="file"]')).toBeNull()
-      for (const button of within(root).queryAllByRole('button')) {
-        expect(button).not.toHaveAccessibleName(
-          /folder|choose|pick|change|select|browse|source|location/i,
-        )
-        fireEvent.click(button)
-      }
-      expect(setDataSource).not.toHaveBeenCalled()
-      expect(pickDataSource).not.toHaveBeenCalled()
+      expect(within(root).getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+      expect(within(root).getByRole('button', { name: 'Use the sample desk' })).toBeInTheDocument()
     },
   )
 
@@ -744,5 +740,52 @@ describe('DeskView lifecycle', () => {
     })
 
     expect(errors).not.toHaveBeenCalled()
+  })
+})
+
+describe('DeskView sample labelling', () => {
+  it('shows one banner and a Sample chip when the desk is the sample', async () => {
+    const { text } = await renderBrief(
+      { ...briefWith({ status: 'no-baseline' }), sample: true },
+      'no-baseline',
+    )
+
+    expect(text).toContain('You are looking at sample data.')
+    expect(text).toContain('Sample')
+  })
+
+  it('shows neither label for a real desk', async () => {
+    const { text } = await renderBrief(briefWith({ status: 'no-baseline' }), 'no-baseline')
+
+    expect(text).not.toContain('You are looking at sample data.')
+  })
+})
+
+describe('DeskView sample clearing', () => {
+  it('names a refused Clear samples action instead of dropping it', async () => {
+    clearSampleDesk.mockResolvedValue({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The sample rows could not be cleared.' },
+    })
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The sample rows could not be cleared.',
+    )
+  })
+
+  it('reloads the brief after samples are cleared', async () => {
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    await waitFor(() => expect(clearSampleDesk).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
 })

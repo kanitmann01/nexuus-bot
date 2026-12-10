@@ -8,6 +8,8 @@ export interface ComposeBriefInput {
   workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookDeltaErrorCode }
   inbox: readonly InboxItem[]
   dataSourcePath: string
+  /** The desk is showing labelled sample data instead of the user's workbook. */
+  sample?: boolean
   now: number
 }
 
@@ -83,6 +85,7 @@ export const composeBrief = (input: ComposeBriefInput): Brief => {
     .map(({ id, title, source, receivedAt }) => ({ id, title, source, receivedAt }))
   return {
     generatedAt: input.now,
+    ...(input.sample ? { sample: true } : {}),
     workbook: workbookSection(input),
     inbox: { unreadCount: unread.length, items },
   }

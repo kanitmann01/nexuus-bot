@@ -11,6 +11,7 @@ import {
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -66,8 +67,7 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-window')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-window')
       await expectBrief(window, 'first-look-missing', INBOX)
       sourceA = await window.evaluate(async () => {
         const envelope = await (globalThis as RendererGlobal).desk?.getDataSource()
@@ -204,8 +204,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
     let workbook = ''
     try {
       const window = await first.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-degraded')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-degraded')
       const root = await expectDegraded(window, 'first-look-missing', ['workbook not found'])
       await expect(root).not.toContainText('Since ')
       await expect(root).not.toContainText('changed')

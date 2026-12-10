@@ -29,7 +29,7 @@ it('keeps an unconfigured brief calm: no alert, no empty sources, no dead contro
         message: 'No AI endpoint is saved; set the base URL in settings.',
         call: null,
         manifest: [],
-        retryable: true,
+        retryable: false,
       },
     },
   })

@@ -161,18 +161,20 @@ describe('generateBrief: the agent authors the narrative', () => {
       'a provider failure',
       { ok: false as const, error: { kind: 'network' as const, message: 'No network.' } },
       'brief',
+      true,
     ],
     [
       'no configured connection',
       { ok: false as const, error: { kind: 'not-configured' as const, message: 'No key.' } },
       null,
+      false,
     ],
-  ])('explains %s and stays retryable with the data intact', async (_name, outcome, call) => {
+  ])('explains %s with the data intact', async (_name, outcome, call, retryable) => {
     const brief = await generateBrief({ ...input(), model: fakeModel(outcome) })
     expect(brief.workbook).toEqual(composeBrief(input()).workbook)
     expect(brief.narrative).toMatchObject({
       status: 'error',
-      retryable: true,
+      retryable,
       call: call === null ? null : { purpose: 'brief' },
       manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
     })

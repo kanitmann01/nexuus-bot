@@ -1,6 +1,7 @@
 import { createServer } from 'node:net'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 test('packaged app does not contact the update feed until an explicit check', async () => {
@@ -21,7 +22,6 @@ test('packaged app does not contact the update feed until an explicit check', as
     })
     try {
       const window = await app.firstWindow()
-      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Arrival')
       const initial = await window.evaluate(async () => {
         const desk = (globalThis as typeof globalThis & { desk: DeskApi }).desk
         return [await desk.getUpdateState(), await desk.getUpdateChannel()]
@@ -30,8 +30,8 @@ test('packaged app does not contact the update feed until an explicit check', as
         { ok: true, data: { status: 'idle', version: null } },
         { ok: true, data: { channel: 'alpha' } },
       ])
-      await window.getByLabel('AI key').fill('sk-e2e-update')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await expect(window.getByRole('dialog')).toBeVisible()
+      await enterDesk(window, 'sk-e2e-update')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await window.getByRole('button', { name: 'Settings' }).click()
       const panel = window.getByRole('region', { name: 'Updates' })

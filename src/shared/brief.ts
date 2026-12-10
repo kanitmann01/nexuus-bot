@@ -80,6 +80,8 @@ export const briefNarrativeSchema = z.discriminatedUnion('status', [
 
 export const briefSchema = z.strictObject({
   generatedAt: z.number().int().safe(),
+  /** True when the desk is the labelled sample, never the user's own workbook. */
+  sample: z.boolean().optional(),
   workbook: briefWorkbookSchema,
   inbox: briefInboxSchema,
   narrative: briefNarrativeSchema.optional(),

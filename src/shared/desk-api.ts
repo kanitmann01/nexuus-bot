@@ -42,6 +42,8 @@ import type {
   PluginListIpcResult,
   PluginRunIpcResult,
   PluginSetEnabledIpcResult,
+  SampleDeskClearResult,
+  SampleDeskUseResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -104,6 +106,8 @@ export interface DeskApi {
   deleteSecret(name: string): Promise<SecretDeleteResult>
   getArrivalState(): Promise<ArrivalGetResult>
   completeArrival(): Promise<ArrivalCompleteResult>
+  activateSampleDesk(): Promise<SampleDeskUseResult>
+  clearSampleDesk(): Promise<SampleDeskClearResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
   getBrief(): Promise<BriefIpcResult>

@@ -288,6 +288,18 @@ export const arrivalCompleteRequestSchema = z.void()
 const arrivalCompleteResultSchema = ipcResultSchema(arrivalStateSchema)
 export type ArrivalCompleteResult = z.infer<typeof arrivalCompleteResultSchema>
 
+/** `sample-desk:use` takes no arguments; the sample folder is created in main. */
+export const sampleDeskUseRequestSchema = z.void()
+const sampleDeskUseResultSchema = ipcResultSchema(
+  z.object({ path: z.string(), active: z.boolean() }),
+)
+export type SampleDeskUseResult = z.infer<typeof sampleDeskUseResultSchema>
+
+/** `sample-desk:clear` takes no arguments; it is a no-op unless samples are active. */
+export const sampleDeskClearRequestSchema = z.void()
+const sampleDeskClearResultSchema = ipcResultSchema(z.object({ cleared: z.boolean() }))
+export type SampleDeskClearResult = z.infer<typeof sampleDeskClearResultSchema>
+
 /** The envelope of one model call; failures carry a MODEL_* error code. */
 export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
 
