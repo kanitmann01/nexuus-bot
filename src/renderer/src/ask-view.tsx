@@ -32,11 +32,18 @@ const transportError: IpcError = { code: 'INTERNAL', message: 'The main process 
 
 const FIELD =
   'w-full rounded-[var(--r-field)] border border-[var(--muted)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--muted)] focus:border-[var(--focus)]'
+const MEASURE = 'max-w-[620px]'
+
+/** A control's accessible name stays useful without carrying a 32 KB question. */
+const shortQuestion = (question: string): string =>
+  question.length > 60 ? `${question.slice(0, 57)}…` : question
 
 /** Renderer-lifetime conversation. Requests are disposed when the owning view leaves. */
 export function createConversationStore() {
   let answers: Answer[] = []
   let draft = ''
+  // The question a failure put in the composer and the user has not touched since.
+  let restoredDraft: string | null = null
   let proposal: Proposal | null = null
   let stopProposal: (() => void) | null = null
   // Terminal card outcomes live here, not in the card, so a consumed proposal
@@ -82,7 +89,10 @@ export function createConversationStore() {
     request.off()
     // A failure hands the question back, but never over text the user has begun typing.
     const answer = answers.find((a) => a.id === id)
-    if (state === 'failed' && answer && draft === '') draft = answer.question
+    if (state === 'failed' && answer && draft === '') {
+      draft = answer.question
+      restoredDraft = answer.question
+    }
     update(id, { state, ...(error ? { error } : {}), ...(sources ? { sources } : {}) })
     advance()
   }
@@ -142,6 +152,7 @@ export function createConversationStore() {
     setDraft(value: string) {
       if (value === draft) return
       draft = value
+      restoredDraft = null
       notify()
     },
     proposal: () => proposal,
@@ -171,7 +182,12 @@ export function createConversationStore() {
     retry(id: string) {
       const answer = answers.find((a) => a.id === id)
       if (answer?.state !== 'failed' || answer.retried) return
-      if (draft === answer.question) draft = ''
+      // Consume an untouched restored draft, whichever failure restored it, so a
+      // retry of a queued answer cannot leave an older question to be submitted twice.
+      if (draft === restoredDraft) {
+        draft = ''
+        restoredDraft = null
+      }
       update(id, { retried: true })
       submit(answer.question)
     },
@@ -251,84 +267,110 @@ export function AskView({
     conversation.submit(trimmed)
   }
   return (
-    <section aria-label="Conversation">
+    <section aria-label="Conversation" className={MEASURE}>
       <p role="status" aria-live="polite" className="sr-only">
         {active ? 'Answering your question.' : last ? `Answer ${last.state}.` : ''}
       </p>
-      {answers.map((answer) => (
-        <div key={answer.id}>
-          <p>{answer.question}</p>
-          <div data-answer-state={answer.state} data-error-code={answer.error?.code}>
-            <p>{answer.text}</p>
-            {answer.state === 'complete' ? (
-              <section>
-                <h3>Sources</h3>
-                {answer.sources?.length ? (
-                  <ul>
-                    {answer.sources.map((source, index) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
-                      <li key={index}>{source.name}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No sources read.</p>
-                )}
-              </section>
-            ) : null}
-            {answer.state === 'failed' || answer.state === 'cancelled' ? (
-              <p>
-                Incomplete
-                {answer.error?.message === 'The answer was truncated.' ? ' — Truncated' : ''}
-              </p>
-            ) : null}
-            {answer.state === 'complete' &&
-            proposal &&
-            proposal.requestId === answer.id &&
-            answer.id === last?.id ? (
-              <AskApprovalCard
-                proposal={proposal}
-                state={cardState}
-                onStateChange={(state) => conversation.setCardState(proposal.proposalId, state)}
-              />
-            ) : null}
-            {answer.error && answer.error.code !== 'MODEL_NOT_CONFIGURED' ? (
-              <p>{answer.error.message}</p>
-            ) : null}
-            {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
-              <AiKeyPrompt
-                message={answer.error.message}
-                code={answer.error.code}
-                onOpenSettings={onOpenSettings}
-              />
-            ) : null}
-            {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
-              <p data-blocked="true">The call was blocked; nothing was sent.</p>
-            ) : null}
-            {answer.state === 'failed' &&
-            !answer.retried &&
-            answer.error?.code !== 'MODEL_NOT_CONFIGURED' ? (
-              <button
-                type="button"
-                className={BUTTON}
-                aria-label={`Retry answer to ${answer.question}`}
-                onClick={() => conversation.retry(answer.id)}
-              >
-                Retry
-              </button>
-            ) : null}
-            {answer.state === 'streaming' ? (
-              <button
-                type="button"
-                aria-label={`Cancel answer to ${answer.question}`}
-                onClick={() => conversation.cancel(answer.id)}
-              >
-                Cancel
-              </button>
-            ) : null}
+      {answers.map((answer, index) => {
+        const truncated = answer.error?.message === 'The answer was truncated.'
+        const canRetry =
+          answer.state === 'failed' &&
+          !answer.retried &&
+          answer.error?.code !== 'MODEL_NOT_CONFIGURED' &&
+          answer.error?.code !== 'MODEL_UNAUTHORIZED' &&
+          answers.findLastIndex((a) => a.question === answer.question) === index
+        return (
+          <div
+            key={answer.id}
+            className="flex flex-col gap-2 border-b border-[var(--rule)] py-4 last:border-b-0"
+          >
+            <p className="m-0 text-sm font-semibold text-[var(--text)]">{answer.question}</p>
+            <div
+              data-answer-state={answer.state}
+              data-error-code={answer.error?.code}
+              className="flex flex-col items-start gap-2"
+            >
+              {answer.text ? (
+                <p className="m-0 whitespace-pre-wrap text-sm text-[var(--text-2)]">
+                  {answer.text}
+                </p>
+              ) : null}
+              {answer.state === 'complete' ? (
+                <section className="flex flex-col gap-1">
+                  <h3 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                    Sources
+                  </h3>
+                  {answer.sources?.length ? (
+                    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-[var(--text-2)]">
+                      {answer.sources.map((source, sourceIndex) => (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
+                        <li key={sourceIndex}>{source.name}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="m-0 text-sm text-[var(--muted)]">No sources read.</p>
+                  )}
+                </section>
+              ) : null}
+              {answer.state === 'failed' || answer.state === 'cancelled' ? (
+                <p className="m-0 text-xs text-[var(--muted)]">
+                  Incomplete{truncated ? ' — Truncated' : ''}
+                </p>
+              ) : null}
+              {answer.state === 'complete' &&
+              proposal &&
+              proposal.requestId === answer.id &&
+              answer.id === last?.id ? (
+                <AskApprovalCard
+                  proposal={proposal}
+                  state={cardState}
+                  onStateChange={(state) => conversation.setCardState(proposal.proposalId, state)}
+                />
+              ) : null}
+              {answer.error && answer.error.code !== 'MODEL_NOT_CONFIGURED' && !truncated ? (
+                <p className="m-0 text-sm text-[var(--bad)]">{answer.error.message}</p>
+              ) : null}
+              {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
+                <AiKeyPrompt
+                  message={answer.error.message}
+                  code={answer.error.code}
+                  onOpenSettings={onOpenSettings}
+                />
+              ) : null}
+              {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
+                <p data-blocked="true" className="m-0 text-sm text-[var(--muted)]">
+                  The call was blocked; nothing was sent.
+                </p>
+              ) : null}
+              {canRetry || answer.state === 'streaming' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canRetry ? (
+                    <button
+                      type="button"
+                      className={BUTTON}
+                      aria-label={`Retry answer ${index + 1}: ${shortQuestion(answer.question)}`}
+                      onClick={() => conversation.retry(answer.id)}
+                    >
+                      Retry
+                    </button>
+                  ) : null}
+                  {answer.state === 'streaming' ? (
+                    <button
+                      type="button"
+                      className={BUTTON}
+                      aria-label={`Cancel answer ${index + 1}: ${shortQuestion(answer.question)}`}
+                      onClick={() => conversation.cancel(answer.id)}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ))}
-      <form onSubmit={submit} className="mt-4 flex max-w-[620px] flex-col gap-2">
+        )
+      })}
+      <form onSubmit={submit} className={`mt-4 flex flex-col gap-2 ${MEASURE}`}>
         <label
           htmlFor={inputId}
           className="text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase"
