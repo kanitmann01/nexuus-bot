@@ -36,11 +36,11 @@ describe('mail service', () => {
     }).getState()
     expect(state.status.state).toBe('unconfigured')
     expect(state.signInUrl).toBe('https://make.powerautomate.com/')
-    expect(state.importUrl).toBe('https://make.powerautomate.com/import')
+    expect(state.importUrl).toBe('https://make.powerautomate.com/')
     expect(state.templateUrl).toBe('')
   })
 
-  it('connects by opening sign-in first, then the import page', async () => {
+  it('connects by opening the one setup page Power Automate serves', async () => {
     const { database, data } = fresh()
     const opened: string[] = []
     const service = createMailService({
@@ -55,12 +55,11 @@ describe('mail service', () => {
     })
     expect(await service.connect()).toEqual({ opened: true, packagePath: null })
     expect(opened).toEqual([...mailSetupUrls()])
-    expect(opened[0]).toBe('https://make.powerautomate.com/')
-    expect(opened[1]).toBe('https://make.powerautomate.com/import')
+    expect(opened).toEqual(['https://make.powerautomate.com/'])
   })
 
   it('refuses any page outside the allow-list', () => {
-    expect(isAllowedMailSetupUrl('https://make.powerautomate.com/import')).toBe(true)
+    expect(isAllowedMailSetupUrl('https://make.powerautomate.com/')).toBe(true)
     expect(isAllowedMailSetupUrl('https://make.powerautomate.com.evil.test/')).toBe(false)
     expect(isAllowedMailSetupUrl('http://make.powerautomate.com/')).toBe(false)
     expect(isAllowedMailSetupUrl('file:///C:/Windows/system32')).toBe(false)

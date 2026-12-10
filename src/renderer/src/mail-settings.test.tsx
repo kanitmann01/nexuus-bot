@@ -18,7 +18,7 @@ const unconfigured: MailStateViewIpc = {
     lastError: '',
   },
   templateUrl: '',
-  importUrl: 'https://make.powerautomate.com/import',
+  importUrl: 'https://make.powerautomate.com/',
   signInUrl: 'https://make.powerautomate.com/',
 }
 
@@ -89,7 +89,9 @@ describe('MailSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('The flow package could not be written to Downloads.')
-    expect(alert).toHaveTextContent('Power Automate is open in your browser.')
+    expect(alert).toHaveTextContent(
+      /Power Automate is open in your browser; in My flows choose Import/,
+    )
   })
 
   it('shows the watching status and keeps Change folder as the escape hatch', async () => {

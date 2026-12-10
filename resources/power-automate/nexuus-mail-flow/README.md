@@ -7,8 +7,10 @@ Nexuus reads that folder on this machine.
 
 1. In the app, **Settings → Mail → Connect** opens Power Automate and signs you
    in with your work account.
-2. **Open the import page** (`https://make.powerautomate.com/import`) and
-   import `nexuus-mail-flow.zip` (saved from the same card).
+2. **In Power Automate, open My flows**, choose **Import**, then **Import
+   Package**, and pick `nexuus-mail-flow.zip` (saved from the same card). There
+   is no direct link to the import dialog; the bare `/import` path lands on a
+   Microsoft error page.
 3. Bind the two connections the import asks for: **Office 365 Outlook** and
    **OneDrive for Business**.
 4. Point the flow's `Create file` folder at the folder you chose in Nexuus
