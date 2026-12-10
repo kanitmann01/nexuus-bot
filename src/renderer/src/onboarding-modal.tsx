@@ -3,6 +3,7 @@ import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
 import { ConnectionStep } from './onboarding-connection-step'
 import { DataStep } from './onboarding-data-step'
+import { recordOnboardingEvent } from './onboarding-events'
 import { ExtrasStep } from './onboarding-extras-step'
 
 export interface OnboardingModalProps {
@@ -36,6 +37,10 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
   const titleId = useId()
 
   useEffect(() => {
+    recordOnboardingEvent('arrival_viewed')
+  }, [])
+
+  useEffect(() => {
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     dialog.current?.focus()
@@ -58,7 +63,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
     panel?.querySelector<HTMLElement>('button, input, select, textarea, a[href]')?.focus()
   }, [step, closed])
 
-  const finish = async (): Promise<void> => {
+  const finish = async (outcome: 'completed' | 'skipped'): Promise<void> => {
     if (finishing) return
     setFinishing(true)
     setError(null)
@@ -68,6 +73,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
         setError(result.error.message)
         return
       }
+      recordOnboardingEvent(outcome === 'skipped' ? 'arrival_skipped' : 'arrival_completed')
       onComplete()
     } catch {
       setError('The main process did not respond.')
@@ -127,7 +133,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
             type="button"
             className={`${BUTTON} px-2.5 py-1.5 text-xs`}
             disabled={finishing}
-            onClick={() => void finish()}
+            onClick={() => void finish('skipped')}
           >
             Skip for now
           </button>
@@ -164,7 +170,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
             <ExtrasStep
               finishing={finishing}
               onBack={() => setStep('connection')}
-              onFinish={() => void finish()}
+              onFinish={() => void finish('completed')}
             />
           </div>
 

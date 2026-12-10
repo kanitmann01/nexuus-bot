@@ -145,6 +145,25 @@ export const calendarMeta = sqliteTable('calendar_meta', {
 })
 
 /**
+ * The local onboarding funnel: one row per milestone, with a closed property
+ * set. There is deliberately no column for prompt text, answer text, a file
+ * name or path, a secret or an email address.
+ */
+export const onboardingEvents = sqliteTable(
+  'onboarding_events',
+  {
+    id: text('id').primaryKey(),
+    schemaVersion: integer('schema_version').notNull(),
+    ts: integer('ts').notNull(),
+    sessionId: text('session_id').notNull(),
+    eventName: text('event_name').notNull(),
+    stepId: text('step_id').notNull(),
+    properties: text('properties').notNull().default('{}'),
+  },
+  (table) => [index('onboarding_events_event_name_idx').on(table.eventName)],
+)
+
+/**
  * The mail store's handled-thread markers, one row per thread. Ports the legacy
  * mail store's `handled_threads` table: only the marker and when it was decided
  * are kept, because messages are re-read from their source on every poll.
@@ -162,3 +181,4 @@ export type SecretRow = typeof secrets.$inferSelect
 export type NewSecretRow = typeof secrets.$inferInsert
 export type MemoryRow = typeof memories.$inferSelect
 export type FeedbackEventRow = typeof feedbackEvents.$inferSelect
+export type OnboardingEventRow = typeof onboardingEvents.$inferSelect

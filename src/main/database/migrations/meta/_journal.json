@@ -78,6 +78,13 @@
       "when": 1796815733956,
       "tag": "0010_closed_starfox",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796820000000,
+      "tag": "0011_onboarding_events",
+      "breakpoints": true
     }
   ]
 }

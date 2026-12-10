@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingEntry } from '../../shared/ipc-contract'
 import { SETTING_DEFINITIONS } from '../../shared/settings'
@@ -346,5 +346,134 @@ describe('SettingsView', () => {
     expect(momentuum).toHaveAttribute('aria-checked', 'true')
     expect(document.documentElement.dataset.theme).toBe('momentuum')
     expect(localStorage.getItem(THEME_KEY)).toBe('momentuum')
+  })
+
+  it('reports a real save with its destination and event count', async () => {
+    const exportOnboardingLog = vi.fn(async () => ({
+      ok: true,
+      data: { saved: true, path: 'C:/exports/onboarding-events.json', count: 3 },
+    }))
+    install({ exportOnboardingLog })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Saved 3 onboarding events to C:/exports/onboarding-events.json.',
+    )
+    expect(exportOnboardingLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a cancelled save as a cancel, not a success', async () => {
+    install({
+      exportOnboardingLog: vi.fn(async () => ({ ok: true, data: { saved: false, count: 0 } })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Export cancelled. Nothing was written.',
+    )
+    expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument()
+  })
+
+  it('keeps a long destination path inside the card', async () => {
+    const longPath = `C:/exports/${'a'.repeat(180)}/onboarding-events.json`
+    install({
+      exportOnboardingLog: vi.fn(async () => ({
+        ok: true,
+        data: { saved: true, path: longPath, count: 1 },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent(longPath)
+    expect(status).toHaveClass('break-words')
+    expect(status).toHaveClass('[overflow-wrap:anywhere]')
+  })
+
+  it('swaps text in one stable status region across exports', async () => {
+    const exportOnboardingLog = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { saved: true, path: 'C:/exports/first.json', count: 1 },
+      })
+      .mockResolvedValueOnce({ ok: true, data: { saved: false, count: 1 } })
+    install({ exportOnboardingLog })
+    render(<SettingsView />)
+    const button = await screen.findByRole('button', { name: 'Export onboarding log' })
+
+    fireEvent.click(button)
+    const status = await screen.findByRole('status')
+    await waitFor(() => expect(status).toHaveTextContent('Saved 1 onboarding event to'))
+
+    fireEvent.click(button)
+    await waitFor(() => expect(status).toHaveTextContent('Export cancelled. Nothing was written.'))
+    expect(screen.getByRole('status')).toBe(status)
+  })
+
+  it('keeps focus on the export button while the save is in flight', async () => {
+    let release!: (value: {
+      ok: true
+      data: { saved: boolean; path: string; count: number }
+    }) => void
+    const pending = new Promise<{
+      ok: true
+      data: { saved: boolean; path: string; count: number }
+    }>((resolve) => {
+      release = resolve
+    })
+    install({ exportOnboardingLog: vi.fn(() => pending) })
+    render(<SettingsView />)
+    const button = await screen.findByRole('button', { name: 'Export onboarding log' })
+    button.focus()
+
+    fireEvent.click(button)
+
+    expect(button).toBeEnabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveFocus()
+    await act(async () => {
+      release({ ok: true, data: { saved: true, path: 'C:/exports/x.json', count: 1 } })
+    })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'))
+    expect(button).toHaveFocus()
+  })
+
+  it('shows a typed error when the onboarding export is refused', async () => {
+    install({
+      exportOnboardingLog: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'ONBOARDING_UNAVAILABLE', message: 'The onboarding log is unavailable.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The onboarding log is unavailable.')
+    expect(alert).toHaveAttribute('data-error-code', 'ONBOARDING_UNAVAILABLE')
+  })
+
+  it('names a bridge failure instead of claiming the log was exported', async () => {
+    install({
+      exportOnboardingLog: vi.fn(async () => {
+        throw new Error('bridge gone')
+      }),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The onboarding log could not be exported. Try again.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+    expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument()
   })
 })

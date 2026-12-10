@@ -39,6 +39,9 @@ import type {
   MemoryForgetRequest,
   MemoryListRequest,
   ModelChatResult,
+  OnboardingExportResult,
+  OnboardingRecordRequest,
+  OnboardingRecordResult,
   PluginListIpcResult,
   PluginRunIpcResult,
   PluginSetEnabledIpcResult,
@@ -151,4 +154,6 @@ export interface DeskApi {
   getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
   decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
   listCommitments(): Promise<CommitmentListResult>
+  recordOnboardingEvent(request: OnboardingRecordRequest): Promise<OnboardingRecordResult>
+  exportOnboardingLog(): Promise<OnboardingExportResult>
 }
