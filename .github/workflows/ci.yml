@@ -88,6 +88,28 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  portable-launch:
+    name: portable-launch (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Builds, packages unpacked and launches the executable directly: no
+      # installer, uninstaller or admin rights.
+      - run: pnpm portable-launch
+
   real-install:
     name: real-install
     runs-on: windows-latest
