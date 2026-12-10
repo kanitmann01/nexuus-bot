@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -212,6 +212,55 @@ describe('marketplace host', () => {
     expect(host.list()[0]).toMatchObject({ enabled: false, eligible: false })
     rmSync(join(marketplaceDir, 'kill-switch.json'))
     expect(host.setEnabled(pluginId, true)[0]).toMatchObject({ enabled: true, eligible: true })
+  })
+
+  it('does not block an installed release because a newer one is yanked', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    const host = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    })
+    host.install(pluginId)
+    host.setEnabled(pluginId, true)
+    const index = JSON.parse(readFileSync(join(marketplaceDir, 'index.json'), 'utf8'))
+    index.plugins[0].latest = '1.1.0'
+    index.plugins[0].releases.push({
+      ...index.plugins[0].releases[0],
+      version: '1.1.0',
+      yanked: true,
+    })
+    writeJson(join(marketplaceDir, 'index.json'), index)
+    const [entry] = host.list()
+    expect(entry).toMatchObject({
+      version: '1.0.0',
+      installed: true,
+      enabled: true,
+      eligible: true,
+    })
+    expect(entry?.reasons).toEqual([])
+  })
+
+  it('restores the previous enabled state when a reinstall fails', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    createMarketplaceHost({ marketplaceDir, installRoot, trust: acceptingTrust(digest) }).install(
+      pluginId,
+    )
+    createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    }).setEnabled(pluginId, true)
+    const failing = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest, () => {
+        throw new TrustError('trust:bad-signature', 'the corpus was tampered with')
+      }),
+    })
+    expect(() => failing.install(pluginId)).toThrow(TrustError)
+    expect(readPluginState(installRoot).plugins[pluginId]).toEqual({ enabled: true })
+    expect(readLock(installRoot, pluginId)?.version).toBe('1.0.0')
   })
 
   it('refuses to enable a plugin that is not installed', () => {

@@ -198,20 +198,20 @@ void app.whenReady().then(() => {
     }
   }
   // The catalog is the install source, so its yanked flags are what the runner
-  // must refuse: a release yanked after it was installed stops running.
+  // must refuse: a release yanked after it was installed stops running. A
+  // missing catalog means nothing is yanked, but an unreadable one fails
+  // closed (the error refuses the run) rather than silently allowing a yank.
   const pluginYankedReleases = (): ReadonlySet<string> => {
-    try {
-      const index = loadIndex(readFileSync(join(marketplaceDir, 'index.json')))
-      return new Set(
-        index.plugins.flatMap((plugin) =>
-          plugin.releases
-            .filter((release) => release.yanked)
-            .map((release) => `${plugin.id}@${release.version}`),
-        ),
-      )
-    } catch {
-      return new Set()
-    }
+    const indexPath = join(marketplaceDir, 'index.json')
+    if (!existsSync(indexPath)) return new Set()
+    const index = loadIndex(readFileSync(indexPath))
+    return new Set(
+      index.plugins.flatMap((plugin) =>
+        plugin.releases
+          .filter((release) => release.yanked)
+          .map((release) => `${plugin.id}@${release.version}`),
+      ),
+    )
   }
   const pluginTrust = ((): TrustVerifier | undefined => {
     const trustDir = join(pluginRoot, 'trust')

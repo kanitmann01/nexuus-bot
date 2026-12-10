@@ -364,6 +364,20 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
     })
 
     // --- Safety controls: quarantine, yank and the kill switch.
+    const runItem = actions.locator(`[data-plugin-run="${widget.id}"]`)
+    // Yank after install: the catalog flag reaches the runner through the
+    // index wiring, so an already-installed release stops running.
+    writeCatalog(marketplaceDir, [{ ...widget, yanked: true }, broken, revoked, yanked])
+    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
+    const yankedRun = runItem.locator('[data-error-code]')
+    await expect(yankedRun).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'a release yanked after install stops running',
+      'PLUGIN_INELIGIBLE',
+      await yankedRun.getAttribute('data-error-code'),
+    )
+    writeCatalog(marketplaceDir, [widget, broken, revoked, yanked])
+
     // Quarantine: the plugin stays installed, cannot be enabled, and says why.
     writeJson(join(marketplaceDir, 'governance.json'), {
       plugins: {
@@ -418,9 +432,8 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       'PLUGIN_INELIGIBLE',
       await killedInstall.getAttribute('data-error-code'),
     )
-    const runItem = actions.locator(`[data-plugin-run="${widget.id}"]`)
-    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
     const killedRun = runItem.locator('[data-error-code]')
+    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
     await expect(killedRun).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
     assertStep(
       'the kill switch stops an enabled plugin running',
@@ -500,7 +513,7 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       // The app is already closed.
     }
     const log = {
-      ticket: 70,
+      ticket: 71,
       platform: process.platform,
       arch: process.arch,
       recordedAt: new Date().toISOString(),

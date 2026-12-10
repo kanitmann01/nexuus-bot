@@ -119,7 +119,9 @@ const decide = (
       category: plugin.category,
       riskTier: plugin.risk,
       signature: { status: 'signed' },
-      ...(release.yanked ? { yanked: true } : {}),
+      // Only the release being decided can carry its yank: the latest release's
+      // flag must not block an installed older release that is not yanked.
+      ...(release.yanked && release.version === version ? { yanked: true } : {}),
     },
     governance,
   )
@@ -137,13 +139,13 @@ const yankedReleases = (catalog: RegistryIndex | null): ReadonlySet<string> =>
   )
 
 export const createMarketplaceHost = (options: MarketplaceHostOptions): MarketplaceHost => {
-  const summaries = () =>
+  const summaries = (catalog: RegistryIndex | null = readCatalog(options.marketplaceDir)) =>
     listPlugins({
       installRoot: options.installRoot,
       marketplaceDir: options.marketplaceDir,
       ...(options.trust === undefined ? {} : { trust: options.trust }),
       ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
-      yankedReleases: yankedReleases(readCatalog(options.marketplaceDir)),
+      yankedReleases: yankedReleases(catalog),
     })
 
   const list = (): MarketplaceEntry[] => {
@@ -151,7 +153,7 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
     if (catalog === null) return []
     const installed = installedPlugins(options.installRoot)
     const state = readPluginState(options.installRoot)
-    const current = summaries()
+    const current = summaries(catalog)
     const policy = loadEffectivePolicy(options.marketplaceDir).policy
     const governance = loadGovernance(options.marketplaceDir)
     return catalog.plugins.map((plugin) => {
