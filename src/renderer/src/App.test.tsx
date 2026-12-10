@@ -108,6 +108,16 @@ describe('desk shell', () => {
     expect(brief.nextElementSibling).toBe(conversation)
   })
 
+  // Pins: an empty plugin list rendering as Desk setup noise above the brief's work.
+  it('does not show an empty plugin-actions notice on the desk', async () => {
+    render(<App />)
+
+    await screen.findByRole('region', { name: 'Opening brief' })
+    await waitFor(() => expect(screen.queryByText('Reading plugins…')).not.toBeInTheDocument())
+    expect(screen.queryByText('No plugin actions are enabled.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Plugin actions' })).not.toBeInTheDocument()
+  })
+
   it('does not ask for the brief or show it on the inbox view', async () => {
     render(<App />)
     await screen.findByRole('region', { name: 'Opening brief' })

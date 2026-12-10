@@ -132,7 +132,7 @@ export function MarketplaceView(): JSX.Element {
         </p>
       ) : null}
       {state.status === 'success' && entries.length === 0 ? (
-        <p>No plugins are in the catalog yet.</p>
+        <p className="text-[var(--muted)]">No plugins are in the catalog yet.</p>
       ) : null}
       <ul className="flex list-none flex-col gap-4 p-0">
         {entries.map((entry) => (
@@ -205,7 +205,7 @@ export function MarketplaceView(): JSX.Element {
 }
 
 /** One enabled plugin's action and the card it produced, on the desk. */
-export function PluginDesk(): JSX.Element {
+export function PluginDesk(): JSX.Element | null {
   const [state, setState] = useState<ListState<PluginSummary[]>>({ status: 'loading' })
   const [outputs, setOutputs] = useState<
     Record<string, PluginRunResult | { readonly error: IpcError }>
@@ -251,6 +251,7 @@ export function PluginDesk(): JSX.Element {
 
   const runnable =
     state.status === 'success' ? state.data.filter((item) => item.enabled && item.eligible) : []
+  if (state.status === 'success' && runnable.length === 0) return null
   return (
     <section aria-label="Plugin actions" className="max-w-[620px] text-sm leading-relaxed">
       <h2 className="text-base font-semibold">Plugin actions</h2>
@@ -259,9 +260,6 @@ export function PluginDesk(): JSX.Element {
         <p role="alert" data-error-code={state.error.code}>
           {state.error.message}
         </p>
-      ) : null}
-      {state.status === 'success' && runnable.length === 0 ? (
-        <p>No plugin actions are enabled.</p>
       ) : null}
       <ul className="flex list-none flex-col gap-3 p-0">
         {runnable.map((plugin) => {

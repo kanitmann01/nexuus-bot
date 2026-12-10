@@ -297,11 +297,12 @@ describe('DeskView data-brief-state', () => {
 })
 
 describe('DeskView pinned copy', () => {
-  it('first-look-missing names the expected path and the CSV header', async () => {
+  it('first-look-missing says plainly that no workbook is there yet', async () => {
     const { text } = await renderBrief(BRIEFS['first-look-missing'], 'first-look-missing')
 
-    expect(text).toContain(EXPECTED_PATH)
-    expect(text).toContain(HEADER)
+    expect(text).toContain('workbook not found yet')
+    expect(text).not.toContain(EXPECTED_PATH)
+    expect(text).not.toContain(HEADER)
   })
 
   it.each(['no_data_source', 'file_missing'] as const)(
@@ -312,8 +313,8 @@ describe('DeskView pinned copy', () => {
         'first-look-missing',
       )
 
-      expect(text).toContain(EXPECTED_PATH)
-      expect(text).toContain(HEADER)
+      expect(text).not.toContain(EXPECTED_PATH)
+      expect(text).not.toContain(HEADER)
       expect(root.querySelector('input[type="file"]')).toBeNull()
       for (const button of within(root).queryAllByRole('button')) {
         expect(button).not.toHaveAccessibleName(
@@ -326,11 +327,11 @@ describe('DeskView pinned copy', () => {
     },
   )
 
-  it('invalid says the workbook could not be read and shows the CSV header', async () => {
+  it('invalid says the workbook could not be read, without the CSV header', async () => {
     const { text } = await renderBrief(BRIEFS.invalid, 'invalid')
 
     expect(text).toContain('could not be read')
-    expect(text).toContain(HEADER)
+    expect(text).not.toContain(HEADER)
   })
 
   it('no-baseline says First look', async () => {

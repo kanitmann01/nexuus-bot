@@ -8,7 +8,6 @@ import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
 
-const H = 'id,text,amount_cents,updated_at'
 const P = '/data/workbook.csv'
 const ERROR_COPY = 'The opening brief could not be loaded. Please try again.'
 const LOADING = 'Loading opening brief…'
@@ -69,11 +68,11 @@ it.each([
   ['rejected call: exception leak or no Retry', reject, 'error', 'INTERNAL', true, '', ERROR_COPY],
   ['error envelope (model code): message/code leak or no Retry', envelope, 'error', 'MODEL_TIMEOUT', true, '', ERROR_COPY],
   ['file_missing: first setup mistaken for an alert', resolves(MISSING), 'first-look-missing', null, true, 'Workbook not found. Add it and try again.',
-    `First look: workbook not found. Add a workbook at ${P} with header ${H}, then try again.`],
+    'First look: workbook not found yet. Add it to your data folder, then try again.'],
   ['no_data_source: wrong source claim or no Retry', resolves(direct({ status: 'missing', reason: 'no_data_source', expectedPath: P })), 'first-look-missing', null, true, 'No data folder is available. Check it and try again.',
-    `First look: no data folder is available. Check your data folder, then try again. Expected location: ${P}. Workbook header: ${H}.`],
+    'First look: no data folder is available, so I have no workbook to read. Check it, then try again.'],
   ['invalid (also file_too_large via the #123 mapping): lost inbox, no guidance, or cause claimed', resolves(INVALID), 'invalid', null, true, 'The workbook could not be read. Check it and try again.',
-    `The workbook could not be read. Check the file size and format, including the header ${H}, then try again.`],
+    'The workbook could not be read. Check the file size and format, then try again.'],
   ['no-baseline: first snapshot misreported as failure', resolves(FIRST), 'no-baseline', null, false, 'First look: workbook snapshot recorded.', null],
   ['ok zero changes: empty misreported as failure or retryable', resolves(direct(okWith())), 'ok-empty-covered', null, false, 'Nothing changed in the last 24 hours.', null],
   ['ok with changes: success not announced', resolves(direct(okWith({ ...empty, added: 1 }))), 'ok-changes-covered', null, false, 'Opening brief loaded with workbook changes.', null],
