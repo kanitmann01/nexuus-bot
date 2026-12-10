@@ -16,7 +16,7 @@ import { z } from 'zod'
  * contract and the registry both use, so a summary can never carry an id the
  * runner refuses.
  */
-export const SAFE_PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+const SAFE_PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 export const isSafePluginName = (value: unknown): value is string =>
   typeof value === 'string' && SAFE_PLUGIN_NAME.test(value) && !value.includes('..')

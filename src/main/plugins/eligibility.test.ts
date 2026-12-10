@@ -118,6 +118,12 @@ describe('evaluate', () => {
     expect(codes(evaluate(entry({ revocationEpoch: 3 }), policy))).toEqual(
       new Set(['policy:revoked']),
     )
+    // "at or after": the minimum epoch itself is revoked, one below is not.
+    expect(codes(evaluate(entry({ revocationEpoch: 2 }), policy))).toEqual(
+      new Set(['policy:revoked']),
+    )
+    expect(codes(evaluate(entry({ revocationEpoch: 1 }), policy))).toEqual(new Set())
+    expect(codes(evaluate(entry({ revocationEpoch: 0 }), policy))).toEqual(new Set())
     for (const bad of ['not-a-number', '2x', -1, 2.5]) {
       expect(codes(evaluate(entry({ revocationEpoch: bad }), defaultPolicy(platform)))).toContain(
         'policy:revoked',

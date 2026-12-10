@@ -105,7 +105,7 @@ export const b64uDecode = (text: string): Buffer => {
 const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex')
 
 /** Verify one Ed25519 signature over raw bytes with a 32-byte public key. */
-export const ed25519Verify = (publicKey: Buffer, data: Buffer, signature: Buffer): boolean => {
+const ed25519Verify = (publicKey: Buffer, data: Buffer, signature: Buffer): boolean => {
   if (publicKey.length !== 32 || signature.length !== 64) return false
   try {
     const key = createPublicKey({
@@ -463,7 +463,7 @@ export const parseReleaseStatement = (value: unknown): ReleaseStatement => {
 }
 
 /** Parse a revocation list; an absent limb revokes nothing. */
-export const parseRevocations = (value: unknown): RevocationList => {
+const parseRevocations = (value: unknown): RevocationList => {
   const document = loadDocument(value, 'revocation list')
   rejectUnknown(document, ['payload', 'signatures'], 'revocation list')
   const payload = asMapping(document.payload, 'revocation list payload')
@@ -573,12 +573,31 @@ export const verifyRoot = (
   return root
 }
 
+const isSignatureList = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.every(
+    (item) =>
+      isRecord(item) &&
+      typeof item.keyId === 'string' &&
+      (typeof item.signature === 'string' || Buffer.isBuffer(item.signature)),
+  )
+
+const isEnvelope = (value: unknown): value is Envelope =>
+  isRecord(value) &&
+  typeof value.keyId === 'string' &&
+  value.algorithm === 'ed25519' &&
+  typeof value.signature === 'string' &&
+  typeof value.digest === 'string' &&
+  typeof value.signedAt === 'string'
+
 const isPublisherCert = (value: unknown): value is PublisherCert =>
   isRecord(value) &&
   typeof value.publisherId === 'string' &&
   typeof value.keyId === 'string' &&
   Buffer.isBuffer(value.publicKey) &&
-  Array.isArray(value.signatures) &&
+  isSignatureList(value.signatures) &&
+  typeof value.notBefore === 'string' &&
+  typeof value.expiresAt === 'string' &&
   isRecord(value.payload)
 
 const isReleaseStatement = (value: unknown): value is ReleaseStatement =>
@@ -586,14 +605,20 @@ const isReleaseStatement = (value: unknown): value is ReleaseStatement =>
   typeof value.pluginId === 'string' &&
   typeof value.version === 'string' &&
   typeof value.digest === 'string' &&
+  typeof value.expiresAt === 'string' &&
   isRecord(value.payload) &&
-  'envelope' in value
+  (value.envelope === null || isEnvelope(value.envelope))
 
 const isRevocationList = (value: unknown): value is RevocationList =>
   isRecord(value) &&
   typeof value.epoch === 'number' &&
-  Array.isArray(value.signatures) &&
-  isRecord(value.payload)
+  typeof value.issuedAt === 'string' &&
+  typeof value.expiresAt === 'string' &&
+  isSignatureList(value.signatures) &&
+  isRecord(value.payload) &&
+  Array.isArray(value.publishers) &&
+  Array.isArray(value.keys) &&
+  Array.isArray(value.releases)
 
 /** Verify a publisher certificate's window and root signatures. */
 export const verifyPublisherCert = (
@@ -719,6 +744,14 @@ const isRevoked = (
   return false
 }
 
+/** Every revoked identifier in one list, for the anti-rollback comparison. */
+const revokedIdentifiers = (revocations: RevocationList): ReadonlySet<string> =>
+  new Set([
+    ...revocations.publishers.map((id) => `publisher:${id}`),
+    ...revocations.keys.map((id) => `key:${id}`),
+    ...revocations.releases.map(([id, version]) => `release:${id}@${version}`),
+  ])
+
 export interface TrustStoreOptions {
   readonly now?: number | string | Date
   readonly anchorPath?: string
@@ -734,22 +767,19 @@ export interface TrustStoreOptions {
  */
 export class TrustStore {
   readonly root: RootMetadata
-  readonly anchor: RootAnchor
   private revocationsList: RevocationList
-  private readonly revocationsPath: string | null
+  private readonly revocationsPath: string
   private readonly certsByPublisher: ReadonlyMap<string, PublisherCert>
   private readonly releases: ReadonlyMap<string, ReleaseStatement>
 
   private constructor(
     root: RootMetadata,
-    anchor: RootAnchor,
     revocations: RevocationList,
-    revocationsPath: string | null,
+    revocationsPath: string,
     certs: ReadonlyMap<string, PublisherCert>,
     releases: ReadonlyMap<string, ReleaseStatement>,
   ) {
     this.root = root
-    this.anchor = anchor
     this.revocationsList = revocations
     this.revocationsPath = revocationsPath
     this.certsByPublisher = certs
@@ -757,7 +787,7 @@ export class TrustStore {
   }
 
   /** The current revocation snapshot; `check` refreshes it from disk first. */
-  get revocations(): RevocationList {
+  private get revocations(): RevocationList {
     return this.revocationsList
   }
 
@@ -854,14 +884,7 @@ export class TrustStore {
       releases.set(key, statement)
     }
 
-    return new TrustStore(
-      root,
-      anchor as unknown as RootAnchor,
-      revocations,
-      revocationBytes === null ? null : join(path, 'revocations.json'),
-      certs,
-      releases,
-    )
+    return new TrustStore(root, revocations, join(path, 'revocations.json'), certs, releases)
   }
 
   /**
@@ -889,14 +912,34 @@ export class TrustStore {
   }
 
   private refreshRevocations(now: number): void {
-    if (this.revocationsPath === null) return
     let bytes: Buffer
     try {
       bytes = readFileSync(this.revocationsPath)
     } catch {
+      // A deleted or unreadable file keeps the last verified snapshot.
       return
     }
-    this.revocationsList = verifyRevocations(bytes, this.root, now)
+    const next = verifyRevocations(bytes, this.root, now)
+    // Anti-rollback: a validly signed but older list must not un-revoke a
+    // release. An equal timestamp may only add revocations; a newer one may
+    // correct them, because the administrator signed it after this snapshot.
+    const previous = revokedIdentifiers(this.revocationsList)
+    const nextIds = revokedIdentifiers(next)
+    const dropped = [...previous].filter((id) => !nextIds.has(id))
+    const previousIssuedAt = this.revocationsList.issuedAt
+      ? parseTime(this.revocationsList.issuedAt, 'revocation list', 'issuedAt')
+      : 0
+    const nextIssuedAt = parseTime(next.issuedAt, 'revocation list', 'issuedAt')
+    if (
+      nextIssuedAt < previousIssuedAt ||
+      (nextIssuedAt === previousIssuedAt && dropped.length > 0)
+    ) {
+      throw new TrustError(
+        'trust:stale-epoch',
+        `the revocation list on disk is not newer than the one in use${dropped[0] === undefined ? '' : ` (it no longer revokes ${dropped[0]})`}`,
+      )
+    }
+    this.revocationsList = next
   }
 
   private checkRevocations(now: number): void {
@@ -965,11 +1008,6 @@ export class TrustStore {
           : (pluginId ?? publisherId ?? keyId ?? 'release')
       throw new TrustError('trust:revoked', `${detail} is revoked`)
     }
-  }
-
-  /** True when a signed statement is indexed for this release (no verification). */
-  hasRelease(pluginId: string, version: string): boolean {
-    return this.releases.has(`${pluginId}@${version}`)
   }
 
   /** Verify the indexed statement for one release, end to end. */

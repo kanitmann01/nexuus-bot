@@ -270,4 +270,17 @@ describe('runPlugin', () => {
     expect(disabled[0]?.eligible).toBe(false)
     expect(disabled[0]?.reasons[0]?.code).toBe('plugin:disabled')
   })
+
+  it('does not report signed when the verified digest is not the installed tree', () => {
+    const installed = install()
+    const summaries = listPlugins({
+      installRoot: installed.installRoot,
+      trust: trustFor('0'.repeat(64)),
+      riskTiers: { demo: 'T1' },
+    })
+    expect(summaries[0]?.eligible).toBe(false)
+    expect(summaries[0]?.reasons.map((reason) => reason.code)).toContain(
+      'policy:signature-required',
+    )
+  })
 })

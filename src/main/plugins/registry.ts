@@ -576,6 +576,9 @@ export const installFromRegistry = (request: InstallRequest): InstallRecord => {
       )
     }
     if (request.trust !== undefined) {
+      // The store outlives the process start: prove it is still current before
+      // its certificate or release statement is believed.
+      request.trust.check(request.now)
       verifyAgainstTrust(index, entry, release, request.trust, request.now)
     }
     validateStaged(staging, request.pluginId, request.version)

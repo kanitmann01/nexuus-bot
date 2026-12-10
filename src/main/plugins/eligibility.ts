@@ -311,7 +311,9 @@ export const evaluate = (
     if (!Number.isInteger(parsed) || parsed < 0) revoked = true
     else epoch = parsed
   }
-  if (epoch > (policy.minRevocationEpoch || 0)) revoked = true
+  // An epoch of 0 means "no revocation"; any real epoch at or after the
+  // policy's minimum epoch is revoked (the reason says "at or after").
+  if (epoch > 0 && epoch >= (policy.minRevocationEpoch || 0)) revoked = true
   if (revoked) {
     reasons.push(
       reason('policy:revoked', "the release is revoked at or after the policy's revocation epoch"),

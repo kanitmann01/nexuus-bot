@@ -406,6 +406,16 @@ describe('publisher, release and revocation verification', () => {
       { payload: 1 },
       { pluginId: 'demo' },
       { digest: 1 },
+      // Crafted enough to pass a shallow duck-type check, but not a real document.
+      { epoch: 0, signatures: [null], payload: {} },
+      { pluginId: 'demo', version: '1.0.0', digest: 'x', payload: {}, envelope: {} },
+      {
+        publisherId: 'acme',
+        keyId: 'k',
+        publicKey: Buffer.alloc(32),
+        signatures: [null],
+        payload: {},
+      },
     ]
     for (const value of garbage) {
       expectTrustError(() => verifyRelease(value, cert, NOW))
@@ -453,11 +463,55 @@ describe('TrustStore', () => {
     expectCode(() => store.verifyRelease('demo', '1.0.0', cert, NOW), 'trust:revoked')
   })
 
+  it('observes a revocation written after startup even when the file was absent at load', () => {
+    const dir = makeTrustDir()
+    const rootDoc = rootDocument([...roots])
+    writeJson(join(dir, 'root.json'), rootDoc)
+    writeJson(join(dir, 'anchor.json'), {
+      sha256: createHash('sha256')
+        .update(JSON.stringify(rootDoc, null, 2))
+        .digest('hex'),
+      epoch: 1,
+    })
+    writeJson(join(dir, 'publishers', 'acme.json'), publisherDocument('acme', publisher, roots))
+    const store = TrustStore.fromDirectory(dir, { now: NOW })
+    store.check(NOW)
+    writeJson(
+      join(dir, 'revocations.json'),
+      revocationDocument([...roots], revocationPayload({ revoked: { publishers: ['acme'] } })),
+    )
+    expectCode(() => store.check(NOW), 'trust:revoked')
+  })
+
+  it('refuses an older revocation list replayed over a newer one', () => {
+    const { dir, store } = build()
+    store.check(NOW)
+    const later = new Date(NOW_MS + 3_600_000).toISOString()
+    writeJson(
+      join(dir, 'revocations.json'),
+      revocationDocument(
+        [...roots],
+        revocationPayload({
+          issuedAt: later,
+          expiresAt: FUTURE,
+          revoked: { releases: [{ id: 'demo', version: '1.0.0' }] },
+        }),
+      ),
+    )
+    store.check(NOW)
+    const cert = store.certFor('acme', undefined, NOW)
+    expectCode(() => store.verifyRelease('demo', '1.0.0', cert, NOW), 'trust:revoked')
+
+    // The old, still validly signed list must not un-revoke the release.
+    writeJson(join(dir, 'revocations.json'), revocationDocument([...roots]))
+    expectCode(() => store.check(NOW), 'trust:stale-epoch')
+    expectCode(() => store.verifyRelease('demo', '1.0.0', cert, NOW), 'trust:revoked')
+  })
+
   it('loads a trust directory and verifies a release end to end', () => {
     const { store, digest } = build()
     store.check(NOW)
     const cert = store.certFor('acme', publisher.keyId, NOW)
-    expect(store.hasRelease('demo', '1.0.0')).toBe(true)
     expect(store.verifyRelease('demo', '1.0.0', cert, NOW).digest).toBe(digest)
     const pin = signPayload(publisher, releasePinPayload('demo', '1.0.0', digest))
     expect(() => store.verifyPin('demo', '1.0.0', digest, pin, cert, NOW)).not.toThrow()

@@ -251,6 +251,19 @@ describe('path containment', () => {
     expect(read).toMatchObject({ state: 'blank', reason: 'permission-denied' })
   })
 
+  it('matches a declared glob through a symlinked prefix against the real path', () => {
+    const workspace = tempDir()
+    const outside = tempDir()
+    write(join(outside, 'doc.json'), '{"a":5}')
+    link(outside, join(workspace, 'link'))
+    const read = readSource(
+      { type: 'json-watch', file: join(workspace, 'link', 'doc.json'), selector: '$.a' },
+      context(workspace, { readGlobs: [`${workspace}/link/*.json`] }),
+    )
+    expect(read.state).toBe('ok')
+    expect(read.bindings.value).toBe(5)
+  })
+
   it('still reads a declared glob that really stays inside', () => {
     const workspace = tempDir()
     const nested = join(workspace, 'nested')

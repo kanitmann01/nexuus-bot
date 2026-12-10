@@ -236,6 +236,7 @@ describe('installFromRegistry', () => {
   it('refuses an unsigned release when a trust verifier is supplied', () => {
     const { registry, destination } = buildRegistry()
     const trust = {
+      check: () => undefined,
       certFor: () => ({ publisherId: 'acme', keyId: 'key-1' }),
       verifyRelease: () => {
         throw new TrustError('trust:unsigned', 'no statement')
@@ -251,6 +252,28 @@ describe('installFromRegistry', () => {
         trust,
       }),
     ).toThrow(TrustError)
+  })
+
+  it('refuses to install when the trust store is no longer current', () => {
+    const { registry, destination } = buildRegistry()
+    const trust = {
+      check: () => {
+        throw new TrustError('trust:revoked', 'revoked after startup')
+      },
+      certFor: () => ({ publisherId: 'acme', keyId: 'key-1' }),
+      verifyRelease: () => ({ digest: 'a'.repeat(64) }),
+      verifyPin: () => undefined,
+    } as unknown as import('./trust').TrustVerifier
+    expect(() =>
+      installFromRegistry({
+        registryRoot: registry,
+        pluginId: 'demo',
+        version: '1.0.0',
+        destination,
+        trust,
+      }),
+    ).toThrow(TrustError)
+    expect(readLock(destination, 'demo')).toBeUndefined()
   })
 
   it('refuses a manifest that names another plugin', () => {

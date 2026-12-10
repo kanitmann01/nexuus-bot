@@ -105,7 +105,7 @@ const readUiSchema = (versionDir: string, render: unknown): Record<string, unkno
   const descriptor = render as Record<string, unknown>
   if (descriptor.type !== 'ui-schema') return null
   const name = String(descriptor.file ?? '')
-  if (!name.endsWith('.json') || name.includes('..')) return null
+  if (!name.endsWith('.json') || !isSafePluginName(name)) return null
   try {
     const document: unknown = JSON.parse(
       readFileSync(join(versionDir, name), 'utf8').replace(/^\uFEFF/, ''),
@@ -396,7 +396,12 @@ export const listPlugins = (request: {
       try {
         request.trust.check()
         const cert = request.trust.certFor(String(manifest.publisher ?? ''), undefined)
-        request.trust.verifyRelease(id, version, cert)
+        const statement = request.trust.verifyRelease(id, version, cert)
+        // A verified signature over a different tree is not a signature of
+        // this install, exactly as in runPlugin.
+        if (statement.digest !== installed.sha256) {
+          throw new TrustError('trust:bad-signature', 'release digest is not the installed tree')
+        }
         signatureStatus = 'signed'
       } catch {
         signatureStatus = 'unverified'

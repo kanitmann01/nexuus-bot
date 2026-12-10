@@ -1,4 +1,13 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  statSync,
+} from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parse as parseCsv } from 'csv-parse/sync'
 
@@ -71,20 +80,54 @@ const mtimeIso = (path: string): string => {
 /** The largest data file one source read will load into memory. */
 export const MAX_SOURCE_BYTES = 5 * 1024 * 1024
 
-/** A file over the cap is refused before it is read, with the same blank shape as any bad source. */
-const tooLarge = (path: string): SourceResult | null => {
+type CappedRead =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly tooLarge: boolean }
+
+/**
+ * Read a data file with a hard ceiling.
+ *
+ * The size is checked on the open descriptor and again on the bytes actually
+ * read, so a file that grows between the check and the read is still refused
+ * rather than loaded whole.
+ */
+const readCapped = (path: string): CappedRead => {
+  let fd: number
   try {
-    if (statSync(path).size <= MAX_SOURCE_BYTES) return null
+    fd = openSync(path, 'r')
   } catch {
-    return null
+    return { ok: false, tooLarge: false }
   }
-  return blank(
-    'file-too-large',
-    `The file ${path} is larger than ${MAX_SOURCE_BYTES} bytes; it was not read.`,
-    path,
-    [path],
-  )
+  try {
+    const size = fstatSync(fd).size
+    if (size > MAX_SOURCE_BYTES) return { ok: false, tooLarge: true }
+    const buffer = Buffer.alloc(size + 1)
+    const read = readSync(fd, buffer, 0, size + 1, 0)
+    if (read > MAX_SOURCE_BYTES) return { ok: false, tooLarge: true }
+    return {
+      ok: true,
+      text: buffer
+        .subarray(0, read)
+        .toString('utf8')
+        .replace(/^\uFEFF/, ''),
+    }
+  } catch {
+    return { ok: false, tooLarge: false }
+  } finally {
+    closeSync(fd)
+  }
 }
+
+/** The blank card for a file that could not be read, naming the cap when it was the size. */
+const unreadable = (path: string, content: { tooLarge: boolean }): SourceResult =>
+  content.tooLarge
+    ? blank(
+        'file-too-large',
+        `The file ${path} is larger than ${MAX_SOURCE_BYTES} bytes; it was not read.`,
+        path,
+        [path],
+      )
+    : blank('unreadable', `The file ${path} could not be read.`, path, [path])
 
 /** Convert a named or compact recency window into milliseconds. */
 export const windowMs = (value: unknown, fallback = DEFAULT_WINDOW_MS): number => {
@@ -345,11 +388,11 @@ const readJsonWatch = (source: Record<string, unknown>, context: SourceContext):
       },
     )
   }
-  const oversized = tooLarge(path)
-  if (oversized !== null) return oversized
+  const content = readCapped(path)
+  if (!content.ok) return unreadable(path, content)
   let document: unknown
   try {
-    document = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
+    document = JSON.parse(content.text)
   } catch (error) {
     return blank(
       'bad-json',
@@ -435,11 +478,11 @@ const readCsvWatch = (source: Record<string, unknown>, context: SourceContext): 
       { declared },
     )
   }
-  const oversized = tooLarge(path)
-  if (oversized !== null) return oversized
+  const content = readCapped(path)
+  if (!content.ok) return unreadable(path, content)
   let records: string[][]
   try {
-    records = parseCsv(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''), {
+    records = parseCsv(content.text, {
       delimiter: String(source.delimiter ?? ',') || ',',
       skip_empty_lines: false,
       relax_column_count: true,
@@ -567,13 +610,11 @@ const readMarkdownWatch = (
       declared,
     })
   }
-  const oversized = tooLarge(path)
-  if (oversized !== null) return oversized
+  const content = readCapped(path)
+  if (!content.ok) return unreadable(path, content)
   let lines: string[]
   try {
-    lines = readFileSync(path, 'utf8')
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
+    lines = content.text.split(/\r?\n/)
   } catch (error) {
     return blank(
       'unreadable',
@@ -677,11 +718,11 @@ const readManualMetric = (
   if (!existsSync(path)) {
     return blank('missing-file', `The manual metric file ${path} does not exist yet.`, path, [path])
   }
-  const oversized = tooLarge(path)
-  if (oversized !== null) return oversized
+  const content = readCapped(path)
+  if (!content.ok) return unreadable(path, content)
   let document: unknown
   try {
-    document = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
+    document = JSON.parse(content.text)
   } catch (error) {
     return blank(
       'bad-json',
