@@ -367,6 +367,20 @@ describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
     )
   })
 
+  it('keeps the header and Close button outside the scrolling history', () => {
+    render(<App />)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const open = dialog() as HTMLElement
+    const scroll = open.querySelector('[data-ask-scroll]')
+
+    expect(scroll).not.toBeNull()
+    expect(scroll).not.toContainElement(
+      within(open).getByRole('heading', { name: 'Ask Nexuus Bot' }),
+    )
+    expect(scroll).not.toContainElement(within(open).getByRole('button', { name: 'Close' }))
+    expect(within(scroll as HTMLElement).getByRole('textbox', { name: /ask/i })).toBeInTheDocument()
+  })
+
   it('keeps one conversation when the shortcut opens over the Desk', () => {
     render(<App />)
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
