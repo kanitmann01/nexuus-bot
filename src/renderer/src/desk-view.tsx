@@ -131,6 +131,7 @@ const sourceName = (entry: string, brief: Brief): string => {
     return usableSourceName(title, id) ?? 'An inbox item'
   }
   if (entry.startsWith('brief:memory:')) return 'A remembered note'
+  if (entry.startsWith('brief:commitment:')) return 'A commitment'
   if (entry.startsWith('brief:more:')) return `+${entry.slice('brief:more:'.length)} more sources`
   if (entry.startsWith('brief:workbook:')) return 'Workbook status'
   return 'Source'

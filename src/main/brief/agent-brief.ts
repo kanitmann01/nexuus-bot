@@ -69,12 +69,16 @@ export const briefPrompt = (
   commitments: readonly Commitment[] = [],
   commitmentsError?: string,
 ): string => {
-  const open = commitments.filter((commitment) => commitment.status === 'active').slice(0, 20)
+  const active = commitments.filter((commitment) => commitment.status === 'active')
+  // The newest matter most, and the count says what was left out instead of
+  // silently dropping it. Only the text is sent: an id is not context.
+  const newest = active.slice(-20)
+  const older = active.length - newest.length
   const commitmentLine = commitmentsError
     ? `Open commitments could not be read (${commitmentsError}). Say that plainly instead of saying none are open.`
-    : open.length === 0
+    : newest.length === 0
       ? 'No open commitments.'
-      : `Open commitments: ${open.map((commitment) => `${commitment.id} ${commitment.text}`).join('; ')}`
+      : `Open commitments: ${newest.map((commitment) => commitment.text).join('; ')}${older > 0 ? ` (${older} older not shown)` : ''}`
   return formatMemoryCandidates(
     knowledge,
     `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.

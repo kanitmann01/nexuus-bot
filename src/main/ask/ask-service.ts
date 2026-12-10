@@ -383,17 +383,18 @@ export const createAskService = ({
   }
   /**
    * Whether an action may be proposed: it is still actionable, and the owner has
-   * not already decided this exact target. Only the inbox action has a durable
-   * target identity - a commitment's text is not an identity (rows are never
-   * deleted and a completed commitment may be asked for again), so a past
-   * decision on it does not blacklist the text.
+   * not already decided this exact target. Inbox items and commitment ids are
+   * durable targets, so a decision on them sticks; a new commitment's text is
+   * not an identity (rows are never deleted and the same words can be asked for
+   * again), so only that action is exempt.
    */
-  const proposable = (action: ActionPayload): boolean =>
-    actionable(action) &&
-    !(
-      action.action === 'inbox.mark_read' &&
-      feedback?.wasDecided(action.action, proposalTarget(action))
-    )
+  const durableTarget = (action: ActionPayload): string | null =>
+    action.action === 'commitment.add' ? null : proposalTarget(action)
+  const proposable = (action: ActionPayload): boolean => {
+    if (!actionable(action)) return false
+    const target = durableTarget(action)
+    return target === null || !feedback?.wasDecided(action.action, target)
+  }
   /** Registers one proposal for this document and tells the renderer; null when refused. */
   const publish = (doc: DocumentState, job: Job, action: ActionPayload): Proposal | null => {
     if (!proposable(action)) return null
@@ -416,11 +417,12 @@ export const createAskService = ({
   }
   /**
    * Publishes the answer's proposal once the ask has ended, never during the
-   * stream (D79): the fenced action if the model wrote one, else the one a
-   * commitment tool prepared. A cancelled or failed ask publishes nothing.
+   * stream (D79). A tool-prepared action wins over a fenced one: the tool call
+   * was validated against a real target, while the fence is free text. A
+   * cancelled or failed ask publishes nothing.
    */
   const propose = (doc: DocumentState, job: Job): void => {
-    const action = parseActionProposal(job.text) ?? job.pendingAction
+    const action = job.pendingAction ?? parseActionProposal(job.text)
     if (action) publish(doc, job, action)
   }
   const end = (

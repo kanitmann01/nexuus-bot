@@ -116,9 +116,22 @@ export const addCommitment = (
   }
   const document = read(database)
   if (!document.ok) return document
-  const rows = document.data.commitments
-  if (rows.length >= MAX_COMMITMENTS) {
-    return refuse('COMMITMENT_LIMIT', 'The commitments list is full; finish or dismiss some first.')
+  const stored = document.data.commitments
+  // Terminal rows are history, and the feedback ledger already keeps the
+  // decisions; when the list is full the oldest of them make room rather than
+  // locking the store forever.
+  let rows = stored
+  if (stored.length >= MAX_COMMITMENTS) {
+    const room = stored.length - MAX_COMMITMENTS + 1
+    const terminal = stored.filter((row) => row.status !== 'active')
+    if (terminal.length < room) {
+      return refuse(
+        'COMMITMENT_LIMIT',
+        'The commitments list is full; finish or dismiss some first.',
+      )
+    }
+    const dropped = new Set(terminal.slice(0, room).map((row) => row.id))
+    rows = stored.filter((row) => !dropped.has(row.id))
   }
   if (rows.filter((row) => row.status === 'active').length >= MAX_ACTIVE_COMMITMENTS) {
     return refuse('COMMITMENT_LIMIT', 'Too many open commitments; finish or dismiss some first.')

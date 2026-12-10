@@ -16,6 +16,7 @@ import {
   setCommitmentStatus,
 } from '../commitment/commitments-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { inboxItems } from '../database/schema'
 import { createMemoryGate } from '../memory/memory-gate'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import { createAskService } from './ask-service'
@@ -240,6 +241,42 @@ describe('commitments as agent tools', () => {
     expect(prompts[1]).toContain(`${rowId(24)} Task 24`)
     expect(prompts[1]).not.toContain(`${rowId(0)} Task 0`)
     expect(prompts[1]).toContain('5 older omitted')
+  })
+
+  it('does not propose the same commitment change again after Kanit dismissed it', async () => {
+    addCommitment(db, { text: 'Book the venue', id: COMMITMENT, now: NOW })
+    const change = tool({
+      tool: 'commitment-propose',
+      proposal: { action: 'complete', id: COMMITMENT },
+    })
+    const service = build([change, 'one', change, 'two'])
+    await ask(service, 'first')
+    const [first] = proposals()
+    dismiss(service, first as Proposal)
+    await ask(service, 'again')
+    // A commitment id is a durable target: the dismissal sticks.
+    expect(proposals()).toHaveLength(1)
+  })
+
+  it('prefers the tool-prepared action over a fenced one in the same answer', async () => {
+    db.orm
+      .insert(inboxItems)
+      .values({
+        id: 'welcome',
+        title: 'Welcome',
+        body: 'body',
+        source: 'Nexuus',
+        receivedAt: new Date(NOW),
+        read: false,
+      })
+      .run()
+    const fenced = `\n\`\`\`nexuus-action\n${JSON.stringify({ action: 'inbox.mark_read', params: { itemId: 'welcome' } })}\n\`\`\`\n`
+    const service = build([
+      tool({ tool: 'commitment-propose', proposal: { action: 'add', text: 'Send the invoice' } }),
+      `Here you go.${fenced}`,
+    ])
+    await ask(service)
+    expect(proposals().map((row) => row.action)).toEqual(['commitment.add'])
   })
 
   it('does not propose a change to a commitment that is not open', async () => {

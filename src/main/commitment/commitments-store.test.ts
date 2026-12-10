@@ -153,10 +153,14 @@ describe('commitments store: add, complete, dismiss', () => {
       })),
     }
     setSetting(db, COMMITMENTS_SETTING_KEY, JSON.stringify(full))
-    expect(addCommitment(db, { text: 'beyond the list', id: id(1001), now: NOW })).toEqual({
-      ok: false,
-      error: { code: 'COMMITMENT_LIMIT', message: expect.any(String) },
-    })
+    // A full history of finished rows makes room instead of locking the store.
+    unwrap(addCommitment(db, { text: 'beyond the list', id: id(1001), now: NOW }))
+    const after = unwrap(listCommitments(db))
+    expect(after).toHaveLength(MAX_COMMITMENTS)
+    expect(after.at(-1)?.text).toBe('beyond the list')
+    // The oldest terminal row was pruned; the newest history stays.
+    expect(after.some((row) => row.id === id(0))).toBe(false)
+    expect(after.some((row) => row.id === id(MAX_COMMITMENTS - 1))).toBe(true)
   })
 })
 
