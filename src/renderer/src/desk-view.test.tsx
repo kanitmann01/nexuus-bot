@@ -328,10 +328,20 @@ describe('DeskView pinned copy', () => {
   )
 
   it('invalid says the workbook could not be read, without the CSV header', async () => {
-    const { text } = await renderBrief(BRIEFS.invalid, 'invalid')
+    const narrative = {
+      status: 'error' as const,
+      message: 'No AI endpoint is saved.',
+      call: null,
+      manifest: [],
+      retryable: true,
+    }
+    const { text } = await renderBrief({ ...BRIEFS.invalid, narrative }, 'invalid')
 
     expect(text).toContain('could not be read')
     expect(text).not.toContain(HEADER)
+    // The workbook problem leads, not the failed narrative.
+    expect(text).toContain("I found your workbook, but I couldn't read it")
+    expect(text).not.toContain("couldn't finish writing this up")
   })
 
   it('no-baseline says First look', async () => {

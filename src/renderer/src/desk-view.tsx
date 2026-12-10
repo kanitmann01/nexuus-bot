@@ -32,15 +32,15 @@ const agentLead = (state: State): string => {
   if (state.status === 'loading') return 'One moment while I read your desk.'
   if (state.status === 'error') return "I couldn't read your desk just now."
   const { workbook, narrative } = state.data
-  if (state.narrativePending) return 'Writing the summary…'
-  if (narrative?.status === 'ok') return narrative.text
-  if (narrative?.status === 'error')
-    return "I couldn't finish writing this up, but here is what I found."
   if (workbook.status === 'missing')
     return workbook.reason === 'file_missing'
       ? "I don't have a workbook to read yet. Add one to your folder and I'll take another look."
       : "I can't reach your data folder yet, so I don't have a workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
+  if (state.narrativePending) return "I'm writing the summary…"
+  if (narrative?.status === 'ok') return narrative.text
+  if (narrative?.status === 'error')
+    return "I couldn't finish writing this up, but here is what I found."
   if (workbook.status === 'no-baseline') return "First look: I've noted where things stand."
   const { added, changed, removed } = workbook.counts
   return added + changed + removed === 0

@@ -139,6 +139,12 @@ brief, not a hard-coded machine path.
   {removed} removed`; uncovered: `Since {timestamp} (less than 24 hours):`
   followed by the same counts. Keep existing highlight formatting and order.
 
+> **#203 supersedes the path/header copy above.** `file_missing`,
+> `no_data_source` and `invalid` no longer print `{expectedPath}` or
+> `id,text,amount_cents,updated_at`; they say plainly that no workbook is there
+> yet (or that it could not be read) and what to do next. The state attributes
+> and the announcements are unchanged.
+
 Do not show error codes, `IPC`, exception messages or stack traces in user copy.
 Paths and workbook headers are intentional actionable data, not error details.
 

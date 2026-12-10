@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import {
   briefRoot,
+  CSV_HEADER,
   collapse,
   launch,
   type RendererGlobal,
@@ -46,7 +47,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root).toContainText('workbook not found yet')
       // Plain words: no file path and no CSV header in the first-look copy.
       await expect(root).not.toContainText(join(dataSourcePath, 'workbook.csv'))
-      await expect(root).not.toContainText('id,text,amount_cents,updated_at')
+      await expect(root).not.toContainText(CSV_HEADER)
       // The seeded inbox still renders next to the first-look card.
       await expect(unreadLine(root, 2)).toBeVisible()
       await expect(root).toContainText('Welcome to Nexuus')
