@@ -82,18 +82,18 @@ const readWindowIcon = (): Promise<WindowIcon> =>
       // toBitmap() is platform-dependent: RGBA on macOS, BGRA on Windows/Linux.
       const red = process.platform === 'darwin' ? 0 : 2
       const blue = process.platform === 'darwin' ? 2 : 0
-      const rgb = (x: number, y: number) => {
+      const rgba = (x: number, y: number) => {
         const index = (y * size.width + x) * 4
         const channel = (offset: number) => bitmap[index + offset] ?? 0
-        return [channel(red), channel(1), channel(blue)]
+        return [channel(red), channel(1), channel(blue), channel(3)]
       }
       return {
         size,
         // The top edge: inside the rounded tile, on the dark canvas.
-        edge: rgb(Math.floor(size.width / 2), 2),
-        face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
+        edge: rgba(Math.floor(size.width / 2), 2),
+        face: rgba(Math.floor(size.width / 2), Math.floor(size.height / 4)),
         // The left eye of the 1024px source is x 275-450, y 437-587.
-        eye: rgb(181, 256),
+        eye: rgba(181, 256),
       }
     }),
   )
@@ -131,10 +131,14 @@ test.describe('packaged app icon', () => {
     const windowIcon = await readWindowIcon()
 
     expect(windowIcon.size).toEqual({ width: 512, height: 512 })
+    // Every probe is opaque: a transparent pixel (alpha 0) must not pass as dark.
+    for (const probe of [windowIcon.edge, windowIcon.face, windowIcon.eye]) {
+      expect(probe[3]).toBe(255)
+    }
     // The edge and the eye sit on the dark canvas and pupil; the face is near-white.
-    expect(windowIcon.edge.every((channel) => channel < 40)).toBe(true)
-    expect(windowIcon.face.every((channel) => channel > 200)).toBe(true)
-    expect(windowIcon.eye.every((channel) => channel < 40)).toBe(true)
+    expect(windowIcon.edge.slice(0, 3).every((channel) => channel < 40)).toBe(true)
+    expect(windowIcon.face.slice(0, 3).every((channel) => channel > 200)).toBe(true)
+    expect(windowIcon.eye.slice(0, 3).every((channel) => channel < 40)).toBe(true)
   })
 
   test(
