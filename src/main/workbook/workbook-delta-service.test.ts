@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
-import { readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
+import { MAX_WORKBOOK_BYTES, readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
 
 /*
  * Stable `WorkbookDeltaError.code` values (the contract these tests pin):
@@ -116,6 +116,36 @@ describe('readWorkbookDelta: errors', () => {
     expect(listSnapshots(db, resolve(directory))[0]?.rows).toEqual([
       { id: 'a', text: 'one', amountCents: '100', updatedAt: '2026-03-01T00:00:00Z' },
     ])
+  })
+
+  it('applies the byte ceiling to workbook.xlsx too', () => {
+    const db = freshDatabase()
+    const directory = freshDirectory('nexuus-workbook-xlsx-large-')
+    writeFileSync(join(directory, 'workbook.xlsx'), Buffer.alloc(MAX_WORKBOOK_BYTES + 1))
+
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
+      'file_too_large',
+    )
+    expect(listSnapshots(db, resolve(directory))).toEqual([])
+  })
+
+  it('keeps CSV precedence when the CSV is invalid and the xlsx is valid', () => {
+    const db = freshDatabase()
+    const directory = freshDirectory('nexuus-workbook-both-bad-')
+    writeFileSync(join(directory, 'workbook.csv'), 'not,a,valid,header\n')
+    writeFileSync(
+      join(directory, 'workbook.xlsx'),
+      xlsxOf([
+        {
+          name: 'Sheet1',
+          rows: [HEADER.split(','), ['xlsx-row', 'two', '2', '2026-03-01T00:00:00Z']],
+        },
+      ]),
+    )
+
+    expect(errorOf(() => readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })).code).toBe(
+      'invalid_csv',
+    )
   })
 
   it('prefers workbook.csv when a folder holds both files', () => {

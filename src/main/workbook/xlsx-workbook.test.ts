@@ -53,13 +53,24 @@ describe('readXlsxRows: a real workbook copy', () => {
     expect(rows.every((row) => row.length === 6)).toBe(true)
   })
 
-  it('keeps cell text and drops the workbook’s blank rows', () => {
+  it('reads every real cell as non-empty text through the inflate path', () => {
     expect(
       workbook()
         .flat()
         .some((cell) => cell.trim() === ''),
     ).toBe(false)
     expect(workbook().flat()).toContain('Marlow & Finch support retainer')
+  })
+
+  it('reads blank, sparse and boolean rows from a generated sheet', () => {
+    const data = xlsxOf([
+      {
+        name: 'Sheet1',
+        rows: [[], HEADER, ['a', null, '5', TS], ['b', true, '7', TS]],
+      },
+    ])
+
+    expect(readXlsxRows(data)).toEqual([HEADER, ['a', '', '5', TS], ['b', 'TRUE', '7', TS]])
   })
 })
 
@@ -130,6 +141,24 @@ describe('parseWorkbookXlsx: values', () => {
 })
 
 describe('parseWorkbookXlsx: rows', () => {
+  it('tracks columns when a cell omits its reference instead of overwriting column A', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c><v>a</v></c><c><v>b</v></c><c><v>c</v></c></row></sheetData></worksheet>'
+
+    expect(readXlsxRows(zipOf([{ name: 'xl/worksheets/sheet1.xml', content: sheet }]))).toEqual([
+      ['a', 'b', 'c'],
+    ])
+  })
+
+  it('rejects a column reference beyond Excel’s ceiling instead of allocating it', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c r="ZZZZZZ1"><v>1</v></c></row></sheetData></worksheet>'
+
+    expect(
+      codeOf(() => readXlsxRows(zipOf([{ name: 'xl/worksheets/sheet1.xml', content: sheet }]))),
+    ).toBe('malformed_xlsx')
+  })
+
   it('skips blank rows anywhere and pads sparse cells', () => {
     const data = xlsxOf([
       {
@@ -176,6 +205,30 @@ describe('parseWorkbookXlsx: rows', () => {
 })
 
 describe('parseWorkbookXlsx: refusals', () => {
+  it('rejects a zip bomb with file_too_large instead of inflating it', () => {
+    const bomb = ' '.repeat(1024 * 1024)
+    const data = zipOf([
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: `<worksheet><sheetData>${bomb}</sheetData></worksheet>`,
+      },
+    ])
+
+    expect(codeOf(() => readXlsxRows(data, 64 * 1024))).toBe('file_too_large')
+  })
+
+  it('skips phonetic runs in shared strings', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+    const strings = '<sst><si><t>Real</t><rPh sb="0" eb="1"><t>Phonetic</t></rPh></si></sst>'
+    const data = zipOf([
+      { name: 'xl/worksheets/sheet1.xml', content: sheet },
+      { name: 'xl/sharedStrings.xml', content: strings },
+    ])
+
+    expect(readXlsxRows(data)).toEqual([['Real']])
+  })
+
   it('rejects bytes that are not a zip with malformed_xlsx', () => {
     expect(codeOf(() => parseWorkbookXlsx(Buffer.from('not a workbook')))).toBe('malformed_xlsx')
   })

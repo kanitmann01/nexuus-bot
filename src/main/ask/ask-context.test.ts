@@ -8,6 +8,7 @@ import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
 import { readWorkbookDelta } from '../workbook/workbook-delta-service'
+import { xlsxOf } from '../workbook/__fixtures__/xlsx-builder'
 import { gatherAskContext, MAX_ASK_CONTEXT_ENTRY_BYTES } from './ask-context'
 
 const T0 = Date.UTC(2026, 3, 1, 9)
@@ -61,6 +62,30 @@ const item = (id: string, title: string, at: number, read = false, body = 'b') =
 const seedInbox = (db: DatabaseHandle, items: ReturnType<typeof item>[]) => {
   db.orm.insert(inboxItems).values(items).run()
 }
+
+it('names the xlsx file when that is the workbook present', async () => {
+  const { db, dir } = setup()
+  db.orm
+    .insert(workbookSnapshots)
+    .values({ sourcePath: resolve(dir), capturedAt: OLD, rows: JSON.stringify([row('x', 'before')]) })
+    .run()
+  writeFileSync(
+    join(dir, 'workbook.xlsx'),
+    xlsxOf([
+      {
+        name: 'Sheet1',
+        rows: [
+          ['id', 'text', 'amount_cents', 'updated_at'],
+          ['x', 'after', '2', '2026-03-01T00:00:00Z'],
+        ],
+      },
+    ]),
+  )
+
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+
+  expect(context.sources).toEqual([{ name: 'workbook.xlsx' }])
+})
 
 it('caps, orders, dedupes and names both readers safely', async () => {
   const { db, dir } = setup()

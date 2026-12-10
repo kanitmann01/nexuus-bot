@@ -11,6 +11,8 @@ export type WorkbookParseErrorCode =
   | 'bad_timestamp'
   | 'malformed_csv'
   | 'malformed_xlsx'
+  // The decoded (inflated) workbook would exceed the read budget.
+  | 'file_too_large'
 
 /** A workbook the reader refused, with a stable code and a message naming the record. */
 export class WorkbookParseError extends Error {

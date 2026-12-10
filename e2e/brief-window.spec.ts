@@ -236,7 +236,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
         const envelope = await (globalThis as RendererGlobal).desk?.getWorkbookDelta()
         return envelope?.ok === false ? envelope.error.message : 'unexpected success'
       })
-      expect(refusal).toBe('Workbook CSV is too large.')
+      expect(refusal).toBe('The workbook is too large.')
       await retry(window).click()
       await expectDegraded(window, 'invalid', [BODY_COPY])
 

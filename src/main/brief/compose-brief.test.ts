@@ -524,6 +524,18 @@ describe('composeBrief with the real workbook service', () => {
       now,
     })
 
+  it('names workbook.xlsx as the expected path when that is the only workbook', () => {
+    const db = freshDatabase()
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-xlsx-'))
+    directories.push(folder)
+    writeFileSync(join(folder, 'workbook.xlsx'), Buffer.from('not a workbook'))
+
+    expect(briefAt(db, folder, T0).workbook).toEqual({
+      status: 'invalid',
+      expectedPath: join(folder, 'workbook.xlsx'),
+    })
+  })
+
   it('walks missing, no-baseline, then a covered delta 25 hours later', () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))

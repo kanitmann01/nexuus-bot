@@ -1,5 +1,6 @@
 import { inflateRawSync } from 'node:zlib'
 import type { WorkbookRow } from '../../shared/workbook'
+import { MAX_WORKBOOK_BYTES } from './workbook-files'
 import { parseWorkbookRow, WorkbookParseError } from './workbook-row'
 
 /*
@@ -13,6 +14,8 @@ const CENTRAL_DIRECTORY_ENTRY = 0x02014b50
 const LOCAL_FILE_HEADER = 0x04034b50
 const STORED = 0
 const DEFLATED = 8
+/** Excel's own column ceiling (XFD); a larger reference is a malformed workbook, not a 300M array. */
+const MAX_COLUMNS = 16_384
 
 interface ZipEntry {
   readonly method: number
@@ -58,7 +61,14 @@ const zipEntries = (buffer: Buffer): Map<string, ZipEntry> => {
   }
 }
 
-const entryData = (buffer: Buffer, entry: ZipEntry): Buffer => {
+const tooLarge = (): WorkbookParseError => new WorkbookParseError('file_too_large')
+
+/** Bytes the decoded workbook may still produce; every part read draws from the same budget. */
+interface Budget {
+  remaining: number
+}
+
+const entryData = (buffer: Buffer, entry: ZipEntry, budget: Budget): Buffer => {
   try {
     const at = entry.localOffset
     if (buffer.readUInt32LE(at) !== LOCAL_FILE_HEADER) throw malformed()
@@ -66,11 +76,23 @@ const entryData = (buffer: Buffer, entry: ZipEntry): Buffer => {
     const extraLength = buffer.readUInt16LE(at + 28)
     const start = at + 30 + nameLength + extraLength
     const data = buffer.subarray(start, start + entry.compressedSize)
-    if (entry.method === STORED) return data
-    if (entry.method === DEFLATED) return inflateRawSync(data)
+    if (budget.remaining <= 0) throw tooLarge()
+    if (entry.method === STORED) {
+      if (data.length > budget.remaining) throw tooLarge()
+      budget.remaining -= data.length
+      return data
+    }
+    if (entry.method === DEFLATED) {
+      // A zip bomb is bounded here, not after it has already been inflated.
+      const inflated = inflateRawSync(data, { maxOutputLength: budget.remaining })
+      budget.remaining -= inflated.length
+      return inflated
+    }
     throw malformed()
   } catch (error) {
     if (error instanceof WorkbookParseError) throw error
+    if (error instanceof Error && 'code' in error && error.code === 'ERR_BUFFER_TOO_LARGE')
+      throw tooLarge()
     throw malformed()
   }
 }
@@ -102,9 +124,13 @@ const attribute = (tag: string, name: string): string | undefined => {
   return match?.[1]
 }
 
-/** The concatenated `<t>` runs of a shared-string item or an inline string. */
+/** The concatenated `<t>` runs of a shared-string item or an inline string, without phonetics. */
 const textRuns = (xml: string): string =>
-  [...xml.matchAll(/<(?:[\w]+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?t>/g)]
+  [
+    ...xml
+      .replace(/<(?:[\w]+:)?rPh\b[\s\S]*?<\/(?:[\w]+:)?rPh>/g, '')
+      .matchAll(/<(?:[\w]+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?t>/g),
+  ]
     .map((match) => decodeXml(match[1] ?? ''))
     .join('')
 
@@ -118,7 +144,7 @@ const columnIndex = (reference: string): number => {
   const letters = reference.match(/^[A-Za-z]+/)?.[0] ?? ''
   let index = 0
   for (const letter of letters.toUpperCase()) index = index * 26 + (letter.charCodeAt(0) - 64)
-  return index - 1
+  return index === 0 ? 0 : index - 1
 }
 
 interface Cell {
@@ -129,10 +155,15 @@ interface Cell {
 /** One worksheet row's cells, keyed by column reference, as string values. */
 const rowCells = (xml: string, shared: string[]): Cell[] => {
   const cells: Cell[] = []
+  // Excel may omit `r`; the position then follows the previous cell, never column A every time.
+  let nextColumn = 0
   for (const match of xml.matchAll(/<(?:[\w]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?c>)/g)) {
     const tag = match[1] ?? ''
     const inner = match[2] ?? ''
-    const column = columnIndex(attribute(tag, 'r') ?? '')
+    const reference = attribute(tag, 'r')
+    const column = reference === undefined ? nextColumn : columnIndex(reference)
+    if (column < 0 || column >= MAX_COLUMNS) throw malformed()
+    nextColumn = column + 1
     const kind = attribute(tag, 't')
     const valueText = inner.match(/<(?:[\w]+:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?v>/)?.[1]
     let value = ''
@@ -149,7 +180,7 @@ const rowCells = (xml: string, shared: string[]): Cell[] => {
         value = decodeXml(valueText)
       }
     }
-    cells.push({ column: Math.max(0, column), value })
+    cells.push({ column, value })
   }
   return cells
 }
@@ -223,15 +254,17 @@ const headerColumns = (header: string[], record: number): Record<string, number>
 /**
  * Reads the first worksheet of an .xlsx workbook as a table of string cells.
  * The first declared tab wins; blank rows are dropped and trailing empty
- * cells are trimmed. Numeric cells keep the exact text the workbook stores.
+ * cells are trimmed. Numeric cells keep the exact text the workbook stores,
+ * and `maxBytes` bounds everything inflation may produce.
  */
-export const readXlsxRows = (data: Buffer): string[][] => {
+export const readXlsxRows = (data: Buffer, maxBytes: number = MAX_WORKBOOK_BYTES): string[][] => {
   try {
     const entries = zipEntries(data)
+    const budget: Budget = { remaining: maxBytes }
     const part = (name: string): string => {
       const entry = entries.get(name)
       if (!entry) throw malformed()
-      return entryData(data, entry).toString('utf8')
+      return entryData(data, entry, budget).toString('utf8')
     }
     const shared = entries.has('xl/sharedStrings.xml')
       ? sharedStrings(part('xl/sharedStrings.xml'))
@@ -245,10 +278,14 @@ export const readXlsxRows = (data: Buffer): string[][] => {
 
 /**
  * Maps the first worksheet onto the workbook contract. Extra columns are
- * ignored and the four required columns may be in any order.
+ * ignored and the four required columns may be in any order. Record numbers
+ * count parsed rows (blank rows are dropped), not worksheet row numbers.
  */
-export const parseWorkbookXlsx = (data: Buffer): WorkbookRow[] => {
-  const rows = readXlsxRows(data)
+export const parseWorkbookXlsx = (
+  data: Buffer,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): WorkbookRow[] => {
+  const rows = readXlsxRows(data, maxBytes)
   const header = rows[0]
   if (!header) throw new WorkbookParseError('bad_header')
   const columns = headerColumns(header, 1)

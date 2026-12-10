@@ -1,8 +1,8 @@
-import { join } from 'node:path'
 import type { Brief } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { WorkbookDeltaError, type WorkbookDeltaErrorCode } from '../workbook/workbook-delta-service'
+import { workbookPath } from '../workbook/workbook-files'
 
 export interface ComposeBriefInput {
   workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookDeltaErrorCode }
@@ -42,7 +42,7 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
 
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
-    const expectedPath = join(input.dataSourcePath, 'workbook.csv')
+    const expectedPath = workbookPath(input.dataSourcePath)
     return input.workbook.code === 'invalid_csv' || input.workbook.code === 'file_too_large'
       ? { status: 'invalid', expectedPath }
       : { status: 'missing', reason: input.workbook.code, expectedPath }

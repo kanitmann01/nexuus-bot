@@ -1,10 +1,11 @@
-import { basename, join, resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
+import { workbookPath } from '../workbook/workbook-files'
 
 /** Local read failures a context gather may tolerate; anything else is a bug and must surface. */
 export const isAskContextError = (error: unknown): boolean =>
@@ -91,7 +92,8 @@ export const gatherAskContext = ({
       ].slice(0, 50)
       if (rows.length) {
         lines.push(...rows)
-        addSource(`workbook:${join(resolve(dataSourcePath), 'workbook.csv')}`, 'workbook.csv')
+        const path = workbookPath(dataSourcePath)
+        addSource(`workbook:${resolve(path)}`, basename(path))
       }
     }
   } catch (error) {

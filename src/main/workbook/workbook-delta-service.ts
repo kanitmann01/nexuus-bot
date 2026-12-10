@@ -9,16 +9,16 @@ import {
 } from '../database/workbook-snapshot-repository'
 import { parseWorkbookCsv, WorkbookParseError } from './csv-workbook'
 import { computeDelta, selectBaseline } from './delta'
+import { MAX_WORKBOOK_BYTES, WORKBOOK_FILE_NAMES } from './workbook-files'
 import { parseWorkbookXlsx } from './xlsx-workbook'
 
-/** Maximum workbook file size in bytes, CSV or XLSX; symlinks are followed to their target. */
-export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024
+export { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_CSV_BYTES } from './workbook-files'
 
-/** Accepted workbook files, in precedence order when a folder holds more than one. */
-const WORKBOOK_FILES = [
-  { name: 'workbook.csv', parse: (data: Buffer) => parseWorkbookCsv(data.toString('utf8')) },
-  { name: 'workbook.xlsx', parse: (data: Buffer) => parseWorkbookXlsx(data) },
-] as const
+/** How each accepted workbook file is parsed. */
+const PARSERS: Record<(typeof WORKBOOK_FILE_NAMES)[number], (data: Buffer) => WorkbookRow[]> = {
+  'workbook.csv': (data) => parseWorkbookCsv(data.toString('utf8')),
+  'workbook.xlsx': (data) => parseWorkbookXlsx(data, MAX_WORKBOOK_BYTES),
+}
 
 const isMissingFile = (error: unknown): boolean =>
   error instanceof Error &&
@@ -61,17 +61,20 @@ export const readWorkbookDelta = ({
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
   let rows: WorkbookRow[] | null = null
-  for (const candidate of WORKBOOK_FILES) {
-    const path = join(sourcePath, candidate.name)
+  for (const name of WORKBOOK_FILE_NAMES) {
+    const path = join(sourcePath, name)
     try {
       if (statSync(path).size > MAX_WORKBOOK_BYTES)
         throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
       const data = readFileSync(path)
       try {
-        rows = candidate.parse(data)
+        rows = PARSERS[name](data)
       } catch (error) {
-        if (error instanceof WorkbookParseError)
-          throw new WorkbookDeltaError('invalid_csv', `Workbook ${candidate.name} is invalid.`)
+        if (error instanceof WorkbookParseError) {
+          if (error.code === 'file_too_large')
+            throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+          throw new WorkbookDeltaError('invalid_csv', `Workbook ${name} is invalid.`)
+        }
         throw error
       }
       break
