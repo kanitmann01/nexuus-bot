@@ -68,7 +68,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     <>
       {/* The key remounts the desk after setup, so it reads the chosen data
           source instead of the one it painted behind the modal. */}
-      <div key={session} className="contents">
+      <div key={session} className="contents" inert={showModal}>
         {children}
       </div>
       {showModal ? (
