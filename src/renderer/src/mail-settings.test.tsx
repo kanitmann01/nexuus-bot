@@ -35,6 +35,8 @@ const watching: MailStateViewIpc = {
   },
 }
 
+const templated: MailStateViewIpc = { ...unconfigured, templateUrl: 'https://t' }
+
 const getMailState = vi.fn<() => Promise<MailGetStateResult>>(async () => ({
   ok: true,
   data: unconfigured,
@@ -96,10 +98,7 @@ describe('MailSettings', () => {
   })
 
   it('shows only the template line once one is published', async () => {
-    getMailState.mockResolvedValue({
-      ok: true,
-      data: { ...unconfigured, templateUrl: 'https://t' },
-    })
+    getMailState.mockResolvedValue({ ok: true, data: templated })
     render(<MailSettings />)
     await screen.findByText(/Waiting for OneDrive/)
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
