@@ -13,6 +13,7 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
 import { useFaceWait } from './face/useFaceWait'
+import type { SettingsFocusTarget } from './settings-focus'
 
 type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
 interface Answer {
@@ -193,7 +194,7 @@ export function AskView({
   onOpenSettings,
 }: {
   store?: ConversationStore
-  onOpenSettings?: (() => void) | undefined
+  onOpenSettings?: ((focus: SettingsFocusTarget) => void) | undefined
 } = {}): JSX.Element {
   const own = useRef<ConversationStore | null>(null)
   if (!own.current) own.current = createConversationStore()

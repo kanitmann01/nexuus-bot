@@ -1,7 +1,8 @@
-import { type JSX, useCallback, useId, useState } from 'react'
+import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { EndpointView } from './endpoint-view'
+import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { useIpcResult } from './use-ipc-result'
 
@@ -26,10 +27,12 @@ function ToggleRow({
   entry,
   disabled,
   onSave,
+  inputRef,
 }: {
   entry: SettingEntry
   disabled: boolean
   onSave: SaveValue
+  inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
   return (
@@ -40,6 +43,7 @@ function ToggleRow({
     >
       <label htmlFor={id} className="flex items-center gap-2 text-sm">
         <input
+          ref={inputRef}
           id={id}
           type="checkbox"
           className="accent-[var(--accent)]"
@@ -58,10 +62,12 @@ function SecretRow({
   entry,
   disabled,
   onSaveSecret,
+  inputRef,
 }: {
   entry: SettingEntry
   disabled: boolean
   onSaveSecret: SaveSecret
+  inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -80,6 +86,7 @@ function SecretRow({
       </label>
       <div className="flex gap-2">
         <input
+          ref={inputRef}
           id={id}
           type="password"
           autoComplete="off"
@@ -115,17 +122,43 @@ function SecretRow({
  * catalogue plus base URL and model) and its fields are disabled while the
  * `endpoint_enabled` master switch is off. The Updates panel owns
  * `update_channel`. Each save replaces the row from the main process's answer.
+ * A caller that arrived here for a reason ("Add AI key") passes `focusTarget`,
+ * and the matching control takes focus once the settings have loaded; ordinary
+ * navigation passes nothing and focus stays where the user left it.
  */
-export function SettingsView(): JSX.Element {
+export function SettingsView({
+  focusTarget = null,
+  onFocusTargetHandled,
+}: {
+  focusTarget?: SettingsFocusTarget | null
+  onFocusTargetHandled?: (() => void) | undefined
+} = {}): JSX.Element {
   const load = useCallback(() => window.desk.listSettings(), [])
   const loaded = useIpcResult(load)
+  const keyField = useRef<HTMLInputElement>(null)
+  const masterToggle = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<Readonly<Record<string, SettingEntry>>>({})
   const [saveError, setSaveError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [focusNotice, setFocusNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
+    const key = keyField.current
+    const target = key && !key.disabled ? key : masterToggle.current
+    // The handoff is deliberate, so draw the ring even when it came from a mouse
+    // click, and centre the target: the shell's main area keeps the Desk scroll
+    // offset, which can otherwise leave the field flush against the top edge.
+    target?.focus({ focusVisible: true })
+    target?.scrollIntoView?.({ block: 'center' })
+    setFocusNotice(target === key ? null : 'AI calls are off. Turn them on to add a key.')
+    onFocusTargetHandled?.()
+  }, [loaded.status, focusTarget, onFocusTargetHandled])
 
   const save = useCallback<SaveValue>(async (key, value) => {
     setSaveError(null)
     setNotice(null)
+    setFocusNotice(null)
     try {
       const result = await window.desk.setSetting({ key, value })
       if (!result.ok) {
@@ -244,8 +277,18 @@ export function SettingsView(): JSX.Element {
       <section className={CARD} aria-label="Your AI">
         <h3 className="mt-0 mb-3 text-sm font-semibold">Your AI</h3>
         <div className="flex flex-col gap-4">
+          {focusNotice ? (
+            <p role="status" className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+              {focusNotice}
+            </p>
+          ) : null}
           {endpointEnabled ? (
-            <ToggleRow entry={endpointEnabled} disabled={false} onSave={save} />
+            <ToggleRow
+              entry={endpointEnabled}
+              disabled={false}
+              onSave={save}
+              inputRef={masterToggle}
+            />
           ) : null}
           <div className="ml-4 flex flex-col gap-4 border-l border-[var(--rule)] pl-3">
             {baseUrl && model ? (
@@ -257,7 +300,12 @@ export function SettingsView(): JSX.Element {
               />
             ) : null}
             {keyEntry ? (
-              <SecretRow entry={keyEntry} disabled={parentOff} onSaveSecret={saveSecret} />
+              <SecretRow
+                entry={keyEntry}
+                disabled={parentOff}
+                onSaveSecret={saveSecret}
+                inputRef={keyField}
+              />
             ) : null}
           </div>
         </div>

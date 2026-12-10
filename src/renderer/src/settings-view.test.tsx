@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingEntry } from '../../shared/ipc-contract'
 import { SETTING_DEFINITIONS } from '../../shared/settings'
 import { SettingsView } from './settings-view'
@@ -26,6 +26,13 @@ const install = (overrides: Record<string, unknown> = {}) => {
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk
 }
+
+const scrollIntoView = vi.fn()
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = scrollIntoView
+  scrollIntoView.mockClear()
+})
 
 const rowOf = (element: HTMLElement) => {
   const row = element.closest('[data-setting-key]')
@@ -166,6 +173,52 @@ describe('SettingsView', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The settings answer was not valid.')
     expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
+  })
+
+  it('focuses the AI key input when Add AI key asked for it, even with Custom selected', async () => {
+    install()
+    const handled = vi.fn()
+    render(<SettingsView focusTarget="ai-key" onFocusTargetHandled={handled} />)
+
+    const field = await screen.findByLabelText(/^AI key/)
+    await waitFor(() => expect(field).toHaveFocus())
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('custom')
+    expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
+    expect(handled).toHaveBeenCalledTimes(1)
+  })
+
+  it('focuses the master switch and says why when the key input is disabled', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: entries.map((entry) =>
+          entry.key === 'endpoint_enabled' ? { ...entry, value: false } : entry,
+        ),
+      })),
+    })
+    render(<SettingsView focusTarget="ai-key" onFocusTargetHandled={vi.fn()} />)
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'AI calls (assistant and research)',
+    })
+    await waitFor(() => expect(toggle).toHaveFocus())
+    expect(screen.getByLabelText(/^AI key/)).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'AI calls are off. Turn them on to add a key.',
+    )
+  })
+
+  it('does not hijack focus on ordinary navigation to settings', async () => {
+    install()
+    const handled = vi.fn()
+    render(<SettingsView onFocusTargetHandled={handled} />)
+
+    const base = await screen.findByLabelText('Base URL')
+    base.focus()
+    expect(base).toHaveFocus()
+    expect(screen.getByLabelText(/^AI key/)).not.toHaveFocus()
+    expect(handled).not.toHaveBeenCalled()
   })
 
   it('sends a secret through the encrypted store and never through settings', async () => {
