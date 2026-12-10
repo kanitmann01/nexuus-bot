@@ -49,6 +49,7 @@ export const IPC_CHANNELS = {
   mailMarkHandled: 'mail:mark-handled',
   mailConnect: 'mail:connect',
   mailChanged: 'mail:changed',
+  providerOpenConsole: 'provider:open-console',
   pluginList: 'plugin:list',
   pluginRun: 'plugin:run',
   marketplaceList: 'marketplace:list',

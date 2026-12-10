@@ -5,7 +5,6 @@ interface ProviderOption {
   readonly name: string
   readonly baseUrl: string
   readonly keyLocation?: string
-  readonly consoleUrl?: string
 }
 
 /**
@@ -27,63 +26,54 @@ const CATALOGUE: ReadonlyArray<{
         name: 'OpenAI',
         baseUrl: 'https://api.openai.com/v1',
         keyLocation: 'OpenAI Platform → API keys → Create new secret key',
-        consoleUrl: 'https://platform.openai.com/api-keys',
       },
       {
         id: 'anthropic-compat',
         name: 'Anthropic (compatibility)',
         baseUrl: 'https://api.anthropic.com/v1',
         keyLocation: 'Anthropic Console → Settings → API keys',
-        consoleUrl: 'https://console.anthropic.com/settings/keys',
       },
       {
         id: 'openrouter',
         name: 'OpenRouter',
         baseUrl: 'https://openrouter.ai/api/v1',
         keyLocation: 'OpenRouter → Settings → Keys',
-        consoleUrl: 'https://openrouter.ai/settings/keys',
       },
       {
         id: 'groq',
         name: 'Groq',
         baseUrl: 'https://api.groq.com/openai/v1',
         keyLocation: 'Groq Console → API Keys',
-        consoleUrl: 'https://console.groq.com/keys',
       },
       {
         id: 'together',
         name: 'Together',
         baseUrl: 'https://api.together.xyz/v1',
         keyLocation: 'Together AI → Settings → API Keys',
-        consoleUrl: 'https://api.together.ai/settings/api-keys',
       },
       {
         id: 'gemini',
         name: 'Google Gemini',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
         keyLocation: 'Google AI Studio → Get API key',
-        consoleUrl: 'https://aistudio.google.com/app/apikey',
       },
       {
         id: 'deepseek',
         name: 'DeepSeek',
         baseUrl: 'https://api.deepseek.com/v1',
         keyLocation: 'DeepSeek Platform → API keys',
-        consoleUrl: 'https://platform.deepseek.com/api_keys',
       },
       {
         id: 'mistral',
         name: 'Mistral',
         baseUrl: 'https://api.mistral.ai/v1',
         keyLocation: 'Mistral Console → API keys',
-        consoleUrl: 'https://console.mistral.ai/api-keys',
       },
       {
         id: 'opencode',
         name: 'OpenCode Go',
         baseUrl: 'https://opencode.ai/zen/v1',
         keyLocation: 'OpenCode Console → Go',
-        consoleUrl: 'https://opencode.ai/v2/docs/console/go/',
       },
     ],
   },
@@ -157,6 +147,8 @@ export interface EndpointViewProps {
   readonly onTest: () => Promise<EndpointTestResult>
   /** Why testing must wait, for example an unsaved key; null when it may run. */
   readonly testBlocked?: string | null
+  /** Asks main to open the provider's console page; false when it refused. */
+  readonly onOpenConsole: (providerId: string) => Promise<boolean>
 }
 
 /** HH:MM in the user's own time zone; the day is not repeated in a status line. */
@@ -177,6 +169,7 @@ export function EndpointView({
   onSave,
   onTest,
   testBlocked = null,
+  onOpenConsole,
 }: EndpointViewProps): JSX.Element {
   const providerId = useId()
   const baseId = useId()
@@ -199,6 +192,7 @@ export function EndpointView({
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [consoleRefused, setConsoleRefused] = useState(false)
   const [testResult, setTestResult] = useState<
     | { readonly status: 'ok'; readonly at: Date }
     | {
@@ -365,19 +359,27 @@ export function EndpointView({
           {current.local
             ? 'It runs on this machine and needs no key.'
             : current.id === 'custom'
-              ? 'Enter the base URL it should call. Get the API key from your endpoint dashboard or administrator.'
-              : 'It will need an API key when you connect it.'}
-          {!current.local && current.keyLocation && current.consoleUrl ? (
+              ? 'Enter the base URL it should call and get its API key from your endpoint dashboard or administrator.'
+              : `It needs an API key${current.keyLocation ? ` from ${current.keyLocation}` : ''}.`}
+          {!current.local && current.keyLocation ? (
             <span className="mt-1 block">
-              Where to get a key: {current.keyLocation}.{' '}
-              <a
-                href={current.consoleUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-[var(--r-inner)] text-[var(--accent-text)] underline underline-offset-2 transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text)]"
+              <button
+                type="button"
+                className="cursor-pointer rounded-[var(--r-inner)] border-0 bg-transparent p-0 text-[var(--accent-text)] underline underline-offset-2 transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text)]"
+                onClick={() => {
+                  setConsoleRefused(false)
+                  void onOpenConsole(current.id)
+                    .then((opened) => setConsoleRefused(!opened))
+                    .catch(() => setConsoleRefused(true))
+                }}
               >
                 Open {current.name} API keys
-              </a>
+              </button>
+            </span>
+          ) : null}
+          {consoleRefused ? (
+            <span role="alert" className="mt-1 block text-[var(--bad)]">
+              That provider page is not available, so nothing was opened.
             </span>
           ) : null}
         </p>

@@ -71,6 +71,7 @@ const deskApi: DeskApi = {
   pollMail: () => ipcRenderer.invoke(IPC_CHANNELS.mailPoll),
   markMailHandled: (request) => ipcRenderer.invoke(IPC_CHANNELS.mailMarkHandled, request),
   connectMail: () => ipcRenderer.invoke(IPC_CHANNELS.mailConnect),
+  openProviderConsole: (request) => ipcRenderer.invoke(IPC_CHANNELS.providerOpenConsole, request),
   onMailChanged: (listener) => {
     const wrapper = (): void => listener()
     ipcRenderer.on(IPC_CHANNELS.mailChanged, wrapper)

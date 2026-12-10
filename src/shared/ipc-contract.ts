@@ -454,6 +454,14 @@ export const mailConnectResultSchema = ipcResultSchema(
 )
 export type MailConnectResult = z.infer<typeof mailConnectResultSchema>
 
+/** One provider's console page. The renderer names the id; main owns the URL. */
+export const providerOpenConsoleRequestSchema = z.strictObject({
+  providerId: z.string().trim().min(1).max(64),
+})
+export type ProviderOpenConsoleRequest = z.infer<typeof providerOpenConsoleRequestSchema>
+export const providerOpenConsoleResultSchema = ipcResultSchema(z.object({ opened: z.boolean() }))
+export type ProviderOpenConsoleResult = z.infer<typeof providerOpenConsoleResultSchema>
+
 /** The installed plugins and their eligibility. It takes no arguments. */
 export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)
 export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>
