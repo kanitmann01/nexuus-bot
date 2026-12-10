@@ -12,6 +12,7 @@ import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
+import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import type { SettingsFocusTarget } from './settings-focus'
 
@@ -302,7 +303,9 @@ export function AskView({
           onChange={(event) => setQuestion(event.target.value)}
           maxLength={32 * 1024}
         />
-        <button type="submit">Ask</button>
+        <button type="submit" className={BUTTON}>
+          Ask
+        </button>
       </form>
     </section>
   )

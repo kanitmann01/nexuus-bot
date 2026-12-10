@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
+import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -278,7 +279,7 @@ export function DeskView(): JSX.Element {
         </>
       )}
       {state.status === 'error' && canRetry && (
-        <button type="button" onClick={retry}>
+        <button type="button" onClick={retry} className={BUTTON}>
           Retry
         </button>
       )}
@@ -294,7 +295,7 @@ export function DeskView(): JSX.Element {
             ))}
           </ul>
           {canRetry && (
-            <button type="button" onClick={retry}>
+            <button type="button" onClick={retry} className={BUTTON}>
               Retry
             </button>
           )}

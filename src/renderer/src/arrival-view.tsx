@@ -1,5 +1,6 @@
 import { type FormEvent, type JSX, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
 
 const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
@@ -173,7 +174,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
               </p>
               <button
                 type="button"
-                className={TEXT_BUTTON}
+                className={BUTTON}
                 onClick={() => setSourceAttempt((value) => value + 1)}
               >
                 Try again

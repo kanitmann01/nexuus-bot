@@ -101,9 +101,9 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
+            <AskView store={conversation} onOpenSettings={openSettingsAt} />
             <PluginDesk />
             <MarketplaceView />
-            <AskView store={conversation} onOpenSettings={openSettingsAt} />
             <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
