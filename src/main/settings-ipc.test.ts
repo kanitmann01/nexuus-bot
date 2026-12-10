@@ -105,6 +105,24 @@ describe('settings IPC', () => {
     }
   })
 
+  it('refuses a key nothing reads and a value main cannot use', () => {
+    for (const payload of [
+      { key: 'excel_enabled', value: false },
+      { key: 'llm_base', value: 'not a url' },
+      { key: 'assistant_timeout_s', value: 'soon' },
+      { key: 'llm_base', value: Number.POSITIVE_INFINITY },
+    ]) {
+      const result = handleSettingsSet({
+        senderUrl: appFileUrl,
+        payload,
+        navigationTargets,
+        database,
+      })
+      expect(result.ok, JSON.stringify(payload)).toBe(false)
+      if (!result.ok) expect(result.error.code).toBe('INVALID_PAYLOAD')
+    }
+  })
+
   it('answers INTERNAL when the database is unavailable', () => {
     expect(
       handleSettingsList({

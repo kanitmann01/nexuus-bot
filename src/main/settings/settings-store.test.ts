@@ -121,7 +121,11 @@ describe('the v0.1.2 settings surface', () => {
           ? !definition.defaultValue
           : definition.kind === 'choice'
             ? (definition.options?.at(-1) as number | string)
-            : 'saved-value'
+            : definition.key === 'llm_base'
+              ? 'https://saved.example/v1'
+              : definition.key.endsWith('_timeout_s')
+                ? '42'
+                : 'saved-value'
       expected.set(definition.key, next)
       expect(setSettingEntry(first, definition.key, next).ok, definition.key).toBe(true)
     }
@@ -159,6 +163,27 @@ describe('the v0.1.2 settings surface', () => {
     expect(setSettingEntry(database, 'llm_model', 7).ok).toBe(false)
     expect(listSettingEntries(database)).toHaveLength(SETTING_DEFINITIONS.length)
     expect(database.orm.select().from(meta).all()).toEqual([])
+  })
+
+  it('rejects an llm_base that is not http(s) and a timeout that is not finite', () => {
+    const database = open(freshDirectory())
+    for (const value of ['not a url', 'ftp://example.test/v1', 'file:///tmp/model']) {
+      expect(setSettingEntry(database, 'llm_base', value)).toEqual({
+        ok: false,
+        message: 'llm_base must be an http(s) URL.',
+      })
+    }
+    for (const key of ['assistant_timeout_s', 'presentation_timeout_s']) {
+      for (const value of ['', 'soon', 'Infinity', 'NaN']) {
+        expect(setSettingEntry(database, key, value)).toEqual({
+          ok: false,
+          message: `${key} must be a finite number.`,
+        })
+      }
+    }
+    expect(database.orm.select().from(meta).all()).toEqual([])
+    expect(setSettingEntry(database, 'llm_base', 'http://127.0.0.1:11434/v1').ok).toBe(true)
+    expect(setSettingEntry(database, 'assistant_timeout_s', '30').ok).toBe(true)
   })
 
   it('never writes a secret value into the settings table', () => {

@@ -112,3 +112,17 @@ const byKey = new Map(SETTING_DEFINITIONS.map((definition) => [definition.key, d
 
 /** One definition, or undefined for a key v0.1.2 never had. */
 export const settingDefinition = (key: string): SettingDefinition | undefined => byKey.get(key)
+
+/**
+ * The keys this build actually reads. Settings shows only these, and
+ * `settings:set` refuses anything else, so a stored parity value can never
+ * look like a control that changes behaviour. The store still keeps and
+ * round-trips the whole v0.1.2 surface.
+ */
+export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
+  'endpoint_enabled',
+  'llm_base',
+  'llm_model',
+  'llm_key',
+  'update_channel',
+])

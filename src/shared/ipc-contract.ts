@@ -144,7 +144,7 @@ export const settingsListResultSchema = ipcResultSchema(z.array(settingEntrySche
 export type SettingsListResult = z.infer<typeof settingsListResultSchema>
 export const settingsSetRequestSchema = z.strictObject({
   key: z.string().trim().min(1).max(128),
-  value: z.union([z.boolean(), z.number(), z.string().max(64 * 1024)]),
+  value: z.union([z.boolean(), z.number().finite(), z.string().max(64 * 1024)]),
 })
 export type SettingsSetRequest = z.infer<typeof settingsSetRequestSchema>
 export const settingsSetResultSchema = ipcResultSchema(settingEntrySchema)

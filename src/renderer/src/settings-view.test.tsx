@@ -9,6 +9,7 @@ const entries: SettingEntry[] = [
   { key: 'excel_enabled', kind: 'boolean', value: true },
   { key: 'daily_cap', kind: 'choice', value: 3, options: [3, 1, 0] },
   { key: 'llm_base', kind: 'text', value: '' },
+  { key: 'llm_model', kind: 'text', value: '' },
   { key: 'llm_key', kind: 'secret', value: null, hasValue: false },
 ]
 
@@ -33,18 +34,21 @@ const rowOf = (element: HTMLElement) => {
 }
 
 describe('SettingsView', () => {
-  it('renders every kind of setting with its effective value', async () => {
+  it('renders the settings this build reads with their effective value', async () => {
     install()
     render(<SettingsView />)
 
-    expect(await screen.findByRole('checkbox', { name: 'Sales workbook watching' })).toBeChecked()
-    expect(screen.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('3')
-    expect(screen.getByLabelText('AI endpoint')).toHaveValue('')
+    expect(
+      await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
+    ).toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Base URL')).toHaveValue('')
+    expect(screen.getByLabelText('Model')).toHaveValue('')
     expect(screen.getByLabelText(/^AI key/)).toHaveAttribute('type', 'password')
     expect(screen.getByText('Not saved')).toBeInTheDocument()
   })
 
-  it('renders a control for every key except the update channel', async () => {
+  it('shows only the live keys and no stored-for-parity controls', async () => {
     const all: SettingEntry[] = SETTING_DEFINITIONS.map((definition) => ({
       key: definition.key,
       kind: definition.kind,
@@ -57,21 +61,21 @@ describe('SettingsView', () => {
 
     await screen.findByRole('heading', { name: 'Preferences' })
 
-    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(46)
-    expect(screen.queryByRole('heading', { name: 'Other' })).not.toBeInTheDocument()
-    expect(container.querySelectorAll('[data-setting-inert]')).toHaveLength(42)
-    expect(container.querySelector('[data-setting-parity]')).toBeInTheDocument()
-    expect(screen.getByText('Stored for parity (42)')).toBeInTheDocument()
-    const parity = container.querySelector('[data-setting-parity]')
+    // endpoint_enabled and llm_key are the only live rows left as settings
+    // rows; llm_base and llm_model live inside the endpoint control and
+    // update_channel belongs to the Updates panel.
+    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(2)
+    expect(container.querySelector('[data-setting-parity]')).toBeNull()
+    expect(screen.queryByText(/Stored for parity/)).not.toBeInTheDocument()
     expect(
-      parity?.querySelectorAll(
-        'input:not([disabled]), select:not([disabled]), button:not([disabled])',
-      ),
-    ).toHaveLength(0)
+      screen.queryByRole('combobox', { name: 'Notifications per day' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: 'Sales workbook watching' }),
+    ).not.toBeInTheDocument()
     // The Updates panel owns that region name; a second region called Updates
     // makes the settings surface ambiguous to a screen reader and to e2e.
     expect(container.querySelector('[aria-label="Updates"]')).toBeNull()
-    expect(container.querySelector('[aria-label="Your AI (stored for parity)"]')).not.toBeNull()
   })
 
   it('saves a toggle at once and shows what the main process stored', async () => {
@@ -93,7 +97,7 @@ describe('SettingsView', () => {
     ).not.toBeChecked()
   })
 
-  it('nests a dependent row under its parent and disables it when the parent is off', async () => {
+  it('disables the endpoint control when the master switch is off', async () => {
     install({
       listSettings: vi.fn(async () => ({
         ok: true,
@@ -104,35 +108,22 @@ describe('SettingsView', () => {
     })
     const { container } = render(<SettingsView />)
 
-    const endpoint = await screen.findByLabelText('AI endpoint')
-    expect(endpoint).toBeDisabled()
+    expect(await screen.findByLabelText('Base URL')).toBeDisabled()
+    expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toBeDisabled()
     expect(container.querySelector('[data-setting-parent-off]')).toHaveTextContent(
       'Turn on AI calls (assistant and research) to use this.',
     )
   })
 
-  it('saves a choice at once and shows the stored value', async () => {
+  it('saves the base URL only from the endpoint control action', async () => {
     const desk = install()
     render(<SettingsView />)
 
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Notifications per day' }), {
-      target: { value: '1' },
-    })
-
-    await waitFor(() =>
-      expect(desk.setSetting).toHaveBeenCalledWith({ key: 'daily_cap', value: 1 }),
-    )
-    expect(screen.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('1')
-  })
-
-  it('saves a text value only from its own row action', async () => {
-    const desk = install()
-    render(<SettingsView />)
-
-    const field = await screen.findByLabelText('AI endpoint')
+    const field = await screen.findByLabelText('Base URL')
     fireEvent.change(field, { target: { value: 'https://next.example/v1' } })
     expect(desk.setSetting).not.toHaveBeenCalled()
-    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save base URL' }))
 
     await waitFor(() =>
       expect(desk.setSetting).toHaveBeenCalledWith({
@@ -142,21 +133,34 @@ describe('SettingsView', () => {
     )
   })
 
-  it('keeps a failed text save visible instead of dropping the draft', async () => {
+  it('keeps a failed endpoint save visible instead of dropping the draft', async () => {
     install({
       setSetting: vi.fn(async () => ({
         ok: false,
-        error: { code: 'INVALID_PAYLOAD', message: 'llm_base must be text.' },
+        error: { code: 'INVALID_PAYLOAD', message: 'llm_base must be an http(s) URL.' },
       })),
     })
     render(<SettingsView />)
 
-    const field = await screen.findByLabelText('AI endpoint')
-    fireEvent.change(field, { target: { value: 'not a url' } })
-    fireEvent.click(rowOf(field).getByRole('button', { name: 'Save' }))
+    const field = await screen.findByLabelText('Base URL')
+    fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save base URL' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('llm_base must be text.')
-    expect(field).toHaveValue('not a url')
+    expect(await screen.findByRole('alert')).toHaveTextContent('llm_base must be an http(s) URL.')
+    expect(field).toHaveValue('ftp://example.test/v1')
+  })
+
+  it('refuses a settings list that does not match the contract', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: [{ key: 'llm_base', kind: 'not-a-kind', value: 'https://example.test' }],
+      })),
+    })
+    render(<SettingsView />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The settings answer was not valid.')
+    expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
   })
 
   it('sends a secret through the encrypted store and never through settings', async () => {
@@ -188,23 +192,5 @@ describe('SettingsView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The key could not be saved.')
     expect(field).toHaveValue('sk-retry')
     expect(screen.getByText('Not saved')).toBeInTheDocument()
-  })
-
-  it('shows a typed failure instead of pretending the change was saved', async () => {
-    install({
-      setSetting: vi.fn(async () => ({
-        ok: false,
-        error: { code: 'INVALID_PAYLOAD', message: 'daily_cap must be one of 3, 1, 0.' },
-      })),
-    })
-    render(<SettingsView />)
-
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Notifications per day' }), {
-      target: { value: '1' },
-    })
-
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveAttribute('data-error-code', 'INVALID_PAYLOAD')
-    expect(alert).toHaveTextContent('daily_cap must be one of 3, 1, 0.')
   })
 })

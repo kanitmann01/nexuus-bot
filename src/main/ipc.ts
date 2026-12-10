@@ -53,6 +53,7 @@ import {
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
+import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
@@ -225,6 +226,9 @@ export const handleSettingsSet = (input: SettingsSetInput): SettingsSetResult =>
   const request = settingsSetRequestSchema.safeParse(input.payload)
   if (!request.success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!SETTINGS_IN_EFFECT.has(request.data.key)) {
+    return failure('INVALID_PAYLOAD', `${request.data.key} is not used by this build.`)
   }
   if (!input.database) return failure('INTERNAL', 'Settings are unavailable.')
   const write = setSettingEntry(input.database, request.data.key, request.data.value)
