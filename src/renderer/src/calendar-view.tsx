@@ -72,7 +72,7 @@ export function CalendarView(): JSX.Element {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
-        I know about {plural(events.length, 'upcoming event')} from {name}.
+        Showing {plural(events.length, 'upcoming event')} from {name}.
       </p>
       <ul
         aria-label="Upcoming events"

@@ -44,9 +44,7 @@ describe('CalendarView', () => {
   it('shows the upcoming events the one agent can read', async () => {
     render(<CalendarView />)
 
-    expect(
-      await screen.findByText('I know about 2 upcoming events from work.ics.'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('Showing 2 upcoming events from work.ics.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Standup' })).toBeInTheDocument()
     expect(screen.getByText(/Room 1/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Holiday' })).toBeInTheDocument()

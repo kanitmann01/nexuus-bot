@@ -113,7 +113,7 @@ export function MemoryView(): JSX.Element {
         aria-label="What I remember"
         className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0"
       >
-        {memories.data.map((entry) => (
+        {memories.data.map((entry, index) => (
           <li key={entry.id}>
             <article className={`${CARD} flex flex-col gap-2`}>
               <div className="flex items-baseline justify-between gap-3">
@@ -124,7 +124,7 @@ export function MemoryView(): JSX.Element {
                   <button
                     type="button"
                     className={BUTTON}
-                    aria-label={`Correct: ${snippet(entry.content)}`}
+                    aria-label={`Correct: ${snippet(entry.content)} (${KIND_LABEL[entry.kind]} ${index + 1})`}
                     disabled={busy !== null || editing === entry.id}
                     onClick={() => {
                       setEditing(entry.id)
@@ -136,7 +136,7 @@ export function MemoryView(): JSX.Element {
                   <button
                     type="button"
                     className={BUTTON}
-                    aria-label={`Forget: ${snippet(entry.content)}`}
+                    aria-label={`Forget: ${snippet(entry.content)} (${KIND_LABEL[entry.kind]} ${index + 1})`}
                     disabled={busy !== null}
                     onClick={() =>
                       change(entry.id, () => window.desk.forgetMemory({ id: entry.id }))

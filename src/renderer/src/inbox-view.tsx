@@ -87,7 +87,7 @@ export function InboxView(): JSX.Element {
           <li key={item.id}>
             <article className={`${CARD} flex flex-col gap-1.5`}>
               <div className="flex items-baseline justify-between gap-4">
-                <h2 className="m-0 text-base font-semibold">{item.title}</h2>
+                <h2 className="m-0 min-w-0 break-words text-base font-semibold">{item.title}</h2>
                 {item.receivedAt > 0 ? (
                   <time
                     dateTime={new Date(item.receivedAt).toISOString()}
@@ -102,8 +102,9 @@ export function InboxView(): JSX.Element {
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
               <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
                 <p className="m-0">
-                  {isMailThreadItemId(item.id) ? '' : item.source}
-                  {item.read ? '' : isMailThreadItemId(item.id) ? 'unread' : ' · unread'}
+                  {[isMailThreadItemId(item.id) ? 'mail' : item.source, item.read ? null : 'unread']
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
                 {isMailThreadItemId(item.id) ? (
                   <button

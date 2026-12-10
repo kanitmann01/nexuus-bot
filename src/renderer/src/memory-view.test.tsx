@@ -57,6 +57,36 @@ describe('MemoryView', () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
+  it('keeps row action names unique when two memories share a long prefix', async () => {
+    const prefix = 'The owner is working on a project called Nordwind and also'
+    listMemories.mockResolvedValueOnce({
+      ok: true,
+      data: [
+        { id: 'n1', kind: 'fact', content: `${prefix} likes coffee`, status: 'active' },
+        { id: 'n2', kind: 'fact', content: `${prefix} likes tea`, status: 'active' },
+      ],
+    })
+    render(<MemoryView />)
+
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    const names = within(list)
+      .getAllByRole('button', { name: /^Correct: / })
+      .map((button) => button.getAttribute('aria-label'))
+    expect(names).toHaveLength(2)
+    expect(new Set(names).size).toBe(2)
+  })
+
+  it('wraps a long unbroken memory instead of overflowing its card', async () => {
+    const token = 'A'.repeat(200)
+    listMemories.mockResolvedValueOnce({
+      ok: true,
+      data: [{ id: 'long', kind: 'fact', content: token, status: 'active' }],
+    })
+    render(<MemoryView />)
+
+    expect(await screen.findByText(token)).toHaveClass('break-words')
+  })
+
   it('falls back to the plain not-available-yet state when nothing is remembered', async () => {
     listMemories.mockResolvedValueOnce({ ok: true, data: [] })
 
@@ -93,7 +123,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
+    fireEvent.click(within(first).getByRole('button', { name: /^Correct: Prefers short answers/ }))
     const field = within(first).getByRole('textbox', { name: 'Correct this memory' })
     expect(field).toHaveValue('Prefers short answers')
     fireEvent.change(field, { target: { value: 'Prefers one-line answers' } })
@@ -113,7 +143,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
+    fireEvent.click(within(first).getByRole('button', { name: /^Correct: Prefers short answers/ }))
     fireEvent.change(within(first).getByRole('textbox'), { target: { value: 'changed' } })
     fireEvent.click(within(first).getByRole('button', { name: 'Cancel correction' }))
 
@@ -126,7 +156,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const second = within(list).getAllByRole('listitem')[1] as HTMLElement
 
-    fireEvent.click(within(second).getByRole('button', { name: 'Forget: Works on Nexuus' }))
+    fireEvent.click(within(second).getByRole('button', { name: /^Forget: Works on Nexuus/ }))
 
     await waitFor(() => expect(forgetMemory).toHaveBeenCalledWith({ id: 'm2' }))
     await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
@@ -141,7 +171,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
+    fireEvent.click(within(first).getByRole('button', { name: /^Correct: Prefers short answers/ }))
     fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
 
     const alert = await screen.findByRole('alert')
