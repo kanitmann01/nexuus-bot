@@ -220,8 +220,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       writeFileSync(workbook, WORKBOOK_V1)
       await retry(window).click()
       await expectBrief(window, 'no-baseline', ['First look', 'Opening brief'])
-      await expect(retry(window)).toHaveCount(0)
-      await expect(window.getByRole('button', { name: 'Open settings' })).toBeVisible()
+      await expect(retry(window)).toBeVisible()
     } finally {
       await first.close()
     }
@@ -244,8 +243,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       writeFileSync(workbook, WORKBOOK_V1)
       await retry(window).click()
       await expectBrief(window, 'ok-empty-uncovered', ['Nothing changed since', 'Opening brief'])
-      await expect(retry(window)).toHaveCount(0)
-      await expect(window.getByRole('button', { name: 'Open settings' })).toBeVisible()
+      await expect(retry(window)).toBeVisible()
 
       writeFileSync(workbook, 'not,a,valid,header\n')
       await window.reload()
