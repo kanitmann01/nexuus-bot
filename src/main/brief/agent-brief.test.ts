@@ -7,7 +7,11 @@ import type { ModelChatOutcome } from '../../shared/model'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createModelCallLedger } from '../model/model-call-ledger'
-import { createModelClient } from '../model/model-client'
+import {
+  createModelClient,
+  UNREADABLE_CONNECTION_MESSAGE,
+  UNREADABLE_KEY_MESSAGE,
+} from '../model/model-client'
 import {
   BRIEF_MEMORY_REASON,
   type BriefKnowledge,
@@ -233,6 +237,23 @@ describe('generateBrief: the ledger exists before egress', () => {
       response_bytes: Buffer.byteLength('done'),
     })
     expect(JSON.stringify(ledgerRow())).not.toContain('Prefers euro')
+  })
+
+  it.each([
+    ['the AI master switch is off', 'AI calls are turned off in settings.', 'disabled'],
+    ['the saved key cannot be read', UNREADABLE_KEY_MESSAGE, 'unreadable'],
+    ['the connection cannot be read', UNREADABLE_CONNECTION_MESSAGE, 'unreadable'],
+    [
+      'no endpoint or key is saved',
+      'No AI endpoint is saved; set the base URL in settings.',
+      'no-connection',
+    ],
+  ])('records why no call was made when %s', async (_name, message, cause) => {
+    const brief = await generateBrief({
+      ...input(),
+      model: fakeModel({ ok: false, error: { kind: 'not-configured', message } }),
+    })
+    expect(brief.narrative).toMatchObject({ status: 'error', call: null, cause })
   })
 
   it('keeps the brief row on failure and stores no prompt or answer text', async () => {

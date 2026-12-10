@@ -355,7 +355,7 @@ describe('DeskView pinned copy', () => {
   it('leads with the desk state, never the failed narrative', async () => {
     for (const [brief, state, lead] of [
       [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
-      [BRIEFS['no-baseline'], 'no-baseline', 'First look: I read your workbook just now'],
+      [BRIEFS['no-baseline'], 'no-baseline', 'First look: I read your workbook at'],
       [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
       [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
     ] as const) {

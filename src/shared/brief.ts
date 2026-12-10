@@ -47,6 +47,14 @@ export const briefInboxSchema = z.strictObject({
 
 const briefCallSchema = z.strictObject({ id: z.string(), purpose: z.literal('brief') })
 
+/**
+ * Why no model call could be made. `no-connection` is the plain missing
+ * endpoint or key; `unreadable` is a stored connection or key that could not
+ * be read; `disabled` is the AI master switch being off.
+ */
+export const briefNarrativeCauseSchema = z.enum(['no-connection', 'unreadable', 'disabled'])
+export type BriefNarrativeCause = z.infer<typeof briefNarrativeCauseSchema>
+
 export const briefNarrativeSchema = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('ok'),
@@ -60,6 +68,8 @@ export const briefNarrativeSchema = z.discriminatedUnion('status', [
     call: briefCallSchema.nullable(),
     manifest: z.array(z.string()),
     retryable: z.boolean(),
+    /** Present when no call was made; absent for a real model failure. */
+    cause: briefNarrativeCauseSchema.optional(),
   }),
 ])
 

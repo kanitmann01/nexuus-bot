@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useId, useState } from 'react'
-import type { Brief } from '../../shared/brief'
+import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
@@ -44,7 +44,7 @@ const agentLead = (state: State): string => {
       : "First look: I can't reach your data folder, so I have no workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
   if (workbook.status === 'no-baseline')
-    return "First look: I read your workbook just now and noted where things stand. From my next read on, I'll tell you what changed."
+    return `First look: I read your workbook at ${formatTimestamp(state.data.generatedAt)} and noted where things stand. From my next read on, I'll tell you what changed.`
   const { added, changed, removed } = workbook.counts
   const moved = added + changed + removed
   const waiting = state.data.inbox.unreadCount || state.data.inbox.items.length
@@ -157,13 +157,25 @@ const sourceName = (entry: string, brief: Brief): string => {
 }
 
 type Narrative = NonNullable<Brief['narrative']>
+type NarrativeGap = BriefNarrativeCause
 
 /**
- * True when no model call was made at all - the connection is missing, off or
- * unreadable - so there is nothing to retry and nothing to report as an error.
+ * Why no model call was made, or null when the narrative is real. An IPC
+ * failure is never mistaken for a missing connection.
  */
-const unconfigured = (narrative: Narrative, unreachable = false): boolean =>
-  !unreachable && narrative.status === 'error' && narrative.call === null
+const narrativeGap = (narrative: Narrative, unreachable = false): NarrativeGap | null => {
+  if (unreachable || narrative.status !== 'error' || narrative.call !== null) return null
+  return narrative.cause ?? 'no-connection'
+}
+
+/** A gap line that stays true: it never claims a readability the brief does not have. */
+const gapLine = (gap: NarrativeGap, detail: string): string => {
+  if (gap === 'disabled')
+    return "AI calls are turned off, so I can't write the summary. Turning them back on is what will help; connecting again won't."
+  if (gap === 'unreadable')
+    return `${detail} I'll write the summary once the connection can be read again.`
+  return "I can show you what I have without a connection. I'll write the summary in my own words once you connect me."
+}
 
 function NarrativeSection({
   narrative,
@@ -174,11 +186,16 @@ function NarrativeSection({
   brief: Brief
   unreachable?: boolean | undefined
 }): JSX.Element {
-  if (unconfigured(narrative, unreachable)) {
+  const gap = narrativeGap(narrative, unreachable)
+  if (gap) {
     return (
-      <p data-narrative-state="unconfigured" className="mt-4 mb-0 text-sm text-[var(--muted)]">
-        I can read your desk without a connection. I'll write the summary in my own words once you
-        connect me.
+      <p
+        role="status"
+        data-narrative-state="unavailable"
+        data-narrative-gap={gap}
+        className="mt-4 mb-0 text-sm text-[var(--muted)]"
+      >
+        {gapLine(gap, narrative.status === 'error' ? narrative.message : '')}
       </p>
     )
   }
@@ -298,7 +315,7 @@ export function DeskView(): JSX.Element {
         state.data.workbook.status === 'invalid' ||
         (narrative?.status === 'error' &&
           narrative.retryable &&
-          !unconfigured(narrative, state.narrativeUnreachable))))
+          narrativeGap(narrative, state.narrativeUnreachable) === null)))
 
   return (
     <section

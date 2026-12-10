@@ -71,22 +71,41 @@ describe('DeskView: the agent-authored narrative', () => {
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
 
-  it('stays calm when no connection was configured, without an alert or an empty sources list', async () => {
+  it.each([
+    [
+      'no connection',
+      {
+        message: 'No AI endpoint is saved; set the base URL in settings.',
+        cause: 'no-connection' as const,
+      },
+      /without a connection/i,
+    ],
+    [
+      'an unreadable key',
+      { message: 'The saved AI key could not be read.', cause: 'unreadable' as const },
+      /saved AI key could not be read/i,
+    ],
+    [
+      'calls turned off',
+      { message: 'AI calls are turned off in settings.', cause: 'disabled' as const },
+      /turning them back on is what will help/i,
+    ],
+  ])('stays calm and honest when %s', async (_name, error, expected) => {
     getBrief.mockResolvedValue(
       ok({
         ...base,
         narrative: {
           status: 'error',
-          message: 'No AI endpoint is saved; set the base URL in settings.',
           call: null,
           manifest: ['brief:workbook:no-baseline'],
           retryable: true,
+          ...error,
         },
       }),
     )
     render(<DeskView />)
 
-    expect(await screen.findByText(/without a connection/i)).toBeInTheDocument()
+    expect(await screen.findByText(expected)).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('What I used')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()

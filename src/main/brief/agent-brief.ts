@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import type { Brief } from '../../shared/brief'
+import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import type { Commitment } from '../../shared/commitment'
 import type { ModelErrorKind } from '../../shared/model'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
-import type { ModelClient } from '../model/model-client'
+import {
+  type ModelClient,
+  UNREADABLE_CONNECTION_MESSAGE,
+  UNREADABLE_KEY_MESSAGE,
+} from '../model/model-client'
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
 
 export type BriefKnowledge = Pick<MemoryRecord, 'id' | 'kind' | 'content'>
@@ -98,13 +102,26 @@ const failed = (
   message: string,
   manifest: string[],
   call: { readonly id: string; readonly purpose: 'brief' } | null,
+  cause?: BriefNarrativeCause,
 ): Brief['narrative'] => ({
   status: 'error',
   message,
   call,
   manifest,
   retryable: true,
+  ...(cause ? { cause } : {}),
 })
+
+/** The master-switch message from the model client; calls cannot run while it is off. */
+const DISABLED_MESSAGE = 'AI calls are turned off in settings.'
+
+/** Why no model call was made, so the desk can be honest instead of vague. */
+const notConfiguredCause = (message: string): BriefNarrativeCause => {
+  if (message === DISABLED_MESSAGE) return 'disabled'
+  if (message === UNREADABLE_KEY_MESSAGE || message === UNREADABLE_CONNECTION_MESSAGE)
+    return 'unreadable'
+  return 'no-connection'
+}
 
 /** User copy for a provider failure: no raw HTTP status, no transport detail. */
 const briefErrorMessage = (kind: ModelErrorKind, message: string): string => {
@@ -136,10 +153,12 @@ const narrative = async (
       callId,
     })
     if (!outcome.ok) {
+      const notConfigured = outcome.error.kind === 'not-configured'
       return failed(
         briefErrorMessage(outcome.error.kind, outcome.error.message),
         manifest,
-        outcome.error.kind === 'not-configured' ? null : linkedCall,
+        notConfigured ? null : linkedCall,
+        notConfigured ? notConfiguredCause(outcome.error.message) : undefined,
       )
     }
     const text = outcome.data.text.trim()
