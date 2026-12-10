@@ -124,65 +124,112 @@ const attribute = (tag: string, name: string): string | undefined => {
   return match?.[1]
 }
 
-/** The concatenated `<t>` runs of a shared-string item or an inline string, without phonetics. */
-const textRuns = (xml: string): string =>
-  [
-    ...xml
-      .replace(/<(?:[\w]+:)?rPh\b[\s\S]*?<\/(?:[\w]+:)?rPh>/g, '')
-      .matchAll(/<(?:[\w]+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?t>/g),
-  ]
-    .map((match) => decodeXml(match[1] ?? ''))
-    .join('')
+interface XmlEvent {
+  readonly kind: 'open' | 'close' | 'self' | 'text'
+  readonly name: string
+  readonly attrs: string
+  readonly text: string
+}
 
-const sharedStrings = (xml: string): string[] =>
-  [...xml.matchAll(/<(?:[\w]+:)?si(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?si>/g)].map((match) =>
-    textRuns(match[1] ?? ''),
-  )
+const localName = (name: string): string => name.slice(name.indexOf(':') + 1)
 
-/** 'A' -> 0, 'B' -> 1, 'AA' -> 26; 0 when the reference has no letters. */
+/**
+ * A single-pass XML tokenizer: every character is visited once, so an
+ * unclosed tag costs a scan, not a backtrack over the rest of the part.
+ */
+const xmlEvents = function* (xml: string): Generator<XmlEvent> {
+  let at = 0
+  while (at < xml.length) {
+    const lt = xml.indexOf('<', at)
+    if (lt < 0) {
+      yield { kind: 'text', name: '', attrs: '', text: decodeXml(xml.slice(at)) }
+      return
+    }
+    if (lt > at) yield { kind: 'text', name: '', attrs: '', text: decodeXml(xml.slice(at, lt)) }
+    if (xml.startsWith('<!--', lt)) {
+      const close = xml.indexOf('-->', lt + 4)
+      if (close < 0) throw malformed()
+      at = close + 3
+      continue
+    }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const close = xml.indexOf(']]>', lt + 9)
+      if (close < 0) throw malformed()
+      yield { kind: 'text', name: '', attrs: '', text: xml.slice(lt + 9, close) }
+      at = close + 3
+      continue
+    }
+    if (xml.startsWith('<?', lt)) {
+      const close = xml.indexOf('?>', lt + 2)
+      if (close < 0) throw malformed()
+      at = close + 2
+      continue
+    }
+    if (xml.startsWith('<!', lt)) {
+      const close = xml.indexOf('>', lt + 2)
+      if (close < 0) throw malformed()
+      at = close + 1
+      continue
+    }
+    const gt = xml.indexOf('>', lt + 1)
+    if (gt < 0) throw malformed()
+    let body = xml.slice(lt + 1, gt)
+    const closing = body.startsWith('/')
+    if (closing) body = body.slice(1)
+    const selfClosing = body.endsWith('/')
+    if (selfClosing) body = body.slice(0, -1)
+    const name = body.match(/^[^\s/>]+/)?.[0] ?? ''
+    if (!name) throw malformed()
+    yield {
+      kind: closing ? 'close' : selfClosing ? 'self' : 'open',
+      name: localName(name),
+      attrs: body.slice(name.length),
+      text: '',
+    }
+    at = gt + 1
+  }
+}
+
+const sharedStrings = (xml: string): string[] => {
+  const strings: string[] = []
+  let inItem = false
+  let inPhonetic = false
+  let inText = false
+  let text: string[] = []
+  for (const event of xmlEvents(xml)) {
+    if (event.kind === 'text') {
+      if (inItem && inText && !inPhonetic) text.push(event.text)
+      continue
+    }
+    if (event.kind === 'open' || event.kind === 'self') {
+      if (event.name === 'si') {
+        if (event.kind === 'self') strings.push('')
+        else {
+          inItem = true
+          text = []
+        }
+      } else if (inItem && event.name === 'rPh') inPhonetic = true
+      else if (inItem && event.name === 't' && event.kind === 'open') inText = true
+      continue
+    }
+    if (event.name === 't') inText = false
+    else if (event.name === 'rPh') inPhonetic = false
+    else if (event.name === 'si') {
+      if (!inItem) throw malformed()
+      inItem = false
+      strings.push(text.join(''))
+    }
+  }
+  if (inItem || inText) throw malformed()
+  return strings
+}
+
+/** 'A' -> 0, 'B' -> 1, 'AA' -> 26; -1 when the reference has no letters. */
 const columnIndex = (reference: string): number => {
   const letters = reference.match(/^[A-Za-z]+/)?.[0] ?? ''
   let index = 0
   for (const letter of letters.toUpperCase()) index = index * 26 + (letter.charCodeAt(0) - 64)
-  return index === 0 ? 0 : index - 1
-}
-
-interface Cell {
-  readonly column: number
-  readonly value: string
-}
-
-/** One worksheet row's cells, keyed by column reference, as string values. */
-const rowCells = (xml: string, shared: string[]): Cell[] => {
-  const cells: Cell[] = []
-  // Excel may omit `r`; the position then follows the previous cell, never column A every time.
-  let nextColumn = 0
-  for (const match of xml.matchAll(/<(?:[\w]+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?c>)/g)) {
-    const tag = match[1] ?? ''
-    const inner = match[2] ?? ''
-    const reference = attribute(tag, 'r')
-    const column = reference === undefined ? nextColumn : columnIndex(reference)
-    if (column < 0 || column >= MAX_COLUMNS) throw malformed()
-    nextColumn = column + 1
-    const kind = attribute(tag, 't')
-    const valueText = inner.match(/<(?:[\w]+:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w]+:)?v>/)?.[1]
-    let value = ''
-    if (kind === 'inlineStr') {
-      value = textRuns(inner)
-    } else if (valueText !== undefined) {
-      if (kind === 's') {
-        const index = Number.parseInt(valueText, 10)
-        if (!Number.isInteger(index) || index < 0 || index >= shared.length) throw malformed()
-        value = shared[index] ?? ''
-      } else if (kind === 'b') {
-        value = valueText.trim() === '1' ? 'TRUE' : 'FALSE'
-      } else {
-        value = decodeXml(valueText)
-      }
-    }
-    cells.push({ column, value })
-  }
-  return cells
+  return index - 1
 }
 
 interface SheetRows {
@@ -190,18 +237,76 @@ interface SheetRows {
   readonly rows: string[][]
 }
 
+interface Cell {
+  readonly attrs: string
+  readonly value: string[]
+  readonly inline: string[]
+  inValue: boolean
+  textDepth: number
+}
+
 const sheetRows = (xml: string, shared: string[]): SheetRows => {
   const rows: string[][] = []
-  for (const match of xml.matchAll(
-    /<(?:[\w]+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[\w]+:)?row>)/g,
-  )) {
-    const cells = rowCells(match[2] ?? '', shared)
-    const width = cells.reduce((max, cell) => Math.max(max, cell.column + 1), 0)
-    const row = Array<string>(width).fill('')
-    for (const cell of cells) row[cell.column] = cell.value
-    while (row.length > 0 && (row.at(-1) ?? '').trim() === '') row.pop()
-    if (row.some((value) => value.trim() !== '')) rows.push(row)
+  let row: string[] | null = null
+  let cell: Cell | null = null
+  let nextColumn = 0
+  const finishCell = (): void => {
+    if (!cell || !row) {
+      cell = null
+      return
+    }
+    const reference = attribute(cell.attrs, 'r')
+    const column = reference === undefined ? nextColumn : columnIndex(reference)
+    if (column < 0 || column >= MAX_COLUMNS) throw malformed()
+    nextColumn = column + 1
+    const kind = attribute(cell.attrs, 't')
+    let value = ''
+    if (kind === 'inlineStr') value = cell.inline.join('')
+    else {
+      const raw = cell.value.join('')
+      if (kind === 's') {
+        const index = Number.parseInt(raw, 10)
+        if (!Number.isInteger(index) || index < 0 || index >= shared.length) throw malformed()
+        value = shared[index] ?? ''
+      } else if (kind === 'b') value = raw.trim() === '1' ? 'TRUE' : 'FALSE'
+      else value = raw
+    }
+    // A sparse cell pads the gap with empty text; the row grows monotonically.
+    while (row.length < column) row.push('')
+    row[column] = value
+    cell = null
   }
+  for (const event of xmlEvents(xml)) {
+    if (event.kind === 'text') {
+      if (cell?.inValue) cell.value.push(event.text)
+      else if (cell && cell.textDepth > 0) cell.inline.push(event.text)
+      continue
+    }
+    if (event.kind === 'open' || event.kind === 'self') {
+      if (event.name === 'row') {
+        if (event.kind === 'self') continue
+        if (row) throw malformed()
+        row = []
+        nextColumn = 0
+      } else if (event.name === 'c') {
+        if (!row || cell) throw malformed()
+        cell = { attrs: event.attrs, value: [], inline: [], inValue: false, textDepth: 0 }
+        if (event.kind === 'self') finishCell()
+      } else if (event.name === 'v' && cell && event.kind === 'open') cell.inValue = true
+      else if (event.name === 't' && cell && event.kind === 'open') cell.textDepth++
+      continue
+    }
+    if (event.name === 'v' && cell) cell.inValue = false
+    else if (event.name === 't' && cell && cell.textDepth > 0) cell.textDepth--
+    else if (event.name === 'c') finishCell()
+    else if (event.name === 'row') {
+      if (!row || cell) throw malformed()
+      while (row.length > 0 && (row.at(-1) ?? '').trim() === '') row.pop()
+      if (row.some((value) => value.trim() !== '')) rows.push(row)
+      row = null
+    }
+  }
+  if (row || cell) throw malformed()
   return { rows }
 }
 

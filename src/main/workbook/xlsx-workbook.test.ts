@@ -245,6 +245,29 @@ describe('parseWorkbookXlsx: refusals', () => {
     expect(codeOf(() => parseWorkbookXlsx(data))).toBe('bad_header')
   })
 
+  it('rejects a cell reference with no column letters', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c r="1"><v>1</v></c></row></sheetData></worksheet>'
+
+    expect(
+      codeOf(() => readXlsxRows(zipOf([{ name: 'xl/worksheets/sheet1.xml', content: sheet }]))),
+    ).toBe('malformed_xlsx')
+  })
+
+  it('scans a large unclosed-tag part in linear time instead of hanging', () => {
+    const data = zipOf([
+      {
+        name: 'xl/sharedStrings.xml',
+        content: `<sst><si>${'<t>'.repeat(256 * 1024)}</si></sst>`,
+      },
+      { name: 'xl/worksheets/sheet1.xml', content: '<worksheet/>' },
+    ])
+    const started = performance.now()
+
+    expect(codeOf(() => readXlsxRows(data))).toBe('malformed_xlsx')
+    expect(performance.now() - started).toBeLessThan(5_000)
+  })
+
   it('rejects a shared-string index past the table with malformed_xlsx', () => {
     const sheet =
       '<?xml version="1.0"?><worksheet><sheetData><row><c r="A1" t="s"><v>9</v></c></row></sheetData></worksheet>'
