@@ -11,6 +11,15 @@ const KEY_INPUT =
 const AI_KEY_INPUT_ID = 'ai-key'
 const AI_KEY_OPTIONAL_ID = 'ai-key-optional'
 
+/** Plain words for the workbook inspection; a path or header names never lead. */
+const CHECK_COPY = {
+  found: 'Workbook found.',
+  missing: 'No workbook in this folder yet.',
+  oversized: 'The workbook here is too large to read.',
+  malformed: 'The workbook here can’t be read.',
+  unreadable: 'The workbook here can’t be read right now.',
+} as const
+
 /** What the user did with the data source, kept apart from what was read. */
 type SourceChoice =
   | { readonly kind: 'unchosen' }
@@ -20,6 +29,58 @@ type SourceChoice =
 export interface ArrivalViewProps {
   /** Called once the key (if any), the data source and the arrival marker are stored. */
   onComplete: () => void
+}
+
+/**
+ * The workbook inspection shown on the data source row. It is information
+ * only: a missing or broken workbook never disables entering the desk.
+ */
+function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
+  const [attempt, setAttempt] = useState(0)
+  const check = useCallback(() => {
+    // `attempt` is read on purpose: a retry must change the callback identity.
+    void attempt
+    return window.desk.checkDataSource(path)
+  }, [path, attempt])
+  const result = useIpcResult(check)
+
+  if (result.status === 'loading') {
+    return (
+      <p role="status" className="m-0 text-xs text-[var(--muted)]">
+        Checking the folder…
+      </p>
+    )
+  }
+
+  if (result.status === 'error') {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p
+          role="alert"
+          data-error-code={result.error.code}
+          className="m-0 text-xs text-[var(--bad)]"
+        >
+          {result.error.message}
+        </p>
+        <button type="button" className={BUTTON} onClick={() => setAttempt((value) => value + 1)}>
+          Try again
+        </button>
+      </div>
+    )
+  }
+
+  const copy =
+    result.data.status === 'found'
+      ? CHECK_COPY.found
+      : result.data.status === 'missing'
+        ? CHECK_COPY.missing
+        : result.data.reason === 'oversized'
+          ? CHECK_COPY.oversized
+          : result.data.reason === 'malformed'
+            ? CHECK_COPY.malformed
+            : CHECK_COPY.unreadable
+
+  return <p className="m-0 text-xs text-[var(--muted)]">{copy}</p>
 }
 
 /**
@@ -202,6 +263,15 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                   Choose folder
                 </button>
               </div>
+              <SourceCheck
+                path={
+                  sourceChoice.kind === 'folder'
+                    ? sourceChoice.path
+                    : sourceChoice.kind === 'default'
+                      ? null
+                      : dataSource.data.path
+                }
+              />
               {usingDefault ? null : (
                 <button
                   type="button"

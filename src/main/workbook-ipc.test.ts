@@ -68,6 +68,7 @@ const registerWorkbookHandler = (
       get: () => ({ path: 'x', isDefault: true }),
       set: () => ({ path: 'x' }),
       pick: async () => null,
+      check: async () => ({ status: 'missing' }),
     },
     secrets: {
       set: () => undefined,

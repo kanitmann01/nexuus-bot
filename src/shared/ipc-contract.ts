@@ -206,6 +206,33 @@ export type DataSourcePickResult = z.infer<typeof dataSourcePickResultSchema>
 /** `data-source:pick` takes no arguments; the folder is chosen in a native dialog. */
 export const dataSourcePickRequestSchema = z.void()
 
+/**
+ * What the Arrival data source row may say about the folder's workbook. The
+ * three states are the whole vocabulary: a readable workbook, none yet, or one
+ * that cannot be read (with a reason the row puts in plain words).
+ */
+export const dataSourceCheckSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('found') }),
+  z.object({ status: z.literal('missing') }),
+  z.object({
+    status: z.literal('invalid'),
+    reason: z.enum(['oversized', 'malformed', 'unreadable']),
+  }),
+])
+
+export type DataSourceCheck = z.infer<typeof dataSourceCheckSchema>
+
+export const dataSourceCheckResultSchema = ipcResultSchema(dataSourceCheckSchema)
+
+export type DataSourceCheckResult = z.infer<typeof dataSourceCheckResultSchema>
+
+/** A folder to inspect; `null` checks the app's default data folder. */
+export const dataSourceCheckRequestSchema = z.strictObject({
+  path: dataSourcePathSchema.nullable(),
+})
+
+export type DataSourceCheckRequest = z.infer<typeof dataSourceCheckRequestSchema>
+
 /** A secret's name: a short, non-empty identifier chosen by the caller. */
 export const secretNameSchema = z.string().trim().min(1).max(128)
 
