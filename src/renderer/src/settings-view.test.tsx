@@ -67,6 +67,8 @@ describe('SettingsView', () => {
     expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(2)
     expect(container.querySelector('[data-setting-parity]')).toBeNull()
     expect(screen.queryByText(/Stored for parity/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/OS keychain/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Other 0\.1\.2 preferences/)).not.toBeInTheDocument()
     expect(
       screen.queryByRole('combobox', { name: 'Notifications per day' }),
     ).not.toBeInTheDocument()

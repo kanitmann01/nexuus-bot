@@ -61,6 +61,7 @@ test('the packaged desk shell opens and switches views', async () => {
         'aria-current',
         'page',
       )
+      await expect(window.getByText('Memory is not available yet')).toBeVisible()
     } finally {
       await app.close()
     }
