@@ -188,20 +188,24 @@ export function StarterQuestions({
   onPick: (question: string) => void
 }): JSX.Element | null {
   const listRef = useRef<HTMLUListElement | null>(null)
-  const nudged = useRef(false)
+  const hasStarters = starters.length > 0
   // At the minimum window the desk pushes the composer below the fold; nudge the
-  // list into view once, by the smallest amount, instead of hiding it.
+  // list into view by the smallest amount, and again if the window is resized.
   useEffect(() => {
-    if (starters.length === 0 || nudged.current) return
+    if (!hasStarters) return
     const list = listRef.current
     if (!list) return
-    const rect = list.getBoundingClientRect()
-    nudged.current = true
-    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
-    if (typeof list.scrollIntoView === 'function')
-      list.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [starters])
-  if (starters.length === 0) return null
+    const ensureVisible = (): void => {
+      const rect = list.getBoundingClientRect()
+      if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
+      if (typeof list.scrollIntoView === 'function')
+        list.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    ensureVisible()
+    window.addEventListener('resize', ensureVisible)
+    return () => window.removeEventListener('resize', ensureVisible)
+  }, [hasStarters])
+  if (!hasStarters) return null
   return (
     <div className="mt-4 flex flex-col gap-2">
       <h2 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
@@ -217,11 +221,12 @@ export function StarterQuestions({
             <button
               type="button"
               data-starter-source={starter.source}
-              className={`${STARTER} line-clamp-2 break-words`}
-              title={starter.question}
+              className={STARTER}
               onClick={() => onPick(starter.question)}
             >
-              {starter.question}
+              <span title={starter.question} className="line-clamp-2 break-words">
+                {starter.question}
+              </span>
             </button>
           </li>
         ))}

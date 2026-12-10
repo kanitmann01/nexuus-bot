@@ -171,7 +171,10 @@ describe('starter questions in Ask', () => {
     const starter = screen.getByRole('button', { name: 'What changed with "Invoice one"?' })
     expect(list).toBeVisible()
     expect(starter).toHaveAttribute('data-starter-source', 'workbook')
-    expect(starter).toHaveAttribute('title', 'What changed with "Invoice one"?')
+    expect(starter.querySelector('span')).toHaveAttribute(
+      'title',
+      'What changed with "Invoice one"?',
+    )
     fireEvent.click(starter)
 
     expect(startAsk).toHaveBeenCalledTimes(1)
@@ -261,6 +264,12 @@ describe('starter questions in Ask', () => {
     try {
       render(<AskView />)
       await screen.findByRole('list', { name: 'Starter questions' })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      // A resize after mount must nudge again; the mount-only nudge missed that path.
+      act(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
     } finally {
       delete proto.scrollIntoView
