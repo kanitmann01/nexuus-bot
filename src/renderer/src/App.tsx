@@ -27,10 +27,6 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
-// The Desk's combined view is the calendar's own reading: the opening brief
-// already renders the workbook and mail entries, so each appears once.
-const CALENDAR_OMITS = ['workbook', 'mail'] as const
-
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [conversation] = useState(createConversationStore)
@@ -92,8 +88,8 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
-            <AskView store={conversation} />
-            <WorkView omitSources={CALENDAR_OMITS} />
+            <AskView store={conversation} onOpenSettings={() => setActive('settings')} />
+            <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">

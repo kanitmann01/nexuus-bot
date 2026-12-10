@@ -15,7 +15,7 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 ## What it does today
 
 - On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. The model client also needs a configured OpenAI-compatible base URL; the base has no default, and the current Settings view does not provide a model-connection editor. On a fresh profile, you cannot get answers after setup because there is no way in the app to set the base URL.
-- Read `workbook.csv` from the chosen folder. Its columns are `id,text,amount_cents,updated_at`; the app keeps local snapshots and reports changes. The first read has no earlier baseline. This is a CSV slice, not an xlsx reader.
+- Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
 - Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
@@ -87,7 +87,7 @@ src/
   main/index.ts                 Electron lifecycle and service wiring
   main/ipc.ts, security.ts      sender and payload checks, IPC handlers
   main/database/                SQLite, Drizzle schema and migrations
-  main/workbook/                CSV reader, snapshots and delta
+  main/workbook/                CSV and XLSX reader, snapshots and delta
   main/brief/, work/            opening brief and combined work view
   main/ask/                     context, streaming ask and action handling
   main/model/                   model client, streaming and outbound call ledger

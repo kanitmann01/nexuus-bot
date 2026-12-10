@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -25,6 +25,9 @@ import { registerIpcHandlers } from './ipc'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createPluginHost } from './plugins/plugin-service'
+import { loadIndex } from './plugins/registry'
+import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
@@ -131,9 +134,42 @@ void app.whenReady().then(() => {
   // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
-  const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
-  const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
+  const appDataDir = resolveDataDirectory()
+  const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
+    const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
+  // Plugins live under the app data directory. A missing trust directory is
+  // fail-closed (the default policy requires a signature); a present but
+  // broken one becomes a verifier that refuses everything with its typed
+  // reason, so it can never be mistaken for "no trust configured".
+  const pluginRoot = join(appDataDir, 'plugins')
+  const marketplaceDir = join(appDataDir, 'marketplace')
+  const pluginRiskTiers = (): Record<string, string> => {
+    try {
+      const index = loadIndex(readFileSync(join(pluginRoot, 'index.json')))
+      return Object.fromEntries(index.plugins.map((plugin) => [plugin.id, plugin.risk]))
+    } catch {
+      return {}
+    }
+  }
+  const pluginTrust = ((): TrustVerifier | undefined => {
+    const trustDir = join(pluginRoot, 'trust')
+    if (!existsSync(trustDir)) return undefined
+    try {
+      return TrustStore.fromDirectory(trustDir)
+    } catch (error) {
+      console.error('The plugin trust store could not be loaded; plugins will not run.', error)
+      return unavailableTrust(error)
+    }
+  })()
+  const pluginHost = createPluginHost({
+    installRoot: pluginRoot,
+    marketplaceDir,
+    workspaceDir: () => dataSource.get().path,
+    trust: pluginTrust,
+    riskTiers: pluginRiskTiers,
+  })
+
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   const briefSnapshots = new Map<
@@ -216,6 +252,8 @@ void app.whenReady().then(() => {
       setChannel: (channel) => setUpdateChannel(opened, channel),
       getPreviousVersion: () => getRollbackTarget(opened, app.getVersion()),
     }),
+    listPlugins: () => pluginHost.list(),
+    runPlugin: (pluginId) => pluginHost.run(pluginId),
   })
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
