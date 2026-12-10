@@ -264,12 +264,15 @@ describe('the AI key secret name', () => {
 })
 
 describe('readModelReadiness', () => {
-  it('reports the first thing that would block a call', () => {
-    expect(readModelReadiness(source({}))).toBe('no-endpoint')
+  it('reports the first thing that would block a call, in the client order: key, then endpoint', () => {
+    expect(readModelReadiness(source({}))).toBe('no-key')
     expect(readModelReadiness(source({ [ENDPOINT_ENABLED_SETTING_KEY]: '0' }))).toBe('off')
-    expect(readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'not a url' }))).toBe(
-      'invalid-endpoint',
-    )
+    expect(readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'not a url' }))).toBe('no-key')
+    expect(
+      readModelReadiness(
+        source({ [MODEL_BASE_URL_SETTING_KEY]: 'not a url' }, { [AI_KEY_SECRET_NAME]: 'sk-corp' }),
+      ),
+    ).toBe('invalid-endpoint')
     expect(
       readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'https://llm.example/v1' })),
     ).toBe('no-key')

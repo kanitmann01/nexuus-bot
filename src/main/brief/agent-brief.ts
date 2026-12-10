@@ -5,8 +5,11 @@ import type { ModelErrorKind } from '../../shared/model'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
 import {
+  DISABLED_MESSAGE,
+  INVALID_ENDPOINT_MESSAGE,
   MISSING_KEY_MESSAGE,
   type ModelClient,
+  NO_ENDPOINT_MESSAGE,
   UNREADABLE_CONNECTION_MESSAGE,
   UNREADABLE_KEY_MESSAGE,
 } from '../model/model-client'
@@ -113,16 +116,16 @@ const failed = (
   ...(cause ? { cause } : {}),
 })
 
-/** The master-switch message from the model client; calls cannot run while it is off. */
-const DISABLED_MESSAGE = 'AI calls are turned off in settings.'
-
-/** Why no model call was made, so the desk can be honest instead of vague. */
-const notConfiguredCause = (message: string): BriefNarrativeCause => {
+/** Why no model call was made, or undefined for a message this build does not know. */
+const notConfiguredCause = (message: string): BriefNarrativeCause | undefined => {
   if (message === DISABLED_MESSAGE) return 'disabled'
   if (message === UNREADABLE_KEY_MESSAGE || message === UNREADABLE_CONNECTION_MESSAGE)
     return 'unreadable'
   if (message === MISSING_KEY_MESSAGE) return 'no-key'
-  return 'no-endpoint'
+  if (message === NO_ENDPOINT_MESSAGE) return 'no-endpoint'
+  if (message === INVALID_ENDPOINT_MESSAGE) return 'invalid-endpoint'
+  // A new message must not be mislabelled: the desk falls back to a neutral line.
+  return undefined
 }
 
 /** User copy for a provider failure: no raw HTTP status, no transport detail. */

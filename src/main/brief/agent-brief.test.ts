@@ -9,7 +9,10 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import {
   createModelClient,
+  DISABLED_MESSAGE,
+  INVALID_ENDPOINT_MESSAGE,
   MISSING_KEY_MESSAGE,
+  NO_ENDPOINT_MESSAGE,
   UNREADABLE_CONNECTION_MESSAGE,
   UNREADABLE_KEY_MESSAGE,
 } from '../model/model-client'
@@ -241,21 +244,22 @@ describe('generateBrief: the ledger exists before egress', () => {
   })
 
   it.each([
-    ['the AI master switch is off', 'AI calls are turned off in settings.', 'disabled'],
+    ['the AI master switch is off', DISABLED_MESSAGE, 'disabled'],
     ['the saved key cannot be read', UNREADABLE_KEY_MESSAGE, 'unreadable'],
     ['the connection cannot be read', UNREADABLE_CONNECTION_MESSAGE, 'unreadable'],
-    [
-      'a key is saved but no endpoint',
-      'No AI endpoint is saved; set the base URL in settings.',
-      'no-endpoint',
-    ],
+    ['a key is saved but no endpoint', NO_ENDPOINT_MESSAGE, 'no-endpoint'],
+    ['the saved endpoint is unusable', INVALID_ENDPOINT_MESSAGE, 'invalid-endpoint'],
     ['an endpoint is saved but no key', MISSING_KEY_MESSAGE, 'no-key'],
+    ['a message this build does not know', 'Something new went wrong.', undefined],
   ])('records why no call was made when %s', async (_name, message, cause) => {
     const brief = await generateBrief({
       ...input(),
       model: fakeModel({ ok: false, error: { kind: 'not-configured', message } }),
     })
-    expect(brief.narrative).toMatchObject({ status: 'error', call: null, cause })
+    expect(brief.narrative).toMatchObject({ status: 'error', call: null })
+    const narrative = brief.narrative
+    if (narrative?.status !== 'error') throw new Error('expected a failed narrative')
+    expect(narrative.cause).toBe(cause)
   })
 
   it('keeps the brief row on failure and stores no prompt or answer text', async () => {

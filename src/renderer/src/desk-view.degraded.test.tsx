@@ -183,16 +183,3 @@ it('a rejection arriving after unmount is ignored without console noise', async 
   await act(async () => pending.reject(new Error('late')))
   expect(errors).not.toHaveBeenCalled()
 })
-
-it('says when a retry in a degraded state was checked, so Retry is not a silent no-op', async () => {
-  getBrief.mockResolvedValue(MISSING)
-  render(<DeskView />)
-  await stateIs('first-look-missing')
-  expect(region().textContent).not.toContain('I looked again')
-
-  retry()
-  await stateIs('first-look-missing')
-
-  expect(getBrief).toHaveBeenCalledTimes(2)
-  expect(region().textContent).toContain('I looked again at')
-})

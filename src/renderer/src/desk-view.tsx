@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useState } from 'react'
+import { type JSX, useEffect, useId, useRef, useState } from 'react'
 import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
@@ -12,6 +12,8 @@ type State =
       status: 'success'
       data: Brief
       narrativePending?: boolean
+      /** The read time of the brief a Retry produced, for the acknowledgement line. */
+      lookedAgainAt?: number | undefined
       /** The narrative request itself failed, rather than the model declining to run. */
       narrativeUnreachable?: boolean
     }
@@ -60,12 +62,18 @@ const announcement = (state: State): string => {
   if (state.status === 'loading') return 'Loading opening brief…'
   if (state.status === 'error') return ''
   const workbook = state.data.workbook
+  const lookedAgain =
+    state.lookedAgainAt === undefined
+      ? ''
+      : ` I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
   if (workbook.status === 'missing')
-    return workbook.reason === 'file_missing'
-      ? 'Workbook not found. Add it and try again.'
-      : 'No data folder is available. Check it and try again.'
+    return `${
+      workbook.reason === 'file_missing'
+        ? 'Workbook not found. Add it and try again.'
+        : 'No data folder is available. Check it and try again.'
+    }${lookedAgain}`
   if (workbook.status === 'invalid')
-    return 'The workbook could not be read. Check it and try again.'
+    return `The workbook could not be read. Check it and try again.${lookedAgain}`
   if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
   const { added, changed, removed } = workbook.counts
   if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
@@ -157,15 +165,16 @@ const sourceName = (entry: string, brief: Brief): string => {
 }
 
 type Narrative = NonNullable<Brief['narrative']>
-type NarrativeGap = BriefNarrativeCause
+type NarrativeGap = BriefNarrativeCause | 'unavailable'
 
 /**
  * Why no model call was made, or null when the narrative is real. An IPC
- * failure is never mistaken for a missing connection.
+ * failure is never mistaken for a missing connection, and an unknown cause is
+ * never guessed.
  */
 const narrativeGap = (narrative: Narrative, unreachable = false): NarrativeGap | null => {
   if (unreachable || narrative.status !== 'error' || narrative.call !== null) return null
-  return narrative.cause ?? 'no-endpoint'
+  return narrative.cause ?? 'unavailable'
 }
 
 /** What is missing, named once: the endpoint, the key, the stored value, or the switch. */
@@ -176,7 +185,11 @@ const gapLine = (gap: NarrativeGap, detail: string): string => {
   if (gap === 'unreadable') return detail
   if (gap === 'no-key')
     return "I can show you what I have without a connection. The key is what's missing before I can write the summary."
-  return "I can show you what I have without a connection. An endpoint is what's missing before I can write the summary."
+  if (gap === 'invalid-endpoint')
+    return "The endpoint that's saved isn't usable, so I can't write the summary. I'll write it in my own words once it's fixed."
+  if (gap === 'no-endpoint')
+    return "I can show you what I have without a connection. An endpoint is what's missing before I can write the summary."
+  return "I can show you what I have without a connection. I'll write the summary once the connection works."
 }
 
 const SUMMARY_HEADING = 'mb-2 mt-5 text-base font-semibold'
@@ -230,6 +243,8 @@ export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
+  // Set by a Retry click, so an inbox-triggered reload never claims one.
+  const retryRequested = useRef(false)
   useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
   useFaceWait(useId(), {
     active: state.status === 'loading',
@@ -251,7 +266,18 @@ export function DeskView(): JSX.Element {
         }
         const needsNarrative =
           !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
-        setState({ status: 'success', data: result.data, narrativePending: needsNarrative })
+        const lookedAgainAt =
+          retryRequested.current &&
+          (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
+            ? result.data.generatedAt
+            : undefined
+        retryRequested.current = false
+        setState({
+          status: 'success',
+          data: result.data,
+          narrativePending: needsNarrative,
+          lookedAgainAt,
+        })
         if (!needsNarrative) return
         try {
           const written = await window.desk.getBriefNarrative(result.data.generatedAt)
@@ -269,6 +295,7 @@ export function DeskView(): JSX.Element {
             status: 'success',
             data: { ...result.data, narrative },
             narrativeUnreachable: !written.ok,
+            lookedAgainAt,
           })
         } catch {
           if (active)
@@ -285,6 +312,7 @@ export function DeskView(): JSX.Element {
                 },
               },
               narrativeUnreachable: true,
+              lookedAgainAt,
             })
         }
       } catch {
@@ -302,6 +330,7 @@ export function DeskView(): JSX.Element {
   }, [attempt, inboxRevision])
 
   const retry = (): void => {
+    retryRequested.current = true
     if (
       state.status !== 'success' ||
       state.data.narrative?.status !== 'error' ||
@@ -355,7 +384,7 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="mb-2 text-base font-semibold">Inbox</h2>
+          <h2 className="mb-2 mt-5 text-base font-semibold">Inbox</h2>
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (
@@ -369,11 +398,9 @@ export function DeskView(): JSX.Element {
               <button type="button" onClick={retry} className={BUTTON}>
                 Retry
               </button>
-              {attempt > 0 &&
-              (state.data.workbook.status === 'missing' ||
-                state.data.workbook.status === 'invalid') ? (
+              {state.lookedAgainAt !== undefined ? (
                 <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
-                  I looked again at {formatTimestamp(state.data.generatedAt)}.
+                  I looked again at {formatTimestamp(state.lookedAgainAt)}.
                 </p>
               ) : null}
             </>

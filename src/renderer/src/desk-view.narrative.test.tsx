@@ -95,6 +95,14 @@ describe('DeskView: the agent-authored narrative', () => {
       /saved AI key could not be read/i,
     ],
     [
+      'an unusable endpoint',
+      {
+        message: 'The saved AI endpoint is not a valid http(s) URL; fix it in settings.',
+        cause: 'invalid-endpoint' as const,
+      },
+      /isn't usable/i,
+    ],
+    [
       'calls turned off',
       { message: 'AI calls are turned off in settings.', cause: 'disabled' as const },
       /turning them back on is what will help/i,
