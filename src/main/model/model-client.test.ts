@@ -33,6 +33,31 @@ const clientWith = (
 ) => createModelClient({ readConfig: () => config(overrides), fetch: fetchImpl, timeoutMs })
 
 describe('model client', () => {
+  it('routes through the OpenCode Go gateway with its session header', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
+
+    await clientWith(fetchMock, { baseUrl: 'https://opencode.ai/inference/go/v1' }).chat({
+      prompt: 'Hello',
+    })
+
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    const headers = new Headers(init?.headers)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://opencode.ai/inference/go/v1/chat/completions',
+    )
+    expect(headers.get('Authorization')).toBe('Bearer sk-test')
+    expect(headers.get('x-opencode-session')).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('sends no gateway header to an ordinary provider', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
+
+    await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    const [, init] = fetchMock.mock.calls[0] ?? []
+    expect(new Headers(init?.headers).has('x-opencode-session')).toBe(false)
+  })
+
   it('posts to the configured endpoint with the configured key and model', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
 
