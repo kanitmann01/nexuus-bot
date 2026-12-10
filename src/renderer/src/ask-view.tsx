@@ -10,6 +10,7 @@ import {
 import { type Proposal, proposalSchema } from '../../shared/action'
 import { askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
+import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
 import { useFaceWait } from './face/useFaceWait'
 
@@ -187,7 +188,13 @@ export function createConversationStore() {
 }
 export type ConversationStore = ReturnType<typeof createConversationStore>
 
-export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Element {
+export function AskView({
+  store,
+  onOpenSettings,
+}: {
+  store?: ConversationStore
+  onOpenSettings?: (() => void) | undefined
+} = {}): JSX.Element {
   const own = useRef<ConversationStore | null>(null)
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
@@ -261,7 +268,16 @@ export function AskView({ store }: { store?: ConversationStore } = {}): JSX.Elem
                 onStateChange={(state) => conversation.setCardState(proposal.proposalId, state)}
               />
             ) : null}
-            {answer.error ? <p>{answer.error.message}</p> : null}
+            {answer.error && answer.error.code !== 'MODEL_NOT_CONFIGURED' ? (
+              <p>{answer.error.message}</p>
+            ) : null}
+            {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
+              <AiKeyPrompt
+                message={answer.error.message}
+                code={answer.error.code}
+                onOpenSettings={onOpenSettings}
+              />
+            ) : null}
             {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
               <p data-blocked="true">The call was blocked; nothing was sent.</p>
             ) : null}
