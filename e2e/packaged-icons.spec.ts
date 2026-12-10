@@ -31,7 +31,7 @@ interface PackagedIcons {
   /** The shipped `resources/icon.png` decoded by Electron: its size and sampled RGB pixels. */
   readonly windowIcon: {
     readonly size: { readonly width: number; readonly height: number }
-    readonly corner: readonly number[]
+    readonly edge: readonly number[]
     readonly face: readonly number[]
     readonly eye: readonly number[]
   }
@@ -68,7 +68,8 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
             resourcesPath: process.resourcesPath,
             windowIcon: {
               size,
-              corner: rgb(2, 2),
+              // The top edge: inside the rounded tile, on the dark canvas.
+              edge: rgb(Math.floor(size.width / 2), 2),
               face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
               // The left eye of the 1024px source is x 275-450, y 437-587.
               eye: rgb(181, 256),
@@ -101,13 +102,32 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
 // (expected, not measured). Those platforms still assert a real PNG comes back.
 const comparesWithStockElectron = process.platform === 'win32'
 
+/** The 256px PNG inside build/icon.ico, byte-for-byte as electron-builder embeds it. */
+const largestIcoImage = (): Buffer => {
+  const ico = readFileSync(join(process.cwd(), 'build/icon.ico'))
+  const count = ico.readUInt16LE(4)
+  let largest: Buffer | undefined
+  let largestWidth = 0
+  for (let index = 0; index < count; index += 1) {
+    const entry = 6 + index * 16
+    const width = ico[entry] || 256
+    if (width > largestWidth) {
+      largestWidth = width
+      const offset = ico.readUInt32LE(entry + 12)
+      largest = ico.subarray(offset, offset + ico.readUInt32LE(entry + 8))
+    }
+  }
+  if (!largest || largestWidth !== 256) throw new Error('build/icon.ico has no 256px image')
+  return largest
+}
+
 test.describe('packaged app icon', () => {
   test('the packaged window icon is the face on a dark background', async () => {
     const { windowIcon } = await readPackagedIcons()
 
     expect(windowIcon.size).toEqual({ width: 512, height: 512 })
-    // The corner and the eye sit on the dark canvas and pupil; the face is near-white.
-    expect(windowIcon.corner.every((channel) => channel < 40)).toBe(true)
+    // The edge and the eye sit on the dark canvas and pupil; the face is near-white.
+    expect(windowIcon.edge.every((channel) => channel < 40)).toBe(true)
     expect(windowIcon.face.every((channel) => channel > 200)).toBe(true)
     expect(windowIcon.eye.every((channel) => channel < 40)).toBe(true)
   })
@@ -132,6 +152,9 @@ test.describe('packaged app icon', () => {
           packaged.equals(stock),
           'the packaged app icon is byte-identical to the stock Electron icon',
         ).toBe(false)
+        // getFileIcon can hand back a generic shell fallback, so also prove the
+        // executable embeds our icon: Windows RT_ICON stores the ICO image verbatim.
+        expect(readFileSync(packagedExecutablePath()).includes(largestIcoImage())).toBe(true)
       }
     },
   )
