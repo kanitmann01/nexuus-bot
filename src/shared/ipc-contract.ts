@@ -49,6 +49,11 @@ export const ipcErrorCodeSchema = z.enum([
   'PLUGIN_UNTRUSTED',
   'PLUGIN_INELIGIBLE',
   'PLUGIN_RUN_FAILED',
+  'STUDIO_NOT_FOUND',
+  'STUDIO_DUPLICATE_ID',
+  'STUDIO_REVISION_CONFLICT',
+  'STUDIO_VALIDATION_FAILED',
+  'STUDIO_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>

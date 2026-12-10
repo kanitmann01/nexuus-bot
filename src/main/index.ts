@@ -30,6 +30,7 @@ import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trus
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+import { createStudioStore } from './studio/studio-store'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
@@ -233,6 +234,7 @@ void app.whenReady().then(() => {
       composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
+    studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
     updater: createUpdater(autoUpdater, {
       feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
       installSupported: isInstallSupported(process.platform),

@@ -61,6 +61,8 @@ import type { ModelClient } from './model/model-client'
 import { handlePluginListRequest, handlePluginRunRequest } from './plugins/plugin-ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
+import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
@@ -140,6 +142,7 @@ export interface IpcHandlerOptions {
   readonly updater: Updater
   readonly listPlugins?: (() => PluginSummary[]) | undefined
   readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
+  readonly studio?: StudioStore | undefined
 }
 
 export interface ListInboxInput {
@@ -771,6 +774,33 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+
+  const studioOperations: ReadonlyArray<readonly [string, StudioOperation]> = [
+    [IPC_CHANNELS.studioList, 'list'],
+    [IPC_CHANNELS.studioGet, 'get'],
+    [IPC_CHANNELS.studioCreate, 'create'],
+    [IPC_CHANNELS.studioUpdate, 'update'],
+    [IPC_CHANNELS.studioDelete, 'delete'],
+    [IPC_CHANNELS.studioPublish, 'publish'],
+    [IPC_CHANNELS.studioPublicationList, 'publication-list'],
+    [IPC_CHANNELS.studioPublicationGet, 'publication-get'],
+    [IPC_CHANNELS.studioPublicationDecide, 'publication-decide'],
+  ]
+  for (const [channel, operation] of studioOperations) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleStudioRequest(
+          {
+            senderUrl: event.senderFrame?.url ?? null,
+            payload,
+            navigationTargets: options.navigationTargets,
+            store: options.studio ?? null,
+          },
+          operation,
+        ),
+      ),
+    )
+  }
 
   ipcMain.handle(IPC_CHANNELS.inboxList, (event, payload: unknown) =>
     guardIpcHandler(() =>
