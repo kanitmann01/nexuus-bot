@@ -167,6 +167,23 @@ describe('composeWorkView: one view of three sources', () => {
     )
   })
 
+  it('pools added and removed workbook rows, not only changed ones', async () => {
+    const { db, dir } = setup()
+    seedWorkbook(
+      db,
+      dir,
+      [row('keep', 'same'), row('gone', 'old')],
+      [row('keep', 'same'), row('new', 'fresh')],
+    )
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+
+    expect(view.sources.find((source) => source.id === 'workbook')?.count).toBe(2)
+    expect(view.items.map((item) => item.key).sort()).toEqual([
+      'workbook:added:new',
+      'workbook:removed:gone',
+    ])
+  })
+
   it('keeps every digit of a large amount instead of rounding it', async () => {
     const { db, dir } = setup()
     seedWorkbook(

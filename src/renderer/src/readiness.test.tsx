@@ -1,36 +1,51 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SettingEntry } from '../../shared/ipc-contract'
+import type { AiReadinessResult, AiReadinessStatus, SettingEntry } from '../../shared/ipc-contract'
 import type { WorkSourceState } from '../../shared/work-view'
 import { deriveReadiness, ReadinessPill } from './readiness'
-import { notifyReadinessChanged, publishSources, resetReadinessSignals } from './readiness-signals'
+import { notifyReadinessChanged } from './readiness-refresh'
 import { SettingsView } from './settings-view'
 
 const readySources: WorkSourceState[] = [
-  { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
-  { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
-  { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
+  { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.', configured: true },
+  { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.', configured: true },
+  { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.', configured: true },
 ]
-const unavailableSources: WorkSourceState[] = readySources.map((source) =>
+const unavailableCalendar: WorkSourceState[] = readySources.map((source) =>
   source.id === 'calendar'
-    ? { ...source, status: 'unavailable', note: 'No calendar is connected.' }
+    ? { ...source, status: 'unavailable', note: 'The calendar file was not found.' }
     : source,
 )
+const unconfiguredCalendar: WorkSourceState = {
+  id: 'calendar',
+  status: 'unavailable',
+  count: 0,
+  note: 'No calendar is connected.',
+  configured: false,
+}
 
-const entries = (base = 'http://127.0.0.1:11434/v1', hasKey = false): SettingEntry[] => [
+const settingsEntries = (base = ''): SettingEntry[] => [
   { key: 'endpoint_enabled', kind: 'boolean', value: true },
   { key: 'llm_base', kind: 'text', value: base },
   { key: 'llm_model', kind: 'text', value: '' },
-  { key: 'llm_key', kind: 'secret', value: null, hasValue: hasKey },
+  { key: 'llm_key', kind: 'secret', value: null, hasValue: false },
 ]
+
+const readiness = (status: AiReadinessStatus): AiReadinessResult => ({
+  ok: true,
+  data: { status },
+})
+
+const workView = (sources: WorkSourceState[]) => ({
+  ok: true as const,
+  data: { generatedAt: 1, note: 'Sources read.', sources, items: [] },
+})
 
 const installDesk = (overrides: Record<string, unknown> = {}) => {
   const desk = {
-    listSettings: vi.fn(async () => ({ ok: true as const, data: entries() })),
-    getSecret: vi.fn(async () => ({
-      ok: true as const,
-      data: { name: 'ai-provider-key', value: 'sk-test' },
-    })),
+    getAiReadiness: vi.fn(async () => readiness('ready')),
+    getWorkView: vi.fn(async () => workView(readySources)),
+    listSettings: vi.fn(async () => ({ ok: true as const, data: settingsEntries() })),
     setSetting: vi.fn(async ({ key, value }: { key: string; value: unknown }) => ({
       ok: true as const,
       data: { key, kind: 'text' as const, value: value as string },
@@ -48,16 +63,29 @@ const pill = (): HTMLElement => {
   return element
 }
 
+const detail = (): string =>
+  document.querySelector<HTMLElement>('[data-readiness-detail]')?.textContent ?? ''
+
 beforeEach(() => {
-  resetReadinessSignals()
+  vi.restoreAllMocks()
 })
 
 describe('deriveReadiness', () => {
   const ai = { status: 'ready' as const }
   const sources = { status: 'ready' as const, sources: readySources }
 
-  it('is Ready only when the AI connection and every source are available', () => {
+  it('is Ready only when the AI connection and every configured source are available', () => {
     expect(deriveReadiness(ai, sources)).toMatchObject({ state: 'ready', label: 'Ready' })
+  })
+
+  // Pins the product rule: a source that was never set up is not a degradation.
+  it('stays Ready with an unconfigured calendar that the combined view reports unavailable', () => {
+    expect(
+      deriveReadiness(ai, {
+        status: 'ready',
+        sources: [unconfiguredCalendar],
+      }),
+    ).toMatchObject({ state: 'ready', label: 'Ready' })
   })
 
   it('is Partial when the AI connection is missing but sources are available', () => {
@@ -68,26 +96,33 @@ describe('deriveReadiness', () => {
     })
   })
 
-  it('is Partial when the AI connection is ready but a source is unavailable', () => {
-    expect(deriveReadiness(ai, { status: 'ready', sources: unavailableSources })).toMatchObject({
+  it('is Partial when the AI connection is ready but a configured source is unavailable', () => {
+    expect(deriveReadiness(ai, { status: 'ready', sources: unavailableCalendar })).toMatchObject({
       state: 'partial',
       label: 'Partial',
-      detail: expect.stringContaining('the calendar is unavailable.'),
+      detail: expect.stringContaining('The calendar is unavailable.'),
     })
   })
 
-  it('is Setup needed when neither half is available', () => {
-    expect(
-      deriveReadiness({ status: 'no-key' }, { status: 'ready', sources: unavailableSources }),
-    ).toMatchObject({
-      state: 'setup',
-      label: 'Setup needed',
-      detail: expect.stringContaining('No AI key is saved.'),
-    })
+  it('is Setup needed when neither half is available, with grammatical copy', () => {
+    const result = deriveReadiness(
+      { status: 'no-key' },
+      { status: 'ready', sources: unavailableCalendar },
+    )
+    expect(result).toMatchObject({ state: 'setup', label: 'Setup needed' })
+    expect(result.detail).toBe('No AI key is saved. The calendar is unavailable.')
   })
 
-  it('never claims readiness while a source reading is still loading', () => {
-    expect(deriveReadiness(ai, { status: 'loading', sources: [] })).toMatchObject({
+  it('joins several unavailable sources without a stray capital or comma', () => {
+    const result = deriveReadiness(ai, {
+      status: 'ready',
+      sources: readySources.map((source) => ({ ...source, status: 'unavailable' as const })),
+    })
+    expect(result.detail).toBe('The workbook, the calendar and mail are unavailable.')
+  })
+
+  it('never claims readiness while the first source reading is pending', () => {
+    expect(deriveReadiness(ai, { status: 'idle', sources: [] })).toMatchObject({
       state: 'checking',
       label: 'Checking…',
     })
@@ -102,77 +137,85 @@ describe('deriveReadiness', () => {
 })
 
 describe('ReadinessPill', () => {
-  it('needs no key for a local endpoint', async () => {
-    installDesk({ listSettings: vi.fn(async () => ({ ok: true, data: entries() })) })
-    act(() => publishSources({ status: 'ready', sources: readySources }))
+  it('shows Ready with a configured AI connection and no degraded source', async () => {
+    installDesk()
     render(<ReadinessPill />)
+
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
+    expect(pill().textContent).toBe('Ready')
+  })
+
+  it('never claims Ready for an unreadable stored key', async () => {
+    installDesk({ getAiReadiness: vi.fn(async () => readiness('unreadable-key')) })
+    render(<ReadinessPill />)
+
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
+    expect(detail()).toContain('The saved AI key could not be read.')
+  })
+
+  it('does not claim Ready when a configured source is unavailable', async () => {
+    installDesk({ getWorkView: vi.fn(async () => workView(unavailableCalendar)) })
+    render(<ReadinessPill />)
+
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
+    expect(detail()).toContain('The calendar is unavailable.')
+  })
+
+  it('recovers when a source becomes available again', async () => {
+    const getWorkView = vi
+      .fn()
+      .mockResolvedValueOnce(workView(unavailableCalendar))
+      .mockResolvedValue(workView(readySources))
+    installDesk({ getWorkView })
+    render(<ReadinessPill />)
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
+
+    act(() => notifyReadinessChanged())
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
   })
 
-  it('treats a stored key that cannot be decrypted as not ready', async () => {
-    installDesk({
-      listSettings: vi.fn(async () => ({
-        ok: true,
-        data: entries('https://api.example.com/v1', true),
-      })),
-      getSecret: vi.fn(async () => ({
-        ok: false as const,
-        error: { code: 'INTERNAL' as const, message: 'The saved secret could not be read.' },
-      })),
+  // Pins the no-flash rule: a refresh keeps the last reading while it is in flight.
+  it('keeps the last reading while a refresh is pending', async () => {
+    let resolveRead: (value: ReturnType<typeof workView>) => void = () => {}
+    const pending = new Promise<ReturnType<typeof workView>>((resolve) => {
+      resolveRead = resolve
     })
-    act(() => publishSources({ status: 'ready', sources: readySources }))
+    const getWorkView = vi
+      .fn()
+      .mockResolvedValueOnce(workView(readySources))
+      .mockReturnValueOnce(pending)
+    installDesk({ getWorkView })
     render(<ReadinessPill />)
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
 
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
-    expect(pill()).toHaveAttribute('title', expect.stringContaining('could not be read'))
+    act(() => notifyReadinessChanged())
+    expect(pill()).toHaveAttribute('data-readiness', 'ready')
+
+    await act(async () => resolveRead(workView(readySources)))
   })
 
-  it('re-reads the AI connection when Settings saves a change', async () => {
+  it('re-reads readiness when Settings saves a change', async () => {
     let base = ''
     installDesk({
-      listSettings: vi.fn(async () => ({ ok: true, data: entries(base) })),
+      getAiReadiness: vi.fn(async () => readiness(base ? 'ready' : 'no-endpoint')),
+      listSettings: vi.fn(async () => ({ ok: true as const, data: settingsEntries(base) })),
       setSetting: vi.fn(async ({ key, value }: { key: string; value: unknown }) => {
         if (key === 'llm_base') base = String(value)
         return { ok: true as const, data: { key, kind: 'text' as const, value: value as string } }
       }),
     })
-    act(() => publishSources({ status: 'ready', sources: readySources }))
     render(
       <>
         <SettingsView />
         <ReadinessPill />
       </>,
     )
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
 
     const field = await screen.findByLabelText('Base URL')
     fireEvent.change(field, { target: { value: 'http://127.0.0.1:11434/v1' } })
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
-
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
-
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
-  })
-
-  it('recovers when a source becomes available again', async () => {
-    installDesk()
-    act(() => publishSources({ status: 'ready', sources: unavailableSources }))
-    render(<ReadinessPill />)
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
-
-    act(() => publishSources({ status: 'ready', sources: readySources }))
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
-  })
-
-  it('also reacts to a bare refresh signal', async () => {
-    let base = ''
-    installDesk({ listSettings: vi.fn(async () => ({ ok: true, data: entries(base) })) })
-    act(() => publishSources({ status: 'ready', sources: readySources }))
-    render(<ReadinessPill />)
-    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
-
-    base = 'http://127.0.0.1:11434/v1'
-    act(() => notifyReadinessChanged())
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
   })

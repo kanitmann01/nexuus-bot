@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  AiReadinessResult,
   AppGetVersionResult,
   AppInfo,
   BriefIpcResult,
@@ -10,7 +11,6 @@ import type {
   WorkViewIpcResult,
 } from '../../shared/ipc-contract'
 import { App } from './App'
-import { resetReadinessSignals } from './readiness-signals'
 
 const appInfo: AppInfo = {
   version: '1.2.3',
@@ -40,6 +40,7 @@ const settingsEntries: SettingEntry[] = [
 ]
 const listSettings = vi.fn(async () => ({ ok: true as const, data: settingsEntries }))
 const getWorkView = vi.fn<() => Promise<WorkViewIpcResult>>()
+const getAiReadiness = vi.fn<() => Promise<AiReadinessResult>>()
 const startAsk = vi.fn(async () => ({
   ok: false as const,
   error: {
@@ -60,6 +61,8 @@ beforeEach(() => {
   getBrief.mockResolvedValue(emptyBrief)
   listSettings.mockClear()
   listSettings.mockResolvedValue({ ok: true, data: settingsEntries })
+  getAiReadiness.mockReset()
+  getAiReadiness.mockResolvedValue({ ok: true, data: { status: 'no-endpoint' } })
   getWorkView.mockReset()
   getWorkView.mockResolvedValue({
     ok: true,
@@ -74,7 +77,6 @@ beforeEach(() => {
       items: [],
     },
   })
-  resetReadinessSignals()
   startAsk.mockClear()
   onAskEvent.mockClear()
   Object.defineProperty(window, 'desk', {
@@ -88,6 +90,7 @@ beforeEach(() => {
       startAsk,
       onAskEvent,
       getWorkView,
+      getAiReadiness,
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -111,18 +114,40 @@ describe('desk shell', () => {
 
   const readinessPill = (): HTMLElement | null =>
     document.querySelector<HTMLElement>('[data-readiness]')
-  const configuredSettings = (base: string): SettingEntry[] =>
-    settingsEntries.map((entry) => (entry.key === 'llm_base' ? { ...entry, value: base } : entry))
 
   it('says Ready only when the AI connection and the sources are ready', async () => {
-    listSettings.mockResolvedValueOnce({
-      ok: true,
-      data: configuredSettings('http://127.0.0.1:11434/v1'),
-    })
+    getAiReadiness.mockResolvedValueOnce({ ok: true, data: { status: 'ready' } })
     render(<App />)
 
     await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'ready'))
     expect(readinessPill()).toHaveTextContent('Ready')
+  })
+
+  // Pins the product rule: a source that was never set up is not a degradation.
+  it('reaches Ready on a default profile with no source configured', async () => {
+    getAiReadiness.mockResolvedValueOnce({ ok: true, data: { status: 'ready' } })
+    getWorkView.mockResolvedValue({
+      ok: true,
+      data: {
+        generatedAt: 1,
+        note: 'No calendar is connected.',
+        sources: [
+          { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
+          {
+            id: 'calendar',
+            status: 'unavailable',
+            count: 0,
+            note: 'No calendar is connected.',
+            configured: false,
+          },
+          { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
+        ],
+        items: [],
+      },
+    })
+    render(<App />)
+
+    await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'ready'))
   })
 
   it('does not claim Ready when the AI connection is missing', async () => {
@@ -130,22 +155,24 @@ describe('desk shell', () => {
 
     await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'partial'))
     expect(readinessPill()).not.toHaveTextContent('Ready')
-    expect(readinessPill()).toHaveAttribute('title', expect.stringContaining('No AI endpoint'))
   })
 
-  it('does not claim Ready when a source is unavailable', async () => {
-    listSettings.mockResolvedValueOnce({
-      ok: true,
-      data: configuredSettings('http://127.0.0.1:11434/v1'),
-    })
-    getWorkView.mockResolvedValueOnce({
+  it('does not claim Ready when a configured source is unavailable', async () => {
+    getAiReadiness.mockResolvedValueOnce({ ok: true, data: { status: 'ready' } })
+    getWorkView.mockResolvedValue({
       ok: true,
       data: {
         generatedAt: 1,
         note: 'The calendar is not available.',
         sources: [
           { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
-          { id: 'calendar', status: 'unavailable', count: 0, note: 'No calendar is connected.' },
+          {
+            id: 'calendar',
+            status: 'unavailable',
+            count: 0,
+            note: 'The calendar file was not found.',
+            configured: true,
+          },
           { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
         ],
         items: [],
@@ -272,19 +299,17 @@ describe('desk shell', () => {
 
   it('does not move focus when Settings is opened from the rail after a request was abandoned', async () => {
     let resolveSettings: ((value: { ok: true; data: SettingEntry[] }) => void) | undefined
-    render(<App />)
-    fireEvent.change(screen.getByLabelText('Ask a question'), {
-      target: { value: 'What is next?' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
-    // Queued after the shell mounted: the readiness pill also reads settings on mount,
-    // so this pending answer must belong to the Settings view opened below.
     listSettings.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveSettings = resolve
         }),
     )
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Ask a question'), {
+      target: { value: 'What is next?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Add AI key' }))
     expect(await screen.findByText('Loading settings…')).toBeInTheDocument()
 

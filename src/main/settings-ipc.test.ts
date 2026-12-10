@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database/database'
-import { handleSettingsList, handleSettingsSet } from './ipc'
+import { setSetting } from './database/settings-repository'
+import { handleAiReadiness, handleSettingsList, handleSettingsSet } from './ipc'
 
 const appFileUrl = 'file:///C:/app/out/renderer/index.html'
 const navigationTargets = { appFileUrl, devServerUrl: undefined }
@@ -126,6 +127,47 @@ describe('settings IPC', () => {
   it('answers INTERNAL when the database is unavailable', () => {
     expect(
       handleSettingsList({
+        senderUrl: appFileUrl,
+        payload: undefined,
+        navigationTargets,
+        database: undefined,
+        secrets,
+      }),
+    ).toEqual({ ok: false, error: { code: 'INTERNAL', message: expect.any(String) } })
+  })
+})
+
+describe('AI readiness IPC', () => {
+  const secrets = { get: () => null }
+
+  it('rejects an untrusted sender', () => {
+    expect(
+      handleAiReadiness({
+        senderUrl: 'https://evil.example',
+        payload: undefined,
+        navigationTargets,
+        database,
+        secrets,
+      }),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
+  })
+
+  it('answers from the same settings and secret the model client reads', () => {
+    setSetting(database, 'llm_base', 'http://127.0.0.1:11434/v1')
+    expect(
+      handleAiReadiness({
+        senderUrl: appFileUrl,
+        payload: undefined,
+        navigationTargets,
+        database,
+        secrets,
+      }),
+    ).toEqual({ ok: true, data: { status: 'ready' } })
+  })
+
+  it('refuses when the database is unavailable', () => {
+    expect(
+      handleAiReadiness({
         senderUrl: appFileUrl,
         payload: undefined,
         navigationTargets,

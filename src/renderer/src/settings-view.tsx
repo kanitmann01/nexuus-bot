@@ -2,7 +2,7 @@ import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } f
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { EndpointView } from './endpoint-view'
-import { notifyReadinessChanged } from './readiness-signals'
+import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { useIpcResult } from './use-ipc-result'

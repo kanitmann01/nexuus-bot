@@ -1,7 +1,6 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useState } from 'react'
 import type { WorkSourceId, WorkSourceState } from '../../shared/work-view'
 import { BUTTON } from './control-styles'
-import { publishSources } from './readiness-signals'
 import { useIpcResult } from './use-ipc-result'
 
 const SOURCE_LABEL: Record<WorkSourceId, string> = {
@@ -53,17 +52,6 @@ export function WorkView({
     return window.desk.getWorkView()
   }, [revision])
   const view = useIpcResult(getWorkView, { label: 'Gathering your work' })
-  // The header readiness pill listens to this one reading instead of asking
-  // the main process for the sources a second time.
-  useEffect(() => {
-    publishSources(
-      view.status === 'loading'
-        ? { status: 'loading', sources: [] }
-        : view.status === 'error'
-          ? { status: 'error', sources: [] }
-          : { status: 'ready', sources: view.data.sources },
-    )
-  }, [view])
   const retry = (): void => setRevision((value) => value + 1)
 
   if (view.status === 'loading') {

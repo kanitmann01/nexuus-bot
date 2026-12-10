@@ -8,6 +8,7 @@ import type {
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 
 import type {
+  AiReadinessResult,
   AppGetVersionResult,
   ArrivalCompleteResult,
   ArrivalGetResult,
@@ -85,6 +86,7 @@ export interface DeskApi {
   approveAction(request: ApproveActionRequest): Promise<IpcResult<ApproveActionData>>
   dismissAction(request: DismissActionRequest): Promise<IpcResult<DismissActionData>>
   getVersion(): Promise<AppGetVersionResult>
+  getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
   listSettings(): Promise<SettingsListResult>

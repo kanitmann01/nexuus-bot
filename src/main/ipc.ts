@@ -2,10 +2,12 @@ import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
 import {
+  type AiReadinessResult,
   type AppGetVersionResult,
   type AppInfo,
   type ArrivalCompleteResult,
   type ArrivalGetResult,
+  aiReadinessRequestSchema,
   appGetVersionRequestSchema,
   arrivalCompleteRequestSchema,
   arrivalGetRequestSchema,
@@ -77,12 +79,17 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
-import { isArrivalCompleted, markArrivalCompleted } from './database/settings-repository'
+import {
+  getSetting,
+  isArrivalCompleted,
+  markArrivalCompleted,
+} from './database/settings-repository'
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
+import { readModelReadiness } from './model/model-settings'
 import {
   handleMarketplaceInstallRequest,
   handleMarketplaceListRequest,
@@ -277,6 +284,31 @@ export const handleSettingsSet = (input: SettingsSetInput): SettingsSetResult =>
   if (!input.database) return failure('INTERNAL', 'Settings are unavailable.')
   const write = setSettingEntry(input.database, request.data.key, request.data.value)
   return write.ok ? { ok: true, data: write.entry } : failure('INVALID_PAYLOAD', write.message)
+}
+
+export interface AiReadinessInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'orm'> | undefined
+  readonly secrets: Pick<SecretStore, 'get'>
+}
+
+/** Trust and validate, then report whether a model call could be made. */
+export const handleAiReadiness = (input: AiReadinessInput): AiReadinessResult => {
+  const { senderUrl, payload, navigationTargets, database, secrets } = input
+  if (!senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!aiReadinessRequestSchema.safeParse(payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!database) return failure('INTERNAL', 'The AI connection is unavailable.')
+  const status = readModelReadiness({
+    getSetting: (key) => getSetting(database, key),
+    getSecret: (name) => secrets.get(name),
+  })
+  return { ok: true, data: { status } }
 }
 
 export interface DataSourceInput {
@@ -1167,6 +1199,18 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.modelReadiness, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleAiReadiness({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+        secrets: options.secrets,
       }),
     ),
   )

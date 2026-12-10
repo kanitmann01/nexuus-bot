@@ -46,6 +46,7 @@ const deskApi: DeskApi = {
   getArrivalState: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalGet),
   completeArrival: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
+  getAiReadiness: () => ipcRenderer.invoke(IPC_CHANNELS.modelReadiness),
   getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
   getBrief: () => ipcRenderer.invoke(IPC_CHANNELS.briefGet, {}),
   getBriefNarrative: (generatedAt) =>
