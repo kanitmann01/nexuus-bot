@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DONE_DURATION_MS } from './face/moods'
-import { getSnapshot, listFaceActivities, resetFaceStore } from './face/store'
+import { actions, getSnapshot, listFaceActivities, resetFaceStore } from './face/store'
 
 type Ev = Record<string, unknown>
 const c = (seq: number, text: string): Ev => ({ seq, type: 'chunk', text })
@@ -599,6 +599,19 @@ describe('ask holds and releases the face wait (D27/D43)', () => {
     expect(getSnapshot().mood).toBe('working')
   })
   // error and cancel end quietly: no done, no blocked, nothing left in the store
+  it('a modal Ask claims the face in modal scope, so the drawer face shows the wait', async () => {
+    actions.registerModalSlot('test-modal')
+    try {
+      const { AskView } = await import('./ask-view')
+      render(<AskView faceScope="modal" />)
+      await ask('q')
+      await flush(150)
+      expect(getSnapshot()).toMatchObject({ hasModalSlot: true, mood: 'working' })
+    } finally {
+      actions.unregisterModalSlot('test-modal')
+    }
+  })
+
   it.each<[string, Ev[]]>([
     ['error after a chunk', [c(0, 'A'), end(1, 'error', NET)]],
     ['error before any chunk', [end(0, 'error', NET)]],

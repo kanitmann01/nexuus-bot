@@ -1,0 +1,56 @@
+import { type JSX, useEffect, useRef } from 'react'
+import { AskView, type ConversationStore } from './ask-view'
+import { BUTTON } from './control-styles'
+import FaceSlot from './face/FaceSlot'
+import { AGENT_NAME } from './face/name'
+import type { SettingsFocusTarget } from './settings-focus'
+
+/**
+ * The shortcut's Ask surface: the same conversation store as the Desk Ask,
+ * shown as a modal drawer so no second chat state exists. It owns the modal
+ * face slot (the rail face hides while it is mounted) and puts focus in the
+ * question input, selecting any draft text, every time `focusSignal` moves.
+ */
+export function AskDrawer({
+  store,
+  focusSignal,
+  onClose,
+  onOpenSettings,
+}: {
+  store: ConversationStore
+  focusSignal: number
+  onClose: () => void
+  onOpenSettings: (focus: SettingsFocusTarget) => void
+}): JSX.Element {
+  const drawer = useRef<HTMLElement | null>(null)
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focusSignal is the trigger to re-focus and re-select on every shortcut press.
+  useEffect(() => {
+    const input = drawer.current?.querySelector<HTMLInputElement>('input')
+    input?.focus()
+    input?.select()
+  }, [focusSignal])
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--scrim)]">
+      <section
+        ref={drawer}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ask conversation"
+        className="flex h-full w-full max-w-[560px] flex-col gap-6 overflow-y-auto border-l border-[var(--rule)] bg-[var(--surface)] px-8 py-7"
+      >
+        <header className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <FaceSlot slot="modal" />
+            <h2 className="m-0 text-base font-semibold">Ask {AGENT_NAME}</h2>
+          </div>
+          <button type="button" className={`${BUTTON} px-2.5 py-1.5 text-xs`} onClick={onClose}>
+            Close
+          </button>
+        </header>
+        <AskView store={store} onOpenSettings={onOpenSettings} faceScope="modal" />
+      </section>
+    </div>
+  )
+}

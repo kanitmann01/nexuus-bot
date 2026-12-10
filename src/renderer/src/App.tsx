@@ -1,4 +1,5 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
+import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
@@ -44,6 +45,49 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
+  const [askOpen, setAskOpen] = useState(false)
+  const [askFocusSignal, setAskFocusSignal] = useState(0)
+  const askReturnFocus = useRef<HTMLElement | null>(null)
+  const openAsk = useCallback(() => {
+    if (!askOpen) askReturnFocus.current = document.activeElement as HTMLElement | null
+    setAskOpen(true)
+    setAskFocusSignal((signal) => signal + 1)
+  }, [askOpen])
+  const closeAsk = useCallback(() => setAskOpen(false), [])
+  const openSettingsFromAsk = useCallback(
+    (focus: SettingsFocusTarget) => {
+      // The settings field is the intended focus target; do not pull it back.
+      askReturnFocus.current = null
+      setAskOpen(false)
+      openSettingsAt(focus)
+    },
+    [openSettingsAt],
+  )
+  useEffect(() => {
+    if (askOpen) return
+    askReturnFocus.current?.focus()
+    askReturnFocus.current = null
+  }, [askOpen])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && askOpen) {
+        event.preventDefault()
+        closeAsk()
+        return
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k'
+      ) {
+        event.preventDefault()
+        openAsk()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [askOpen, openAsk, closeAsk])
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)
@@ -134,6 +178,15 @@ export function App(): JSX.Element {
           </section>
         )}
       </main>
+
+      {askOpen ? (
+        <AskDrawer
+          store={conversation}
+          focusSignal={askFocusSignal}
+          onClose={closeAsk}
+          onOpenSettings={openSettingsFromAsk}
+        />
+      ) : null}
     </div>
   )
 }

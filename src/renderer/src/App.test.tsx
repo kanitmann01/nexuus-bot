@@ -262,3 +262,77 @@ describe('desk shell', () => {
     expect(alert).not.toHaveTextContent('ipc unavailable in this test')
   })
 })
+
+describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
+  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Settings'] as const
+  const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
+
+  it.each(VIEWS)('opens the shared conversation from %s and closes it on Escape', (view) => {
+    render(<App />)
+    if (view !== 'Desk') fireEvent.click(screen.getByRole('button', { name: view }))
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+
+    const open = dialog()
+    expect(open).not.toBeNull()
+    expect(within(open as HTMLElement).getByRole('textbox', { name: /ask/i })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(dialog()).toBeNull()
+  })
+
+  it('accepts Cmd+K as well as Ctrl+K', () => {
+    render(<App />)
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+
+    expect(dialog()).not.toBeNull()
+  })
+
+  it('focuses the question input and selects its text every time the shortcut opens', () => {
+    render(<App />)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const input = within(dialog() as HTMLElement).getByRole('textbox', {
+      name: /ask/i,
+    }) as HTMLInputElement
+    expect(input).toHaveFocus()
+
+    fireEvent.change(input, { target: { value: 'draft question' } })
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+
+    expect(input).toHaveFocus()
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'draft question'.length])
+  })
+
+  it('keeps one conversation across the shortcut, Escape and the Desk Ask', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const input = within(dialog() as HTMLElement).getByRole('textbox', { name: /ask/i })
+    fireEvent.change(input, { target: { value: 'Shared question' } })
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(startAsk).toHaveBeenCalledTimes(1)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(within(dialog() as HTMLElement).getByText('Shared question')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Desk' }))
+    const desk = screen.getByRole('region', { name: 'Conversation' })
+    expect(within(desk).getAllByText('Shared question')).toHaveLength(1)
+  })
+
+  it('uses the modal face slot while open and restores the rail on close', () => {
+    render(<App />)
+    expect(document.querySelector('[data-face-slot="rail"]')).not.toBeNull()
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(dialog()?.querySelector('[data-face-slot="modal"]')).not.toBeNull()
+    expect(document.querySelector('[data-face-slot="rail"]')).toBeNull()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.querySelector('[data-face-slot="modal"]')).toBeNull()
+    expect(document.querySelector('[data-face-slot="rail"]')).not.toBeNull()
+  })
+})

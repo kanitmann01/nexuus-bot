@@ -13,6 +13,7 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
 import { BUTTON } from './control-styles'
+import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
 import type { SettingsFocusTarget } from './settings-focus'
 
@@ -196,11 +197,14 @@ export type ConversationStore = ReturnType<typeof createConversationStore>
 export function AskView({
   store,
   onOpenSettings,
+  faceScope,
 }: {
   store?: ConversationStore
   onOpenSettings?: ((focus: SettingsFocusTarget) => void) | undefined
+  faceScope?: FaceScope | undefined
 } = {}): JSX.Element {
   const own = useRef<ConversationStore | null>(null)
+  const inputId = useId()
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
   const answers = useSyncExternalStore(conversation.subscribe, conversation.snapshot)
@@ -216,6 +220,7 @@ export function AskView({
     label: 'Answering your question',
     mood: 'working',
     quiet: last?.state === 'failed' || last?.state === 'cancelled',
+    ...(faceScope ? { scope: faceScope } : {}),
   })
   useEffect(() => {
     conversation.start()
@@ -300,13 +305,13 @@ export function AskView({
       ))}
       <form onSubmit={submit} className="mt-4 flex max-w-[620px] flex-col gap-2">
         <label
-          htmlFor="ask-question"
+          htmlFor={inputId}
           className="text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase"
         >
           Ask a question
         </label>
         <input
-          id="ask-question"
+          id={inputId}
           className={FIELD}
           placeholder="What would you like to know?"
           value={question}

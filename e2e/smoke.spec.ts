@@ -62,6 +62,14 @@ test('the packaged desk shell opens and switches views', async () => {
         'page',
       )
       await expect(window.getByText('Memory is not available yet')).toBeVisible()
+
+      // #204: the global shortcut opens the one Ask conversation from any view, and Escape closes it.
+      await window.keyboard.press(process.platform === 'darwin' ? 'Meta+K' : 'Control+K')
+      const askDialog = window.getByRole('dialog', { name: 'Ask conversation' })
+      await expect(askDialog).toBeVisible()
+      await expect(askDialog.getByLabel('Ask a question')).toBeFocused()
+      await window.keyboard.press('Escape')
+      await expect(askDialog).toBeHidden()
     } finally {
       await app.close()
     }
