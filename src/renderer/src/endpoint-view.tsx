@@ -430,8 +430,8 @@ export function EndpointView({
           Test connection
         </button>
         {testing ? (
-          <p role="status" className="sr-only">
-            Testing the connection…
+          <p role="status" className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+            Testing the connection… up to 30 seconds.
           </p>
         ) : null}
         {saved ? (

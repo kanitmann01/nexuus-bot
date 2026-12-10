@@ -206,12 +206,14 @@ export const httpError = async (response: Response, model: string): Promise<Mode
   if ((status === 404 || status === 400) && isModelNotFound(body)) {
     return {
       kind: 'invalid-response',
+      field: 'model',
       message: `The AI provider does not recognise the model "${modelLabel(model)}" (HTTP ${status}); check the model name in settings.`,
     }
   }
   if (status === 404) {
     return {
       kind: 'invalid-response',
+      field: 'base-url',
       message:
         'The AI provider answered HTTP 404; the base URL is likely not the API base (it usually ends in /v1).',
     }
@@ -219,7 +221,7 @@ export const httpError = async (response: Response, model: string): Promise<Mode
   if (status >= 500) {
     return {
       kind: 'provider-error',
-      message: `The AI provider failed on its own side (HTTP ${status}); nothing is wrong with the key or base URL.`,
+      message: `The AI provider failed on its own side (HTTP ${status}); nothing is wrong with the key or base URL, so try again in a moment.`,
     }
   }
   return {
@@ -239,27 +241,26 @@ const transportCode = (error: unknown): string | undefined => {
   return typeof code === 'string' ? code : undefined
 }
 
-/** Hosts or ports the request never reached; anything else was sent and lost. */
-const UNREACHABLE_CODES = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-])
-
 const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number): ModelError => {
   if (signal.aborted) {
     return timeoutError(timeoutMs)
   }
   const code = transportCode(error)
-  return {
-    kind: 'network',
-    message:
-      code && UNREACHABLE_CODES.has(code)
-        ? 'The AI provider could not be reached; check the base URL and that the server is running.'
-        : 'The AI provider did not answer; check the network connection and try again.',
-  }
+  const message = (() => {
+    switch (code) {
+      case 'ECONNREFUSED':
+        return 'The AI provider refused the connection; check the base URL and that the server is running.'
+      case 'ENOTFOUND':
+      case 'EAI_AGAIN':
+        return 'The AI provider host could not be found; check the base URL.'
+      case 'EHOSTUNREACH':
+      case 'ENETUNREACH':
+        return 'The AI provider could not be reached; check the base URL and the network.'
+      default:
+        return 'The AI provider did not answer; check the network connection and try again.'
+    }
+  })()
+  return { kind: 'network', message }
 }
 
 /**

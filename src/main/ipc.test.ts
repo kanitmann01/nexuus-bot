@@ -655,7 +655,7 @@ describe('handleModelChat', () => {
       ['timeout', 'MODEL_TIMEOUT', undefined],
       ['unauthorized', 'MODEL_UNAUTHORIZED', 'key'],
       ['rate-limited', 'MODEL_RATE_LIMITED', undefined],
-      ['invalid-response', 'MODEL_INVALID_RESPONSE', 'base-url'],
+      ['invalid-response', 'MODEL_INVALID_RESPONSE', undefined],
       ['network', 'MODEL_NETWORK', undefined],
       ['provider-error', 'MODEL_PROVIDER_ERROR', undefined],
     ]
@@ -672,6 +672,23 @@ describe('handleModelChat', () => {
       })
     })
   }
+
+  it.each([
+    ['model', 'The AI provider does not recognise the model "no-such-model" (HTTP 404).'],
+    ['base-url', 'The AI provider answered HTTP 404; the base URL is likely not the API base.'],
+  ] as const)(
+    'carries the %s field from the classifier to the IPC error',
+    async (field, message) => {
+      const model = makeModel({
+        chat: async () => ({ ok: false, error: { kind: 'invalid-response', message, field } }),
+      })
+
+      expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
+        ok: false,
+        error: { code: 'MODEL_INVALID_RESPONSE', message, field },
+      })
+    },
+  )
 
   it('turns an unexpected model failure into an INTERNAL envelope without leaking it', async () => {
     const leak = 'C:/private/model.ts:42 at chat'

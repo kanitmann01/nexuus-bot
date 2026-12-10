@@ -203,7 +203,7 @@ describe('EndpointView', () => {
     expect(button).toHaveFocus()
     expect(button).toHaveAttribute('aria-busy', 'true')
     expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByText('Testing the connection…')).toBeInTheDocument()
+    expect(screen.getByText(/^Testing the connection… up to 30 seconds\.$/)).toBeInTheDocument()
 
     resolveTest({ ok: true })
     expect(await screen.findByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeInTheDocument()

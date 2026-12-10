@@ -265,7 +265,7 @@ describe('createSettingsModelClient', () => {
     expect(list(database)).toMatchObject([{ outcome: 'complete' }])
   })
 
-  it('names an unreachable host from the cause code, not the bare fetch message', async () => {
+  it('gives each transport cause its own next step, not the bare fetch message', async () => {
     const database = freshDatabase()
     setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
     setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
@@ -283,7 +283,10 @@ describe('createSettingsModelClient', () => {
     }
 
     expect(await messageFor('ECONNREFUSED')).toBe(
-      'The AI provider could not be reached; check the base URL and that the server is running.',
+      'The AI provider refused the connection; check the base URL and that the server is running.',
+    )
+    expect(await messageFor('ENOTFOUND')).toBe(
+      'The AI provider host could not be found; check the base URL.',
     )
     // The negative control: a request that was sent and then reset is not unreachable.
     expect(await messageFor('ECONNRESET')).toBe(

@@ -560,14 +560,13 @@ const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
 }
 
 /**
- * Which control a failure points at, where the kind alone settles it. A wrong
- * API path is an invalid response, so that code is attributed to the base URL;
- * a missing key or URL, a timeout, a rate limit and a provider fault are left
- * unclassified and shown beside the form rather than blaming the URL.
+ * Which control a failure points at, where the kind alone settles it. The
+ * model-not-found and bad-URL cases carry their own field from the shared
+ * classifier; a missing key or URL, a timeout, a rate limit and a provider
+ * fault stay unclassified and are shown beside the form.
  */
 const MODEL_ERROR_FIELDS: Partial<Record<ModelErrorKind, IpcError['field']>> = {
   unauthorized: 'key',
-  'invalid-response': 'base-url',
 }
 
 export interface ModelChatInput {
@@ -595,7 +594,7 @@ export const handleModelChat = async (input: ModelChatInput): Promise<ModelChatR
     return failure(
       MODEL_ERROR_CODES[outcome.error.kind],
       outcome.error.message,
-      MODEL_ERROR_FIELDS[outcome.error.kind],
+      outcome.error.field ?? MODEL_ERROR_FIELDS[outcome.error.kind],
     )
   }
   return { ok: true, data: outcome.data }

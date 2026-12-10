@@ -55,6 +55,8 @@ export type ModelErrorField = z.infer<typeof modelErrorFieldSchema>
 export const modelErrorSchema = z.object({
   kind: modelErrorKindSchema,
   message: z.string(),
+  /** Set only when the failure points at one control; never guessed from the message. */
+  field: modelErrorFieldSchema.optional(),
 })
 
 export type ModelError = z.infer<typeof modelErrorSchema>
