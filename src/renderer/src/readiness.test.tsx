@@ -219,4 +219,38 @@ describe('ReadinessPill', () => {
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
   })
+
+  // Pins the partial-save case: the base URL is stored, the model is refused.
+  it('re-reads readiness when only the first endpoint field was saved', async () => {
+    let base = ''
+    installDesk({
+      getAiReadiness: vi.fn(async () => readiness(base ? 'ready' : 'no-endpoint')),
+      listSettings: vi.fn(async () => ({ ok: true as const, data: settingsEntries(base) })),
+      setSetting: vi.fn(async ({ key, value }: { key: string; value: unknown }) => {
+        if (key === 'llm_base') {
+          base = String(value)
+          return { ok: true as const, data: { key, kind: 'text' as const, value: base } }
+        }
+        return {
+          ok: false as const,
+          error: { code: 'INVALID_PAYLOAD' as const, message: 'The request payload is not valid.' },
+        }
+      }),
+    })
+    render(
+      <>
+        <SettingsView />
+        <ReadinessPill />
+      </>,
+    )
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
+
+    fireEvent.change(await screen.findByLabelText('Base URL'), {
+      target: { value: 'http://127.0.0.1:11434/v1' },
+    })
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'local-model' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
+  })
 })
