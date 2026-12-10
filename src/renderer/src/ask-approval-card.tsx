@@ -111,7 +111,7 @@ export function AskApprovalCard({
   // for a card rendered without the matching list (or a missing entry).
   useEffect(() => {
     if (target.kind === 'text') {
-      setTitleLookup({ status: 'hit', title: target.text })
+      setTitleLookup({ status: 'hit', title: targetKey })
       return
     }
     const hasList =
