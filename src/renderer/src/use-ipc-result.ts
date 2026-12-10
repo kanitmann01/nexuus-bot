@@ -37,7 +37,7 @@ export const useIpcResult = <T>(
     let active = true
     // A new call identity is a new request: never show the previous call's
     // data or error while this one is in flight.
-    setState({ status: 'loading' })
+    setState((current) => (current.status === 'loading' ? current : { status: 'loading' }))
 
     const run = async (): Promise<void> => {
       try {

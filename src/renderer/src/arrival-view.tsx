@@ -1,4 +1,4 @@
-import { type FormEvent, type JSX, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type JSX, useCallback, useRef, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
@@ -38,7 +38,6 @@ export interface ArrivalViewProps {
 function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
   const [attempt, setAttempt] = useState(0)
   const region = useRef<HTMLDivElement>(null)
-  const restoreFocus = useRef(false)
   const check = useCallback(() => {
     // `attempt` is read on purpose: a retry must change the callback identity.
     void attempt
@@ -46,17 +45,10 @@ function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
   }, [path, attempt])
   const result = useIpcResult(check)
 
-  // The retry button unmounts with the error; put focus back on the settled row
-  // so keyboard users are not dropped to the document body.
-  useEffect(() => {
-    if (restoreFocus.current && result.status !== 'loading') {
-      restoreFocus.current = false
-      region.current?.focus()
-    }
-  }, [result.status])
-
   const retry = (): void => {
-    restoreFocus.current = true
+    // The button unmounts when the retry starts; keep focus on the row rather
+    // than letting it fall to the document body while the check is in flight.
+    region.current?.focus()
     setAttempt((value) => value + 1)
   }
 
@@ -75,11 +67,11 @@ function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
 
   return (
     <div ref={region} tabIndex={-1} className="flex flex-col gap-2 focus:outline-none">
-      {result.status === 'loading' ? (
-        <p role="status" className="m-0 text-xs text-[var(--muted)]">
-          Checking the folder…
-        </p>
-      ) : null}
+      {/* One live region for every state: screen readers announce text swapped
+          inside it, not a newly mounted status node. */}
+      <p role="status" className="m-0 text-xs text-[var(--muted)]">
+        {result.status === 'loading' ? 'Checking the folder…' : (copy ?? '')}
+      </p>
 
       {result.status === 'error' ? (
         <>
@@ -95,12 +87,6 @@ function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
           </button>
         </>
       ) : null}
-
-      {copy === null ? null : (
-        <p role="status" className="m-0 text-xs text-[var(--muted)]">
-          {copy}
-        </p>
-      )}
     </div>
   )
 }
