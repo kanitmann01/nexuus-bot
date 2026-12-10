@@ -18,6 +18,7 @@ vi.mock('electron', () => ({
 interface Desk {
   getWorkbookDelta(): Promise<unknown>
   getBrief(): Promise<unknown>
+  getCalendar(): Promise<unknown>
 }
 
 interface ArrivalDesk {
@@ -92,5 +93,20 @@ describe('preload desk API: opening brief', () => {
       ok: true,
       data: 'from-main',
     })
+  })
+})
+
+describe('preload desk API: calendar', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('invokes only calendar:get with exactly {} and nothing the renderer supplied', async () => {
+    await (electron.exposed.desk as Desk).getCalendar()
+
+    expect(electron.invoke).toHaveBeenCalledTimes(1)
+    expect(electron.invoke.mock.calls[0]).toEqual(['calendar:get', {}])
   })
 })

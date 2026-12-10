@@ -91,6 +91,14 @@ beforeEach(() => {
       onAskEvent,
       getWorkView,
       getAiReadiness,
+      listMemories: vi.fn(async () => ({ ok: true as const, data: [] })),
+      correctMemory: vi.fn(),
+      forgetMemory: vi.fn(),
+      getCalendar: vi.fn(async () => ({
+        ok: true as const,
+        data: { connected: false, path: null, events: [] },
+      })),
+      listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -247,17 +255,34 @@ describe('desk shell', () => {
     expect(getBrief).not.toHaveBeenCalled()
   })
 
-  it('switches the content area when a rail item is chosen', () => {
+  it('switches the content area when a rail item is chosen', async () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Memory' }))
 
     expect(screen.getByRole('heading', { level: 1, name: 'Memory' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('Memory is not available yet')).toBeInTheDocument()
+    expect(await screen.findByText('Memory is not available yet')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
-    expect(screen.getByText('Calendar is not available yet')).toBeInTheDocument()
+    expect(await screen.findByText('Calendar is not available yet')).toBeInTheDocument()
     expect(screen.queryByText(/yours to shape|desk shell/)).not.toBeInTheDocument()
+  })
+
+  it('keeps one agent and no roster or agent selector across the places', async () => {
+    render(<App />)
+
+    for (const [view, settled] of [
+      ['Inbox', /The inbox is empty/],
+      ['Calendar', 'Calendar is not available yet'],
+      ['Memory', 'Memory is not available yet'],
+      ['Ledger', 'No model calls have been recorded.'],
+    ] as const) {
+      fireEvent.click(screen.getByRole('button', { name: view }))
+      await screen.findByText(settled)
+      expect(document.querySelectorAll('[data-face-slot="rail"]')).toHaveLength(1)
+      expect(screen.queryByRole('combobox', { name: /agent/i })).toBeNull()
+      expect(screen.queryByRole('button', { name: /agents|team|persona/i })).toBeNull()
+    }
   })
 
   it('renders the inbox store when the inbox rail item is chosen', async () => {

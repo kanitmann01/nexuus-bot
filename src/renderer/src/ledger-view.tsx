@@ -36,6 +36,16 @@ const size = (value: number | null): string => (value === null ? 'Not available'
 const duration = (value: number | null): string =>
   value === null ? 'Not available' : `${value} ms`
 
+/** One plain sentence about the calls loaded so far, in the agent's voice. */
+const agentSummary = (entries: LedgerEntry[]): string => {
+  const completed = entries.filter((entry) => entry.outcome === 'complete').length
+  const failed = entries.filter((entry) => entry.outcome === 'error').length
+  const running = entries.length - completed - failed
+  const parts = [`${completed} completed`, `${failed} failed`]
+  if (running > 0) parts.push(`${running} still running`)
+  return `I made ${entries.length} model ${entries.length === 1 ? 'call' : 'calls'} for you: ${parts.join(', ')}.`
+}
+
 /**
  * Lists recorded model calls newest first and shows the stored metadata for
  * one. Pages of 50 keep the bridge payload bounded while "Show more" reaches
@@ -109,6 +119,11 @@ export function LedgerView(): JSX.Element {
 
   return (
     <div className="flex flex-col gap-4">
+      {entries && entries.length > 0 ? (
+        <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
+          {agentSummary(entries)}
+        </p>
+      ) : null}
       <div className="flex max-w-[620px] items-center justify-between gap-3">
         <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
           {entries && entries.length > 0

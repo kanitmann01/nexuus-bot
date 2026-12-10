@@ -182,6 +182,9 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
     readWorkView: () => {
       throw new Error('the brief must not go through the combined-view dependency')
     },
+    readCalendarView: () => {
+      throw new Error('the brief must not go through the calendar dependency')
+    },
     listCommitments: () => {
       throw new Error('the brief must not go through the commitment dependency')
     },

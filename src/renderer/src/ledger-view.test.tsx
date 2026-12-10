@@ -181,4 +181,13 @@ describe('LedgerView', () => {
     await waitFor(() => expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(1))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+
+  it('speaks one agent summary of the calls shown', async () => {
+    install(async () => ok([entry('done'), { ...entry('failed'), outcome: 'error' }]))
+    render(<LedgerView />)
+
+    expect(
+      await screen.findByText('I made 2 model calls for you: 1 completed, 1 failed.'),
+    ).toBeInTheDocument()
+  })
 })

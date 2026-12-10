@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
+import { type CalendarView, calendarViewSchema } from '../shared/calendar'
 import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
 import {
   type AiReadinessResult,
@@ -15,7 +16,9 @@ import {
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
+  type CalendarViewResult,
   type CommitmentListResult,
+  calendarViewRequestSchema,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
@@ -77,6 +80,7 @@ import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
+import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import {
@@ -172,6 +176,7 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
+  readonly readCalendarView: () => Promise<CalendarView>
   readonly gatherAskContext?:
     | (() =>
         | { text: string; sources: { name: string }[] }
@@ -696,6 +701,27 @@ export const handleMemoryRequest = (input: {
   return result.ok ? { ok: true, data: memoryEntry(result.data) } : memoryFailure(result)
 }
 
+/** Trust and validate before reading the connected calendar. */
+export const handleCalendarViewRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly readCalendarView: () => Promise<CalendarView>
+}): Promise<CalendarViewResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!calendarViewRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: calendarViewSchema.parse(await input.readCalendarView()) }
+  } catch (error) {
+    if (!(error instanceof CalendarFileError)) throw error
+    return failure('CALENDAR_UNAVAILABLE', error.message)
+  }
+}
+
 /** Trust and validate before reading any local source for the combined view. */
 export const handleWorkViewRequest = async (input: {
   readonly senderUrl: string | null
@@ -985,6 +1011,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readWorkView: options.readWorkView,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.calendarGet, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleCalendarViewRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        readCalendarView: options.readCalendarView,
       }),
     ),
   )

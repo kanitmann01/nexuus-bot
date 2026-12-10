@@ -127,4 +127,12 @@ describe('InboxView', () => {
     expect(screen.queryByText(/1969|1970/)).not.toBeInTheDocument()
     expect(screen.queryByRole('time')).not.toBeInTheDocument()
   })
+
+  it('speaks one agent summary of unread and handled activity', async () => {
+    render(<InboxView />)
+
+    expect(
+      await screen.findByText('I see 2 messages in your inbox: 1 unread and 1 handled.'),
+    ).toBeInTheDocument()
+  })
 })

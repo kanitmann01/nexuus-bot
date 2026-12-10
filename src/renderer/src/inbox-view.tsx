@@ -57,8 +57,16 @@ export function InboxView(): JSX.Element {
     )
   }
 
+  const unread = inbox.data.filter((item) => !item.read).length
+  const handled = inbox.data.length - unread
+
   return (
     <>
+      <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
+        {`I see ${inbox.data.length} ${
+          inbox.data.length === 1 ? 'message' : 'messages'
+        } in your inbox: ${unread} unread and ${handled} handled.`}
+      </p>
       {actionError ? (
         <p role="alert" className="m-0 mb-3 text-sm text-[var(--bad)]">
           {actionError}

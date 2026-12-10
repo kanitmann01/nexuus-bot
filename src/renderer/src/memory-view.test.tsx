@@ -1,0 +1,145 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IpcResult, MemoryEntry } from '../../shared/ipc-contract'
+import { MemoryView } from './memory-view'
+
+const entries: MemoryEntry[] = [
+  { id: 'm1', kind: 'preference', content: 'Prefers short answers', status: 'active' },
+  { id: 'm2', kind: 'fact', content: 'Works on Nexuus', status: 'active' },
+]
+const saved = (entry: MemoryEntry): IpcResult<MemoryEntry> => ({ ok: true, data: entry })
+const listMemories = vi.fn(
+  async (): Promise<IpcResult<MemoryEntry[]>> => ({
+    ok: true,
+    data: entries,
+  }),
+)
+const correctMemory = vi.fn(
+  async (): Promise<IpcResult<MemoryEntry>> => saved(entries[0] as MemoryEntry),
+)
+const forgetMemory = vi.fn(
+  async (): Promise<IpcResult<MemoryEntry>> => saved(entries[0] as MemoryEntry),
+)
+
+const install = (): void => {
+  Object.defineProperty(window, 'desk', {
+    configurable: true,
+    value: { listMemories, correctMemory, forgetMemory },
+  })
+}
+
+beforeEach(() => {
+  listMemories.mockReset()
+  listMemories.mockResolvedValue({ ok: true, data: entries })
+  correctMemory.mockReset()
+  correctMemory.mockResolvedValue(saved(entries[0] as MemoryEntry))
+  forgetMemory.mockReset()
+  forgetMemory.mockResolvedValue(saved(entries[0] as MemoryEntry))
+  install()
+})
+
+describe('MemoryView', () => {
+  it('shows what the one agent remembers, in its own voice', async () => {
+    render(<MemoryView />)
+
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByText('Prefers short answers')).toBeInTheDocument()
+    expect(screen.getByText('Works on Nexuus')).toBeInTheDocument()
+    expect(screen.getByText('Preference')).toBeInTheDocument()
+    expect(screen.getByText('Fact')).toBeInTheDocument()
+    expect(screen.getByText('I remember 2 things about you.')).toBeInTheDocument()
+    expect(listMemories).toHaveBeenCalledWith({})
+  })
+
+  it('falls back to the plain not-available-yet state when nothing is remembered', async () => {
+    listMemories.mockResolvedValueOnce({ ok: true, data: [] })
+
+    render(<MemoryView />)
+
+    expect(await screen.findByText('Memory is not available yet')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'What I remember' })).not.toBeInTheDocument()
+  })
+
+  it('shows the typed envelope error instead of swallowing it', async () => {
+    listMemories.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'MEMORY_UNAVAILABLE', message: 'Memory is unavailable.' },
+    })
+
+    render(<MemoryView />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Memory is unavailable.')
+    expect(alert).toHaveAttribute('data-error-code', 'MEMORY_UNAVAILABLE')
+  })
+
+  it('shows a typed error when the bridge rejects', async () => {
+    listMemories.mockRejectedValueOnce(new Error('ipc unavailable in this test'))
+
+    render(<MemoryView />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The main process did not respond.')
+  })
+
+  it('corrects exactly the named memory and re-reads the list', async () => {
+    render(<MemoryView />)
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    const first = within(list).getAllByRole('listitem')[0] as HTMLElement
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    const field = within(first).getByRole('textbox', { name: 'Correct this memory' })
+    expect(field).toHaveValue('Prefers short answers')
+    fireEvent.change(field, { target: { value: 'Prefers one-line answers' } })
+    fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() =>
+      expect(correctMemory).toHaveBeenCalledWith({
+        id: 'm1',
+        content: 'Prefers one-line answers',
+      }),
+    )
+    await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
+  })
+
+  it('cancels a correction without writing', async () => {
+    render(<MemoryView />)
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    const first = within(list).getAllByRole('listitem')[0] as HTMLElement
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    fireEvent.change(within(first).getByRole('textbox'), { target: { value: 'changed' } })
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+
+    expect(within(first).getByText('Prefers short answers')).toBeInTheDocument()
+    expect(correctMemory).not.toHaveBeenCalled()
+  })
+
+  it('forgets exactly the named memory and re-reads the list', async () => {
+    render(<MemoryView />)
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    const second = within(list).getAllByRole('listitem')[1] as HTMLElement
+
+    fireEvent.click(within(second).getByRole('button', { name: 'Forget' }))
+
+    await waitFor(() => expect(forgetMemory).toHaveBeenCalledWith({ id: 'm2' }))
+    await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
+  })
+
+  it('reports a refused change and keeps the memory on screen', async () => {
+    correctMemory.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'MEMORY_DUPLICATE', message: 'This memory already exists.' },
+    })
+    render(<MemoryView />)
+    const list = await screen.findByRole('list', { name: 'What I remember' })
+    const first = within(list).getAllByRole('listitem')[0] as HTMLElement
+
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This memory already exists.')
+    expect(within(first).getByRole('textbox')).toBeInTheDocument()
+  })
+})

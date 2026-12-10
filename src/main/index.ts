@@ -10,6 +10,7 @@ import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import { composeCalendarView } from './calendar/calendar-view'
 import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
@@ -311,6 +312,7 @@ void app.whenReady().then(() => {
       return result.narrative
     },
     readWorkView: () => readWorkView(),
+    readCalendarView: () => composeCalendarView({ database: opened, now: Date.now() }),
     listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
