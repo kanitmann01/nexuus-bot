@@ -4,7 +4,7 @@ import {
   type CommitmentErrorCode,
   commitmentSchema,
   MAX_COMMITMENT_TEXT,
-} from '../../shared/digest'
+} from '../../shared/commitment'
 import type { DatabaseHandle } from '../database/database'
 import { getSetting, setSetting } from '../database/settings-repository'
 
@@ -20,7 +20,7 @@ import { getSetting, setSetting } from '../database/settings-repository'
  */
 
 /** The `meta` key holding the whole commitments document. */
-export const COMMITMENTS_SETTING_KEY = 'digest_commitments'
+export const COMMITMENTS_SETTING_KEY = 'commitments'
 
 /** Rows kept in total, and open ones at once. */
 export const MAX_COMMITMENTS = 200
@@ -45,7 +45,7 @@ type CommitmentsDocument = z.infer<typeof documentSchema>
 const emptyDocument = (): CommitmentsDocument => ({ version: 1, commitments: [] })
 
 /**
- * A commitment read that could not be trusted: the digest names the code
+ * A commitment read that could not be trusted: the caller names the code
  * instead of pretending the list is empty.
  */
 export class CommitmentsError extends Error {

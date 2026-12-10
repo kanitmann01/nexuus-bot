@@ -4,7 +4,7 @@ import { type CanonicalValue, canonicalJson } from '../../shared/canonical-json'
 /** The payload shape the hash binds: the action plus every parameter key. */
 export interface HashableActionPayload {
   readonly action: string
-  readonly params: { readonly itemId: string; readonly [key: string]: unknown }
+  readonly params: Readonly<Record<string, unknown>>
 }
 
 /**

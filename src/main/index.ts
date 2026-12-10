@@ -1,16 +1,15 @@
-import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { Commitment } from '../shared/digest'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -22,14 +21,6 @@ import {
   recordRunningVersion,
   setUpdateChannel,
 } from './database/settings-repository'
-import {
-  addCommitment,
-  CommitmentsError,
-  type CommitmentsResult,
-  listCommitments,
-  setCommitmentStatus,
-} from './digest/commitments-store'
-import { composeDigest } from './digest/compose-digest'
 import { registerIpcHandlers } from './ipc'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
@@ -141,7 +132,7 @@ void app.whenReady().then(() => {
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
-  const commitmentEnvelope = (result: CommitmentsResult<Commitment>): IpcResult<Commitment> =>
+  const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
@@ -202,29 +193,19 @@ void app.whenReady().then(() => {
       const snapshot = briefSnapshots.get(generatedAt)
       briefSnapshots.delete(generatedAt)
       if (!snapshot) throw new Error('Brief snapshot unavailable')
+      const listed = listCommitments(opened)
       const result = await generateBrief({
         ...snapshot.input,
         brief: snapshot.brief,
         model,
         knowledge: readBriefKnowledge(memory),
+        commitments: listed.ok ? listed.data : [],
       })
       if (!result.narrative) throw new Error('Brief narrative unavailable')
       return result.narrative
     },
     readWorkView: () => readWorkView(),
-    readDigest: async () => {
-      const now = Date.now()
-      const listed = listCommitments(opened)
-      if (!listed.ok) throw new CommitmentsError(listed.error.code, listed.error.message)
-      const view = await readWorkView(now)
-      return composeDigest({ commitments: listed.data, view, now })
-    },
-    addCommitment: (text) =>
-      commitmentEnvelope(addCommitment(opened, { text, id: randomUUID(), now: Date.now() })),
-    completeCommitment: (id) =>
-      commitmentEnvelope(setCommitmentStatus(opened, { id, status: 'done', now: Date.now() })),
-    dismissCommitment: (id) =>
-      commitmentEnvelope(setCommitmentStatus(opened, { id, status: 'dismissed', now: Date.now() })),
+    listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),

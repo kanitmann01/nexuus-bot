@@ -1,10 +1,8 @@
 import { z } from 'zod'
-import { workItemSchema, workSourceStateSchema } from './work-view'
 
 /**
- * The digest: what the day is asking of this person. It pools the commitments
- * they made with the changes the workbook, calendar and mail reported, so one
- * card answers "what is on me today" without a second ranking of its own.
+ * The commitments contract: what Kanit said he would do, kept until he finishes
+ * it or sets it aside. The agent reads and proposes them; the store owns them.
  */
 
 /** Longest commitment text, counted in code points so an emoji is one character. */
@@ -40,26 +38,8 @@ export const commitmentSchema = z.strictObject({
 })
 export type Commitment = z.infer<typeof commitmentSchema>
 
-/** The digest payload: open commitments first, then the pooled changes. */
-export const digestSchema = z.strictObject({
-  generatedAt: z.number().int().safe(),
-  /** One plain sentence about what the digest holds together. */
-  note: z.string(),
-  commitments: z.array(commitmentSchema),
-  changes: z.array(workItemSchema),
-  /** Each source's own state, kept visible rather than folded into the note. */
-  sources: z
-    .array(workSourceStateSchema)
-    .max(3)
-    .refine((sources) => new Set(sources.map((source) => source.id)).size === sources.length, {
-      message: 'Each source appears at most once.',
-    }),
-})
-export type Digest = z.infer<typeof digestSchema>
-
-/** The digest takes no arguments. */
-export const digestGetRequestSchema = z.strictObject({})
-export type DigestGetRequest = z.infer<typeof digestGetRequestSchema>
+/** Reading the commitments takes no arguments. */
+export const commitmentListRequestSchema = z.strictObject({})
 
 export const commitmentAddRequestSchema = z.strictObject({ text: commitmentTextSchema })
 export type CommitmentAddRequest = z.infer<typeof commitmentAddRequestSchema>

@@ -44,10 +44,7 @@ export const IPC_CHANNELS = {
   studioPublicationList: 'studio:publication-list',
   studioPublicationGet: 'studio:publication-get',
   studioPublicationDecide: 'studio:publication-decide',
-  digestGet: 'digest:get',
-  commitmentAdd: 'commitment:add',
-  commitmentComplete: 'commitment:complete',
-  commitmentDismiss: 'commitment:dismiss',
+  commitmentList: 'commitment:list',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

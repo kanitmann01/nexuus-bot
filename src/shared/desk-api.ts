@@ -6,16 +6,15 @@ import type {
   Proposal,
 } from './action'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
-import type { CommitmentAddRequest, CommitmentIdRequest, DigestGetRequest } from './digest'
+
 import type {
   AppGetVersionResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
-  CommitmentIpcResult,
+  CommitmentListResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
-  DigestIpcResult,
   InboxListResult,
   IpcResult,
   LedgerListResult,
@@ -97,8 +96,5 @@ export interface DeskApi {
   listStudioPublications(): Promise<StudioPublicationListResult>
   getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
   decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
-  getDigest(request: DigestGetRequest): Promise<DigestIpcResult>
-  addCommitment(request: CommitmentAddRequest): Promise<CommitmentIpcResult>
-  completeCommitment(request: CommitmentIdRequest): Promise<CommitmentIpcResult>
-  dismissCommitment(request: CommitmentIdRequest): Promise<CommitmentIpcResult>
+  listCommitments(): Promise<CommitmentListResult>
 }

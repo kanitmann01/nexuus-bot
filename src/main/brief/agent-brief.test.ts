@@ -92,6 +92,30 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
   })
 
+  it('puts open commitments in the prompt and the manifest, and leaves settled ones out', async () => {
+    const model = fakeModel(ok('Send the invoice still waits on you.'))
+    const brief = await generateBrief({
+      ...input(),
+      model,
+      commitments: [
+        {
+          id: 'c-open',
+          text: 'Send the invoice',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        { id: 'c-done', text: 'Old task', status: 'done', createdAt: NOW, updatedAt: NOW },
+      ],
+      callId: 'call-2',
+    })
+    expect(model.calls[0]?.prompt).toContain('Open commitments: c-open Send the invoice')
+    expect(model.calls[0]?.prompt).not.toContain('Old task')
+    if (brief.narrative?.status !== 'ok') throw new Error('expected a narrative')
+    expect(brief.narrative.manifest).toContain('brief:commitment:c-open')
+    expect(brief.narrative.manifest).not.toContain('brief:commitment:c-done')
+  })
+
   it.each([
     [
       'a provider failure',

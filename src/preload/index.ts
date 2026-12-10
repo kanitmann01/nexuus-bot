@@ -68,10 +68,7 @@ const deskApi: DeskApi = {
   getStudioPublication: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioPublicationGet, request),
   decideStudioPublication: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.studioPublicationDecide, request),
-  getDigest: (request) => ipcRenderer.invoke(IPC_CHANNELS.digestGet, request),
-  addCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentAdd, request),
-  completeCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentComplete, request),
-  dismissCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentDismiss, request),
+  listCommitments: () => ipcRenderer.invoke(IPC_CHANNELS.commitmentList, {}),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

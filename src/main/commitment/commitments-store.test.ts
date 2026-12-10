@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_COMMITMENT_TEXT } from '../../shared/digest'
+import { MAX_COMMITMENT_TEXT } from '../../shared/commitment'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { getSetting, setSetting } from '../database/settings-repository'
 import {

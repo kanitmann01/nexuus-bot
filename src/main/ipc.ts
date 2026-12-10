@@ -1,14 +1,6 @@
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
-import {
-  type Commitment,
-  commitmentAddRequestSchema,
-  commitmentIdRequestSchema,
-  commitmentSchema,
-  type Digest,
-  digestGetRequestSchema,
-  digestSchema,
-} from '../shared/digest'
+import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
 import {
   type AppGetVersionResult,
   type AppInfo,
@@ -17,11 +9,10 @@ import {
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
-  type CommitmentIpcResult,
+  type CommitmentListResult,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
-  type DigestIpcResult,
   dataSourceGetRequestSchema,
   dataSourcePickRequestSchema,
   dataSourceSetRequestSchema,
@@ -65,7 +56,6 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
-import { CommitmentsError } from './digest/commitments-store'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
@@ -143,15 +133,12 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
-  readonly readDigest: () => Promise<Digest>
-  readonly addCommitment: (text: string) => IpcResult<Commitment>
-  readonly completeCommitment: (id: string) => IpcResult<Commitment>
-  readonly dismissCommitment: (id: string) => IpcResult<Commitment>
+  readonly listCommitments: () => IpcResult<Commitment[]>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly confirm?:
-    | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
+    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
   readonly studio?: StudioStore | undefined
@@ -553,57 +540,20 @@ export const handleWorkViewRequest = async (input: {
   return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
 }
 
-/** Trust and validate before reading the digest: commitments and the pooled work view. */
-export const handleDigestRequest = async (input: {
+/** Trust and validate before reading the commitments. */
+export const handleCommitmentListRequest = (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readDigest: () => Promise<Digest>
-}): Promise<DigestIpcResult> => {
+  readonly listCommitments: () => IpcResult<Commitment[]>
+}): CommitmentListResult => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
-  const request = digestGetRequestSchema.safeParse(input.payload)
-  if (!request.success) {
+  if (!commitmentListRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
-  try {
-    return { ok: true, data: digestSchema.parse(await input.readDigest()) }
-  } catch (error) {
-    if (error instanceof CommitmentsError) return failure(error.code, error.message)
-    throw error
-  }
-}
-
-/** The three commitment mutations share one trust-then-validate path. */
-export type CommitmentOperation = 'add' | 'complete' | 'dismiss'
-
-export const handleCommitmentRequest = (input: {
-  readonly senderUrl: string | null
-  readonly payload: unknown
-  readonly navigationTargets: NavigationTargets
-  readonly operation: CommitmentOperation
-  readonly addCommitment: (text: string) => IpcResult<Commitment>
-  readonly completeCommitment: (id: string) => IpcResult<Commitment>
-  readonly dismissCommitment: (id: string) => IpcResult<Commitment>
-}): CommitmentIpcResult => {
-  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
-    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
-  }
-  let result: IpcResult<Commitment>
-  if (input.operation === 'add') {
-    const parsed = commitmentAddRequestSchema.safeParse(input.payload)
-    if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-    result = input.addCommitment(parsed.data.text)
-  } else {
-    const parsed = commitmentIdRequestSchema.safeParse(input.payload)
-    if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
-    result =
-      input.operation === 'complete'
-        ? input.completeCommitment(parsed.data.id)
-        : input.dismissCommitment(parsed.data.id)
-  }
-  return result.ok ? { ok: true, data: commitmentSchema.parse(result.data) } : result
+  return input.listCommitments()
 }
 
 type UpdateAction =
@@ -778,36 +728,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.digestGet, (event, payload: unknown) =>
-    guardIpcHandlerAsync(() =>
-      handleDigestRequest({
+  ipcMain.handle(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleCommitmentListRequest({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,
-        readDigest: options.readDigest,
+        listCommitments: options.listCommitments,
       }),
     ),
   )
-  const commitmentOperations: ReadonlyArray<readonly [string, CommitmentOperation]> = [
-    [IPC_CHANNELS.commitmentAdd, 'add'],
-    [IPC_CHANNELS.commitmentComplete, 'complete'],
-    [IPC_CHANNELS.commitmentDismiss, 'dismiss'],
-  ]
-  for (const [channel, operation] of commitmentOperations) {
-    ipcMain.handle(channel, (event, payload: unknown) =>
-      guardIpcHandler(() =>
-        handleCommitmentRequest({
-          senderUrl: event.senderFrame?.url ?? null,
-          payload,
-          navigationTargets: options.navigationTargets,
-          operation,
-          addCommitment: options.addCommitment,
-          completeCommitment: options.completeCommitment,
-          dismissCommitment: options.dismissCommitment,
-        }),
-      ),
-    )
-  }
   const updates: ReadonlyArray<readonly [string, UpdateAction]> = [
     [IPC_CHANNELS.updateState, 'state'],
     [IPC_CHANNELS.updateCheck, 'check'],
