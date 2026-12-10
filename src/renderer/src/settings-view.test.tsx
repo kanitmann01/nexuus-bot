@@ -347,4 +347,46 @@ describe('SettingsView', () => {
     expect(document.documentElement.dataset.theme).toBe('momentuum')
     expect(localStorage.getItem(THEME_KEY)).toBe('momentuum')
   })
+
+  it('exports the local onboarding log as a downloaded JSON file', async () => {
+    const exportOnboardingLog = vi.fn(async () => ({
+      ok: true,
+      data: { json: '{"formatVersion":1,"events":[]}', count: 2 },
+    }))
+    install({ exportOnboardingLog })
+    const createObjectURL = vi.fn(() => 'blob:onboarding')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    try {
+      render(<SettingsView />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Exported 2 onboarding events.')
+      expect(exportOnboardingLog).toHaveBeenCalledTimes(1)
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:onboarding')
+    } finally {
+      click.mockRestore()
+    }
+  })
+
+  it('shows a typed error when the onboarding export is refused', async () => {
+    install({
+      exportOnboardingLog: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'ONBOARDING_UNAVAILABLE', message: 'The onboarding log is unavailable.' },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The onboarding log is unavailable.')
+    expect(alert).toHaveAttribute('data-error-code', 'ONBOARDING_UNAVAILABLE')
+  })
 })

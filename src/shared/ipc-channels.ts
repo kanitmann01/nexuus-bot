@@ -68,6 +68,8 @@ export const IPC_CHANNELS = {
   studioPublicationGet: 'studio:publication-get',
   studioPublicationDecide: 'studio:publication-decide',
   commitmentList: 'commitment:list',
+  onboardingRecord: 'onboarding:record',
+  onboardingExport: 'onboarding:export',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

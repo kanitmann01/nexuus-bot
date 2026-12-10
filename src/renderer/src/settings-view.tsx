@@ -158,6 +158,8 @@ export function SettingsView({
   const [notice, setNotice] = useState<string | null>(null)
   const [focusNotice, setFocusNotice] = useState<string | null>(null)
   const [keyDraft, setKeyDraft] = useState(false)
+  const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<IpcError | null>(null)
 
   useEffect(() => {
     if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
@@ -297,6 +299,31 @@ export function SettingsView({
     }
   }, [])
 
+  /**
+   * Writes the local onboarding log to a JSON file. The renderer downloads the
+   * exact document main serialized; it never re-assembles or edits the events.
+   */
+  const exportOnboardingLog = useCallback(async (): Promise<void> => {
+    setExportNotice(null)
+    setExportError(null)
+    try {
+      const result = await window.desk.exportOnboardingLog()
+      if (!result.ok) {
+        setExportError(result.error)
+        return
+      }
+      const url = URL.createObjectURL(new Blob([result.data.json], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'onboarding-events.json'
+      link.click()
+      URL.revokeObjectURL(url)
+      setExportNotice(`Exported ${result.data.count} onboarding events.`)
+    } catch {
+      setExportError({ code: 'INTERNAL', message: 'The main process did not respond.' })
+    }
+  }, [])
+
   if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
   if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
 
@@ -385,6 +412,35 @@ export function SettingsView({
         <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--muted)]">
           The theme is kept on this device and applies to every page of the desk.
         </p>
+      </section>
+
+      <section className={CARD} aria-label="Onboarding log">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Onboarding log</h3>
+        <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+          The setup steps this app recorded stay in the local database. Export them as JSON to check
+          a fresh machine.
+        </p>
+        <button
+          type="button"
+          className={`${BUTTON} mt-3`}
+          onClick={() => void exportOnboardingLog()}
+        >
+          Export onboarding log
+        </button>
+        {exportNotice ? (
+          <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">
+            {exportNotice}
+          </p>
+        ) : null}
+        {exportError ? (
+          <p
+            role="alert"
+            data-error-code={exportError.code}
+            className="mt-3 mb-0 text-sm text-[var(--bad)]"
+          >
+            {exportError.message}
+          </p>
+        ) : null}
       </section>
     </section>
   )

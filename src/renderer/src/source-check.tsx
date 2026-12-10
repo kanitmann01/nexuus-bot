@@ -1,5 +1,6 @@
-import { type JSX, useCallback, useRef, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { BUTTON } from './control-styles'
+import { recordOnboardingEvent } from './onboarding-events'
 import { useIpcResult } from './use-ipc-result'
 
 /** Plain words for the workbook inspection; a path or header names never lead. */
@@ -24,6 +25,16 @@ export function SourceCheck({ path }: { readonly path: string | null }): JSX.Ele
     return window.desk.checkDataSource(path)
   }, [path, attempt])
   const result = useIpcResult(check)
+
+  useEffect(() => {
+    if (result.status !== 'success') return
+    recordOnboardingEvent(
+      'data_validation_result',
+      result.data.status === 'invalid'
+        ? { result: 'invalid', reason: result.data.reason }
+        : { result: result.data.status },
+    )
+  }, [result])
 
   const retry = (): void => {
     // The button unmounts when the retry starts; keep focus on the row rather

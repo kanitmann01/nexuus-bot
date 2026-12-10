@@ -28,6 +28,7 @@ import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createOnboardingLog } from './onboarding/onboarding-store'
 import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
@@ -167,6 +168,7 @@ void app.whenReady().then(() => {
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
   const appDataDir = resolveDataDirectory()
+  const onboarding = createOnboardingLog({ database: opened })
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
   const sampleDesk = createSampleDeskApi(opened, appDataDir, dataSource)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
@@ -338,6 +340,7 @@ void app.whenReady().then(() => {
     listMarketplace: () => marketplace.list(),
     installMarketplacePlugin: (pluginId, version) => marketplace.install(pluginId, version),
     setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
+    onboarding,
   })
   mail.start()
   stopMailPolling = () => mail.stop()

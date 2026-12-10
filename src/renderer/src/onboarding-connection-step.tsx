@@ -3,6 +3,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { type EndpointTestResult, EndpointView } from './endpoint-view'
+import { recordOnboardingEvent } from './onboarding-events'
 import { FIELD_LABEL, PRIMARY } from './onboarding-styles'
 import { useIpcResult } from './use-ipc-result'
 
@@ -49,6 +50,10 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
   const testConnection = useCallback(async (): Promise<EndpointTestResult> => {
     try {
       const result = await window.desk.chatWithModel({ prompt: 'Reply with OK.' })
+      recordOnboardingEvent(
+        'connection_test_result',
+        result.ok ? { result: 'ok' } : { result: 'failed', code: result.error.code },
+      )
       return result.ok
         ? { ok: true }
         : {
