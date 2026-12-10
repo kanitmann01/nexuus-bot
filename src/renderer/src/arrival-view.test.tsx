@@ -61,6 +61,10 @@ describe('ArrivalView', () => {
     renderArrival()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Arrival' })).toBeInTheDocument()
+    const face = document.querySelector('[data-face-slot="rail"]')
+    expect(face?.querySelector('.face-box')).toBeInTheDocument()
+    expect(face).toHaveAttribute('aria-hidden', 'true')
+    expect(face?.querySelectorAll('button, input, [tabindex]')).toHaveLength(0)
     const key = screen.getByLabelText('AI key')
     expect(key).toHaveAttribute('type', 'password')
     expect(key).toHaveAccessibleDescription('Optional')

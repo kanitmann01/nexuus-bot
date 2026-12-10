@@ -1,5 +1,6 @@
 import { type FormEvent, type JSX, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import FaceSlot from './face/FaceSlot'
 import { useIpcResult } from './use-ipc-result'
 
 const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
@@ -124,10 +125,9 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         className="flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
       >
         <header className="flex flex-col gap-2">
-          <span
-            className="mb-1 size-[26px] rounded-[var(--r-card)] bg-[var(--accent)]"
-            aria-hidden="true"
-          />
+          <div className="mb-1">
+            <FaceSlot slot="rail" />
+          </div>
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">Arrival</h1>
         </header>
 
