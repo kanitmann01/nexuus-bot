@@ -76,18 +76,43 @@ describe('model client', () => {
     expect(seenSignal?.aborted).toBe(true)
   })
 
-  it('maps a transport failure to the network error and names an unreachable host', async () => {
+  it.each([
+    // The request never reached the host: the base URL or the server is the fix.
+    [
+      'ECONNREFUSED',
+      'The AI provider could not be reached; check the base URL and that the server is running.',
+    ],
+    [
+      'ENOTFOUND',
+      'The AI provider could not be reached; check the base URL and that the server is running.',
+    ],
+    // Negative control: the host answered and the connection was then lost, so
+    // the request was sent. A branch that treats every fetch failure as
+    // unreachable (the old regex matched the bare message 'fetch failed') would
+    // classify this as unreachable and fail here.
+    ['ECONNRESET', 'The AI provider did not answer; check the network connection and try again.'],
+  ])('classifies a transport failure with cause code %s', async (code, message) => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(
+        new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
+      )
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({ ok: false, error: { kind: 'network', message } })
+  })
+
+  it('never echoes the raw fetch message when the rejection has no cause code', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed'))
 
     const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
 
-    expect(outcome).toEqual({
-      ok: false,
-      error: {
-        kind: 'network',
-        message: expect.stringMatching(/could not be reached.*fetch failed/),
-      },
-    })
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.error.kind).toBe('network')
+      expect(outcome.error.message).not.toContain('fetch failed')
+    }
   })
 
   const statusCases: readonly [number, ModelErrorKind][] = [
