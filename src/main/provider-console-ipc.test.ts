@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { pathToFileURL } from 'node:url'
+import type { IpcMain } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { handleProviderConsoleRequest } from './ipc'
+import { IPC_CHANNELS } from '../shared/ipc-contract'
+import { handleProviderConsoleRequest, type IpcHandlerOptions, registerIpcHandlers } from './ipc'
 
 const appFileUrl = pathToFileURL('C:/app/out/renderer/index.html').toString()
 const navigationTargets = { appFileUrl, devServerUrl: undefined }
@@ -57,5 +59,31 @@ describe('provider:open-console IPC', () => {
       request({ payload: { providerId: 'not-a-provider' }, openExternal }),
     ).resolves.toEqual({ ok: true, data: { opened: false } })
     expect(openExternal).not.toHaveBeenCalled()
+  })
+})
+
+describe('provider:open-console through the registered IPC handler', () => {
+  it('runs the registered listener for a trusted sender', async () => {
+    type Listener = (
+      event: { senderFrame: { url: string } | null },
+      payload?: unknown,
+    ) => Promise<unknown>
+    const listeners = new Map<string, Listener>()
+    const ipcMain = {
+      handle: (channel: string, listener: Listener) => listeners.set(channel, listener),
+    } as unknown as IpcMain
+    const openExternal = vi.fn(async () => {})
+    registerIpcHandlers(ipcMain, {
+      navigationTargets,
+      openExternal,
+      model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) },
+    } as unknown as IpcHandlerOptions)
+
+    const listener = listeners.get(IPC_CHANNELS.providerOpenConsole)
+    if (!listener) throw new Error('no handler registered for provider:open-console')
+    await expect(
+      listener({ senderFrame: { url: appFileUrl } }, { providerId: 'openai' }),
+    ).resolves.toEqual({ ok: true, data: { opened: true } })
+    expect(openExternal).toHaveBeenCalledWith('https://platform.openai.com/api-keys')
   })
 })
