@@ -11,6 +11,7 @@ import {
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
@@ -25,9 +26,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       const window = await first.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
 
-      await expect(heading).toHaveText('Arrival')
-      await window.getByLabel('AI key').fill('sk-e2e-brief')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-brief')
       await expect(heading).toHaveText('Desk')
 
       dataSourcePath = await window.evaluate(async () => {
@@ -51,10 +50,9 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       // The seeded inbox still renders next to the first-look card.
       await expect(unreadLine(root, 2)).toBeVisible()
       await expect(root).toContainText('Welcome to Nexuus')
-      // The first look offers no way to change the data source.
-      await expect(
-        root.getByRole('button', { name: /folder|choose|pick|change|source/i }),
-      ).toHaveCount(0)
+      // The first look offers a way back to a data source instead of a dead end.
+      await expect(root.getByRole('button', { name: 'Choose folder' })).toBeVisible()
+      await expect(root.getByRole('button', { name: 'Use the sample desk' })).toBeVisible()
       await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
     } finally {
       await first.close()
@@ -67,7 +65,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       const window = await second.firstWindow()
 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
-      await expect(window.getByRole('heading', { level: 1, name: 'Arrival' })).toHaveCount(0)
+      await expect(window.getByRole('dialog')).toHaveCount(0)
       const root = briefRoot(window)
       await expect(root).toHaveAttribute('data-brief-state', 'no-baseline')
       await expect(root).toContainText('First look')

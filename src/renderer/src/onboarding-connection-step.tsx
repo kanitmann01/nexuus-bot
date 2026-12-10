@@ -3,15 +3,11 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { EndpointView } from './endpoint-view'
+import { FIELD_INPUT, FIELD_LABEL, PRIMARY } from './onboarding-styles'
 import { useIpcResult } from './use-ipc-result'
 
-const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
-const PRIMARY =
-  'cursor-pointer rounded-[var(--r-field)] border-0 bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] transition-colors motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60'
-
 export interface ConnectionStepProps {
-  /** `connectionSkipped` is true when the user chose to set this up later. */
-  readonly onContinue: (connectionSkipped: boolean) => void
+  readonly onContinue: () => void
   readonly onBack: () => void
 }
 
@@ -26,6 +22,8 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const keyId = useId()
+  const keyHintId = useId()
+  const keyOptionalId = useId()
 
   const listSettings = useCallback(() => {
     // `attempt` is read on purpose: a retry must change the callback identity.
@@ -74,7 +72,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
     if (saving) return
     setError(null)
     if (skip) {
-      onContinue(true)
+      onContinue()
       return
     }
     setSaving(true)
@@ -87,7 +85,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
           return
         }
       }
-      onContinue(false)
+      onContinue()
     } catch {
       setError('The main process did not respond.')
     } finally {
@@ -142,7 +140,9 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
               <label htmlFor={keyId} className={FIELD_LABEL}>
                 AI key
               </label>
-              <span className="text-xs text-[var(--muted)]">Optional</span>
+              <span id={keyOptionalId} className="text-xs text-[var(--muted)]">
+                Optional
+              </span>
             </div>
             <input
               id={keyId}
@@ -152,9 +152,10 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
               placeholder="Paste your provider key"
               autoComplete="off"
               spellCheck={false}
-              className="w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]"
+              aria-describedby={`${keyOptionalId} ${keyHintId}`}
+              className={FIELD_INPUT}
             />
-            <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+            <p id={keyHintId} className="m-0 text-xs leading-relaxed text-[var(--muted)]">
               Encrypted by this computer. Never written to your data folder.
             </p>
           </div>
@@ -171,7 +172,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 bg-[var(--surface)] pt-2">
         <button type="button" className={BUTTON} onClick={onBack}>
           Back
         </button>

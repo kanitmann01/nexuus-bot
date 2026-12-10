@@ -51,6 +51,13 @@
   outline-offset: 2px;
 }
 
+/* A programmatic landing spot (a dialog) is not a control: it takes focus so
+   screen readers enter it, without wearing the control ring around its whole
+   surface. Attribute specificity ties with :focus-visible, so order wins. */
+[data-focus-ring="none"]:focus-visible {
+  outline: none;
+}
+
 /* ---- Agent face -------------------------------------------------------- */
 .face-slot {
   display: inline-flex;

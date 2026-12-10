@@ -1,4 +1,5 @@
 import { type ElectronApplication, _electron as electron, expect, test } from '@playwright/test'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 /** Launches the packaged app against one profile, so a relaunch reuses its data. */
@@ -19,9 +20,9 @@ test('entering the desk without a key survives a relaunch', async () => {
       const window = await first.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
 
-      // A fresh profile with neither a key nor a completed Arrival starts here.
-      await expect(heading).toHaveText('Arrival')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      // A fresh profile starts in the setup modal, over the desk.
+      await expect(window.getByRole('dialog')).toBeVisible()
+      await enterDesk(window)
       await expect(heading).toHaveText('Desk')
     } finally {
       await first.close()
@@ -34,7 +35,7 @@ test('entering the desk without a key survives a relaunch', async () => {
       const heading = window.getByRole('heading', { level: 1 })
 
       await expect(heading).toHaveText('Desk')
-      await expect(window.getByRole('heading', { level: 1, name: 'Arrival' })).toHaveCount(0)
+      await expect(window.getByRole('dialog')).toHaveCount(0)
     } finally {
       await second.close()
     }

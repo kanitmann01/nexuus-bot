@@ -65,9 +65,6 @@ export const SAMPLE_DATA_SETTING_KEY = 'sample_data'
 /** Set once sample rows have been written, so a clear is never undone by a re-seed. */
 export const SAMPLE_DESK_SEEDED_SETTING_KEY = 'sample_desk_seeded'
 
-/** Set when the user chose to finish setup with no AI connection. */
-export const CONNECTION_SKIPPED_SETTING_KEY = 'connection_skipped'
-
 export const isSampleDataActive = (database: SettingsDatabase): boolean =>
   getSetting(database, SAMPLE_DATA_SETTING_KEY) === '1'
 

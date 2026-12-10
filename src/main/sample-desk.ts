@@ -6,6 +6,7 @@ import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import { inboxItems } from './database/schema'
 import {
+  DATA_SOURCE_SETTING_KEY,
   getSetting,
   isSampleDataActive,
   SAMPLE_DATA_SETTING_KEY,
@@ -15,13 +16,13 @@ import {
 import { hasSnapshots, saveSnapshotIfChanged } from './database/workbook-snapshot-repository'
 
 /** The folder under the app data directory that holds the sample workbook. */
-export const SAMPLE_DESK_FOLDER = 'sample-desk'
+const SAMPLE_DESK_FOLDER = 'sample-desk'
 
 /** The source name every seeded sample inbox item and row carries. */
-export const SAMPLE_SOURCE = 'Sample'
+const SAMPLE_SOURCE = 'Sample'
 
 /** Fixed ids, so clearing removes exactly what seeding wrote and nothing else. */
-export const SAMPLE_INBOX_IDS = [
+const SAMPLE_INBOX_IDS = [
   'sample-inbox-renewal',
   'sample-inbox-invoice',
   'sample-inbox-planning',
@@ -80,7 +81,7 @@ const csvCell = (value: string): string =>
   /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
 
 /** The sample workbook in the exact header the desk reads. */
-export const sampleWorkbookCsv = (): string =>
+const sampleWorkbookCsv = (): string =>
   [
     'id,text,amount_cents,updated_at',
     ...SAMPLE_ROWS.map((row) =>
@@ -124,6 +125,8 @@ export interface SampleDeskApi {
   use(): { path: string; active: boolean }
   /** Removes the seeded rows and drops the sample flag; a no-op when inactive. */
   clear(): { cleared: boolean }
+  /** True only while the flag is set AND the desk actually reads the sample folder. */
+  isActive(): boolean
 }
 
 /**
@@ -134,40 +137,62 @@ export interface SampleDeskApi {
 export const createSampleDeskApi = (
   database: DatabaseHandle,
   dataDirectory: string,
-  dataSource: Pick<DataSourceApi, 'set'>,
+  dataSource: Pick<DataSourceApi, 'get' | 'set'>,
   now: () => Date = () => new Date(),
 ): SampleDeskApi => {
   const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
+
+  const isActive = (): boolean => {
+    const source = getSetting(database, DATA_SOURCE_SETTING_KEY)
+    return isSampleDataActive(database) && source !== null && resolve(source) === folder
+  }
 
   return {
     use: () => {
       mkdirSync(folder, { recursive: true })
       const workbook = join(folder, 'workbook.csv')
       if (!existsSync(workbook)) writeFileSync(workbook, sampleWorkbookCsv(), 'utf8')
-      if (!hasSnapshots(database, folder)) {
-        saveSnapshotIfChanged(
-          database,
-          now().getTime() - DAY_MS - 1000,
-          [...SAMPLE_BASELINE],
-          folder,
-        )
+      // Every database write lands together: a half-seeded sample is never labelled.
+      database.orm.transaction((orm) => {
+        const transaction = { orm }
+        if (!hasSnapshots(transaction, folder)) {
+          saveSnapshotIfChanged(
+            transaction,
+            now().getTime() - DAY_MS - 1000,
+            [...SAMPLE_BASELINE],
+            folder,
+          )
+        }
+        if (getSetting(transaction, SAMPLE_DESK_SEEDED_SETTING_KEY) !== '1') {
+          orm.insert(inboxItems).values(sampleInboxItems(now())).onConflictDoNothing().run()
+          setSetting(transaction, SAMPLE_DESK_SEEDED_SETTING_KEY, '1')
+        }
+        setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '1')
+      })
+      try {
+        dataSource.set(folder)
+      } catch (error) {
+        // The folder could not be selected, so do not leave a flag pointing at nothing.
+        setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
+        throw error
       }
-      if (getSetting(database, SAMPLE_DESK_SEEDED_SETTING_KEY) !== '1') {
-        database.orm.insert(inboxItems).values(sampleInboxItems(now())).onConflictDoNothing().run()
-        setSetting(database, SAMPLE_DESK_SEEDED_SETTING_KEY, '1')
-      }
-      dataSource.set(folder)
-      setSetting(database, SAMPLE_DATA_SETTING_KEY, '1')
       return { path: folder, active: true }
     },
     clear: () => {
       if (!isSampleDataActive(database)) return { cleared: false }
-      database.orm
-        .delete(inboxItems)
-        .where(inArray(inboxItems.id, [...SAMPLE_INBOX_IDS]))
-        .run()
-      setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
+      database.orm.transaction((orm) => {
+        const transaction = { orm }
+        orm
+          .delete(inboxItems)
+          .where(inArray(inboxItems.id, [...SAMPLE_INBOX_IDS]))
+          .run()
+        setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '0')
+      })
+      // Leaving the desk pointed at the sample folder after a clear would show
+      // sample rows with no label. A real folder chosen by the caller is kept.
+      if (resolve(dataSource.get().path) === folder) dataSource.set(null)
       return { cleared: true }
     },
+    isActive,
   }
 }

@@ -2,6 +2,7 @@ import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
+import { DeskDataRecovery } from './desk-data-recovery'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -259,6 +260,25 @@ export function DeskView(): JSX.Element {
     }
     setAttempt((value) => value + 1)
   }
+  const [sampleError, setSampleError] = useState<string | null>(null)
+  const [clearingSamples, setClearingSamples] = useState(false)
+  const clearSamples = async (): Promise<void> => {
+    if (clearingSamples) return
+    setClearingSamples(true)
+    setSampleError(null)
+    try {
+      const result = await window.desk.clearSampleDesk()
+      if (!result.ok) {
+        setSampleError(result.error.message)
+        return
+      }
+      retry()
+    } catch {
+      setSampleError('The main process did not respond.')
+    } finally {
+      setClearingSamples(false)
+    }
+  }
   const canRetry =
     state.status === 'error' ||
     (state.status === 'success' &&
@@ -289,22 +309,37 @@ export function DeskView(): JSX.Element {
       {state.status === 'success' && (
         <>
           {state.data.sample ? (
-            <p
-              role="status"
-              className="mb-3 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-2)]"
-            >
-              You are looking at sample data.
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2">
+              <p role="status" className="m-0 text-xs text-[var(--text-2)]">
+                You are looking at sample data.
+              </p>
+              <button
+                type="button"
+                className={`${BUTTON} px-2.5 py-1 text-xs`}
+                disabled={clearingSamples}
+                onClick={() => void clearSamples()}
+              >
+                {clearingSamples ? 'Clearing…' : 'Clear samples'}
+              </button>
+            </div>
+          ) : null}
+          {sampleError ? (
+            <p role="alert" className="m-0 mb-3 text-xs text-[var(--bad)]">
+              {sampleError}
             </p>
           ) : null}
           <h2 className="mb-2 text-base font-semibold">
             Opening brief
             {state.data.sample ? (
-              <span className="ml-2 rounded-[var(--r-field)] border border-[var(--rule)] px-1.5 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[var(--muted)] uppercase">
+              <span className="ml-2 rounded-[var(--r-field)] border border-[var(--rule)] px-1.5 py-0.5 text-xs font-medium tracking-wide text-[var(--muted)] uppercase">
                 Sample
               </span>
             ) : null}
           </h2>
           <WorkbookSection workbook={state.data.workbook} />
+          {state.data.workbook.status === 'missing' || state.data.workbook.status === 'invalid' ? (
+            <DeskDataRecovery onChanged={retry} />
+          ) : null}
         </>
       )}
       {state.status === 'error' && canRetry && (

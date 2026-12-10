@@ -108,7 +108,7 @@ describe('ConnectionStep', () => {
     fireEvent.change(await screen.findByLabelText('AI key'), { target: { value: 'sk-here' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
-    await waitFor(() => expect(onContinue).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith())
     expect(setSecret).toHaveBeenCalledWith('ai-provider-key', 'sk-here')
   })
 
@@ -118,7 +118,7 @@ describe('ConnectionStep', () => {
     fireEvent.change(await screen.findByLabelText('AI key'), { target: { value: 'sk-later' } })
     fireEvent.click(screen.getByRole('button', { name: 'Set up later' }))
 
-    expect(onContinue).toHaveBeenCalledWith(true)
+    expect(onContinue).toHaveBeenCalledWith()
     expect(setSecret).not.toHaveBeenCalled()
   })
 

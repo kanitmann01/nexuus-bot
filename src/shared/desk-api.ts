@@ -104,7 +104,7 @@ export interface DeskApi {
   hasSecret(name: string): Promise<SecretHasResult>
   deleteSecret(name: string): Promise<SecretDeleteResult>
   getArrivalState(): Promise<ArrivalGetResult>
-  completeArrival(options?: { connectionSkipped?: boolean }): Promise<ArrivalCompleteResult>
+  completeArrival(): Promise<ArrivalCompleteResult>
   activateSampleDesk(): Promise<SampleDeskUseResult>
   clearSampleDesk(): Promise<SampleDeskClearResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>

@@ -18,6 +18,7 @@ import type {
   StudioPluginDraft,
 } from '../src/shared/studio'
 import { launch, startModelStub } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -153,9 +154,7 @@ test('a Studio artifact is created and edited across a relaunch, and its stored 
     try {
       const window = await first.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
-      await expect(heading).toHaveText('Arrival')
-      await window.getByLabel('AI key').fill('sk-e2e-studio')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-studio')
       await expect(heading).toHaveText('Desk')
       workspaceDir = ok(
         await call<DataSourceGetResult>(window, 'getDataSource'),

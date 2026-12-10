@@ -151,13 +151,14 @@ const asarVersion = (installDir: string): string | null => {
 }
 
 const enterDesk = async (window: Page): Promise<void> => {
-  const heading = window.getByRole('heading', { level: 1 })
-  await expect(heading).toHaveText(/^(Arrival|Desk)$/)
-  if ((await heading.textContent()) === 'Arrival') {
-    await window.getByLabel('AI key').fill('sk-e2e-real-install')
-    await window.getByRole('button', { name: 'Enter the desk' }).click()
+  const dialog = window.getByRole('dialog')
+  if (await dialog.count()) {
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await dialog.getByLabel('AI key').fill('sk-e2e-real-install')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await dialog.getByRole('button', { name: 'Open my desk' }).click()
   }
-  await expect(heading).toHaveText('Desk')
+  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 }
 
 const openUpdatePanel = async (window: Page): Promise<Locator> => {

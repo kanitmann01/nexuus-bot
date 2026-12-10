@@ -314,7 +314,7 @@ describe('DeskView pinned copy', () => {
   })
 
   it.each(['no_data_source', 'file_missing'] as const)(
-    'first-look-missing (%s) offers no control that changes the data source',
+    'first-look-missing (%s) offers a way to choose a data source',
     async (reason) => {
       const { root, text } = await renderBrief(
         briefWith({ status: 'missing', reason, expectedPath: EXPECTED_PATH }),
@@ -323,15 +323,8 @@ describe('DeskView pinned copy', () => {
 
       expect(text).not.toContain(EXPECTED_PATH)
       expect(text).not.toContain(HEADER)
-      expect(root.querySelector('input[type="file"]')).toBeNull()
-      for (const button of within(root).queryAllByRole('button')) {
-        expect(button).not.toHaveAccessibleName(
-          /folder|choose|pick|change|select|browse|source|location/i,
-        )
-        fireEvent.click(button)
-      }
-      expect(setDataSource).not.toHaveBeenCalled()
-      expect(pickDataSource).not.toHaveBeenCalled()
+      expect(within(root).getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+      expect(within(root).getByRole('button', { name: 'Use the sample desk' })).toBeInTheDocument()
     },
   )
 

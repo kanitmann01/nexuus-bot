@@ -20,7 +20,6 @@ import {
   confirmRunningVersion,
   getRollbackTarget,
   getUpdateChannel,
-  isSampleDataActive,
   recordRunningVersion,
   setUpdateChannel,
 } from './database/settings-repository'
@@ -292,7 +291,7 @@ void app.whenReady().then(() => {
         ),
         inbox: listInboxItems(opened),
         dataSourcePath,
-        sample: isSampleDataActive(opened),
+        sample: sampleDesk.isActive(),
         now,
       }
       const brief = composeBrief(input)

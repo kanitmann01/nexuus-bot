@@ -12,6 +12,7 @@ import {
   seedProfile,
   startModelStub,
 } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const BELIEF = 'Ask before marking dismissed items read; accepted items can be marked read.'
@@ -87,8 +88,7 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
     const first = await launch(dir)
     try {
       const window = await first.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-feedback')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-feedback')
       await expect(window.getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
       await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
       seedProfile(dir, stub.url)

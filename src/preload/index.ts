@@ -45,10 +45,7 @@ const deskApi: DeskApi = {
   hasSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretHas, { name }),
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
   getArrivalState: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalGet),
-  completeArrival: (options) =>
-    options === undefined
-      ? ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete)
-      : ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete, options),
+  completeArrival: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete),
   activateSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskUse),
   clearSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskClear),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),

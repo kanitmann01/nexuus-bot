@@ -282,10 +282,7 @@ export const arrivalGetRequestSchema = z.void()
 const arrivalGetResultSchema = ipcResultSchema(arrivalStateSchema)
 export type ArrivalGetResult = z.infer<typeof arrivalGetResultSchema>
 
-/** What the setup modal chose to leave unset; both fields are optional. */
-export const arrivalCompleteRequestSchema = z
-  .strictObject({ connectionSkipped: z.boolean().optional() })
-  .optional()
+export const arrivalCompleteRequestSchema = z.void()
 const arrivalCompleteResultSchema = ipcResultSchema(arrivalStateSchema)
 export type ArrivalCompleteResult = z.infer<typeof arrivalCompleteResultSchema>
 

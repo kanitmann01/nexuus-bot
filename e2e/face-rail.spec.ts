@@ -5,6 +5,7 @@ import {
   type Page,
   test,
 } from '@playwright/test'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 // Slice C of #106: the first real-browser check of the ported face (B1 tokens + B2 behaviour), in the
@@ -38,9 +39,7 @@ const enterTheDesk = async (userDataDir: string): Promise<[ElectronApplication, 
     args: [`--user-data-dir=${userDataDir}`],
   })
   const page = await app.firstWindow()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Arrival')
-  await page.getByLabel('AI key').fill('sk-e2e-face-rail')
-  await page.getByRole('button', { name: 'Enter the desk' }).click()
+  await enterDesk(page, 'sk-e2e-face-rail')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Desk')
   await expect(page.locator(RAIL)).toHaveCount(1)
   return [app, page]

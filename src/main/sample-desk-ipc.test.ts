@@ -8,6 +8,7 @@ const navigationTargets = { appFileUrl, devServerUrl: undefined }
 const sampleDesk = {
   use: vi.fn(() => ({ path: 'C:/app/sample-desk', active: true })),
   clear: vi.fn(() => ({ cleared: true })),
+  isActive: vi.fn(() => true),
 }
 
 const input = (overrides: {

@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useRef, useState } from 'react'
+import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
 import { ConnectionStep } from './onboarding-connection-step'
@@ -12,31 +12,43 @@ export interface OnboardingModalProps {
 
 type Step = 'data' | 'connection' | 'extras'
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 /**
  * First-run setup as one modal over the desk: data first, then the optional AI
  * connection, then mail and calendar. Skip and Open my desk both write the same
- * completion marker, so the modal never returns on a later launch. There is no
- * account, no tour and no progress percentage.
+ * completion marker, so the modal never returns on a later launch. Escape only
+ * closes it for this session; it never records a skip. There is no account, no
+ * tour and no progress percentage.
  */
 export function OnboardingModal({ onComplete }: OnboardingModalProps): JSX.Element {
   const [step, setStep] = useState<Step>('data')
   const [notice, setNotice] = useState<string | null>(null)
-  const [connectionSkipped, setConnectionSkipped] = useState(false)
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [closed, setClosed] = useState(false)
   const dialog = useRef<HTMLElement>(null)
+  const returnFocus = useRef<HTMLElement | null>(null)
   const titleId = useId()
 
   useEffect(() => {
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     dialog.current?.focus()
+    return () => returnFocus.current?.focus()
   }, [])
 
-  const finish = async (skipped: boolean): Promise<void> => {
+  useEffect(() => {
+    if (closed) returnFocus.current?.focus()
+  }, [closed])
+
+  const finish = async (): Promise<void> => {
     if (finishing) return
     setFinishing(true)
     setError(null)
     try {
-      const result = await window.desk.completeArrival({ connectionSkipped: skipped })
+      const result = await window.desk.completeArrival()
       if (!result.ok) {
         setError(result.error.message)
         return
@@ -49,6 +61,29 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps): JSX.Eleme
     }
   }
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setClosed(true)
+      return
+    }
+    if (event.key !== 'Tab') return
+    const focusable = dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE)
+    if (!focusable || focusable.length === 0) return
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    if (!first || !last) return
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  if (closed) return <></>
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-6">
       <section
@@ -57,18 +92,14 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps): JSX.Eleme
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            void finish(true)
-          }
-        }}
-        className="flex max-h-full w-full max-w-[560px] flex-col gap-5 overflow-y-auto rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface)] px-8 py-6 focus:outline-none"
+        data-focus-ring="none"
+        onKeyDown={handleKeyDown}
+        className="flex max-h-[calc(100dvh-3rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface)]"
       >
-        <header className="flex items-start justify-between gap-4">
+        <header className="flex flex-none items-start justify-between gap-4 px-8 pt-6">
           <div className="flex items-center gap-2.5">
             <FaceSlot slot="modal" />
-            <h1 id={titleId} className="m-0 text-[22px] font-semibold tracking-[-0.01em]">
+            <h1 id={titleId} className="m-0 text-xl font-semibold tracking-[-0.01em]">
               Set up your desk
             </h1>
           </div>
@@ -76,58 +107,55 @@ export function OnboardingModal({ onComplete }: OnboardingModalProps): JSX.Eleme
             type="button"
             className={`${BUTTON} px-2.5 py-1.5 text-xs`}
             disabled={finishing}
-            onClick={() => void finish(true)}
+            onClick={() => void finish()}
           >
             Skip for now
           </button>
         </header>
 
-        <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
-          Nexuus reads a workbook you already have, tells you what changed, and answers questions
-          about it. Everything stays on this PC.
-        </p>
-
-        {notice ? (
-          <p role="status" className="m-0 text-xs leading-relaxed text-[var(--accent-text)]">
-            {notice}
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-8 py-6">
+          <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
+            Nexuus reads a workbook you already have, tells you what changed, and answers questions
+            about it. Everything stays on this PC.
           </p>
-        ) : null}
 
-        {step === 'data' ? (
-          <DataStep
-            onContinue={(applied) => {
-              if (applied) setNotice(applied)
-              setStep('connection')
-            }}
-          />
-        ) : null}
+          {notice ? (
+            <p role="status" className="m-0 text-xs leading-relaxed text-[var(--accent-text)]">
+              {notice}
+            </p>
+          ) : null}
 
-        {step === 'connection' ? (
-          <ConnectionStep
-            onBack={() => setStep('data')}
-            onContinue={(skipped) => {
-              setConnectionSkipped(skipped)
-              setStep('extras')
-            }}
-          />
-        ) : null}
+          {/* Every step stays mounted: Back keeps the chosen folder, the sample choice
+              and a typed key instead of silently resetting the form. */}
+          <div hidden={step !== 'data'}>
+            <DataStep
+              onContinue={(applied) => {
+                if (applied) setNotice(applied)
+                setStep('connection')
+              }}
+            />
+          </div>
 
-        {step === 'extras' ? (
-          <ExtrasStep
-            connectionSkipped={connectionSkipped}
-            finishing={finishing}
-            onBack={() => setStep('connection')}
-            onFinish={() => void finish(connectionSkipped)}
-          />
-        ) : null}
+          <div hidden={step !== 'connection'}>
+            <ConnectionStep onBack={() => setStep('data')} onContinue={() => setStep('extras')} />
+          </div>
 
-        {error ? (
-          <p role="alert" className="m-0 text-sm text-[var(--bad)]">
-            {error}
-          </p>
-        ) : null}
+          <div hidden={step !== 'extras'}>
+            <ExtrasStep
+              finishing={finishing}
+              onBack={() => setStep('connection')}
+              onFinish={() => void finish()}
+            />
+          </div>
 
-        <p className="m-0 border-t border-[var(--rule)] pt-4 text-xs leading-relaxed text-[var(--muted)]">
+          {error ? (
+            <p role="alert" className="m-0 text-sm text-[var(--bad)]">
+              {error}
+            </p>
+          ) : null}
+        </div>
+
+        <p className="m-0 flex-none border-t border-[var(--rule)] px-8 py-4 text-xs leading-relaxed text-[var(--muted)]">
           No Nexuus account. No cloud sign-in. Your files are read, never changed.
         </p>
       </section>

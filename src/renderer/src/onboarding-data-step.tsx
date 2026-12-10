@@ -1,19 +1,14 @@
 import { type JSX, useCallback, useState } from 'react'
 import { BUTTON } from './control-styles'
+import { FIELD_LABEL, PRIMARY } from './onboarding-styles'
 import { SourceCheck } from './source-check'
 import { useIpcResult } from './use-ipc-result'
-
-const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
-const PRIMARY =
-  'cursor-pointer rounded-[var(--r-field)] border-0 bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] transition-colors motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60'
 
 type SourceChoice =
   | { readonly kind: 'unchosen' }
   | { readonly kind: 'default' }
   | { readonly kind: 'folder'; readonly path: string }
   | { readonly kind: 'sample' }
-
-const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
 
 export interface DataStepProps {
   /** The data choice has been written; `notice` says what changed, if anything. */
@@ -64,9 +59,10 @@ export function DataStep({ onContinue }: DataStepProps): JSX.Element {
     }
   }
 
-  const clearSamples = async (): Promise<boolean> => {
+  const clearSamples = async (): Promise<{ ok: boolean; cleared: boolean; message?: string }> => {
     const cleared = await window.desk.clearSampleDesk()
-    return cleared.ok && cleared.data.cleared
+    if (!cleared.ok) return { ok: false, cleared: false, message: cleared.error.message }
+    return { ok: true, cleared: cleared.data.cleared }
   }
 
   const apply = async (): Promise<void> => {
@@ -91,8 +87,13 @@ export function DataStep({ onContinue }: DataStepProps): JSX.Element {
           setError(stored.error.message)
           return
         }
-        if (await clearSamples()) {
-          onContinue(`Samples cleared. Reading ${folderName(stored.data.path)}.`)
+        const samples = await clearSamples()
+        if (!samples.ok) {
+          setError(samples.message ?? 'The sample data could not be cleared.')
+          return
+        }
+        if (samples.cleared) {
+          onContinue(`Samples cleared. Reading ${stored.data.path}.`)
           return
         }
       }
@@ -188,7 +189,7 @@ export function DataStep({ onContinue }: DataStepProps): JSX.Element {
         </p>
       ) : null}
 
-      <div className="flex justify-end">
+      <div className="sticky bottom-0 flex justify-end bg-[var(--surface)] pt-2">
         <button
           type="button"
           className={PRIMARY}

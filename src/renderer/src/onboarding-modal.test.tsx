@@ -30,6 +30,27 @@ const completeArrival = vi.fn<() => Promise<ArrivalCompleteResult>>(async () => 
   ok: true,
   data: { completed: true },
 }))
+const getMailState = vi.fn(async () => ({
+  ok: true as const,
+  data: {
+    status: {
+      state: 'unconfigured',
+      folder: null,
+      checkedAt: null,
+      messages: 0,
+      unparsed: 0,
+      filed: 0,
+      lastError: '',
+    },
+    templateUrl: '',
+    importUrl: '',
+    signInUrl: '',
+  },
+}))
+const getCalendar = vi.fn(async () => ({
+  ok: true as const,
+  data: { connected: false, path: null, events: [] },
+}))
 
 const settings: SettingEntry[] = [
   { key: 'endpoint_enabled', kind: 'boolean', value: true },
@@ -51,6 +72,8 @@ beforeEach(() => {
     setSetting,
     completeArrival,
     listSettings,
+    getMailState,
+    getCalendar,
   ]) {
     mock.mockClear()
   }
@@ -83,6 +106,8 @@ beforeEach(() => {
       setSetting,
       completeArrival,
       listSettings,
+      getMailState,
+      getCalendar,
     },
   })
 })
@@ -118,6 +143,21 @@ describe('OnboardingModal', () => {
     expect(screen.getByText(/Sample desk ready/)).toBeInTheDocument()
   })
 
+  it('keeps the sample choice when Back returns to the data step', async () => {
+    renderModal()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use the sample desk' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('heading', { name: 'Your AI connection' })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(screen.getByRole('button', { name: 'Use the sample desk' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
   it('clears samples in one action when a real folder is chosen', async () => {
     renderModal()
     await screen.findByText(defaultPath)
@@ -128,7 +168,9 @@ describe('OnboardingModal', () => {
 
     await waitFor(() => expect(setDataSource).toHaveBeenCalledWith(pickedPath))
     expect(clearSampleDesk).toHaveBeenCalledTimes(1)
-    expect(await screen.findByText('Samples cleared. Reading pipeline.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Samples cleared. Reading D:/work/pipeline.'),
+    ).toBeInTheDocument()
   })
 
   it('saves the optional key and finishes with the connection', async () => {
@@ -143,7 +185,7 @@ describe('OnboardingModal', () => {
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
     expect(setSecret).toHaveBeenCalledWith('ai-provider-key', 'sk-test')
-    expect(completeArrival).toHaveBeenCalledWith({ connectionSkipped: false })
+    expect(completeArrival).toHaveBeenCalledWith()
   })
 
   it('finishes honestly when the connection is left for later', async () => {
@@ -152,11 +194,10 @@ describe('OnboardingModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Set up later' }))
-    expect(await screen.findByText(/AI is not connected yet/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open my desk' }))
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
-    expect(completeArrival).toHaveBeenCalledWith({ connectionSkipped: true })
+    expect(completeArrival).toHaveBeenCalledWith()
   })
 
   it('dismisses from any step and persists the skip', async () => {
@@ -165,7 +206,16 @@ describe('OnboardingModal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }))
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
-    expect(completeArrival).toHaveBeenCalledWith({ connectionSkipped: true })
+    expect(completeArrival).toHaveBeenCalledWith()
+  })
+
+  it('treats Escape as a close, not a permanent skip', async () => {
+    renderModal()
+
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(completeArrival).not.toHaveBeenCalled()
   })
 
   it('keeps the modal open and names the failure when completion cannot be stored', async () => {

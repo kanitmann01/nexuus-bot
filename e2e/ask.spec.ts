@@ -14,6 +14,7 @@ import {
   seedProfile,
   startModelStub,
 } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const CSV_HEADER = 'id,text,amount_cents,updated_at'
@@ -41,9 +42,7 @@ test('packaged ask: streams an answer with a source, then approves one action an
     try {
       const window = await first.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
-      await expect(heading).toHaveText('Arrival')
-      await window.getByLabel('AI key').fill('sk-e2e-ask')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-ask')
       await expect(heading).toHaveText('Desk')
       await expect(window.getByRole('heading', { name: 'Opening brief' })).toBeVisible()
     } finally {

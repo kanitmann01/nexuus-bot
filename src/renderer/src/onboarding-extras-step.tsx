@@ -1,26 +1,49 @@
-import type { JSX } from 'react'
+import { type JSX, useCallback } from 'react'
 import { BUTTON } from './control-styles'
-
-const PRIMARY =
-  'cursor-pointer rounded-[var(--r-field)] border-0 bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--on-accent)] transition-colors motion-reduce:transition-none hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60'
+import { PRIMARY } from './onboarding-styles'
+import { useIpcResult } from './use-ipc-result'
 
 export interface ExtrasStepProps {
-  readonly connectionSkipped: boolean
   readonly finishing: boolean
   readonly onFinish: () => void
   readonly onBack: () => void
 }
 
+const Row = ({ title, state }: { readonly title: string; readonly state: string }): JSX.Element => (
+  <li className="rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3.5 py-3">
+    <p className="m-0 text-sm text-[var(--text)]">{title}</p>
+    <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">{state}</p>
+  </li>
+)
+
 /**
  * Step three: mail and calendar. Neither is needed to see the desk, so the step
- * names them plainly and gets out of the way instead of offering dead controls.
+ * reports the real state of each and gets out of the way instead of offering
+ * dead controls.
  */
-export function ExtrasStep({
-  connectionSkipped,
-  finishing,
-  onFinish,
-  onBack,
-}: ExtrasStepProps): JSX.Element {
+export function ExtrasStep({ finishing, onFinish, onBack }: ExtrasStepProps): JSX.Element {
+  const readMail = useCallback(() => window.desk.getMailState(), [])
+  const readCalendar = useCallback(() => window.desk.getCalendar(), [])
+  const mail = useIpcResult(readMail)
+  const calendar = useIpcResult(readCalendar)
+
+  const mailState =
+    mail.status === 'loading'
+      ? 'Checking…'
+      : mail.status === 'error'
+        ? 'Could not check mail right now.'
+        : mail.data.status.state === 'unconfigured'
+          ? 'Not connected. You can connect a mail folder later in Settings.'
+          : `Connected to ${mail.data.status.folder ?? 'your mail folder'}.`
+  const calendarState =
+    calendar.status === 'loading'
+      ? 'Checking…'
+      : calendar.status === 'error'
+        ? 'Could not check the calendar right now.'
+        : calendar.data.connected
+          ? `Connected to ${calendar.data.path ?? 'your calendar file'}.`
+          : 'Not connected. You can add a calendar file later in Settings.'
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -31,28 +54,11 @@ export function ExtrasStep({
       </div>
 
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        <li className="rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3.5 py-3">
-          <p className="m-0 text-sm text-[var(--text)]">Mail</p>
-          <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-            Not connected. You can connect a mail folder later in Settings.
-          </p>
-        </li>
-        <li className="rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3.5 py-3">
-          <p className="m-0 text-sm text-[var(--text)]">Calendar</p>
-          <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-            Not connected. You can add a calendar file later in Settings.
-          </p>
-        </li>
+        <Row title="Mail" state={mailState} />
+        <Row title="Calendar" state={calendarState} />
       </ul>
 
-      {connectionSkipped ? (
-        <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-          AI is not connected yet. The desk works without it, and you can connect it from the desk
-          whenever you want.
-        </p>
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 bg-[var(--surface)] pt-2">
         <button type="button" className={BUTTON} onClick={onBack}>
           Back
         </button>

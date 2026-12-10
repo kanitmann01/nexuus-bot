@@ -91,11 +91,9 @@ import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import {
-  CONNECTION_SKIPPED_SETTING_KEY,
   getSetting,
   isArrivalCompleted,
   markArrivalCompleted,
-  setSetting,
 } from './database/settings-repository'
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
@@ -550,8 +548,6 @@ export const handleCompleteArrival = (input: ArrivalInput): ArrivalCompleteResul
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.database) return failure('INTERNAL', 'Arrival state is unavailable.')
-  if (request.data?.connectionSkipped)
-    setSetting(input.database, CONNECTION_SKIPPED_SETTING_KEY, '1')
   markArrivalCompleted(input.database)
   return { ok: true, data: { completed: true } }
 }
