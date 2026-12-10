@@ -40,7 +40,7 @@ Recorded overrides, one line each (`<screen>` | rule `<n>` | `<why>` | `<what re
 
 Earlier records citing this document's "The shell and the face" section (D27, system-map-106, face-port-exceptions) mean the v0.1.2 source document, not this file; those face rules are carried by #106, except where `docs/engagement/face-port-exceptions.md` records otherwise.
 
-Identity (the face and the icon) is fixed by #106 and D27/D28 and is not an override target. A change to identity goes through a recorded decision amending D27/D28, and icon fixes land in `scripts/generate-icons.mjs` (D31, D35). Known bug, reported by the owner on 2026-12-09: the icon renders white on white on macOS.
+Identity (the face and the icon) is fixed by #106 and D27/D28 and is not an override target. A change to identity goes through a recorded decision amending D27/D28, and icon fixes land in `scripts/generate-icons.mjs` (D31, D35). The packaged icon now sits on a solid dark canvas (D99, #195); the in-app face is unchanged.
 
 ## Assets
 
@@ -48,7 +48,7 @@ Every asset enters with recorded provenance and licence (rule 10). The current s
 
 | asset | source | licence | record |
 |---|---|---|---|
-| `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (dev-only; D31, D35) | project-owned: the v0.1.2 favicon geometry scaled up, carried by D27/D28 | D27, D28, spec-106 A1, D31, D35 |
+| `build/icon.icns`, `build/icon.ico`, `build/icon.png` | rendered from `src/renderer/public/icon.svg` by `scripts/generate-icons.mjs` (dev-only, any OS; D31, D35, D99) | project-owned: the v0.1.2 favicon geometry scaled up, carried by D27/D28 | D27, D28, spec-106 A1, D31, D35, D99 |
 | fonts | none shipped; the `--font-*` tokens (`--font-ui`, `--font-heading`, `--font-mono`) name Geist or Geist Mono first and fall back to system families, and no component reads them (classes use Tailwind's `--font-sans`) | not applicable, no font files ship | `index.css`, `face-port-exceptions.md` |
 
 Geist (AgentDesk) is not carried over; only family names appear in `index.css`, with system fallbacks. Adding the font files goes through the asset pre-approval for Geist and Geist Mono in `docs/licensing.md` (#67); no new exception is needed.

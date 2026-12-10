@@ -52,7 +52,7 @@ describe('icon source SVG (A1)', () => {
     expect(root.getAttribute('viewBox')).toBe('0 0 1024 1024')
   })
 
-  it('draws exactly the dark-scheme face: a light rounded square and two dark eyes', () => {
+  it('draws exactly the dark canvas, the light face and two dark eyes', () => {
     const rects = Array.from(parseSvg().getElementsByTagName('rect')).map((rect) => ({
       fill: rect.getAttribute('fill')?.toUpperCase(),
       x: rect.getAttribute('x'),
@@ -63,9 +63,10 @@ describe('icon source SVG (A1)', () => {
     }))
 
     expect(rects).toEqual([
-      { fill: '#FBFBFB', x: '0', y: '0', width: '1024', height: '1024', rx: '352' },
-      { fill: '#060609', x: '208', y: '416', width: '224', height: '192', rx: '64' },
-      { fill: '#060609', x: '592', y: '416', width: '224', height: '192', rx: '64' },
+      { fill: '#060609', x: '0', y: '0', width: '1024', height: '1024', rx: null },
+      { fill: '#FBFBFB', x: '112', y: '112', width: '800', height: '800', rx: '275' },
+      { fill: '#060609', x: '275', y: '437', width: '175', height: '150', rx: '50' },
+      { fill: '#060609', x: '575', y: '437', width: '175', height: '150', rx: '50' },
     ])
   })
 
