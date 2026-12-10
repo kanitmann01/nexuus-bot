@@ -37,6 +37,7 @@ import {
   type Page,
 } from '@playwright/test'
 import Database from 'better-sqlite3'
+import { enterDesk } from './onboarding.ts'
 import { sha512, startHttpsStub } from './update-feed-stub.ts'
 
 const CURRENT = '2.0.0'
@@ -148,17 +149,6 @@ const asarVersion = (installDir: string): string | null => {
   } catch {
     return null
   }
-}
-
-const enterDesk = async (window: Page): Promise<void> => {
-  const dialog = window.getByRole('dialog')
-  if (await dialog.count()) {
-    await dialog.getByRole('button', { name: 'Continue' }).click()
-    await dialog.getByLabel('AI key').fill('sk-e2e-real-install')
-    await dialog.getByRole('button', { name: 'Continue' }).click()
-    await dialog.getByRole('button', { name: 'Open my desk' }).click()
-  }
-  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 }
 
 const openUpdatePanel = async (window: Page): Promise<Locator> => {
@@ -402,7 +392,11 @@ const main = async (): Promise<void> => {
         },
       })
       const window = await launched.firstWindow()
-      await enterDesk(window)
+      await enterDesk(window, 'sk-e2e-real-install')
+      // The setup modal must be gone before the desk heading is asserted: while
+      // it is open there are two level-1 headings ('Desk' and 'Set up your desk').
+      await expect(window.getByRole('dialog')).toHaveCount(0)
+      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       return { app: launched, panel: await openUpdatePanel(window) }
     }
 
