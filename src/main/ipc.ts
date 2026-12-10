@@ -228,6 +228,7 @@ export interface IpcHandlerOptions {
     | undefined
   readonly studio?: StudioStore | undefined
   readonly onboarding?: OnboardingLog | undefined
+  readonly saveOnboardingExport?: SaveOnboardingExport | undefined
 }
 
 export interface ListInboxInput {
@@ -606,11 +607,20 @@ export const handleClearSampleDesk = (input: SampleDeskInput): SampleDeskClearRe
   return { ok: true, data: input.sampleDesk.clear() }
 }
 
+export interface OnboardingExportOutcome {
+  readonly saved: boolean
+  readonly path?: string
+}
+
+/** Main owns the save dialog and the file write; the renderer only sees the outcome. */
+export type SaveOnboardingExport = (json: string) => Promise<OnboardingExportOutcome>
+
 export interface OnboardingInput {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly onboarding?: OnboardingLog | undefined
+  readonly saveExport?: SaveOnboardingExport | undefined
 }
 
 const trustedOnboardingSender = (input: OnboardingInput): IpcError | null => {
@@ -637,8 +647,14 @@ export const handleOnboardingRecord = (input: OnboardingInput): OnboardingRecord
   return { ok: true, data: input.onboarding.record(request.data) }
 }
 
-/** Pure handler for `onboarding:export`: the local log serialized as JSON. */
-export const handleOnboardingExport = (input: OnboardingInput): OnboardingExportResult => {
+/**
+ * Handler for `onboarding:export`: trust, validate, serialize the local log,
+ * then let main write it to the file the user chooses. A cancelled dialog is a
+ * successful call that saved nothing; a failed write is a typed error.
+ */
+export const handleOnboardingExport = async (
+  input: OnboardingInput,
+): Promise<OnboardingExportResult> => {
   const untrusted = trustedOnboardingSender(input)
   if (untrusted) return { ok: false, error: untrusted }
   if (!onboardingExportRequestSchema.safeParse(input.payload).success) {
@@ -646,7 +662,13 @@ export const handleOnboardingExport = (input: OnboardingInput): OnboardingExport
   }
   if (!input.onboarding)
     return failure('ONBOARDING_UNAVAILABLE', 'The onboarding log is unavailable.')
-  return { ok: true, data: input.onboarding.export() }
+  if (!input.saveExport) return failure('INTERNAL', 'The export destination is unavailable.')
+  const document = input.onboarding.export()
+  try {
+    return { ok: true, data: await input.saveExport(document.json) }
+  } catch {
+    return failure('INTERNAL', 'The onboarding log could not be saved.')
+  }
 }
 
 const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
@@ -1571,12 +1593,13 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   )
 
   ipcMain.handle(IPC_CHANNELS.onboardingExport, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleOnboardingExport({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,
         onboarding: options.onboarding,
+        saveExport: options.saveOnboardingExport,
       }),
     ),
   )

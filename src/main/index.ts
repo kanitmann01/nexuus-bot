@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -69,6 +69,25 @@ const pickMailFolder = async (): Promise<string | null> => {
     properties: ['openDirectory', 'createDirectory'],
   })
   return result.canceled ? null : (result.filePaths[0] ?? null)
+}
+
+/**
+ * Writes the onboarding log where the user chooses. Main owns both the native
+ * dialog and the write, so a cancelled dialog can never look like a saved file.
+ */
+const saveOnboardingExport = async (json: string): Promise<{ saved: boolean; path?: string }> => {
+  const options = {
+    title: 'Export onboarding log',
+    defaultPath: join(app.getPath('downloads'), 'onboarding-events.json'),
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  }
+  const result =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showSaveDialog(mainWindow, options)
+      : await dialog.showSaveDialog(options)
+  if (result.canceled || !result.filePath) return { saved: false }
+  writeFileSync(result.filePath, `${json}\n`, 'utf8')
+  return { saved: true, path: result.filePath }
 }
 
 /** The bundled Power Automate package, in dev and in a packaged app. */
@@ -341,6 +360,7 @@ void app.whenReady().then(() => {
     installMarketplacePlugin: (pluginId, version) => marketplace.install(pluginId, version),
     setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
     onboarding,
+    saveOnboardingExport,
   })
   mail.start()
   stopMailPolling = () => mail.stop()

@@ -514,9 +514,9 @@ export const onboardingRecordResultSchema = ipcResultSchema(
 )
 export type OnboardingRecordResult = z.infer<typeof onboardingRecordResultSchema>
 
-/** `onboarding:export` takes no arguments; it serializes the whole local log. */
+/** `onboarding:export` takes no arguments; it writes the whole local log to a chosen file. */
 export const onboardingExportRequestSchema = z.void()
 export const onboardingExportResultSchema = ipcResultSchema(
-  z.strictObject({ json: z.string(), count: z.number().int().nonnegative() }),
+  z.strictObject({ saved: z.boolean(), path: z.string().optional() }),
 )
 export type OnboardingExportResult = z.infer<typeof onboardingExportResultSchema>

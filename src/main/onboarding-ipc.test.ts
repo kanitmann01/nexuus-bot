@@ -37,21 +37,27 @@ const input = (overrides: {
   senderUrl?: string | null
   payload?: unknown
   onboarding?: OnboardingLog | undefined
+  saveExport?: ((json: string) => Promise<{ saved: boolean; path?: string }>) | undefined
 }): Parameters<typeof handleOnboardingRecord>[0] => ({
   senderUrl: overrides.senderUrl === undefined ? appFileUrl : overrides.senderUrl,
   payload: overrides.payload,
   navigationTargets,
   onboarding: 'onboarding' in overrides ? overrides.onboarding : onboarding,
+  saveExport: overrides.saveExport,
 })
 
 describe('onboarding IPC', () => {
-  it('refuses an untrusted sender for both record and export', () => {
-    for (const handler of [handleOnboardingRecord, handleOnboardingExport]) {
-      expect(handler(input({ senderUrl: 'https://evil.example' }))).toEqual({
-        ok: false,
-        error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
-      })
-    }
+  it('refuses an untrusted sender for both record and export', async () => {
+    expect(handleOnboardingRecord(input({ senderUrl: 'https://evil.example' }))).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+    await expect(
+      handleOnboardingExport(input({ senderUrl: 'https://evil.example' })),
+    ).resolves.toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
   })
 
   it('rejects free-form text, unknown fields and forbidden values', () => {
@@ -70,7 +76,7 @@ describe('onboarding IPC', () => {
     }
   })
 
-  it('answers ONBOARDING_UNAVAILABLE when the log is not wired', () => {
+  it('answers ONBOARDING_UNAVAILABLE when the log is not wired', async () => {
     expect(
       handleOnboardingRecord(
         input({ payload: { eventName: 'arrival_viewed' }, onboarding: undefined }),
@@ -79,23 +85,32 @@ describe('onboarding IPC', () => {
       ok: false,
       error: { code: 'ONBOARDING_UNAVAILABLE', message: expect.any(String) },
     })
-    expect(handleOnboardingExport(input({ onboarding: undefined }))).toEqual({
+    await expect(handleOnboardingExport(input({ onboarding: undefined }))).resolves.toEqual({
       ok: false,
       error: { code: 'ONBOARDING_UNAVAILABLE', message: expect.any(String) },
     })
   })
 
-  it('records a validated event and exports it as JSON', () => {
+  it('records a validated event, serializes it, and reports the real save', async () => {
     expect(handleOnboardingRecord(input({ payload: { eventName: 'arrival_viewed' } }))).toEqual({
       ok: true,
       data: { recorded: true },
     })
+    let written = ''
+    const result = await handleOnboardingExport(
+      input({
+        saveExport: async (json) => {
+          written = json
+          return { saved: true, path: 'C:/exports/onboarding-events.json' }
+        },
+      }),
+    )
 
-    const result = handleOnboardingExport(input({}))
-    expect(result.ok).toBe(true)
-    if (!result.ok) throw new Error('export failed')
-    const payload = JSON.parse(result.data.json) as OnboardingExport
-    expect(result.data.count).toBe(1)
+    expect(result).toEqual({
+      ok: true,
+      data: { saved: true, path: 'C:/exports/onboarding-events.json' },
+    })
+    const payload = JSON.parse(written) as OnboardingExport
     expect(payload.events[0]).toMatchObject({
       sessionId: SESSION,
       eventName: 'arrival_viewed',
@@ -103,14 +118,35 @@ describe('onboarding IPC', () => {
     })
   })
 
-  it('rejects an export payload the contract does not describe', () => {
-    expect(handleOnboardingExport(input({ payload: { all: true } }))).toEqual({
+  it('reports a cancelled save as saved:false, never as success', async () => {
+    await expect(
+      handleOnboardingExport(input({ saveExport: async () => ({ saved: false }) })),
+    ).resolves.toEqual({ ok: true, data: { saved: false } })
+  })
+
+  it('turns a failed write into a typed error instead of a saved message', async () => {
+    await expect(
+      handleOnboardingExport(
+        input({
+          saveExport: async () => {
+            throw new Error('disk full')
+          },
+        }),
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The onboarding log could not be saved.' },
+    })
+  })
+
+  it('rejects an export payload the contract does not describe', async () => {
+    await expect(handleOnboardingExport(input({ payload: { all: true } }))).resolves.toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: expect.any(String) },
     })
   })
 
-  it('wires both channels through registerIpcHandlers', () => {
+  it('wires both channels through registerIpcHandlers', async () => {
     type Listener = (event: { senderFrame: { url: string } | null }, payload?: unknown) => unknown
     const listeners = new Map<string, Listener>()
     const ipcMain = {
@@ -118,7 +154,12 @@ describe('onboarding IPC', () => {
     }
     registerIpcHandlers(
       ipcMain as unknown as Parameters<typeof registerIpcHandlers>[0],
-      { navigationTargets, onboarding, model: {} } as unknown as IpcHandlerOptions,
+      {
+        navigationTargets,
+        onboarding,
+        saveOnboardingExport: async () => ({ saved: true, path: 'C:/exports/log.json' }),
+        model: {},
+      } as unknown as IpcHandlerOptions,
     )
 
     const record = listeners.get(IPC_CHANNELS.onboardingRecord)
@@ -129,7 +170,9 @@ describe('onboarding IPC', () => {
       ok: true,
       data: { recorded: true },
     })
-    const result = exportLog(event) as { ok: true; data: { count: number } }
-    expect(result.ok && result.data.count).toBe(1)
+    await expect(exportLog(event)).resolves.toEqual({
+      ok: true,
+      data: { saved: true, path: 'C:/exports/log.json' },
+    })
   })
 })

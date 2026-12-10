@@ -348,30 +348,32 @@ describe('SettingsView', () => {
     expect(localStorage.getItem(THEME_KEY)).toBe('momentuum')
   })
 
-  it('exports the local onboarding log as a downloaded JSON file', async () => {
+  it('reports a real save with its destination', async () => {
     const exportOnboardingLog = vi.fn(async () => ({
       ok: true,
-      data: { json: '{"formatVersion":1,"events":[]}', count: 2 },
+      data: { saved: true, path: 'C:/exports/onboarding-events.json' },
     }))
     install({ exportOnboardingLog })
-    const createObjectURL = vi.fn(() => 'blob:onboarding')
-    const revokeObjectURL = vi.fn()
-    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
-    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    try {
-      render(<SettingsView />)
+    render(<SettingsView />)
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
 
-      expect(await screen.findByRole('status')).toHaveTextContent('Exported 2 onboarding events.')
-      expect(exportOnboardingLog).toHaveBeenCalledTimes(1)
-      expect(createObjectURL).toHaveBeenCalledTimes(1)
-      expect(click).toHaveBeenCalledTimes(1)
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:onboarding')
-    } finally {
-      click.mockRestore()
-    }
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Saved to C:/exports/onboarding-events.json.',
+    )
+    expect(exportOnboardingLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a cancelled save as a cancel, not a success', async () => {
+    install({ exportOnboardingLog: vi.fn(async () => ({ ok: true, data: { saved: false } })) })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Export cancelled. Nothing was written.',
+    )
+    expect(screen.queryByText(/^Saved to/)).not.toBeInTheDocument()
   })
 
   it('shows a typed error when the onboarding export is refused', async () => {
@@ -388,5 +390,21 @@ describe('SettingsView', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('The onboarding log is unavailable.')
     expect(alert).toHaveAttribute('data-error-code', 'ONBOARDING_UNAVAILABLE')
+  })
+
+  it('names a bridge failure instead of claiming the log was exported', async () => {
+    install({
+      exportOnboardingLog: vi.fn(async () => {
+        throw new Error('bridge gone')
+      }),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export onboarding log' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The onboarding log could not be exported. Try again.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+    expect(screen.queryByText(/^Saved to/)).not.toBeInTheDocument()
   })
 })

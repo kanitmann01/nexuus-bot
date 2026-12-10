@@ -124,7 +124,7 @@ const FORBIDDEN_VALUE_PATTERNS: readonly RegExp[] = [
   /^[A-Za-z]:/, // a Windows drive
   /\s/, // prose (a prompt or an answer) has spaces
   /\.(?:[A-Za-z0-9]{1,5})$/, // a file name's extension
-  /(?:sk|pk|ghp|gho|ghs|github_pat|AKIA|xox[baprs])[-_]/i, // known token prefixes
+  /^(?:sk|pk|ghp|gho|ghs|github_pat|AKIA|xox[baprs])[-_]/i, // known token prefixes
   /-----BEGIN/, // a key block
 ]
 

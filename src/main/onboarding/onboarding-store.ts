@@ -7,6 +7,7 @@ import {
   type OnboardingExport,
   type OnboardingProperties,
   type OnboardingRecordRequest,
+  onboardingEventNameSchema,
   onboardingEventSchema,
   onboardingExportSchema,
   sanitizeOnboardingProperties,
@@ -94,6 +95,8 @@ export const createOnboardingLog = ({
       )
       .all() as StoredRow[]
     return rows.flatMap((row) => {
+      const eventName = onboardingEventNameSchema.safeParse(row.event_name)
+      if (!eventName.success) return []
       let properties: OnboardingProperties
       try {
         properties = sanitizeOnboardingProperties(JSON.parse(row.properties))
@@ -104,8 +107,9 @@ export const createOnboardingLog = ({
         schemaVersion: row.schema_version,
         ts: row.ts,
         sessionId: row.session_id,
-        eventName: row.event_name,
-        stepId: row.step_id,
+        eventName: eventName.data,
+        // The step is derived from the name, never trusted from the row.
+        stepId: ONBOARDING_EVENT_STEPS[eventName.data],
         properties,
       })
       return parsed.success ? [parsed.data] : []
