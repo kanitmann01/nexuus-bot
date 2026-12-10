@@ -82,12 +82,17 @@ export const startModelStub = async (options?: {
       const reply = options?.reply?.(asked)
       if (reply !== undefined && parsed.stream !== true) {
         // The one-shot client reads a whole OpenAI chat reply, not an SSE stream.
+        // The envelope carries the usual OpenAI fields even though the app reads choices.
         response.writeHead(200, { 'Content-Type': 'application/json' })
         response.end(
           JSON.stringify({
+            id: 'chatcmpl-stub',
+            object: 'chat.completion',
+            model: 'stub-model',
             choices: [
               { index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' },
             ],
+            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
           }),
         )
       } else if (reply !== undefined) {

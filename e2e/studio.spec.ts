@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Page, type TestInfo, test } from '@playwright/test'
 import { treeDigest, writeLock } from '../src/main/plugins/registry'
@@ -28,8 +28,8 @@ const SAMPLE_FILE = 'sample.json'
 
 /**
  * The authored artifact, in both its first and edited forms. Its manifest is a
- * real plugin manifest and its widget UI is a real ui-schema, so the artifact
- * can be run by the desk's plugin host, not only stored.
+ * real plugin manifest and its widget UI is a real ui-schema, so the stored
+ * artifact's content can be run by the desk's plugin host, not only stored.
  */
 const draftFor = (workspaceDir: string, edited: boolean): StudioPluginDraft => ({
   id: PLUGIN_ID,
@@ -70,7 +70,7 @@ const draftFor = (workspaceDir: string, edited: boolean): StudioPluginDraft => (
       { type: 'list', title: 'Rows', rowsBinding: 'rows' },
     ],
   },
-  // The sample is the artifact's own data: the use step writes it to the
+  // The sample is the artifact's own data: the run step writes it to the
   // workspace file and asserts the card that comes back from it.
   sample: { bindings: { total: edited ? 43 : 42 }, state: 'ok' },
 })
@@ -98,28 +98,33 @@ const code = <T>(envelope: IpcResult<T>): string => (envelope.ok ? 'ok' : envelo
 
 const summary = ({ id, name, revision }: StudioPlugin) => ({ id, name, revision })
 
+const metricOf = (run: PluginRunResult) => run.elements.find((element) => element.kind === 'metric')
+
 /**
- * Record one step as a screenshot plus a JSON assertion log. The log is the
- * authoritative evidence, since Studio has no dedicated UI yet; the screenshot
- * is the desk the step ran on.
+ * Record one step as a JSON assertion log. The log is the evidence: Studio has
+ * no UI yet and the desk draws no plugin widgets, so a screenshot would only
+ * ever show the desk itself.
  */
-const record = async (
-  window: Page,
+const assertStep = async (
   info: TestInfo,
   name: string,
   actual: unknown,
   expected: unknown,
 ): Promise<void> => {
-  const image = info.outputPath(`${name}.png`)
   const log = info.outputPath(`${name}.json`)
-  await window.screenshot({ path: image })
   writeFileSync(log, `${JSON.stringify({ name, expected, actual }, null, 2)}\n`)
-  await info.attach(`${name}.png`, { path: image, contentType: 'image/png' })
   await info.attach(`${name}.json`, { path: log, contentType: 'application/json' })
   expect(actual, name).toEqual(expected)
 }
 
-/** Install the artifact exactly as the registry would, so the desk can run it. */
+/**
+ * Install the artifact as the registry would.
+ *
+ * Studio has no bridge to the plugin registry yet, so this is harness setup:
+ * it proves the stored manifest and widget UI run in the desk, not that Studio
+ * installed them. The missing bridge is stated in the PR rather than papered
+ * over by this helper.
+ */
 const installArtifact = (userDataDir: string, plugin: StudioPlugin): void => {
   const installRoot = join(userDataDir, 'data', 'plugins')
   const versionDir = join(installRoot, `${plugin.id}-${plugin.version}`)
@@ -138,7 +143,7 @@ const installArtifact = (userDataDir: string, plugin: StudioPlugin): void => {
 }
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
-test('a Studio artifact is created, edited across a relaunch and used in the desk', async ({}, info) => {
+test('a Studio artifact is created and edited across a relaunch, and its stored widget runs in the desk', async ({}, info) => {
   const userDataDir = makeUserDataDir()
   const stub = await startModelStub({ reply: () => STUB_REPLY })
 
@@ -167,8 +172,7 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         await call<StudioListResult>(window, 'listStudioPlugins'),
         'studio:list',
       ).plugins
-      await record(
-        window,
+      await assertStep(
         info,
         'create',
         { created: summary(created), listed: listed.map(summary), duplicate: code(duplicate) },
@@ -195,8 +199,7 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         await call<SettingsSetResult>(window, 'setSetting', { key: 'llm_base', value: stub.url }),
         'settings:set',
       )
-      await record(
-        window,
+      await assertStep(
         info,
         'edit',
         { edited: summary(edited), stale: code(stale) },
@@ -221,8 +224,7 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         'studio:list',
       ).plugins
       await expect(window.getByText(STUB_REPLY)).toBeVisible()
-      await record(
-        window,
+      await assertStep(
         info,
         'edit-relaunch',
         {
@@ -237,9 +239,9 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         },
       )
 
-      // Use the persisted artifact in the desk: install what Studio stored,
-      // seed the workspace with the artifact's own sample, then run it through
-      // the desk's plugin host and assert the card it produced.
+      // Run the persisted artifact's stored content through the desk's plugin
+      // host. The install is harness setup (see installArtifact): this asserts
+      // the manifest and widget UI Studio stored produce the expected card.
       const artifact = ok(
         await call<StudioGetResult>(window, 'getStudioPlugin', { id: PLUGIN_ID }),
         'studio:get',
@@ -254,9 +256,8 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
       const run = ok(
         await call<PluginRunIpcResult>(window, 'runPlugin', { pluginId: PLUGIN_ID }),
         'plugin:run',
-      ) as PluginRunResult
-      await record(
-        window,
+      )
+      await assertStep(
         info,
         'use',
         { state: run.state, source: run.source.state, elements: run.elements },
@@ -276,8 +277,32 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         },
       )
 
-      // Negative control: the same predicates that just passed must fail once
-      // the artifact row is gone, so the assertions above are not vacuous.
+      // Control for the card assertion: a different workspace value must
+      // change the card, so the assertion above is not a constant.
+      writeFileSync(join(workspaceDir, SAMPLE_FILE), JSON.stringify({ total: 42 }))
+      const changed = ok(
+        await call<PluginRunIpcResult>(window, 'runPlugin', { pluginId: PLUGIN_ID }),
+        'plugin:run',
+      )
+      await assertStep(info, 'control-card', metricOf(changed), {
+        kind: 'metric',
+        state: 'ok',
+        value: '42',
+        label: 'Total edited',
+      })
+
+      // Control for the runner: with the install gone it refuses.
+      rmSync(join(userDataDir, 'data', 'plugins', `${artifact.id}-${artifact.version}`), {
+        recursive: true,
+        force: true,
+      })
+      const uninstalled = await call<PluginRunIpcResult>(window, 'runPlugin', {
+        pluginId: PLUGIN_ID,
+      })
+      await assertStep(info, 'control-run-refused', code(uninstalled), 'PLUGIN_NOT_INSTALLED')
+
+      // Control for the Studio assertions: the predicates that just passed fail
+      // once the artifact row is gone.
       const removed = await call<StudioDeleteResult>(window, 'deleteStudioPlugin', {
         id: PLUGIN_ID,
         revision: 2,
@@ -287,13 +312,12 @@ test('a Studio artifact is created, edited across a relaunch and used in the des
         'studio:list',
       ).plugins
       const gone = await call<StudioGetResult>(window, 'getStudioPlugin', { id: PLUGIN_ID })
-      await record(
-        window,
+      await assertStep(
         info,
-        'negative-control',
+        'control-row-deleted',
         {
           deleted: removed.ok,
-          listContains: afterDelete.some((p) => p.id === PLUGIN_ID),
+          listContains: afterDelete.some((plugin) => plugin.id === PLUGIN_ID),
           get: code(gone),
         },
         { deleted: true, listContains: false, get: 'STUDIO_NOT_FOUND' },
