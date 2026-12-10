@@ -137,7 +137,13 @@ export function Tooltip({
     }
     update()
     window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
+    // Scroll does not bubble, so listen in the capture phase to catch any
+    // scrolling ancestor and re-measure the bubble against the viewport.
+    window.addEventListener('scroll', update, { capture: true, passive: true })
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, { capture: true })
+    }
   }, [visible, side])
 
   useEffect(() => {

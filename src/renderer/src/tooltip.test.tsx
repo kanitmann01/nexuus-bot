@@ -182,6 +182,46 @@ describe('Tooltip', () => {
     }
   })
 
+  it('re-measures on scroll of a scrolling ancestor and re-clamps on resize', () => {
+    let top = 100
+    let left = 10
+    const original = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const tip = this.getAttribute('role') === 'tooltip'
+      const [t, l, h, w] = tip ? [top - 30, left, 30, 100] : [top, 10, 20, 80]
+      return {
+        top: t,
+        left: l,
+        height: h,
+        width: w,
+        bottom: t + h,
+        right: l + w,
+        x: l,
+        y: t,
+        toJSON: () => ({}),
+      }
+    }
+    try {
+      render(
+        <div data-testid="scroller" style={{ overflowY: 'auto' }}>
+          <Tooltip content="Scrolled hint">
+            <button type="button">Scrolled</button>
+          </Tooltip>
+        </div>,
+      )
+      fireEvent.focus(screen.getByRole('button', { name: 'Scrolled' }))
+      expect(screen.getByRole('tooltip').className).toContain('bottom-full')
+      top = 4
+      fireEvent.scroll(screen.getByTestId('scroller'))
+      expect(screen.getByRole('tooltip').className).toContain('top-full')
+      left = 1000
+      fireEvent(window, new Event('resize'))
+      expect(screen.getByRole('tooltip').style.marginLeft).toBe('-84px')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original
+    }
+  })
+
   it('clears the active tooltip when the active trigger unmounts', () => {
     const { rerender } = render(
       <Tooltip key="a" content="Temporary hint">
