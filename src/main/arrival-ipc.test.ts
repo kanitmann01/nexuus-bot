@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database/database'
-import { handleCompleteArrival, handleGetArrival } from './ipc'
+import { ARRIVAL_COMPLETED_SETTING_KEY, setSetting } from './database/settings-repository'
+import { guardIpcHandler, handleCompleteArrival, handleGetArrival } from './ipc'
 
 const appFileUrl = 'file:///C:/app/out/renderer/index.html'
 const navigationTargets = { appFileUrl, devServerUrl: undefined }
@@ -71,5 +72,31 @@ describe('arrival IPC', () => {
     database = openDatabase(directory)
 
     expect(handleGetArrival(input({}))).toEqual({ ok: true, data: { completed: true } })
+  })
+
+  it('treats a corrupt stored marker as incomplete', () => {
+    setSetting(database, ARRIVAL_COMPLETED_SETTING_KEY, 'garbage')
+
+    expect(handleGetArrival(input({}))).toEqual({ ok: true, data: { completed: false } })
+  })
+
+  it('answers INTERNAL when the metadata store cannot be read or written', () => {
+    const unreadable = {
+      orm: {
+        select: () => {
+          throw new Error('disk gone')
+        },
+        insert: () => {
+          throw new Error('disk gone')
+        },
+      },
+    } as unknown as DatabaseHandle
+
+    for (const handler of [handleGetArrival, handleCompleteArrival]) {
+      expect(guardIpcHandler(() => handler(input({ database: unreadable })))).toEqual({
+        ok: false,
+        error: { code: 'INTERNAL', message: expect.any(String) },
+      })
+    }
   })
 })

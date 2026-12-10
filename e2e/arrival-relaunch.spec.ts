@@ -6,6 +6,8 @@ const launch = (userDataDir: string): Promise<ElectronApplication> =>
   electron.launch({
     executablePath: packagedExecutablePath(),
     args: [`--user-data-dir=${userDataDir}`],
+    // Blank any developer override so the run can only touch the disposable profile.
+    env: { ...(process.env as Record<string, string>), NEXUUS_DATA_DIR: '' },
   })
 
 test('entering the desk without a key survives a relaunch', async () => {
