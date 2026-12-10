@@ -279,8 +279,13 @@ void app.whenReady().then(() => {
           ? dialog.showMessageBox(mainWindow, options)
           : dialog.showMessageBox(options),
     }).confirm,
-    readWorkbookDelta: () =>
-      readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
+    readWorkbookDelta: (options) =>
+      readWorkbookDelta({
+        db: opened,
+        dataSourcePath: dataSource.get().path,
+        now: Date.now(),
+        ...options,
+      }),
     readBrief: async () => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now

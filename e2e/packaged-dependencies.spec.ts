@@ -19,6 +19,13 @@ test('packaged workbook and updater run while YAML works without its CLI depende
     })
     try {
       const window = await app.firstWindow()
+      // The opening brief reads the workbook and captures its first snapshot. Let
+      // it settle before switching folders, so the explicit inspection below is
+      // the first reader of the new source instead of racing the brief.
+      await expect(window.locator('[data-brief-state]')).toHaveAttribute(
+        'data-brief-state',
+        /^(?!loading$).+/,
+      )
       const dependencies = await app.evaluate(({ app: electronApp }) => {
         const { readdirSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs')
         const { join } = process.getBuiltinModule('node:path') as typeof import('node:path')
@@ -59,12 +66,15 @@ test('packaged workbook and updater run while YAML works without its CLI depende
         return [
           await desk.setDataSource(folder),
           await desk.getWorkbookDelta(),
+          // A second inspection proves the first one did not capture a baseline.
+          await desk.getWorkbookDelta(),
           await desk.getUpdateState(),
         ]
       }, source)
       expect(results[0]).toMatchObject({ ok: true, data: { path: source } })
       expect(results[1]).toMatchObject({ ok: true, data: { status: 'no-baseline' } })
-      expect(results[2]).toEqual({ ok: true, data: { status: 'idle', version: null } })
+      expect(results[2]).toMatchObject({ ok: true, data: { status: 'no-baseline' } })
+      expect(results[3]).toEqual({ ok: true, data: { status: 'idle', version: null } })
     } finally {
       await app.close()
     }
