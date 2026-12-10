@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from 'node:fs'
+import { statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Snapshot, WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import {
@@ -7,7 +8,8 @@ import {
   saveSnapshotIfChanged,
   type WorkbookDatabase,
 } from '../database/workbook-snapshot-repository'
-import { parseWorkbookCsv, WorkbookParseError } from './csv-workbook'
+import { parseCsvOffThread } from './csv-parse-worker'
+import { WorkbookParseError } from './csv-workbook'
 import { computeDelta, selectBaseline } from './delta'
 import { MAX_WORKBOOK_BYTES, WORKBOOK_FILE_NAMES } from './workbook-files'
 import { parseWorkbookXlsx } from './xlsx-workbook'
@@ -15,8 +17,16 @@ import { parseWorkbookXlsx } from './xlsx-workbook'
 export { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_CSV_BYTES } from './workbook-files'
 
 /** How each accepted workbook file is parsed. */
-const PARSERS: Record<(typeof WORKBOOK_FILE_NAMES)[number], (data: Buffer) => WorkbookRow[]> = {
-  'workbook.csv': (data) => parseWorkbookCsv(data.toString('utf8')),
+const PARSERS: Record<
+  (typeof WORKBOOK_FILE_NAMES)[number],
+  (data: Buffer) => WorkbookRow[] | Promise<WorkbookRow[]>
+> = {
+  // The CSV parse and its row validation run in a worker; the XLSX reader stays in-process.
+  'workbook.csv': (data) =>
+    parseCsvOffThread(data.toString('utf8'), {
+      maxBytes: MAX_WORKBOOK_BYTES,
+      byteLength: data.byteLength,
+    }),
   'workbook.xlsx': (data) => parseWorkbookXlsx(data, MAX_WORKBOOK_BYTES),
 }
 
@@ -31,6 +41,8 @@ export type WorkbookDeltaErrorCode =
   // Kept from the CSV-only reader: either format failed to parse.
   | 'invalid_csv'
   | 'file_too_large'
+  // The parse worker crashed or timed out; the user's file is not implicated.
+  | 'worker_failed'
 export class WorkbookDeltaError extends Error {
   constructor(
     readonly code: WorkbookDeltaErrorCode,
@@ -42,11 +54,11 @@ export class WorkbookDeltaError extends Error {
 }
 
 /**
- * Reads the local workbook synchronously; snapshots live only in the app DB.
+ * Reads the local workbook asynchronously; snapshots live only in the app DB.
  * `readOnly` skips capture and retention, so a reader that is not the desk brief (the ask path)
  * cannot advance the baseline the brief is supposed to show.
  */
-export const readWorkbookDelta = ({
+export const readWorkbookDelta = async ({
   db,
   dataSourcePath,
   now,
@@ -56,7 +68,7 @@ export const readWorkbookDelta = ({
   dataSourcePath: string | null
   now: number
   readOnly?: boolean
-}): WorkbookDeltaResult => {
+}): Promise<WorkbookDeltaResult> => {
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
@@ -66,13 +78,18 @@ export const readWorkbookDelta = ({
     try {
       if (statSync(path).size > MAX_WORKBOOK_BYTES)
         throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
-      const data = readFileSync(path)
+      const data = await readFile(path)
       try {
-        rows = PARSERS[name](data)
+        rows = await PARSERS[name](data)
       } catch (error) {
         if (error instanceof WorkbookParseError) {
           if (error.code === 'file_too_large')
             throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+          if (error.code === 'worker_failed' || error.code === 'worker_timeout')
+            throw new WorkbookDeltaError(
+              'worker_failed',
+              `The workbook worker did not finish (${error.code}).`,
+            )
           throw new WorkbookDeltaError('invalid_csv', `Workbook ${name} is invalid.`)
         }
         throw error

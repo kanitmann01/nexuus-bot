@@ -62,6 +62,7 @@ export const ipcErrorCodeSchema = z.enum([
   ...commitmentErrorCodes,
   'MARKETPLACE_UNAVAILABLE',
   'PLUGIN_INSTALL_FAILED',
+  'WORKBOOK_READ_FAILED',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>

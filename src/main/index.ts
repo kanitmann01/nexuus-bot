@@ -277,12 +277,14 @@ void app.whenReady().then(() => {
     }).confirm,
     readWorkbookDelta: () =>
       readWorkbookDelta({ db: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
-    readBrief: () => {
+    readBrief: async () => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now
       const dataSourcePath = dataSource.get().path
       const input = {
-        workbook: captureWorkbook(() => readWorkbookDelta({ db: opened, dataSourcePath, now })),
+        workbook: await captureWorkbook(() =>
+          readWorkbookDelta({ db: opened, dataSourcePath, now }),
+        ),
         inbox: listInboxItems(opened),
         dataSourcePath,
         now,

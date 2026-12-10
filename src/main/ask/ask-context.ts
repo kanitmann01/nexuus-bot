@@ -52,13 +52,13 @@ const money = (cents: string): string => {
   return `${negative ? '-' : ''}$${whole}.${fraction}`
 }
 
-export const gatherAskContext = ({
+export const gatherAskContext = async ({
   database,
   dataSourcePath,
 }: {
   database: DatabaseHandle
   dataSourcePath: string
-}): { text: string; sources: { name: string }[] } => {
+}): Promise<{ text: string; sources: { name: string }[] }> => {
   const lines: string[] = []
   const sources: { name: string }[] = []
   const seen = new Set<string>()
@@ -70,7 +70,7 @@ export const gatherAskContext = ({
 
   // Each source is isolated: a tolerated read failure in one must not hide the other.
   try {
-    const workbook = readWorkbookDelta({
+    const workbook = await readWorkbookDelta({
       db: database,
       dataSourcePath,
       now: Date.now(),

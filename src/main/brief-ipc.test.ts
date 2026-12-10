@@ -151,7 +151,7 @@ describe('handleBriefRequest', () => {
 
 type Listener = (event: { senderFrame: { url: string } | null }, payload?: unknown) => unknown
 
-const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
+const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Listener> => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
     handle: (channel: string, listener: Listener) => {
@@ -200,7 +200,7 @@ const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
 }
 
 const registerBriefHandler = (
-  readBrief: () => Brief,
+  readBrief: () => Brief | Promise<Brief>,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listener = registerAll(readBrief).get(IPC_CHANNELS.briefGet)
   if (!listener) {
@@ -300,11 +300,13 @@ describe('brief:get with the real workbook service and inbox store', () => {
     const folder = temporaryDirectory('nexuus-brief-ipc-folder-')
     const dataSource = createDataSourceApi(db, folder, async () => null)
     let now = T0
-    const invoke = registerBriefHandler(() => {
+    const invoke = registerBriefHandler(async () => {
       const current = now
       const dataSourcePath = dataSource.get().path
       return composeBrief({
-        workbook: captureWorkbook(() => readWorkbookDelta({ db, dataSourcePath, now: current })),
+        workbook: await captureWorkbook(() =>
+          readWorkbookDelta({ db, dataSourcePath, now: current }),
+        ),
         inbox: listInboxItems(db),
         dataSourcePath,
         now: current,

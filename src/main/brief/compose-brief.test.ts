@@ -443,8 +443,8 @@ describe('composeBrief: inbox', () => {
 describe('captureWorkbook', () => {
   it.each([['no_data_source'], ['file_missing'], ['invalid_csv']] as const)(
     'maps a WorkbookDeltaError(%s) to { ok: false, code }',
-    (code) => {
-      const outcome = captureWorkbook(() => {
+    async (code) => {
+      const outcome = await captureWorkbook(() => {
         throw new WorkbookDeltaError(code, 'whatever')
       })
 
@@ -452,15 +452,15 @@ describe('captureWorkbook', () => {
     },
   )
 
-  it('passes a delta result through as { ok: true, result }', () => {
+  it('passes a delta result through as { ok: true, result }', async () => {
     const result = deltaResult({ added: [row('a', '1')] })
 
-    expect(captureWorkbook(() => result)).toEqual({ ok: true, result })
+    expect(await captureWorkbook(() => result)).toEqual({ ok: true, result })
   })
 
-  it('does not call the read until it is invoked, and calls it exactly once', () => {
+  it('does not call the read until it is invoked, and calls it exactly once', async () => {
     let calls = 0
-    captureWorkbook(() => {
+    await captureWorkbook(() => {
       calls += 1
       return deltaResult({})
     })
@@ -476,10 +476,10 @@ describe('captureWorkbook', () => {
       Object.assign(new Error('look-alike'), { code: 'file_missing' }),
     ],
     ['a thrown string', 'boom'],
-  ])('rethrows %s unchanged', (_name, thrown) => {
+  ])('rethrows %s unchanged', async (_name, thrown) => {
     let caught: unknown
     try {
-      captureWorkbook(() => {
+      await captureWorkbook(() => {
         throw thrown
       })
     } catch (error) {
@@ -516,33 +516,33 @@ describe('composeBrief with the real workbook service', () => {
     }
   })
 
-  const briefAt = (db: DatabaseHandle, dataSourcePath: string, now: number): Brief =>
+  const briefAt = async (db: DatabaseHandle, dataSourcePath: string, now: number): Promise<Brief> =>
     composeBrief({
-      workbook: captureWorkbook(() => readWorkbookDelta({ db, dataSourcePath, now })),
+      workbook: await captureWorkbook(() => readWorkbookDelta({ db, dataSourcePath, now })),
       inbox: [],
       dataSourcePath,
       now,
     })
 
-  it('names workbook.xlsx as the expected path when that is the only workbook', () => {
+  it('names workbook.xlsx as the expected path when that is the only workbook', async () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-xlsx-'))
     directories.push(folder)
     writeFileSync(join(folder, 'workbook.xlsx'), Buffer.from('not a workbook'))
 
-    expect(briefAt(db, folder, T0).workbook).toEqual({
+    expect((await briefAt(db, folder, T0)).workbook).toEqual({
       status: 'invalid',
       expectedPath: join(folder, 'workbook.xlsx'),
     })
   })
 
-  it('walks missing, no-baseline, then a covered delta 25 hours later', () => {
+  it('walks missing, no-baseline, then a covered delta 25 hours later', async () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
 
     // No workbook.csv yet.
-    expect(briefAt(db, folder, T0).workbook).toEqual({
+    expect((await briefAt(db, folder, T0)).workbook).toEqual({
       status: 'missing',
       reason: 'file_missing',
       expectedPath: join(folder, 'workbook.csv'),
@@ -550,11 +550,11 @@ describe('composeBrief with the real workbook service', () => {
 
     // First read ever: the snapshot is recorded, nothing to compare.
     writeFileSync(join(folder, 'workbook.csv'), readFixture(baselineFolder))
-    expect(briefAt(db, folder, T0).workbook).toEqual({ status: 'no-baseline' })
+    expect((await briefAt(db, folder, T0)).workbook).toEqual({ status: 'no-baseline' })
 
     // 25 hours later with the "after" state: the 24h window is covered.
     writeFileSync(join(folder, 'workbook.csv'), readFixture(sampleFolder))
-    const covered = briefAt(db, folder, T0 + 25 * HOUR_MS)
+    const covered = await briefAt(db, folder, T0 + 25 * HOUR_MS)
     const workbook = okWorkbook(covered)
     expect(workbook.windowCovered).toBe(true)
     expect(workbook.baselineCapturedAt).toBe(T0)
@@ -586,28 +586,28 @@ describe('composeBrief with the real workbook service', () => {
     ])
   })
 
-  it('reports windowCovered false when the oldest snapshot is younger than 24 hours', () => {
+  it('reports windowCovered false when the oldest snapshot is younger than 24 hours', async () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
 
     writeFileSync(join(folder, 'workbook.csv'), readFixture(baselineFolder))
-    expect(briefAt(db, folder, T0).workbook).toEqual({ status: 'no-baseline' })
+    expect((await briefAt(db, folder, T0)).workbook).toEqual({ status: 'no-baseline' })
 
     writeFileSync(join(folder, 'workbook.csv'), readFixture(sampleFolder))
-    const workbook = okWorkbook(briefAt(db, folder, T0 + HOUR_MS))
+    const workbook = okWorkbook(await briefAt(db, folder, T0 + HOUR_MS))
     expect(workbook.windowCovered).toBe(false)
     expect(workbook.baselineCapturedAt).toBe(T0)
     expect(workbook.counts).toEqual({ added: 1, changed: 2, removed: 1 })
   })
 
-  it('turns an unreadable workbook into an invalid section', () => {
+  it('turns an unreadable workbook into an invalid section', async () => {
     const db = freshDatabase()
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-brief-folder-'))
     directories.push(folder)
     writeFileSync(join(folder, 'workbook.csv'), 'id,text\na,b\n')
 
-    expect(briefAt(db, folder, T0).workbook).toEqual({
+    expect((await briefAt(db, folder, T0)).workbook).toEqual({
       status: 'invalid',
       expectedPath: join(folder, 'workbook.csv'),
     })

@@ -3,16 +3,24 @@ import { type WorkbookRow, workbookRowSchema } from '../../shared/workbook'
 /** The columns a workbook must carry, in the order the CSV reader requires. */
 export const WORKBOOK_HEADER = ['id', 'text', 'amount_cents', 'updated_at'] as const
 
-export type WorkbookParseErrorCode =
-  | 'bad_header'
-  | 'duplicate_id'
-  | 'empty_id'
-  | 'bad_amount'
-  | 'bad_timestamp'
-  | 'malformed_csv'
-  | 'malformed_xlsx'
+/** Every code a refused workbook can carry; the worker boundary validates against this list. */
+export const WORKBOOK_PARSE_ERROR_CODES = [
+  'bad_header',
+  'duplicate_id',
+  'empty_id',
+  'bad_amount',
+  'bad_timestamp',
+  'malformed_csv',
+  'malformed_xlsx',
   // The decoded (inflated) workbook would exceed the read budget.
-  | 'file_too_large'
+  'file_too_large',
+  // The parse worker crashed, or sent something that is not a worker response.
+  'worker_failed',
+  // The parse worker did not answer within the timeout.
+  'worker_timeout',
+] as const
+
+export type WorkbookParseErrorCode = (typeof WORKBOOK_PARSE_ERROR_CODES)[number]
 
 /** A workbook the reader refused, with a stable code and a message naming the record. */
 export class WorkbookParseError extends Error {

@@ -50,6 +50,7 @@ const WORKBOOK_NOTES: Record<WorkbookDeltaError['code'], string> = {
   file_missing: 'The workbook file was not found.',
   invalid_csv: 'The workbook could not be read.',
   file_too_large: 'The workbook is too large to read.',
+  worker_failed: 'The workbook reader did not finish.',
 }
 
 /** A read failure that a combined view tolerates; anything else is a bug. */
@@ -91,13 +92,13 @@ const isolate = async (
   }
 }
 
-const readWorkbook = (
+const readWorkbook = async (
   database: DatabaseHandle,
   dataSourcePath: string,
   now: number,
-): SourceReading => {
+): Promise<SourceReading> => {
   try {
-    const result = readWorkbookDelta({ db: database, dataSourcePath, now, readOnly: true })
+    const result = await readWorkbookDelta({ db: database, dataSourcePath, now, readOnly: true })
     if (result.status === 'no-baseline') {
       return {
         state: {

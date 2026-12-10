@@ -91,12 +91,12 @@ describe('the workbook CSV byte ceiling', () => {
     expect(ceilingBytes()).toBeLessThanOrEqual(100 * MB)
   })
 
-  it('reads a file of exactly the ceiling normally', () => {
+  it('reads a file of exactly the ceiling normally', async () => {
     // pins: the limit is inclusive; a ceiling-sized file is not rejected
     const db = freshDatabase()
     const directory = sourceWith(workbookOfExactSize(ceilingBytes()))
 
-    expect(read(db, directory)).toEqual({
+    expect(await read(db, directory)).toEqual({
       status: 'no-baseline',
       baselineCapturedAt: null,
       windowCovered: false,
@@ -106,53 +106,53 @@ describe('the workbook CSV byte ceiling', () => {
     expect(listSnapshots(db, resolve(directory))[0]?.rows[0]?.id).toBe('a')
   })
 
-  it('rejects a file one byte over the ceiling with a typed error', () => {
+  it('rejects a file one byte over the ceiling with a typed error', async () => {
     // pins: valid CSV one byte over is rejected as file_too_large and nothing is stored
     const db = freshDatabase()
     const directory = sourceWith(workbookOfExactSize(ceilingBytes() + 1))
 
-    expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
-    expect(() => read(db, directory)).toThrow(tooLarge)
+    await expect(read(db, directory)).rejects.toThrow(WorkbookDeltaError)
+    await expect(read(db, directory)).rejects.toThrow(tooLarge)
     expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
-  it('distinguishes the ceiling error from every parse and missing-file failure', () => {
+  it('distinguishes the ceiling error from every parse and missing-file failure', async () => {
     // pins: the over-size error is never a WorkbookParseError nor invalid_csv/file_missing/no_data_source
     const directory = sourceWith(workbookOfExactSize(ceilingBytes() + 1))
     const run = () => read(freshDatabase(), directory)
 
-    expect(run).not.toThrow(WorkbookParseError)
-    expect(run).toThrow(WorkbookDeltaError)
+    await expect(run()).rejects.not.toThrow(WorkbookParseError)
+    await expect(run()).rejects.toThrow(WorkbookDeltaError)
     for (const other of ['invalid_csv', 'file_missing', 'no_data_source']) {
-      expect(run).not.toThrow(expect.objectContaining({ code: other }))
+      await expect(run()).rejects.not.toThrow(expect.objectContaining({ code: other }))
     }
   })
 
-  it('rejects an over-size file even when its content is not valid CSV (size wins)', () => {
+  it('rejects an over-size file even when its content is not valid CSV (size wins)', async () => {
     // pins: the size check runs before parsing
-    expect(() => read(freshDatabase(), sparseSource(ceilingBytes() + 1))).toThrow(tooLarge)
+    await expect(read(freshDatabase(), sparseSource(ceilingBytes() + 1))).rejects.toThrow(tooLarge)
   })
 
-  it('rejects a 200 MB file quickly, without parsing or buffering it', () => {
+  it('rejects a 200 MB file quickly, without parsing or buffering it', async () => {
     // pins: an over-size file is rejected before it is read, not after
     const db = freshDatabase()
     const directory = sparseSource(200 * MB)
 
     const started = performance.now()
-    expect(() => read(db, directory)).toThrow(tooLarge)
+    await expect(read(db, directory)).rejects.toThrow(tooLarge)
     expect(performance.now() - started).toBeLessThan(1000)
     expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
-  it('keeps existing snapshots untouched when a later read is over the ceiling', () => {
+  it('keeps existing snapshots untouched when a later read is over the ceiling', async () => {
     // pins: a rejected read neither writes nor prunes the snapshot table
     const db = freshDatabase()
     const directory = sourceWith(`${HEADER}\na,one,1,${TS}\n`)
-    read(db, directory)
+    await read(db, directory)
     const before = listSnapshots(db, resolve(directory))
     writeFileSync(join(directory, 'workbook.csv'), workbookOfExactSize(ceilingBytes() + 1))
 
-    expect(() => read(db, directory, T0 + 100 * HOUR_MS)).toThrow(tooLarge)
+    await expect(read(db, directory, T0 + 100 * HOUR_MS)).rejects.toThrow(tooLarge)
     expect(listSnapshots(db, resolve(directory))).toEqual(before)
   })
 
@@ -172,12 +172,12 @@ describe('the workbook CSV byte ceiling', () => {
     expect(briefSchema.safeParse(brief).success).toBe(true)
   })
 
-  it('workbook:delta maps it to the existing WORKBOOK_INVALID code, not a new or undefined one', () => {
+  it('workbook:delta maps it to the existing WORKBOOK_INVALID code, not a new or undefined one', async () => {
     // pins: IPC maps file_too_large to WORKBOOK_INVALID with a message
     const appFileUrl = pathToFileURL('/app/out/renderer/index.html').toString()
 
     expect(
-      handleWorkbookDelta({
+      await handleWorkbookDelta({
         senderUrl: appFileUrl,
         payload: {},
         navigationTargets: { appFileUrl, devServerUrl: undefined },
@@ -214,12 +214,12 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     return directory
   }
 
-  it('is followed when it points at a normal file', () => {
+  it('is followed when it points at a normal file', async () => {
     // pins: a link to a normal file reads exactly like the file
     const db = freshDatabase()
     const directory = sourceLinkedTo(targetWith((p) => writeFileSync(p, CONTENT)))
 
-    expect(read(db, directory).status).toBe('no-baseline')
+    expect((await read(db, directory)).status).toBe('no-baseline')
     expect(listSnapshots(db, resolve(directory))).toEqual([
       {
         capturedAt: T0,
@@ -231,70 +231,74 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     ])
   })
 
-  it('reads the target afresh each time (edits to the target show up in the delta)', () => {
+  it('reads the target afresh each time (edits to the target show up in the delta)', async () => {
     // pins: the link is not cached; later edits to the target reach the delta
     const target = targetWith((p) => writeFileSync(p, CONTENT))
     const directory = sourceLinkedTo(target)
     const db = freshDatabase()
-    read(db, directory)
+    await read(db, directory)
     writeFileSync(target, `${CONTENT}c,three,7,2026-03-02T00:00:00Z\n`)
 
-    expect(read(db, directory, T0 + 25 * HOUR_MS).delta.added.map((row) => row.id)).toEqual(['c'])
+    expect((await read(db, directory, T0 + 25 * HOUR_MS)).delta.added.map((row) => row.id)).toEqual(
+      ['c'],
+    )
   })
 
-  it('is followed when the data folder itself is a symlink', () => {
+  it('is followed when the data folder itself is a symlink', async () => {
     // pins: a symlinked data folder resolves like a real one
     const link = join(freshDirectory(), 'data')
     symlinkSync(sourceWith(CONTENT), link, 'dir')
     const db = freshDatabase()
 
-    expect(read(db, link).status).toBe('no-baseline')
+    expect((await read(db, link)).status).toBe('no-baseline')
     expect(listSnapshots(db, resolve(link))[0]?.rows).toHaveLength(2)
   })
 
-  it('applies the byte ceiling to the target: a link to an over-ceiling file is rejected', () => {
+  it('applies the byte ceiling to the target: a link to an over-ceiling file is rejected', async () => {
     // pins: stat, not lstat; a link cannot bypass the ceiling (lstat reports the link's tiny size)
     const db = freshDatabase()
     const target = targetWith((p) => writeSparseFile(p, ceilingBytes() + 1))
     const directory = sourceLinkedTo(target)
 
-    expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
-    expect(() => read(db, directory)).toThrow(tooLarge)
+    await expect(read(db, directory)).rejects.toThrow(WorkbookDeltaError)
+    await expect(read(db, directory)).rejects.toThrow(tooLarge)
     expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
-  it('still reads a link whose target is exactly at the ceiling', () => {
+  it('still reads a link whose target is exactly at the ceiling', async () => {
     // pins: the inclusive limit also holds through a link
     const db = freshDatabase()
     const target = targetWith((p) => writeFileSync(p, workbookOfExactSize(ceilingBytes())))
 
     const directory = sourceLinkedTo(target)
 
-    expect(read(db, directory).status).toBe('no-baseline')
+    expect((await read(db, directory)).status).toBe('no-baseline')
     expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
   })
 
-  it('maps a broken link to the existing file_missing error', () => {
+  it('maps a broken link to the existing file_missing error', async () => {
     // pins: a dangling link is file_missing, never a raw ENOENT
     const db = freshDatabase()
     const directory = sourceLinkedTo(join(freshDirectory(), 'does-not-exist.csv'))
 
-    expect(() => read(db, directory)).toThrow(expect.objectContaining({ code: 'file_missing' }))
-    expect(() => read(db, directory)).toThrow(WorkbookDeltaError)
+    await expect(read(db, directory)).rejects.toThrow(
+      expect.objectContaining({ code: 'file_missing' }),
+    )
+    await expect(read(db, directory)).rejects.toThrow(WorkbookDeltaError)
     expect(listSnapshots(db, resolve(directory))).toEqual([])
   })
 
-  it('maps a link whose target is removed after the first read to file_missing and keeps snapshots', () => {
+  it('maps a link whose target is removed after the first read to file_missing and keeps snapshots', async () => {
     // pins: a vanished target is file_missing and does not disturb stored snapshots
     const target = targetWith((p) => writeFileSync(p, CONTENT))
     const directory = sourceLinkedTo(target)
     const db = freshDatabase()
-    read(db, directory)
+    await read(db, directory)
     rmSync(target)
 
     const run = () => read(db, directory, T0 + 25 * HOUR_MS)
-    expect(run).toThrow(WorkbookDeltaError)
-    expect(run).toThrow(expect.objectContaining({ code: 'file_missing' }))
+    await expect(run()).rejects.toThrow(WorkbookDeltaError)
+    await expect(run()).rejects.toThrow(expect.objectContaining({ code: 'file_missing' }))
     expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
   })
 })
@@ -310,7 +314,7 @@ describe('a briefing read parses each stored snapshot at most once and the delta
   })
 
   /** A fresh DB plus a baseline (T0) and three newer snapshots; none is pruned (none is 24h old). */
-  const seeded = (seed = true) => {
+  const seeded = async (seed = true) => {
     const db = freshDatabase()
     const directory = freshDirectory()
     const write = (content: string): void => writeFileSync(join(directory, 'workbook.csv'), content)
@@ -321,22 +325,22 @@ describe('a briefing read parses each stored snapshot at most once and the delta
       )
     if (seed) {
       write(csv(line('a', 1), line('b', 2), line('c', 3)))
-      at(T0)
+      await at(T0)
       write(csv(line('a', 1), line('b', 2), line('c', 3), line('d', 4)))
-      at(T0 + 2 * HOUR_MS)
+      await at(T0 + 2 * HOUR_MS)
       write(csv(line('a', 10), line('b', 2), line('d', 4)))
-      at(T0 + 3 * HOUR_MS)
+      await at(T0 + 3 * HOUR_MS)
       write(csv(line('a', 10), line('b', 2), line('d', 4), line('e', 5)))
-      at(T0 + 4 * HOUR_MS)
+      await at(T0 + 4 * HOUR_MS)
     }
     return { db, directory, write, at, storedTexts }
   }
 
   /** Runs `run` with `JSON.parse` spied; returns how often each stored snapshot text was parsed. */
-  const snapshotParses = (
-    ctx: ReturnType<typeof seeded>,
+  const snapshotParses = async (
+    ctx: Awaited<ReturnType<typeof seeded>>,
     run: () => unknown,
-  ): Map<string, number> => {
+  ): Promise<Map<string, number>> => {
     const before = new Set(ctx.storedTexts())
     const counts = new Map<string, number>()
     const original = JSON.parse
@@ -345,7 +349,7 @@ describe('a briefing read parses each stored snapshot at most once and the delta
       return original(text, reviver)
     })
     try {
-      run()
+      await run()
     } finally {
       spy.mockRestore()
     }
@@ -353,37 +357,37 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     return new Map([...counts].filter(([text]) => known.has(text)))
   }
 
-  it('parses each of a baseline and three newer snapshots at most once', () => {
+  it('parses each of a baseline and three newer snapshots at most once', async () => {
     // pins: the read does not re-list snapshots per helper (was 3-4 parses each)
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('a', 10), line('b', 22), line('e', 5), line('f', 6)))
 
-    const counts = snapshotParses(ctx, () => ctx.at(T0 + 25 * HOUR_MS))
+    const counts = await snapshotParses(ctx, () => ctx.at(T0 + 25 * HOUR_MS))
 
     expect(counts.size).toBeGreaterThan(0) // the spy really observed the snapshot parses
     expect(Math.max(...counts.values())).toBe(1)
     expect([...counts.values()].reduce((sum, n) => sum + n, 0)).toBeLessThanOrEqual(4)
   })
 
-  it('parses at most once when the workbook is unchanged (nothing new is stored)', () => {
+  it('parses at most once when the workbook is unchanged (nothing new is stored)', async () => {
     // pins: the no-save path also threads the already-parsed list
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('a', 10), line('b', 2), line('d', 4), line('e', 5))) // = newest snapshot
 
-    const counts = snapshotParses(ctx, () => ctx.at(T0 + 25 * HOUR_MS))
+    const counts = await snapshotParses(ctx, () => ctx.at(T0 + 25 * HOUR_MS))
 
     expect(ctx.storedTexts()).toHaveLength(4)
     expect(counts.size).toBeGreaterThan(0)
     expect(Math.max(...counts.values())).toBe(1)
   })
 
-  it('parses at most once per snapshot when older snapshots are pruned by the same read', () => {
+  it('parses at most once per snapshot when older snapshots are pruned by the same read', async () => {
     // pins: pruning reuses the parsed list instead of listing again
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('z', 9)))
 
     // now - 24h = T0 + 76h: the baseline becomes the T0 + 4h snapshot and the three older ones go.
-    const counts = snapshotParses(ctx, () => ctx.at(T0 + 100 * HOUR_MS))
+    const counts = await snapshotParses(ctx, () => ctx.at(T0 + 100 * HOUR_MS))
 
     expect(listSnapshots(ctx.db, resolve(ctx.directory)).map((s) => s.capturedAt)).toEqual([
       T0 + 4 * HOUR_MS,
@@ -392,22 +396,22 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     expect(Math.max(...counts.values())).toBe(1)
   })
 
-  it('parses at most once on the very first read (only the snapshot it just stored can be parsed)', () => {
+  it('parses at most once on the very first read (only the snapshot it just stored can be parsed)', async () => {
     // pins: the first read does not re-parse what it just stored
-    const ctx = seeded(false)
+    const ctx = await seeded(false)
     ctx.write(csv(line('a', 1)))
 
-    const counts = snapshotParses(ctx, () => ctx.at(T0))
+    const counts = await snapshotParses(ctx, () => ctx.at(T0))
 
     expect([...counts.values()].every((n) => n <= 1)).toBe(true)
   })
 
-  it('diffs against the state 24h ago and stores the new snapshot', () => {
+  it('diffs against the state 24h ago and stores the new snapshot', async () => {
     // pins: baseline = newest snapshot <= now - 24h (T0); the three newer ones do not affect the diff
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('a', 10), line('b', 22), line('e', 5), line('f', 6)))
 
-    expect(ctx.at(T0 + 25 * HOUR_MS)).toEqual({
+    expect(await ctx.at(T0 + 25 * HOUR_MS)).toEqual({
       status: 'ok',
       baselineCapturedAt: T0,
       windowCovered: true,
@@ -435,12 +439,12 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     ])
   })
 
-  it('returns the same delta for an unchanged workbook and stores no snapshot', () => {
+  it('returns the same delta for an unchanged workbook and stores no snapshot', async () => {
     // pins: an unchanged workbook yields the same delta and no new snapshot row
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('a', 10), line('b', 2), line('d', 4), line('e', 5)))
 
-    expect(ctx.at(T0 + 25 * HOUR_MS)).toEqual({
+    expect(await ctx.at(T0 + 25 * HOUR_MS)).toEqual({
       status: 'ok',
       baselineCapturedAt: T0,
       windowCovered: true,
@@ -453,12 +457,12 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     expect(listSnapshots(ctx.db, resolve(ctx.directory))).toHaveLength(4)
   })
 
-  it('selects the newest eligible baseline and prunes older ones, as before', () => {
+  it('selects the newest eligible baseline and prunes older ones, as before', async () => {
     // pins: baseline selection and pruning are unchanged by the threading
-    const ctx = seeded()
+    const ctx = await seeded()
     ctx.write(csv(line('z', 9)))
 
-    expect(ctx.at(T0 + 100 * HOUR_MS)).toEqual({
+    expect(await ctx.at(T0 + 100 * HOUR_MS)).toEqual({
       status: 'ok',
       baselineCapturedAt: T0 + 4 * HOUR_MS,
       windowCovered: true,
