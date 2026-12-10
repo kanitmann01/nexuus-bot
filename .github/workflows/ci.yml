@@ -107,7 +107,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # Builds, packages unpacked and launches the executable directly: no
-      # installer, uninstaller or admin rights.
+      # installer, uninstaller or admin rights. Its marginal value over
+      # real-install is the explicit no-install framing.
       - run: pnpm portable-launch
 
   real-install:
