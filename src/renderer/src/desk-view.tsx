@@ -27,21 +27,18 @@ const workbookState = (workbook: Brief['workbook']): string => {
 const formatTimestamp = (value: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
 
-/** The agent's own voice, first on the Desk: a calm line in every state. */
+/** The agent's own voice, first on the Desk: the source state leads in every state. */
 const agentLead = (state: State): string => {
   if (state.status === 'loading') return 'One moment while I read your desk.'
   if (state.status === 'error') return "I couldn't read your desk just now."
-  const { workbook, narrative } = state.data
+  const { workbook } = state.data
   if (workbook.status === 'missing')
     return workbook.reason === 'file_missing'
-      ? "I don't have a workbook to read yet. Add one to your folder and I'll take another look."
-      : "I can't reach your data folder yet, so I don't have a workbook to read."
+      ? 'First look: workbook not found yet.'
+      : "First look: I can't reach your data folder, so I have no workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
-  if (state.narrativePending) return "I'm writing the summary…"
-  if (narrative?.status === 'ok') return narrative.text
-  if (narrative?.status === 'error')
-    return "I couldn't finish writing this up, but here is what I found."
-  if (workbook.status === 'no-baseline') return "First look: I've noted where things stand."
+  if (workbook.status === 'no-baseline')
+    return "I've noted where things stand. Next time I'll tell you what moved."
   const { added, changed, removed } = workbook.counts
   return added + changed + removed === 0
     ? 'Your desk is quiet.'
@@ -69,12 +66,9 @@ const announcement = (state: State): string => {
 function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element {
   if (workbook.status === 'missing') {
     return workbook.reason === 'file_missing' ? (
-      <p>First look: workbook not found yet. Add it to your data folder, then try again.</p>
+      <p>Add it to your data folder and I'll take another look.</p>
     ) : (
-      <p>
-        First look: no data folder is available, so I have no workbook to read. Check it, then try
-        again.
-      </p>
+      <p>Check your data folder and I'll try again.</p>
     )
   }
   if (workbook.status === 'invalid') {
@@ -158,9 +152,15 @@ function NarrativeSection({
   narrative: NonNullable<Brief['narrative']>
   brief: Brief
 }): JSX.Element {
+  const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
-      {narrative.status === 'error' ? <p role="alert">{narrative.message}</p> : null}
+      <p
+        role={narrative.status === 'error' ? 'alert' : undefined}
+        className={narrative.status === 'error' ? 'mt-4 mb-0 text-sm text-[var(--bad)]' : undefined}
+      >
+        {text}
+      </p>
       <details>
         <summary>What I used</summary>
         <ul>
@@ -276,7 +276,7 @@ export function DeskView(): JSX.Element {
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement(state)}
       </p>
-      <p data-brief-voice="lead" className="m-0 text-[var(--text-2)]">
+      <p data-brief-voice="lead" className="m-0 mb-5 text-base leading-relaxed text-[var(--text)]">
         {agentLead(state)}
       </p>
       {state.status === 'error' && (
@@ -309,10 +309,13 @@ export function DeskView(): JSX.Element {
               Retry
             </button>
           )}
-          {state.data.narrative ? (
-            <div className="min-h-24">
-              <NarrativeSection narrative={state.data.narrative} brief={state.data} />
-            </div>
+          {state.narrativePending || state.data.narrative ? (
+            <>
+              {state.narrativePending ? <p>I'm writing the summary…</p> : null}
+              {state.data.narrative ? (
+                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
+              ) : null}
+            </>
           ) : null}
         </>
       )}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Brief } from '../../shared/brief'
 import type { Commitment } from '../../shared/commitment'
+import type { ModelErrorKind } from '../../shared/model'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
@@ -105,6 +106,16 @@ const failed = (
   retryable: true,
 })
 
+/** User copy for a provider failure: no raw HTTP status, no transport detail. */
+const briefErrorMessage = (kind: ModelErrorKind, message: string): string => {
+  if (kind === 'provider-error')
+    return 'The AI provider had a problem on its side. Try again shortly.'
+  if (kind === 'rate-limited')
+    return 'The AI provider is rate limiting requests. Try again shortly.'
+  if (kind === 'unauthorized') return 'The AI provider rejected the API key. Check the key.'
+  return message
+}
+
 const narrative = async (
   input: GenerateBriefInput,
   brief: Brief,
@@ -126,7 +137,7 @@ const narrative = async (
     })
     if (!outcome.ok) {
       return failed(
-        outcome.error.message,
+        briefErrorMessage(outcome.error.kind, outcome.error.message),
         manifest,
         outcome.error.kind === 'not-configured' ? null : linkedCall,
       )

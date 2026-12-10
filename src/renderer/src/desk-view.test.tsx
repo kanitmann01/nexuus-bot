@@ -82,6 +82,13 @@ const okBrief = (
 
 const emptyCounts = { added: 0, changed: 0, removed: 0 }
 const EXPECTED_PATH = '/home/someone/Nexuus/data/workbook.csv'
+const failedNarrative: NonNullable<Brief['narrative']> = {
+  status: 'error',
+  message: 'The AI provider had a problem on its side.',
+  call: null,
+  manifest: [],
+  retryable: true,
+}
 
 const BRIEFS = {
   'first-look-missing': briefWith({
@@ -283,6 +290,7 @@ describe('DeskView data-brief-state', () => {
 
     expect(root).toHaveAttribute('data-error-code', 'INTERNAL')
     expect(within(root).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(root).toHaveTextContent("I couldn't read your desk just now.")
     expect(textOf(root)).not.toContain('ipc unavailable in this test')
   })
 
@@ -342,6 +350,18 @@ describe('DeskView pinned copy', () => {
     // The workbook problem leads, not the failed narrative.
     expect(text).toContain("I found your workbook, but I couldn't read it")
     expect(text).not.toContain("couldn't finish writing this up")
+  })
+
+  it('leads with the desk state, never the failed narrative', async () => {
+    for (const [brief, state, lead] of [
+      [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
+      [BRIEFS['no-baseline'], 'no-baseline', "I've noted where things stand"],
+      [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'Your desk is quiet.'],
+      [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
+    ] as const) {
+      const { root } = await renderBrief({ ...brief, narrative: failedNarrative }, state)
+      expect(root.querySelector('[data-brief-voice="lead"]')).toHaveTextContent(lead)
+    }
   })
 
   it('no-baseline says First look', async () => {
