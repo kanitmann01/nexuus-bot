@@ -107,24 +107,36 @@ test('the packaged rail shows the real face: structure, computed tokens, size, o
     await expect(page.locator('aside [class*="radial-gradient"]')).toHaveCount(0)
 
     // A real Tab from the top of the document lands on the first nav button, not on the face.
+    const elementSummary = (el: Element | null): string | null =>
+      el ? `${el.tagName.toLowerCase()}${el.getAttribute('data-starter-source') ? `[starter:${el.getAttribute('data-starter-source')}]` : ''} ${(el.textContent ?? '').trim().slice(0, 40)}` : null
+    const preBlur = await page.evaluate((summary) => {
+      const fn = new Function(`return (${summary})`)() as (el: Element | null) => string | null
+      return { active: fn(document.activeElement), body: fn(document.body) }
+    }, elementSummary.toString())
     await page.evaluate(() =>
       (globalThis as unknown as RendererGlobals).document.activeElement?.blur(),
     )
+    const postBlur = await page.evaluate((summary) => {
+      const fn = new Function(`return (${summary})`)() as (el: Element | null) => string | null
+      return fn(document.activeElement)
+    }, elementSummary.toString())
     await page.keyboard.press('Tab')
-    const tabDebug = await page.evaluate(() => {
-      const el = document.activeElement as HTMLElement | null
-      const tabbables = [...document.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]')]
+    const tabDebug = await page.evaluate(([summary, pre]) => {
+      const fn = new Function(`return (${summary})`)() as (el: Element | null) => string | null
+      const all = [...document.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]')]
       return {
         hasFocus: document.hasFocus(),
         visibility: document.visibilityState,
-        active: el ? el.outerHTML.slice(0, 300) : null,
+        preBlur: pre,
+        active: fn(document.activeElement),
+        activeIndex: all.indexOf(document.activeElement as HTMLElement),
+        starters: all.filter((n) => n.hasAttribute('data-starter-source')).map((n) => fn(n)),
         inertCount: document.querySelectorAll('[inert]').length,
         dialogCount: document.querySelectorAll('[role="dialog"]').length,
-        tabbables: tabbables.slice(0, 6).map((n) => n.outerHTML.slice(0, 160)),
       }
-    })
+    }, [elementSummary.toString(), preBlur])
     await testInfo.attach('tab-debug.json', {
-      body: JSON.stringify(tabDebug, null, 2),
+      body: JSON.stringify({ ...tabDebug, postBlur }, null, 2),
       contentType: 'application/json',
     })
     await expect(page.getByRole('button', { name: 'Desk', exact: true })).toBeFocused()
