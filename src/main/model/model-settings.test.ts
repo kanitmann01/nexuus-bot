@@ -7,6 +7,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
 import { type SecretCipher, SecretReadError, setSecret } from '../secrets/secrets'
+import { list } from './model-call-ledger'
 import { MISSING_KEY_MESSAGE, UNREADABLE_KEY_MESSAGE } from './model-client'
 import {
   createSettingsModelClient,
@@ -236,6 +237,32 @@ describe('createSettingsModelClient', () => {
       error: { kind: 'not-configured', message: MISSING_KEY_MESSAGE },
     })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('records a connection test in the ledger before the request leaves', async () => {
+    const database = freshDatabase()
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    let rowsAtFetch: unknown[] = []
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      // A row that exists here was written before any egress happened.
+      rowsAtFetch = list(database)
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'OK' } }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    const outcome = await createSettingsModelClient(database, xorCipher, {
+      fetch: fetchMock,
+      timeoutMs: 1000,
+    }).chat({ prompt: 'Reply with OK.', purpose: 'model_chat' })
+
+    expect(outcome).toEqual({ ok: true, data: { text: 'OK', model: DEFAULT_MODEL_NAME } })
+    expect(rowsAtFetch).toMatchObject([
+      { endpoint: 'https://corp.example', purpose: 'model_chat', outcome: 'in_progress' },
+    ])
+    expect(list(database)).toMatchObject([{ outcome: 'complete' }])
   })
 })
 

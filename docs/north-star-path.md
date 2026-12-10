@@ -86,9 +86,10 @@ Run this on a fresh profile, in one sitting.
 8. Update the status column in section 3 only if the run supports the change
    (section 6).
 
-Today most of this cannot be completed through the app alone. There is no
-model-endpoint editor, so statements 2 to 5 cannot be exercised on a fresh
-install unless the base URL is set outside the app, and the log must say so. The
+Today most of this cannot be completed through the app alone. Settings has the
+endpoint editor (provider, base URL, model and key) with a `Test connection`
+action, so a fresh install can be configured in the app; a real-model run is
+still needed to exercise statements 2 to 5, and the log must say so. The
 app cannot choose a calendar file, so statement 6 needs a seeded profile. No
 screen shows the model-call ledger (statement 7), and no update feed is
 configured by default (statement 8). Statement 5 is about improvement over time
@@ -117,9 +118,6 @@ to search it.
 - **Calendar file selection gap.** The main process reads an iCalendar file, but
   the app has no way to choose one yet, so only seeded or test profiles show
   calendar events. It blocks part of statement 6.
-- **Missing model-endpoint editor.** Settings has no model-connection editor, so
-  the base URL has to be set outside the app. A fresh install therefore cannot
-  answer, and it blocks the real-model evals in statements 2 to 5.
 
 ## 6. How this document stays honest
 

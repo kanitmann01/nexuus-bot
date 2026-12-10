@@ -233,7 +233,16 @@ const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number):
     return timeoutError(timeoutMs)
   }
   const detail = error instanceof Error ? error.message : String(error)
-  return { kind: 'network', message: `The AI provider did not answer: ${detail}` }
+  // A refused or unresolvable host is a different fix (the base URL or the
+  // server) from a request that was sent and then dropped, so name it.
+  const unreachable =
+    /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(detail)
+  return {
+    kind: 'network',
+    message: unreachable
+      ? `The AI provider could not be reached (${detail}); check the base URL and that the server is running.`
+      : `The AI provider did not answer: ${detail}`,
+  }
 }
 
 /**

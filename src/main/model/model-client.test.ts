@@ -76,14 +76,17 @@ describe('model client', () => {
     expect(seenSignal?.aborted).toBe(true)
   })
 
-  it('maps a transport failure to the network error', async () => {
+  it('maps a transport failure to the network error and names an unreachable host', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed'))
 
     const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
 
     expect(outcome).toEqual({
       ok: false,
-      error: { kind: 'network', message: expect.stringContaining('fetch failed') },
+      error: {
+        kind: 'network',
+        message: expect.stringMatching(/could not be reached.*fetch failed/),
+      },
     })
   })
 
