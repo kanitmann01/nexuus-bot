@@ -288,6 +288,18 @@ export const arrivalCompleteRequestSchema = z.void()
 const arrivalCompleteResultSchema = ipcResultSchema(arrivalStateSchema)
 export type ArrivalCompleteResult = z.infer<typeof arrivalCompleteResultSchema>
 
+/** `sample-desk:use` takes no arguments; the sample folder is created in main. */
+export const sampleDeskUseRequestSchema = z.void()
+const sampleDeskUseResultSchema = ipcResultSchema(
+  z.object({ path: z.string(), active: z.boolean() }),
+)
+export type SampleDeskUseResult = z.infer<typeof sampleDeskUseResultSchema>
+
+/** `sample-desk:clear` takes no arguments; it is a no-op unless samples are active. */
+export const sampleDeskClearRequestSchema = z.void()
+const sampleDeskClearResultSchema = ipcResultSchema(z.object({ cleared: z.boolean() }))
+export type SampleDeskClearResult = z.infer<typeof sampleDeskClearResultSchema>
+
 /** The envelope of one model call; failures carry a MODEL_* error code. */
 export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
 
@@ -461,6 +473,13 @@ export const providerOpenConsoleRequestSchema = z.strictObject({
 export type ProviderOpenConsoleRequest = z.infer<typeof providerOpenConsoleRequestSchema>
 export const providerOpenConsoleResultSchema = ipcResultSchema(z.object({ opened: z.boolean() }))
 export type ProviderOpenConsoleResult = z.infer<typeof providerOpenConsoleResultSchema>
+
+/** `mail:download-flow` saves the bundled package without opening a browser. */
+export const mailDownloadFlowRequestSchema = z.void()
+export const mailDownloadFlowResultSchema = ipcResultSchema(
+  z.object({ saved: z.boolean(), path: z.string().nullable() }),
+)
+export type MailDownloadFlowResult = z.infer<typeof mailDownloadFlowResultSchema>
 
 /** The installed plugins and their eligibility. It takes no arguments. */
 export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)

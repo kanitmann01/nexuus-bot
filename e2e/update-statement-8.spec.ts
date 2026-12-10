@@ -24,6 +24,7 @@ import {
   type Page,
   test,
 } from '@playwright/test'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 import { haveOpenssl, sha512 } from './update-feed-stub'
 import {
@@ -65,16 +66,6 @@ interface Statement8Log {
   readonly steps: readonly Step[]
   readonly feedRequests: readonly string[]
   readonly installs: readonly unknown[]
-}
-
-const enterDesk = async (window: Page): Promise<void> => {
-  const heading = window.getByRole('heading', { level: 1 })
-  await expect(heading).toHaveText(/^(Arrival|Desk)$/)
-  if ((await heading.textContent()) === 'Arrival') {
-    await window.getByLabel('AI key').fill('sk-e2e-statement-8')
-    await window.getByRole('button', { name: 'Enter the desk' }).click()
-  }
-  await expect(heading).toHaveText('Desk')
 }
 
 const openUpdatePanel = async (window: Page) => {

@@ -25,6 +25,7 @@ import type {
   LedgerListRequest,
   LedgerListResult,
   MailConnectResult,
+  MailDownloadFlowResult,
   MailGetStateResult,
   MailMarkHandledRequest,
   MailMarkHandledResult,
@@ -43,6 +44,8 @@ import type {
   PluginSetEnabledIpcResult,
   ProviderOpenConsoleRequest,
   ProviderOpenConsoleResult,
+  SampleDeskClearResult,
+  SampleDeskUseResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -105,6 +108,8 @@ export interface DeskApi {
   deleteSecret(name: string): Promise<SecretDeleteResult>
   getArrivalState(): Promise<ArrivalGetResult>
   completeArrival(): Promise<ArrivalCompleteResult>
+  activateSampleDesk(): Promise<SampleDeskUseResult>
+  clearSampleDesk(): Promise<SampleDeskClearResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
   getBrief(): Promise<BriefIpcResult>
@@ -129,6 +134,7 @@ export interface DeskApi {
   markMailHandled(request: MailMarkHandledRequest): Promise<MailMarkHandledResult>
   connectMail(): Promise<MailConnectResult>
   openProviderConsole(request: ProviderOpenConsoleRequest): Promise<ProviderOpenConsoleResult>
+  downloadMailFlow(): Promise<MailDownloadFlowResult>
   onMailChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>

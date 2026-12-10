@@ -32,6 +32,7 @@ import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
 import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
+import { createSampleDeskApi } from './sample-desk'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -167,6 +168,7 @@ void app.whenReady().then(() => {
 
   const appDataDir = resolveDataDirectory()
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
+  const sampleDesk = createSampleDeskApi(opened, appDataDir, dataSource)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const mail = createMailService({
@@ -260,6 +262,7 @@ void app.whenReady().then(() => {
     navigationTargets: rendererNavigationTargets(),
     listInbox: () => listInboxItems(opened),
     dataSource,
+    sampleDesk,
     gatherAskContext: () =>
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
@@ -285,6 +288,7 @@ void app.whenReady().then(() => {
         ),
         inbox: listInboxItems(opened),
         dataSourcePath,
+        sample: sampleDesk.isActive(),
         now,
       }
       const brief = composeBrief(input)

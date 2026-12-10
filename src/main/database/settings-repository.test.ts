@@ -8,10 +8,12 @@ import { meta } from './schema'
 import {
   compareVersions,
   confirmRunningVersion,
+  defaultMailFolder,
   getRollbackTarget,
   getSetting,
   getUpdateChannel,
   LAST_KNOWN_GOOD_VERSION_SETTING_KEY,
+  MAIL_FOLDER_NAME,
   recordRunningVersion,
   setSetting,
   setUpdateChannel,
@@ -120,5 +122,20 @@ describe('settings repository', () => {
     ['1.0.0+build', '1.0.0', 0],
   ])('orders %s against %s as %i', (a, b, expected) => {
     expect(Math.sign(compareVersions(a, b))).toBe(expected)
+  })
+})
+
+describe('the default mail folder', () => {
+  it('follows OneDrive, prefers a work account, and is null without one', () => {
+    expect(defaultMailFolder({ OneDrive: join('C:', 'Users', 'k', 'OneDrive') })).toBe(
+      join('C:', 'Users', 'k', 'OneDrive', MAIL_FOLDER_NAME),
+    )
+    expect(
+      defaultMailFolder({
+        OneDrive: join('C:', 'personal'),
+        OneDriveCommercial: join('C:', 'work'),
+      }),
+    ).toBe(join('C:', 'work', MAIL_FOLDER_NAME))
+    expect(defaultMailFolder({})).toBeNull()
   })
 })

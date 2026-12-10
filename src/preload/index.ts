@@ -46,6 +46,8 @@ const deskApi: DeskApi = {
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
   getArrivalState: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalGet),
   completeArrival: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete),
+  activateSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskUse),
+  clearSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskClear),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
   getAiReadiness: () => ipcRenderer.invoke(IPC_CHANNELS.modelReadiness),
   getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
@@ -72,6 +74,7 @@ const deskApi: DeskApi = {
   markMailHandled: (request) => ipcRenderer.invoke(IPC_CHANNELS.mailMarkHandled, request),
   connectMail: () => ipcRenderer.invoke(IPC_CHANNELS.mailConnect),
   openProviderConsole: (request) => ipcRenderer.invoke(IPC_CHANNELS.providerOpenConsole, request),
+  downloadMailFlow: () => ipcRenderer.invoke(IPC_CHANNELS.mailDownloadFlow),
   onMailChanged: (listener) => {
     const wrapper = (): void => listener()
     ipcRenderer.on(IPC_CHANNELS.mailChanged, wrapper)

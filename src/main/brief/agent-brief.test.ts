@@ -7,7 +7,15 @@ import type { ModelChatOutcome } from '../../shared/model'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createModelCallLedger } from '../model/model-call-ledger'
-import { createModelClient } from '../model/model-client'
+import {
+  createModelClient,
+  DISABLED_MESSAGE,
+  INVALID_ENDPOINT_MESSAGE,
+  MISSING_KEY_MESSAGE,
+  NO_ENDPOINT_MESSAGE,
+  UNREADABLE_CONNECTION_MESSAGE,
+  UNREADABLE_KEY_MESSAGE,
+} from '../model/model-client'
 import {
   BRIEF_MEMORY_REASON,
   type BriefKnowledge,
@@ -153,18 +161,20 @@ describe('generateBrief: the agent authors the narrative', () => {
       'a provider failure',
       { ok: false as const, error: { kind: 'network' as const, message: 'No network.' } },
       'brief',
+      true,
     ],
     [
       'no configured connection',
       { ok: false as const, error: { kind: 'not-configured' as const, message: 'No key.' } },
       null,
+      false,
     ],
-  ])('explains %s and stays retryable with the data intact', async (_name, outcome, call) => {
+  ])('explains %s with the data intact', async (_name, outcome, call, retryable) => {
     const brief = await generateBrief({ ...input(), model: fakeModel(outcome) })
     expect(brief.workbook).toEqual(composeBrief(input()).workbook)
     expect(brief.narrative).toMatchObject({
       status: 'error',
-      retryable: true,
+      retryable,
       call: call === null ? null : { purpose: 'brief' },
       manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
     })
@@ -233,6 +243,25 @@ describe('generateBrief: the ledger exists before egress', () => {
       response_bytes: Buffer.byteLength('done'),
     })
     expect(JSON.stringify(ledgerRow())).not.toContain('Prefers euro')
+  })
+
+  it.each([
+    ['the AI master switch is off', DISABLED_MESSAGE, 'disabled'],
+    ['the saved key cannot be read', UNREADABLE_KEY_MESSAGE, 'unreadable'],
+    ['the connection cannot be read', UNREADABLE_CONNECTION_MESSAGE, 'unreadable'],
+    ['a key is saved but no endpoint', NO_ENDPOINT_MESSAGE, 'no-endpoint'],
+    ['the saved endpoint is unusable', INVALID_ENDPOINT_MESSAGE, 'invalid-endpoint'],
+    ['an endpoint is saved but no key', MISSING_KEY_MESSAGE, 'no-key'],
+    ['a message this build does not know', 'Something new went wrong.', undefined],
+  ])('records why no call was made when %s', async (_name, message, cause) => {
+    const brief = await generateBrief({
+      ...input(),
+      model: fakeModel({ ok: false, error: { kind: 'not-configured', message } }),
+    })
+    expect(brief.narrative).toMatchObject({ status: 'error', call: null })
+    const narrative = brief.narrative
+    if (narrative?.status !== 'error') throw new Error('expected a failed narrative')
+    expect(narrative.cause).toBe(cause)
   })
 
   it('keeps the brief row on failure and stores no prompt or answer text', async () => {

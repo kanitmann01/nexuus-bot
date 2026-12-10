@@ -54,6 +54,7 @@ export interface MailService {
   poll(): Promise<MailStateView>
   markHandled(itemId: string): boolean
   connect(): Promise<MailConnectOutcome>
+  downloadFlow(): Promise<{ saved: boolean; path: string | null }>
   start(): void
   stop(): void
 }
@@ -81,6 +82,10 @@ export const createMailService = (options: MailServiceOptions): MailService => {
     setFolder: async (path) => view(await watch.setFolder(path)),
     poll,
     markHandled: (itemId) => watch.markHandled(itemId),
+    downloadFlow: async () => {
+      const path = options.prepareFlowPackage ? await options.prepareFlowPackage() : null
+      return { saved: path !== null, path }
+    },
     connect: async () => {
       const packagePath = options.prepareFlowPackage ? await options.prepareFlowPackage() : null
       for (const url of mailSetupUrls()) {

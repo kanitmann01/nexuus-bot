@@ -1,0 +1,79 @@
+{
+  "schema": "1.0",
+  "details": {
+    "displayName": "Nexuus mail sync",
+    "description": "Copies each new Outlook email into the OneDrive folder 'Nexuus Mail' as an .eml file. Nexuus Bot reads that folder on this computer. The flow is yours and runs in your tenant.",
+    "createdTime": "2026-12-10T00:00:00.0000000Z",
+    "packageTelemetryId": "6b8fd67d-d229-4b79-b509-7c07f31e9f0b",
+    "creator": "Nexuus Bot",
+    "sourceEnvironment": ""
+  },
+  "resources": {
+    "ddb55adf-0019-4e69-a74e-89f6d4a7e784": {
+      "type": "Microsoft.Flow/flows",
+      "suggestedCreationType": "New",
+      "creationType": "Existing, New, Update",
+      "details": {
+        "displayName": "Nexuus mail sync"
+      },
+      "configurableBy": "User",
+      "hierarchy": "Root",
+      "dependsOn": [
+        "c8b119d3-bf58-4a83-a349-ba67d5a3a429",
+        "ec5a4ba9-ae5d-4b96-bdc0-cb42d0ed0ac9",
+        "4403189f-4062-4935-b5f1-33a8875da079",
+        "d0d696d8-db53-4d37-95b7-607073c44897"
+      ]
+    },
+    "c8b119d3-bf58-4a83-a349-ba67d5a3a429": {
+      "id": "/providers/Microsoft.PowerApps/apis/shared_office365",
+      "name": "shared_office365",
+      "type": "Microsoft.PowerApps/apis",
+      "suggestedCreationType": "Existing",
+      "details": {
+        "displayName": "Office 365 Outlook"
+      },
+      "configurableBy": "System",
+      "hierarchy": "Child",
+      "dependsOn": []
+    },
+    "ec5a4ba9-ae5d-4b96-bdc0-cb42d0ed0ac9": {
+      "type": "Microsoft.PowerApps/apis/connections",
+      "suggestedCreationType": "Existing",
+      "creationType": "Existing",
+      "details": {
+        "displayName": "Office 365 Outlook"
+      },
+      "configurableBy": "User",
+      "hierarchy": "Child",
+      "dependsOn": [
+        "c8b119d3-bf58-4a83-a349-ba67d5a3a429"
+      ]
+    },
+    "4403189f-4062-4935-b5f1-33a8875da079": {
+      "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+      "name": "shared_onedriveforbusiness",
+      "type": "Microsoft.PowerApps/apis",
+      "suggestedCreationType": "Existing",
+      "details": {
+        "displayName": "OneDrive for Business"
+      },
+      "configurableBy": "System",
+      "hierarchy": "Child",
+      "dependsOn": []
+    },
+    "d0d696d8-db53-4d37-95b7-607073c44897": {
+      "type": "Microsoft.PowerApps/apis/connections",
+      "suggestedCreationType": "Existing",
+      "creationType": "Existing",
+      "details": {
+        "displayName": "OneDrive for Business"
+      },
+      "configurableBy": "User",
+      "hierarchy": "Child",
+      "dependsOn": [
+        "4403189f-4062-4935-b5f1-33a8875da079"
+      ]
+    }
+  }
+}
