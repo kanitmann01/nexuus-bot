@@ -65,6 +65,8 @@ corepack pnpm dist:mac   # dmg and zip
 corepack pnpm dist:linux # AppImage and deb
 ```
 
+`portable-launch` proves the no-install path on Windows and macOS: it builds, packages the unpacked app (`electron-builder --dir`), launches the executable straight from `dist/` with a throwaway `--user-data-dir`, checks the first screen renders and cleans up. It never runs an installer, uninstaller or elevation, so it matches the per-user, no-admin rule in [release rules](docs/agents/rules/release.md).
+
 The [package workflow](.github/workflows/package.yml) builds platform artifacts. These alpha builds are unsigned and macOS builds are not notarized; OS warnings are expected. Signing and notarization are required before external users. See the [release plan](docs/alpha-transition-plan.md#8-release-and-versioning) for the current bypass notes.
 
 ### Environment
