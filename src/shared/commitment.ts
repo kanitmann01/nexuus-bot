@@ -41,12 +41,6 @@ export type Commitment = z.infer<typeof commitmentSchema>
 /** Reading the commitments takes no arguments. */
 export const commitmentListRequestSchema = z.strictObject({})
 
-export const commitmentAddRequestSchema = z.strictObject({ text: commitmentTextSchema })
-export type CommitmentAddRequest = z.infer<typeof commitmentAddRequestSchema>
-
-export const commitmentIdRequestSchema = z.strictObject({ id: z.string().uuid() })
-export type CommitmentIdRequest = z.infer<typeof commitmentIdRequestSchema>
-
 /**
  * The typed refusals of the commitment store, appended to the IPC error enum.
  * Declared here so the store and the shared contract cannot drift apart.
