@@ -727,6 +727,17 @@ describe('ask context sources', () => {
     await expect(call.promise).resolves.toEqual({ ok: true, data: { requestId: id(1) } })
   })
 
+  it('awaits an async gatherer and uses its context before streaming', async () => {
+    gather = async () => ({ text: 'async-ctx', sources: [{ name: 'async-source' }] })
+    start(1)
+    await settle()
+    ups[0]?.push(delta('A') + finish() + DONE)
+    await settle(60)
+
+    expect(prompts).toEqual([`async-ctx\n\n${QUESTION}`])
+    expect(endsOf(1)[0]?.sources).toEqual([{ name: 'async-source' }])
+  })
+
   it('counts requests still gathering their context against the queue cap', async () => {
     gather = () => new Promise(() => {})
     for (let n = 1; n <= 11; n++) start(n)
