@@ -136,7 +136,7 @@ void app.whenReady().then(() => {
 
   const appDataDir = resolveDataDirectory()
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
-    const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
+  const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
@@ -184,8 +184,8 @@ void app.whenReady().then(() => {
     callback({ cancel: !details.url.startsWith('https://') })
   })
 
-  // One combined read, so the work view and the digest never disagree about
-  // how a source is read, and a caller can pin the time it was read at.
+  // One combined read, so every caller sees the same sources read the same
+  // way, and a caller can pin the time it was read at.
   const readWorkView = (now = Date.now()) =>
     composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now })
 
@@ -235,7 +235,7 @@ void app.whenReady().then(() => {
         brief: snapshot.brief,
         model,
         knowledge: readBriefKnowledge(memory),
-        commitments: listed.ok ? listed.data : [],
+        ...(listed.ok ? { commitments: listed.data } : { commitmentsError: listed.error.code }),
       })
       if (!result.narrative) throw new Error('Brief narrative unavailable')
       return result.narrative

@@ -116,6 +116,20 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(brief.narrative.manifest).not.toContain('brief:commitment:c-done')
   })
 
+  it('tells the brief when commitments could not be read instead of saying none are open', async () => {
+    const model = fakeModel(ok('I could not read your commitments.'))
+    await generateBrief({
+      ...input(),
+      model,
+      commitmentsError: 'COMMITMENTS_UNAVAILABLE',
+      callId: 'call-3',
+    })
+    expect(model.calls[0]?.prompt).toContain(
+      'Open commitments could not be read (COMMITMENTS_UNAVAILABLE)',
+    )
+    expect(model.calls[0]?.prompt).not.toContain('No open commitments.')
+  })
+
   it.each([
     [
       'a provider failure',

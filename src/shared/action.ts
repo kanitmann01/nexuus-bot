@@ -13,14 +13,6 @@ export const actionItemIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/)
 /** A commitment is addressed by the uuid the store gave it. */
 export const commitmentIdSchema = z.string().uuid()
 
-export const actionNameSchema = z.enum([
-  'inbox.mark_read',
-  'commitment.add',
-  'commitment.complete',
-  'commitment.dismiss',
-])
-export type ActionName = z.infer<typeof actionNameSchema>
-
 const inboxMarkReadParamsSchema = z.strictObject({ itemId: actionItemIdSchema })
 const commitmentAddParamsSchema = z.strictObject({ text: commitmentTextSchema })
 const commitmentChangeParamsSchema = z.strictObject({ commitmentId: commitmentIdSchema })

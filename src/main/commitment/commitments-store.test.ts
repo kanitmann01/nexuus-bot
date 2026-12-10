@@ -67,15 +67,18 @@ describe('commitments store: text', () => {
     expect(saved.text).toBe(text)
   })
 
-  it('refuses blank and overlong text with a typed code', () => {
+  it('names blank text and overlong text with their own codes', () => {
     const db = fresh()
-    for (const text of ['   ', 'x'.repeat(MAX_COMMITMENT_TEXT + 1)]) {
-      const result = addCommitment(db, { text, id: id(3), now: NOW })
-      expect(result).toEqual({
-        ok: false,
-        error: { code: 'COMMITMENT_TOO_LONG', message: expect.any(String) },
-      })
-    }
+    expect(addCommitment(db, { text: '   ', id: id(3), now: NOW })).toEqual({
+      ok: false,
+      error: { code: 'COMMITMENT_EMPTY', message: expect.any(String) },
+    })
+    expect(
+      addCommitment(db, { text: 'x'.repeat(MAX_COMMITMENT_TEXT + 1), id: id(3), now: NOW }),
+    ).toEqual({
+      ok: false,
+      error: { code: 'COMMITMENT_TOO_LONG', message: expect.any(String) },
+    })
   })
 })
 
@@ -153,6 +156,22 @@ describe('commitments store: add, complete, dismiss', () => {
     expect(addCommitment(db, { text: 'beyond the list', id: id(1001), now: NOW })).toEqual({
       ok: false,
       error: { code: 'COMMITMENT_LIMIT', message: expect.any(String) },
+    })
+  })
+})
+
+describe('commitments store: a database that cannot be read', () => {
+  it('reports it as unavailable instead of throwing or reading empty', () => {
+    const db = fresh()
+    db.close()
+    handles.splice(handles.indexOf(db), 1)
+    expect(listCommitments(db)).toEqual({
+      ok: false,
+      error: { code: 'COMMITMENTS_UNAVAILABLE', message: expect.any(String) },
+    })
+    expect(addCommitment(db, { text: 'new', id: id(1), now: NOW })).toEqual({
+      ok: false,
+      error: { code: 'COMMITMENTS_UNAVAILABLE', message: expect.any(String) },
     })
   })
 })

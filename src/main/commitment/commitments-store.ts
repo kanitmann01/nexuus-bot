@@ -44,20 +44,6 @@ type CommitmentsDocument = z.infer<typeof documentSchema>
 
 const emptyDocument = (): CommitmentsDocument => ({ version: 1, commitments: [] })
 
-/**
- * A commitment read that could not be trusted: the caller names the code
- * instead of pretending the list is empty.
- */
-export class CommitmentsError extends Error {
-  readonly code: CommitmentErrorCode
-
-  constructor(code: CommitmentErrorCode, message: string) {
-    super(message)
-    this.name = 'CommitmentsError'
-    this.code = code
-  }
-}
-
 const refuse = <T>(code: CommitmentErrorCode, message: string): CommitmentsResult<T> => ({
   ok: false,
   error: { code, message },
@@ -72,7 +58,13 @@ const unavailable = <T>(): CommitmentsResult<T> =>
  * destroy commitments that a later version could still read.
  */
 const read = (database: CommitmentsDatabase): CommitmentsResult<CommitmentsDocument> => {
-  const raw = getSetting(database, COMMITMENTS_SETTING_KEY)
+  let raw: string | null
+  try {
+    raw = getSetting(database, COMMITMENTS_SETTING_KEY)
+  } catch {
+    // A closed or broken database is a read failure, never an empty list.
+    return unavailable()
+  }
   if (raw === null) return { ok: true, data: emptyDocument() }
   let parsed: unknown
   try {
@@ -84,9 +76,21 @@ const read = (database: CommitmentsDatabase): CommitmentsResult<CommitmentsDocum
   return document.success ? { ok: true, data: document.data } : unavailable()
 }
 
-const write = (database: CommitmentsDatabase, document: CommitmentsDocument, now: number): void => {
-  setSetting(database, COMMITMENTS_SETTING_KEY, JSON.stringify(document), new Date(now))
+const write = (
+  database: CommitmentsDatabase,
+  document: CommitmentsDocument,
+  now: number,
+): boolean => {
+  try {
+    setSetting(database, COMMITMENTS_SETTING_KEY, JSON.stringify(document), new Date(now))
+    return true
+  } catch {
+    return false
+  }
 }
+
+const notSaved = <T>(): CommitmentsResult<T> =>
+  refuse('COMMITMENTS_UNAVAILABLE', 'The commitments could not be saved. Nothing was changed.')
 
 /** One line, trimmed, with runs of whitespace folded to a single space. */
 export const normalizeCommitmentText = (text: string): string => text.replace(/\s+/gu, ' ').trim()
@@ -103,10 +107,11 @@ export const addCommitment = (
   input: { readonly text: string; readonly id: string; readonly now: number },
 ): CommitmentsResult<Commitment> => {
   const text = normalizeCommitmentText(input.text)
-  if (text.length === 0 || [...text].length > MAX_COMMITMENT_TEXT) {
+  if (text.length === 0) return refuse('COMMITMENT_EMPTY', 'A commitment needs some text.')
+  if ([...text].length > MAX_COMMITMENT_TEXT) {
     return refuse(
       'COMMITMENT_TOO_LONG',
-      `A commitment needs one line of text, at most ${MAX_COMMITMENT_TEXT} characters.`,
+      `A commitment is at most ${MAX_COMMITMENT_TEXT} characters.`,
     )
   }
   const document = read(database)
@@ -125,7 +130,7 @@ export const addCommitment = (
     createdAt: input.now,
     updatedAt: input.now,
   }
-  write(database, { version: 1, commitments: [...rows, row] }, input.now)
+  if (!write(database, { version: 1, commitments: [...rows, row] }, input.now)) return notSaved()
   return { ok: true, data: row }
 }
 
@@ -146,6 +151,6 @@ export const setCommitmentStatus = (
   }
   const row: Commitment = { ...current, status: input.status, updatedAt: input.now }
   const next = rows.map((existing, position) => (position === index ? row : existing))
-  write(database, { version: 1, commitments: next }, input.now)
+  if (!write(database, { version: 1, commitments: next }, input.now)) return notSaved()
   return { ok: true, data: row }
 }

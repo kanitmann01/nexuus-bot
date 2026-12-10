@@ -3,6 +3,7 @@
 // proposals, not a manual to-do form. The agent lists them, proposes a new one
 // or a change, and Kanit's accept/dismiss decision both applies the change and
 // feeds the learning ledger.
+import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,7 +22,7 @@ import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
 const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
-const REQUEST = '00000000-0000-4000-8000-000000000075'
+const rowId = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const COMMITMENT = '00000000-0000-4000-8000-000000000001'
 const NOW = 1_772_611_200_000
 
@@ -51,14 +52,19 @@ let db: DatabaseHandle
 let sender: Sender
 let prompts: string[]
 
-const build = (texts: string[]) => {
+const build = (texts: string[], failLast = false) => {
   let next = 0
   const provider = {
     chat: vi.fn(),
     stream: async function* (question: string) {
       prompts.push(question)
-      const text = texts[next++] ?? 'Nothing else.'
+      const round = next++
+      const text = texts[round] ?? 'Nothing else.'
       yield { type: 'text' as const, text }
+      if (failLast && round === texts.length - 1) {
+        yield { type: 'error' as const, error: { kind: 'network' as const, message: 'down' } }
+        return
+      }
       yield { type: 'complete' as const }
     },
   }
@@ -75,7 +81,7 @@ const ask = (service: ReturnType<typeof build>, question = 'what is on me?') =>
   service.start({
     sender: sender as never,
     senderUrl: APP_URL,
-    payload: { requestId: REQUEST, question },
+    payload: { requestId: randomUUID(), question },
   })
 
 const proposals = (): Proposal[] =>
@@ -198,6 +204,42 @@ describe('commitments as agent tools', () => {
     // The second model round sees the tool result, not the raw store.
     expect(prompts[1]).toContain(`${COMMITMENT} Send the invoice`)
     expect(prompts[1]).not.toContain('Old task')
+  })
+
+  it('never publishes a proposal when the ask fails after the tool round', async () => {
+    const service = build(
+      [
+        tool({ tool: 'commitment-propose', proposal: { action: 'add', text: 'Send the invoice' } }),
+        'continuing',
+      ],
+      true,
+    )
+    await ask(service)
+    expect(proposals()).toEqual([])
+  })
+
+  it('can propose the same text again after a dismissal', async () => {
+    const proposeAdd = tool({
+      tool: 'commitment-propose',
+      proposal: { action: 'add', text: 'Send the invoice' },
+    })
+    const service = build([proposeAdd, 'one', proposeAdd, 'two'])
+    await ask(service, 'first')
+    const [first] = proposals()
+    dismiss(service, first as Proposal)
+    await ask(service, 'again')
+    expect(proposals()).toHaveLength(2)
+  })
+
+  it('lists the newest commitments and drops the oldest, saying how many', async () => {
+    for (let n = 0; n < 25; n += 1) {
+      addCommitment(db, { text: `Task ${n}`, id: rowId(n), now: NOW + n })
+    }
+    const service = build([tool({ tool: 'commitment-list' }), 'Nothing else.'])
+    await ask(service)
+    expect(prompts[1]).toContain(`${rowId(24)} Task 24`)
+    expect(prompts[1]).not.toContain(`${rowId(0)} Task 0`)
+    expect(prompts[1]).toContain('5 older omitted')
   })
 
   it('does not propose a change to a commitment that is not open', async () => {

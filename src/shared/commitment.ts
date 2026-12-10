@@ -12,8 +12,9 @@ const withinTextLimit = (text: string): boolean => [...text].length <= MAX_COMMI
 const textLimitMessage = `A commitment is at most ${MAX_COMMITMENT_TEXT} characters.`
 
 /**
- * A commitment's text: one line, trimmed, with runs of whitespace folded to a
- * single space so a pasted paragraph cannot smuggle layout into the list.
+ * A commitment's text: one line and trimmed. The store also folds runs of
+ * whitespace to a single space, so a pasted paragraph cannot smuggle layout
+ * into the list.
  */
 export const commitmentTextSchema = z
   .string()
@@ -51,5 +52,6 @@ export const commitmentErrorCodes = [
   'COMMITMENT_NOT_ACTIVE',
   'COMMITMENT_TOO_LONG',
   'COMMITMENTS_UNAVAILABLE',
+  'COMMITMENT_EMPTY',
 ] as const
 export type CommitmentErrorCode = (typeof commitmentErrorCodes)[number]

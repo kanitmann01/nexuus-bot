@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { desc, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { commitmentTextSchema } from '../../shared/commitment'
-import { listCommitments } from '../commitment/commitments-store'
 import type { DatabaseHandle } from '../database/database'
 import { type FeedbackEventRow, feedbackEvents } from '../database/schema'
 import type { MemoryGate, MemoryRecord, MemoryResult } from '../memory/memory-gate'
@@ -60,9 +59,6 @@ const toolRequestSchema = z.discriminatedUnion('tool', [
 ])
 
 export type ToolRequest = z.infer<typeof toolRequestSchema>
-
-/** How many open commitments one tool result lists. */
-export const COMMITMENT_LIST_LIMIT = 20
 
 /** Reflection is bounded: a fixed number of one-line entries, each clipped. */
 export const MAX_REFLECTION_ENTRIES = 12
@@ -254,25 +250,5 @@ export const createLearning = ({
     const skill = result.data as MemoryRecord
     return skill.kind === 'skill' && skill.status === 'active' ? skill : null
   }
-  /** The open commitments, bounded and one line each: the agent's own reading of them. */
-  const listOpenCommitments = (): string => {
-    const listed = listCommitments(database)
-    if (!listed.ok) return `Commitments unavailable: ${listed.error.code}`
-    const open = listed.data.filter((row) => row.status === 'active')
-    const shown = open.slice(0, COMMITMENT_LIST_LIMIT)
-    if (shown.length === 0) return 'No open commitments.'
-    const lines = shown.map((row) => `${row.id} ${oneLine(row.text, 200)}`)
-    if (open.length > shown.length) lines.push(`... ${open.length - shown.length} older omitted`)
-    return lines.join('\n')
-  }
-  return {
-    feedback,
-    list: feedback.list,
-    keep,
-    explain,
-    reflect,
-    keepSkill,
-    readSkill,
-    listCommitments: listOpenCommitments,
-  }
+  return { feedback, list: feedback.list, keep, explain, reflect, keepSkill, readSkill }
 }

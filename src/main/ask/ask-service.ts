@@ -31,6 +31,7 @@ import {
   addCommitment,
   listCommitments,
   MAX_ACTIVE_COMMITMENTS,
+  MAX_COMMITMENTS,
   setCommitmentStatus,
 } from '../commitment/commitments-store'
 import type { DatabaseHandle } from '../database/database'
@@ -88,6 +89,8 @@ interface Job {
   timer?: ReturnType<typeof setTimeout> | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
   overallTimer?: ReturnType<typeof setTimeout> | undefined
+  /** A commitment proposal the tool round made, published only after the terminal end. */
+  pendingAction?: ActionPayload | undefined
   resolve: (result: AskStartResult) => void
 }
 interface DocumentState {
@@ -143,6 +146,13 @@ const mergeSources = (...groups: readonly { name: string }[][]): { name: string 
 ]
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
 const MAX_TOOL_ROUNDS = 4
+/** How many open commitments one tool result lists. */
+const COMMITMENT_LIST_LIMIT = 20
+/** One bounded line, cut by code point so a multi-byte character is never split. */
+const oneLine = (value: string, max: number): string => {
+  const points = Array.from(value.replace(/\s+/gu, ' ').trim())
+  return points.length <= max ? points.join('') : `${points.slice(0, max - 1).join('')}…`
+}
 const FEEDBACK_LIST_LIMIT = 20
 const TOOL_READ_NOTICE = '\n\nI could not read the tool request, so I stopped there.'
 const TOOL_LIMIT_NOTICE = '\n\nI reached the tool limit for this question and stopped.'
@@ -209,8 +219,38 @@ export const createAskService = ({
       console.error('Failed to record the owner decision', error)
     }
   }
+  /** The open commitments as bounded lines: newest first kept, oldest dropped. */
+  const commitmentLines = (): string => {
+    if (!database) return 'Commitments are unavailable.'
+    const listed = listCommitments(database)
+    if (!listed.ok) return `Commitments unavailable: ${listed.error.code}`
+    const open = listed.data.filter((row) => row.status === 'active')
+    const shown = open.slice(-COMMITMENT_LIST_LIMIT)
+    if (shown.length === 0) return 'No open commitments.'
+    const lines = shown.map((row) => `${row.id} ${oneLine(row.text, 200)}`)
+    if (open.length > shown.length) lines.unshift(`... ${open.length - shown.length} older omitted`)
+    return lines.join('\n')
+  }
   /** Executes one model-chosen tool and returns the text the model sees next. */
-  const runTool = (tool: ToolRequest, doc: DocumentState, job: Job): string => {
+  const runTool = (tool: ToolRequest, _doc: DocumentState, job: Job): string => {
+    // Commitments need the database, not memory: they answer even without a gate.
+    if (tool.tool === 'commitment-list') return commitmentLines()
+    if (tool.tool === 'commitment-propose') {
+      const wanted = tool.proposal
+      const action: ActionPayload =
+        wanted.action === 'add'
+          ? { action: 'commitment.add', params: { text: wanted.text } }
+          : {
+              action: wanted.action === 'complete' ? 'commitment.complete' : 'commitment.dismiss',
+              params: { commitmentId: wanted.id },
+            }
+      if (job.pendingAction)
+        return 'A commitment proposal is already waiting for Kanit in this answer.'
+      if (!proposable(action))
+        return 'That proposal was not made: the commitment is not open or the list is full.'
+      job.pendingAction = action
+      return `Proposed ${action.action}; Kanit approves or dismisses it in the card once my answer is done.`
+    }
     if (!learning) return 'Learning tools are unavailable.'
     if (tool.tool === 'feedback-list') {
       const all = learning.list()
@@ -232,21 +272,6 @@ export const createAskService = ({
       return Array.isArray(result.data)
         ? 'Belief stored through the memory gate.'
         : `Belief stored as ${(result.data as { id: string }).id}.`
-    }
-    if (tool.tool === 'commitment-list') return learning.listCommitments()
-    if (tool.tool === 'commitment-propose') {
-      const wanted = tool.proposal
-      const action: ActionPayload =
-        wanted.action === 'add'
-          ? { action: 'commitment.add', params: { text: wanted.text } }
-          : {
-              action: wanted.action === 'complete' ? 'commitment.complete' : 'commitment.dismiss',
-              params: { commitmentId: wanted.id },
-            }
-      const published = publish(doc, job, action)
-      return published
-        ? `Proposed ${published.action}; Kanit approves or dismisses it in the card.`
-        : 'That proposal was not made: the commitment is not open, the list is full, or Kanit already decided it.'
     }
     if (tool.tool === 'reflect') return learning.reflect()
     if (tool.tool === 'keep-skill') {
@@ -347,16 +372,31 @@ export const createAskService = ({
     const listed = listCommitments(database)
     if (!listed.ok) return false
     if (action.action === 'commitment.add') {
-      return listed.data.filter((row) => row.status === 'active').length < MAX_ACTIVE_COMMITMENTS
+      return (
+        listed.data.length < MAX_COMMITMENTS &&
+        listed.data.filter((row) => row.status === 'active').length < MAX_ACTIVE_COMMITMENTS
+      )
     }
     return listed.data.some(
       (row) => row.id === action.params.commitmentId && row.status === 'active',
     )
   }
+  /**
+   * Whether an action may be proposed: it is still actionable, and the owner has
+   * not already decided this exact target. Only the inbox action has a durable
+   * target identity - a commitment's text is not an identity (rows are never
+   * deleted and a completed commitment may be asked for again), so a past
+   * decision on it does not blacklist the text.
+   */
+  const proposable = (action: ActionPayload): boolean =>
+    actionable(action) &&
+    !(
+      action.action === 'inbox.mark_read' &&
+      feedback?.wasDecided(action.action, proposalTarget(action))
+    )
   /** Registers one proposal for this document and tells the renderer; null when refused. */
   const publish = (doc: DocumentState, job: Job, action: ActionPayload): Proposal | null => {
-    if (!actionable(action)) return null
-    if (feedback?.wasDecided(action.action, proposalTarget(action))) return null
+    if (!proposable(action)) return null
     invalidateProposal(doc)
     const proposal: Proposal = {
       ...action,
@@ -374,8 +414,13 @@ export const createAskService = ({
     doc.sender.send(IPC_CHANNELS.actionProposed, proposal)
     return proposal
   }
+  /**
+   * Publishes the answer's proposal once the ask has ended, never during the
+   * stream (D79): the fenced action if the model wrote one, else the one a
+   * commitment tool prepared. A cancelled or failed ask publishes nothing.
+   */
   const propose = (doc: DocumentState, job: Job): void => {
-    const action = parseActionProposal(job.text)
+    const action = parseActionProposal(job.text) ?? job.pendingAction
     if (action) publish(doc, job, action)
   }
   const end = (

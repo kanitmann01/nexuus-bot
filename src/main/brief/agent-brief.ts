@@ -13,6 +13,8 @@ export interface GenerateBriefInput extends ComposeBriefInput {
   readonly knowledge?: readonly BriefKnowledge[]
   /** Open commitments, so the brief the agent writes can carry them. */
   readonly commitments?: readonly Commitment[]
+  /** Why the commitments could not be read; the brief must say so, not "none". */
+  readonly commitmentsError?: string
   readonly callId?: string
   readonly brief?: Brief
 }
@@ -65,10 +67,12 @@ export const briefPrompt = (
   brief: Brief,
   knowledge: readonly BriefKnowledge[],
   commitments: readonly Commitment[] = [],
+  commitmentsError?: string,
 ): string => {
   const open = commitments.filter((commitment) => commitment.status === 'active').slice(0, 20)
-  const commitmentLine =
-    open.length === 0
+  const commitmentLine = commitmentsError
+    ? `Open commitments could not be read (${commitmentsError}). Say that plainly instead of saying none are open.`
+    : open.length === 0
       ? 'No open commitments.'
       : `Open commitments: ${open.map((commitment) => `${commitment.id} ${commitment.text}`).join('; ')}`
   return formatMemoryCandidates(
@@ -112,7 +116,7 @@ const narrative = async (
   const linkedCall = { id: callId, purpose: 'brief' as const }
   try {
     const outcome = await input.model.chat({
-      prompt: briefPrompt(brief, knowledge, input.commitments),
+      prompt: briefPrompt(brief, knowledge, input.commitments, input.commitmentsError),
       purpose: 'brief',
       callId,
     })
