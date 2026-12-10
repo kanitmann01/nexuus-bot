@@ -90,9 +90,10 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
       const window = await first.firstWindow()
       await enterDesk(window, 'sk-e2e-feedback')
       await expect(window.getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
-      await expect(
-        window.getByText('The brief is ready. The written summary needs your AI connection.'),
-      ).toBeVisible()
+      // #217: wait for the brief to settle; an unconfigured endpoint is calm, not an alert.
+      await expect(window.getByRole('region', { name: 'Opening brief' })).toContainText(
+        'without a connection',
+      )
       seedProfile(dir, stub.url)
       stub.release()
       const accepted = await ask(window, 'E2E-APPROVE mark this item')

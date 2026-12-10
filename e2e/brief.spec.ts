@@ -53,9 +53,9 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       // The first look offers a way back to a data source instead of a dead end.
       await expect(root.getByRole('button', { name: 'Choose folder' })).toBeVisible()
       await expect(root.getByRole('button', { name: 'Use the sample desk' })).toBeVisible()
-      await expect(
-        window.getByText('The brief is ready. The written summary needs your AI connection.'),
-      ).toBeVisible()
+      // #217: an unconfigured connection is calm, not a red narrative alert.
+      await expect(root).toContainText('without a connection')
+      await expect(window.getByRole('alert')).toHaveCount(0)
     } finally {
       await first.close()
     }
@@ -100,9 +100,9 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       expect(text).toContain('+1.50')
       expect(text).toContain('12.50')
       expect(text).toContain('-45.50')
-      await expect(
-        window.getByText('The brief is ready. The written summary needs your AI connection.'),
-      ).toBeVisible()
+      // #217: no connection still gets a calm line, never an alert.
+      await expect(root).toContainText('without a connection')
+      await expect(window.getByRole('alert')).toHaveCount(0)
 
       const screenshotPath = testInfo.outputPath('brief.png')
       await window.screenshot({ path: screenshotPath })

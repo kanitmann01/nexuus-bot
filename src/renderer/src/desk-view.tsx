@@ -1,5 +1,5 @@
-import { type JSX, useEffect, useId, useState } from 'react'
-import type { Brief } from '../../shared/brief'
+import { type JSX, useEffect, useId, useRef, useState } from 'react'
+import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
@@ -9,7 +9,15 @@ import { subscribeInboxChanged } from './inbox-refresh'
 type State =
   | { status: 'loading' }
   | { status: 'error'; error: IpcError }
-  | { status: 'success'; data: Brief; narrativePending?: boolean }
+  | {
+      status: 'success'
+      data: Brief
+      narrativePending?: boolean
+      /** The read time of the brief a Retry produced, for the acknowledgement line. */
+      lookedAgainAt?: number | undefined
+      /** The narrative request itself failed, rather than the model declining to run. */
+      narrativeUnreachable?: boolean
+    }
 
 const formatMoney = (cents: string): string => {
   const negative = cents.startsWith('-')
@@ -38,7 +46,8 @@ const agentLead = (state: State): string => {
       ? 'First look: workbook not found yet.'
       : "First look: I can't reach your data folder, so I have no workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
-  if (workbook.status === 'no-baseline') return "First look: I've recorded where things stand."
+  if (workbook.status === 'no-baseline')
+    return `First look: I read your workbook at ${formatTimestamp(state.data.generatedAt)} and noted where things stand. From my next read on, I'll tell you what changed.`
   const { added, changed, removed } = workbook.counts
   const moved = added + changed + removed
   const waiting = state.data.inbox.unreadCount || state.data.inbox.items.length
@@ -54,18 +63,25 @@ const announcement = (state: State): string => {
   if (state.status === 'loading') return 'Loading opening brief…'
   if (state.status === 'error') return ''
   const workbook = state.data.workbook
-  if (workbook.status === 'missing')
-    return workbook.reason === 'file_missing'
-      ? 'Workbook not found. Add it and try again.'
-      : 'No data folder is available. Check it and try again.'
-  if (workbook.status === 'invalid')
-    return 'The workbook could not be read. Check it and try again.'
-  if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
-  const { added, changed, removed } = workbook.counts
-  if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
-  return workbook.windowCovered
-    ? 'Nothing changed in the last 24 hours.'
-    : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
+  const suffix =
+    state.lookedAgainAt === undefined
+      ? ''
+      : `I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
+  const base = ((): string => {
+    if (workbook.status === 'missing')
+      return workbook.reason === 'file_missing'
+        ? 'Workbook not found. Add it and try again.'
+        : 'No data folder is available. Check it and try again.'
+    if (workbook.status === 'invalid')
+      return 'The workbook could not be read. Check it and try again.'
+    if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
+    const { added, changed, removed } = workbook.counts
+    if (added + changed + removed !== 0) return 'Opening brief loaded with workbook changes.'
+    return workbook.windowCovered
+      ? 'Nothing changed in the last 24 hours.'
+      : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
+  })()
+  return suffix ? `${base} ${suffix}` : base
 }
 
 function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
@@ -150,46 +166,77 @@ const sourceName = (entry: string, brief: Brief): string => {
   return 'Source'
 }
 
+type Narrative = NonNullable<Brief['narrative']>
+type NarrativeGap = BriefNarrativeCause | 'unavailable'
+
+/**
+ * Why no model call was made, or null when the narrative is real. An IPC
+ * failure is never mistaken for a missing connection, and an unknown cause is
+ * never guessed.
+ */
+const narrativeGap = (narrative: Narrative, unreachable = false): NarrativeGap | null => {
+  if (unreachable || narrative.status !== 'error' || narrative.call !== null) return null
+  return narrative.cause ?? 'unavailable'
+}
+
+/** What is missing, named once: the endpoint, the key, the stored value, or the switch. */
+const gapLine = (gap: NarrativeGap, detail: string): string => {
+  if (gap === 'disabled')
+    return "AI calls are turned off, so I can't write the summary. Turning them back on is what will help; connecting again won't."
+  // The stored-value message already says what to do; adding advice would contradict it.
+  if (gap === 'unreadable') return detail
+  if (gap === 'no-key')
+    return "I can show you what I have without a connection. The key is what's missing before I can write the summary."
+  if (gap === 'invalid-endpoint')
+    return "The endpoint that's saved isn't usable, so I can't write the summary. I'll write it in my own words once it's fixed."
+  if (gap === 'no-endpoint')
+    return "I can show you what I have without a connection. An endpoint is what's missing before I can write the summary."
+  return "I can show you what I have without a connection. I'll write the summary once the connection works."
+}
+
+const SUMMARY_HEADING = 'mb-2 mt-5 text-base font-semibold'
+
 function NarrativeSection({
   narrative,
   brief,
+  unreachable,
 }: {
-  narrative: NonNullable<Brief['narrative']>
+  narrative: Narrative
   brief: Brief
+  unreachable?: boolean | undefined
 }): JSX.Element {
-  // A missing endpoint or key is a state to finish, not a failure: `call` is
-  // null exactly when the model client refused before sending anything.
-  const unconfigured =
-    narrative.status === 'error' && narrative.call === null && !narrative.retryable
-  const isError = narrative.status === 'error' && !unconfigured
-  const text = unconfigured
-    ? 'The brief is ready. The written summary needs your AI connection.'
-    : narrative.status === 'error'
-      ? narrative.message
-      : narrative.text
+  const gap = narrativeGap(narrative, unreachable)
+  if (gap) {
+    return (
+      <div data-narrative-state="unavailable" data-narrative-gap={gap}>
+        <h2 className={SUMMARY_HEADING}>Summary</h2>
+        <p className="m-0 text-sm text-[var(--muted)]">
+          {gapLine(gap, narrative.status === 'error' ? narrative.message : '')}
+        </p>
+      </div>
+    )
+  }
+  const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
-    <div data-narrative-state={narrative.status} data-narrative-unconfigured={unconfigured}>
+    <div data-narrative-state={narrative.status}>
+      <h2 className={SUMMARY_HEADING}>Summary</h2>
       <p
-        role={isError ? 'alert' : undefined}
-        className={
-          isError
-            ? 'mt-4 mb-0 text-sm text-[var(--bad)]'
-            : unconfigured
-              ? 'mt-4 mb-0 text-sm text-[var(--muted)]'
-              : undefined
-        }
+        role={narrative.status === 'error' ? 'alert' : undefined}
+        className={narrative.status === 'error' ? 'm-0 text-sm text-[var(--bad)]' : 'm-0'}
       >
         {text}
       </p>
-      <details>
-        <summary>What I used</summary>
-        <ul>
-          {narrative.manifest.map((entry) => (
-            <li key={entry}>{sourceName(entry, brief)}</li>
-          ))}
-        </ul>
-        <p>Prompt and answer text are not stored.</p>
-      </details>
+      {narrative.manifest.length > 0 ? (
+        <details>
+          <summary>What I used</summary>
+          <ul>
+            {narrative.manifest.map((entry) => (
+              <li key={entry}>{sourceName(entry, brief)}</li>
+            ))}
+          </ul>
+          <p>Prompt and answer text are not stored.</p>
+        </details>
+      ) : null}
     </div>
   )
 }
@@ -198,6 +245,8 @@ export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
+  // Set by a Retry click, so an inbox-triggered reload never claims one.
+  const retryRequested = useRef(false)
   useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
   useFaceWait(useId(), {
     active: state.status === 'loading',
@@ -210,6 +259,10 @@ export function DeskView(): JSX.Element {
   useEffect(() => {
     let active = true
     const run = async (): Promise<void> => {
+      // Consume the click once, at the start of the load: a failed or cancelled
+      // retry must not leak its acknowledgement into the next reload.
+      const retried = retryRequested.current
+      retryRequested.current = false
       try {
         const result = await window.desk.getBrief()
         if (!active) return
@@ -219,7 +272,17 @@ export function DeskView(): JSX.Element {
         }
         const needsNarrative =
           !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
-        setState({ status: 'success', data: result.data, narrativePending: needsNarrative })
+        const lookedAgainAt =
+          retried &&
+          (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
+            ? result.data.generatedAt
+            : undefined
+        setState({
+          status: 'success',
+          data: result.data,
+          narrativePending: needsNarrative,
+          lookedAgainAt,
+        })
         if (!needsNarrative) return
         try {
           const written = await window.desk.getBriefNarrative(result.data.generatedAt)
@@ -233,7 +296,12 @@ export function DeskView(): JSX.Element {
                 manifest: [],
                 retryable: true,
               }
-          setState({ status: 'success', data: { ...result.data, narrative } })
+          setState({
+            status: 'success',
+            data: { ...result.data, narrative },
+            narrativeUnreachable: !written.ok,
+            lookedAgainAt,
+          })
         } catch {
           if (active)
             setState({
@@ -248,6 +316,8 @@ export function DeskView(): JSX.Element {
                   retryable: true,
                 },
               },
+              narrativeUnreachable: true,
+              lookedAgainAt,
             })
         }
       } catch {
@@ -265,6 +335,7 @@ export function DeskView(): JSX.Element {
   }, [attempt, inboxRevision])
 
   const retry = (): void => {
+    retryRequested.current = true
     if (
       state.status !== 'success' ||
       state.data.narrative?.status !== 'error' ||
@@ -294,12 +365,15 @@ export function DeskView(): JSX.Element {
       setClearingSamples(false)
     }
   }
+  const narrative = state.status === 'success' ? state.data.narrative : undefined
   const canRetry =
     state.status === 'error' ||
     (state.status === 'success' &&
       (state.data.workbook.status === 'missing' ||
         state.data.workbook.status === 'invalid' ||
-        (state.data.narrative?.status === 'error' && state.data.narrative.retryable)))
+        (narrative?.status === 'error' &&
+          narrative.retryable &&
+          narrativeGap(narrative, state.narrativeUnreachable) === null)))
 
   return (
     <section
@@ -364,7 +438,7 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="mb-2 text-base font-semibold">Inbox</h2>
+          <h2 className="mb-2 mt-5 text-base font-semibold">Inbox</h2>
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (
@@ -374,15 +448,26 @@ export function DeskView(): JSX.Element {
             ))}
           </ul>
           {canRetry && (
-            <button type="button" onClick={retry} className={BUTTON}>
-              Retry
-            </button>
+            <>
+              <button type="button" onClick={retry} className={BUTTON}>
+                Retry
+              </button>
+              {state.lookedAgainAt !== undefined ? (
+                <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
+                  I looked again at {formatTimestamp(state.lookedAgainAt)}.
+                </p>
+              ) : null}
+            </>
           )}
           {state.narrativePending || state.data.narrative ? (
             <>
               {state.narrativePending ? <p>I'm writing the summary…</p> : null}
               {state.data.narrative ? (
-                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
+                <NarrativeSection
+                  narrative={state.data.narrative}
+                  brief={state.data}
+                  unreachable={state.narrativeUnreachable}
+                />
               ) : null}
             </>
           ) : null}

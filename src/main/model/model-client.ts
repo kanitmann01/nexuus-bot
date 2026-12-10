@@ -49,6 +49,13 @@ export const DEFAULT_MODEL_NAME = 'gpt-4o-mini'
 
 /** No key is saved: the user must add one before anything can be sent. */
 export const MISSING_KEY_MESSAGE = 'An AI key is needed; add it in settings.'
+/** The master switch is off; nothing is sent until it is turned back on. */
+export const DISABLED_MESSAGE = 'AI calls are turned off in settings.'
+/** No base URL is saved at all. */
+export const NO_ENDPOINT_MESSAGE = 'No AI endpoint is saved; set the base URL in settings.'
+/** A base URL is saved but it is not a usable http(s) endpoint. */
+export const INVALID_ENDPOINT_MESSAGE =
+  'The saved AI endpoint is not a valid http(s) URL; fix it in settings.'
 /** A stored key exists but the OS keychain would not return it. */
 export const UNREADABLE_KEY_MESSAGE =
   'The saved AI key could not be read from secure storage; add it again in settings.'
@@ -278,18 +285,21 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
     }
 
     if (config.disabled) {
-      return failure('not-configured', 'AI calls are turned off in settings.')
+      return failure('not-configured', DISABLED_MESSAGE)
     }
     const endpoint = chatCompletionsUrl(config.baseUrl)
     const apiKey = config.apiKey?.trim() ?? ''
     const loopback = isLoopbackUrl(config.baseUrl)
-    // A missing key is the first thing to fix, even when no base URL is saved
-    // yet: the fresh-profile message must ask for the key, not the endpoint.
+    // The same order as readiness: the key first, so a fresh profile is told the
+    // one thing it can act on, then the endpoint.
     if (!apiKey && !loopback) {
       return failure('not-configured', MISSING_KEY_MESSAGE)
     }
     if (endpoint === null) {
-      return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')
+      return failure(
+        'not-configured',
+        config.baseUrl ? INVALID_ENDPOINT_MESSAGE : NO_ENDPOINT_MESSAGE,
+      )
     }
 
     const signal = AbortSignal.timeout(dependencies.timeoutMs)

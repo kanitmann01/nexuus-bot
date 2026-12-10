@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import type { Brief } from '../../shared/brief'
+import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import type { Commitment } from '../../shared/commitment'
 import type { ModelErrorKind } from '../../shared/model'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
-import type { ModelClient } from '../model/model-client'
+import {
+  DISABLED_MESSAGE,
+  INVALID_ENDPOINT_MESSAGE,
+  MISSING_KEY_MESSAGE,
+  type ModelClient,
+  NO_ENDPOINT_MESSAGE,
+  UNREADABLE_CONNECTION_MESSAGE,
+  UNREADABLE_KEY_MESSAGE,
+} from '../model/model-client'
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
 
 export type BriefKnowledge = Pick<MemoryRecord, 'id' | 'kind' | 'content'>
@@ -100,13 +108,27 @@ const failed = (
   manifest: string[],
   call: { readonly id: string; readonly purpose: 'brief' } | null,
   retryable = true,
+  cause?: BriefNarrativeCause,
 ): Brief['narrative'] => ({
   status: 'error',
   message,
   call,
   manifest,
   retryable,
+  ...(cause ? { cause } : {}),
 })
+
+/** Why no model call was made, or undefined for a message this build does not know. */
+const notConfiguredCause = (message: string): BriefNarrativeCause | undefined => {
+  if (message === DISABLED_MESSAGE) return 'disabled'
+  if (message === UNREADABLE_KEY_MESSAGE || message === UNREADABLE_CONNECTION_MESSAGE)
+    return 'unreadable'
+  if (message === MISSING_KEY_MESSAGE) return 'no-key'
+  if (message === NO_ENDPOINT_MESSAGE) return 'no-endpoint'
+  if (message === INVALID_ENDPOINT_MESSAGE) return 'invalid-endpoint'
+  // A new message must not be mislabelled: the desk falls back to a neutral line.
+  return undefined
+}
 
 /** User copy for a provider failure: no raw HTTP status, no transport detail. */
 const briefErrorMessage = (kind: ModelErrorKind, message: string): string => {
@@ -138,13 +160,14 @@ const narrative = async (
       callId,
     })
     if (!outcome.ok) {
-      const unconfigured = outcome.error.kind === 'not-configured'
+      const notConfigured = outcome.error.kind === 'not-configured'
       return failed(
         briefErrorMessage(outcome.error.kind, outcome.error.message),
         manifest,
-        unconfigured ? null : linkedCall,
+        notConfigured ? null : linkedCall,
         // Retrying without an endpoint or key cannot help; the calm state says what to do.
-        !unconfigured,
+        !notConfigured,
+        notConfigured ? notConfiguredCause(outcome.error.message) : undefined,
       )
     }
     const text = outcome.data.text.trim()

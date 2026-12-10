@@ -14,7 +14,6 @@ import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const BODY_SENTINEL = 'PACKAGED-BODY-SENTINEL-DO-NOT-STORE'
 const SIGN_IN = 'https://make.powerautomate.com/'
-const IMPORT = 'https://make.powerautomate.com/import'
 
 const eml = [
   'From: Priya Sharma <priya@example.com>',
@@ -74,7 +73,7 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
     const opened = await app.evaluate(
       () => (globalThis as unknown as { __mailOpened?: string[] }).__mailOpened ?? [],
     )
-    expect(opened).toEqual([SIGN_IN, IMPORT])
+    expect(opened).toEqual([SIGN_IN])
     const packagePath = join(downloads, 'nexuus-mail-flow.zip')
     expect(existsSync(packagePath)).toBe(true)
     const packageEntries = readFileSync(packagePath).subarray(0, 2).toString('utf8')

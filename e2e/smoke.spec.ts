@@ -47,12 +47,10 @@ test('the packaged desk shell opens and switches views', async () => {
       await expect(
         window.getByText(`Version ${envelope.data.version}`, { exact: true }),
       ).toBeVisible()
-      // An unconfigured endpoint is a calm connection state, not an alert.
-      await expect(
-        window
-          .getByRole('region', { name: 'Opening brief' })
-          .getByText('The brief is ready. The written summary needs your AI connection.'),
-      ).toBeVisible()
+      // #217: an unconfigured endpoint reads as calm prose, not an alert.
+      await expect(window.getByRole('region', { name: 'Opening brief' })).toContainText(
+        'without a connection',
+      )
       await expect(window.getByRole('alert')).toHaveCount(0)
 
       await rail.getByRole('button', { name: 'Memory' }).click()

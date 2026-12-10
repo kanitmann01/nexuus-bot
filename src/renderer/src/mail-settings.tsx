@@ -85,11 +85,14 @@ export function MailSettings(): JSX.Element {
         packagePath === null
           ? 'The flow package could not be written to Downloads.'
           : 'The flow package was written to Downloads and its folder was opened.'
+      const hasTemplate = (mail?.templateUrl ?? '') !== ''
       const browserLine = opened
-        ? 'Power Automate is open in your browser.'
+        ? hasTemplate
+          ? 'Power Automate is open on the template.'
+          : 'Power Automate is open in your browser; in My flows choose Import, then Import Package, and pick the flow package from Downloads.'
         : 'Power Automate could not be opened in your browser.'
-      if (packagePath !== null && opened) {
-        setNotice(`${packageLine} ${browserLine}`)
+      if (opened && (hasTemplate || packagePath !== null)) {
+        setNotice(hasTemplate ? browserLine : `${packageLine} ${browserLine}`)
       } else {
         setError({
           code: 'INTERNAL',
