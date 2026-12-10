@@ -2,15 +2,17 @@ import type { Brief } from './brief'
 import type { IpcError } from './ipc-contract'
 
 /** The part of the desk a broken health signal points at. */
-export type DeskHealthReason = 'data-source' | 'workbook' | 'inbox'
+export type DeskHealthReason = 'workbook' | 'inbox'
 
 /**
  * What the desk can honestly say about its own ability to work:
- * `healthy` when every readable source answered, `blocked` when one is known
- * broken, and `unknown` when the last read failed without naming a source.
+ * `healthy` when the brief answered, `first-look` when no workbook is there
+ * yet, `blocked` when a source is known broken, and `unknown` when the last
+ * read failed without naming a source.
  */
 export type DeskHealth =
   | { readonly status: 'healthy' }
+  | { readonly status: 'first-look' }
   | { readonly status: 'blocked'; readonly reason: DeskHealthReason }
   | { readonly status: 'unknown' }
 
@@ -22,15 +24,22 @@ export interface DeskHealthInput {
   readonly error: Pick<IpcError, 'code'> | null
 }
 
+/** How often a blocked desk re-reads itself while the Desk is on screen. */
+export const DESK_HEALTH_RETRY_MS = 15_000
+
 const HEALTHY: DeskHealth = { status: 'healthy' }
+const FIRST_LOOK: DeskHealth = { status: 'first-look' }
 const UNKNOWN: DeskHealth = { status: 'unknown' }
 
 /**
  * One read-only health signal derived from state the desk already has: the
- * brief carries the data source's workbook status and proves the inbox store
- * answered, and a named inbox failure is the one error that identifies a
- * broken part. Any other failed read stays `unknown` - one failed IPC call is
- * not evidence that the whole desk is broken (D34/D43).
+ * brief carries the workbook parse status and proves the inbox store answered,
+ * and a named inbox failure is the one error that identifies a broken part.
+ * Any other failed read stays `unknown` - one failed IPC call is not evidence
+ * that the whole desk is broken (D34/D43).
+ *
+ * A missing workbook is a first look, not a broken desk: the calm first-run
+ * copy owns that state. An invalid or unreadable workbook stays blocked.
  */
 export const deriveDeskHealth = ({ brief, error }: DeskHealthInput): DeskHealth => {
   if (error) {
@@ -39,17 +48,11 @@ export const deriveDeskHealth = ({ brief, error }: DeskHealthInput): DeskHealth 
   if (!brief) return UNKNOWN
   const { workbook } = brief
   if (workbook.status === 'invalid') return { status: 'blocked', reason: 'workbook' }
-  if (workbook.status === 'missing') {
-    return {
-      status: 'blocked',
-      reason: workbook.reason === 'no_data_source' ? 'data-source' : 'workbook',
-    }
-  }
+  if (workbook.status === 'missing') return FIRST_LOOK
   return HEALTHY
 }
 
 const BLOCKED_LABEL: Record<DeskHealthReason, string> = {
-  'data-source': 'Data folder unavailable',
   workbook: 'Workbook unavailable',
   inbox: 'Inbox unavailable',
 }
@@ -57,3 +60,11 @@ const BLOCKED_LABEL: Record<DeskHealthReason, string> = {
 /** The face's tooltip line while the desk is blocked, or undefined otherwise. */
 export const deskHealthLabel = (health: DeskHealth): string | undefined =>
   health.status === 'blocked' ? BLOCKED_LABEL[health.reason] : undefined
+
+/** The visible, accessible line for a state that is not quietly healthy. */
+export const deskHealthText = (health: DeskHealth): string | null => {
+  if (health.status === 'healthy') return null
+  if (health.status === 'first-look') return 'First look: no workbook yet.'
+  if (health.status === 'unknown') return 'Desk status is not known yet.'
+  return `Desk needs attention: ${BLOCKED_LABEL[health.reason]}.`
+}

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import Database from 'better-sqlite3'
 import type { IpcMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Brief, briefSchema } from '../shared/brief'
@@ -152,7 +153,7 @@ describe('handleBriefRequest', () => {
     const result = await request({
       readBrief: () => {
         captureInbox(() => {
-          throw new Error('C:/private/nexuus.db is locked')
+          throw new Database.SqliteError('C:/private/nexuus.db is locked', 'SQLITE_BUSY')
         })
         return sampleBrief
       },

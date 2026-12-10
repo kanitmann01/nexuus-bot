@@ -10,14 +10,15 @@
 // All of this is RED until C2 lands. The existing desk-view tests are untouched.
 // Time is vitest fake timers; `window.desk.getBrief` is a deferred promise per attempt.
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { StrictMode } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
+import { DESK_HEALTH_RETRY_MS, type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { DONE_DURATION_MS } from './face/moods'
 import { getSnapshot, listFaceActivities, resetFaceStore } from './face/store'
-import { notifyInboxChanged } from './inbox-refresh'
+import { useFaceActivity } from './face/useFaceActivity'
 
 const LABEL = 'Reading your desk'
 
@@ -216,6 +217,22 @@ describe('DeskView: a failed brief ends quietly (D34/D43)', () => {
   })
 })
 
+// The shell owns the face; DeskView only publishes the signal it derives.
+function HealthShell() {
+  const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
+  useFaceActivity({
+    mood: 'blocked',
+    label: deskHealthLabel(health),
+    active: health.status === 'blocked',
+  })
+  return (
+    <>
+      <FaceSlot slot="rail" />
+      <DeskView onHealthChange={setHealth} />
+    </>
+  )
+}
+
 describe('DeskView: health at rest (#113)', () => {
   const BROKEN: BriefIpcResult = {
     ok: true,
@@ -226,51 +243,24 @@ describe('DeskView: health at rest (#113)', () => {
     },
   }
 
-  it('shows blocked at rest for a broken desk and clears it when a later read recovers', async () => {
+  it('shows blocked at rest for a broken desk and clears it on an at-rest re-read', async () => {
     const first = defer<BriefIpcResult>()
     const second = defer<BriefIpcResult>()
     getBrief.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-    render(
-      <>
-        <FaceSlot slot="rail" />
-        <DeskView />
-      </>,
-    )
+    render(<HealthShell />)
 
     await settle(() => first.resolve(BROKEN))
     advance(0)
     advance(DONE_DURATION_MS)
-    expect(screen.getByRole('region', { name: 'Opening brief' })).toHaveAttribute(
-      'data-desk-health',
-      'blocked',
-    )
     expect(mood()).toBe('blocked')
     expect(label()).toBe('Workbook unavailable')
 
-    // The desk re-reads itself on a signal; no click, no focus, no user action.
-    await settle(() => notifyInboxChanged())
+    // The blocked desk re-reads itself on its own timer: no click, no signal.
+    advance(DESK_HEALTH_RETRY_MS)
     await settle(() => second.resolve(BRIEF))
 
     expect(mood()).toBe('idle')
     expect(listFaceActivities()).toEqual([])
-  })
-
-  it('goes from idle to blocked when a later read finds the desk broken', async () => {
-    const first = defer<BriefIpcResult>()
-    const second = defer<BriefIpcResult>()
-    getBrief.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-    render(<DeskView />)
-
-    await settle(() => first.resolve(BRIEF))
-    advance(0)
-    advance(DONE_DURATION_MS)
-    expect(mood()).toBe('idle')
-
-    await settle(() => notifyInboxChanged())
-    await settle(() => second.resolve(BROKEN))
-
-    expect(mood()).toBe('blocked')
-    expect(label()).toBe('Workbook unavailable')
   })
 })
 

@@ -1,10 +1,9 @@
-import { type JSX, useEffect, useId, useRef, useState } from 'react'
+import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Brief, BriefNarrativeCause } from '../../shared/brief'
-import { deriveDeskHealth, deskHealthLabel } from '../../shared/desk-health'
+import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
-import { useFaceActivity } from './face/useFaceActivity'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -255,7 +254,11 @@ function NarrativeSection({
   )
 }
 
-export function DeskView(): JSX.Element {
+export function DeskView({
+  onHealthChange,
+}: {
+  readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
+}): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -268,17 +271,23 @@ export function DeskView(): JSX.Element {
     quiet: state.status === 'error',
     mood: 'working',
   })
-  const health = deriveDeskHealth({
-    brief: state.status === 'success' ? state.data : null,
-    error: state.status === 'error' ? state.error : null,
-  })
-  // The desk's own health, held at rest: a broken source keeps the face
-  // blocked until a later read recovers, with no user action needed.
-  useFaceActivity({
-    mood: 'blocked',
-    label: deskHealthLabel(health),
-    active: health.status === 'blocked',
-  })
+  const health = useMemo(() => {
+    const brief = state.status === 'success' ? state.data : null
+    const error = state.status === 'error' ? state.error : null
+    return deriveDeskHealth({ brief, error })
+  }, [state])
+  // The shell owns the face, so it owns the health it shows there. Publish only
+  // settled reads: a reload keeps the last known state until the new one lands.
+  useEffect(() => {
+    if (state.status === 'loading') return
+    onHealthChange?.(health)
+  }, [health, state.status, onHealthChange])
+  // A blocked desk re-reads itself at rest, so recovery needs no Retry click.
+  useEffect(() => {
+    if (health.status !== 'blocked') return undefined
+    const timer = window.setInterval(() => setAttempt((value) => value + 1), DESK_HEALTH_RETRY_MS)
+    return () => window.clearInterval(timer)
+  }, [health.status])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.
   useEffect(() => {

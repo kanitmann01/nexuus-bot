@@ -1,11 +1,15 @@
+import Database from 'better-sqlite3'
 import type { Brief } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { WorkbookDeltaError, type WorkbookDeltaErrorCode } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 
+/** A known workbook failure, or one the reader could not name. */
+export type WorkbookReadFailureCode = WorkbookDeltaErrorCode | 'unreadable'
+
 export interface ComposeBriefInput {
-  workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookDeltaErrorCode }
+  workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookReadFailureCode }
   inbox: readonly InboxItem[]
   dataSourcePath: string
   /** The desk is showing labelled sample data instead of the user's workbook. */
@@ -20,7 +24,9 @@ export const captureWorkbook = async (
     return { ok: true, result: await read() }
   } catch (error) {
     if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
-    throw error
+    // An unreadable file (EACCES, a vanished folder) is still the workbook's
+    // failure, not the whole desk's: keep it attributed here like work-view.
+    return { ok: false, code: 'unreadable' }
   }
 }
 
@@ -32,12 +38,19 @@ export class InboxUnavailableError extends Error {
   }
 }
 
+/** A SQLite failure, directly or wrapped by the query layer. */
+const isInboxStoreFailure = (error: unknown): boolean =>
+  error instanceof Database.SqliteError ||
+  (error instanceof Error && error.cause instanceof Database.SqliteError)
+
 /** Read the inbox, naming a store failure so the IPC layer can report it. */
 export const captureInbox = (read: () => readonly InboxItem[]): readonly InboxItem[] => {
   try {
     return read()
   } catch (error) {
-    throw new InboxUnavailableError(error)
+    // A programmer error stays a programmer error; only the store is blamed.
+    if (isInboxStoreFailure(error)) throw new InboxUnavailableError(error)
+    throw error
   }
 }
 
@@ -64,11 +77,11 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
     const expectedPath = workbookPath(input.dataSourcePath)
-    return input.workbook.code === 'invalid_csv' ||
-      input.workbook.code === 'file_too_large' ||
-      input.workbook.code === 'worker_failed'
-      ? { status: 'invalid', expectedPath }
-      : { status: 'missing', reason: input.workbook.code, expectedPath }
+    const { code } = input.workbook
+    if (code === 'no_data_source' || code === 'file_missing') {
+      return { status: 'missing', reason: code, expectedPath }
+    }
+    return { status: 'invalid', expectedPath }
   }
   const { result } = input.workbook
   if (result.status === 'no-baseline') return { status: 'no-baseline' }

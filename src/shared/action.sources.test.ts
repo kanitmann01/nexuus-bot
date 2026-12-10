@@ -270,6 +270,7 @@ describe('IPC error codes (D75)', () => {
     const options = [...ipcErrorCodeSchema.options]
     expect(options.slice(0, prior.length)).toEqual([...prior])
     expect(options.slice(prior.length)).toContain('ACTION_UNAVAILABLE')
+    expect(options.slice(prior.length)).toContain('INBOX_UNAVAILABLE')
     expect(new Set(options).size).toBe(options.length)
   })
 })
