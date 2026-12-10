@@ -223,8 +223,7 @@ export function SettingsView(): JSX.Element {
       <section className={CARD}>
         <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-          The AI connection and update channel apply at once. Other 0.1.2 preferences stay stored
-          locally for parity.
+          The AI connection and update channel apply at once.
         </p>
         {notice ? (
           <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">

@@ -115,10 +115,10 @@ export function App(): JSX.Element {
             className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
             aria-live="polite"
           >
-            <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is yours to shape</h2>
+            <h2 className="mt-0 mb-2 text-base font-semibold">{view.label} is not available yet</h2>
             <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-              This is the desk shell: a rail for the places you work and a content area for each
-              one. Every feature lands here as its own view.
+              Nothing is connected or recorded here yet. This view will show what Nexuus knows once
+              there is something to show.
             </p>
           </section>
         )}
