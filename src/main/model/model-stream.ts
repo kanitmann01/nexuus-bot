@@ -4,6 +4,8 @@ import { isLoopbackUrl } from './loopback'
 import {
   chatCompletionsUrl,
   chatRequestBody,
+  configErrorMessage,
+  MISSING_KEY_MESSAGE,
   type ModelClientDependencies,
   statusError,
 } from './model-client'
@@ -34,10 +36,10 @@ export async function* createModelStream(
   let config: ReturnType<typeof deps.readConfig>
   try {
     config = deps.readConfig()
-  } catch {
+  } catch (error) {
     yield {
       type: 'error',
-      error: { kind: 'not-configured', message: 'The AI connection could not be read.' },
+      error: { kind: 'not-configured', message: configErrorMessage(error) },
     }
     return
   }
@@ -50,14 +52,21 @@ export async function* createModelStream(
   }
   const endpoint = chatCompletionsUrl(config.baseUrl)
   const loopback = isLoopbackUrl(config.baseUrl)
-  if (!endpoint || (!config.apiKey?.trim() && !loopback)) {
+  // Ask for the key first: on a fresh profile the base URL is blank too, and
+  // "add an AI key" is the actionable message.
+  if (!config.apiKey?.trim() && !loopback) {
+    yield {
+      type: 'error',
+      error: { kind: 'not-configured', message: MISSING_KEY_MESSAGE },
+    }
+    return
+  }
+  if (!endpoint) {
     yield {
       type: 'error',
       error: {
         kind: 'not-configured',
-        message: !endpoint
-          ? 'No AI endpoint is saved; set the base URL in settings.'
-          : 'No AI key is saved; add the key in settings.',
+        message: 'No AI endpoint is saved; set the base URL in settings.',
       },
     }
     return

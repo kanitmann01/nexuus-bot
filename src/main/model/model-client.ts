@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
+import { SecretReadError } from '../secrets/secrets'
 import { isLoopbackUrl } from './loopback'
 import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
@@ -42,6 +43,18 @@ export interface ModelClient {
 
 /** Mirrors the legacy Python adapter's 30 second request cap. */
 export const DEFAULT_MODEL_TIMEOUT_MS = 30_000
+
+/** No key is saved: the user must add one before anything can be sent. */
+export const MISSING_KEY_MESSAGE = 'An AI key is needed; add it in settings.'
+/** A stored key exists but the OS keychain would not return it. */
+export const UNREADABLE_KEY_MESSAGE =
+  'The saved AI key could not be read from secure storage; add it again in settings.'
+/** Any other failure while reading the connection settings. */
+export const UNREADABLE_CONNECTION_MESSAGE = 'The AI connection could not be read.'
+
+/** A readConfig failure is either a broken stored secret or an unknown error. */
+export const configErrorMessage = (error: unknown): string =>
+  error instanceof SecretReadError ? UNREADABLE_KEY_MESSAGE : UNREADABLE_CONNECTION_MESSAGE
 
 /** The subset of an OpenAI chat reply the client reads. */
 const providerReplySchema = z.object({
@@ -140,22 +153,23 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
     let config: ModelConfig
     try {
       config = dependencies.readConfig()
-    } catch {
-      return failure('not-configured', 'The AI connection could not be read.')
+    } catch (error) {
+      return failure('not-configured', configErrorMessage(error))
     }
 
     if (config.disabled) {
       return failure('not-configured', 'AI calls are turned off in settings.')
     }
     const endpoint = chatCompletionsUrl(config.baseUrl)
-    if (endpoint === null) {
-      return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')
-    }
-
     const apiKey = config.apiKey?.trim() ?? ''
     const loopback = isLoopbackUrl(config.baseUrl)
+    // A missing key is the first thing to fix, even when no base URL is saved
+    // yet: the fresh-profile message must ask for the key, not the endpoint.
     if (!apiKey && !loopback) {
-      return failure('not-configured', 'No AI key is saved; add the key in settings.')
+      return failure('not-configured', MISSING_KEY_MESSAGE)
+    }
+    if (endpoint === null) {
+      return failure('not-configured', 'No AI endpoint is saved; set the base URL in settings.')
     }
 
     const signal = AbortSignal.timeout(dependencies.timeoutMs)
@@ -220,8 +234,8 @@ export const createModelClient = (
     let config: ModelConfig
     try {
       config = dependencies.readConfig()
-    } catch {
-      return failure('not-configured', 'The AI connection could not be read.')
+    } catch (error) {
+      return failure('not-configured', configErrorMessage(error))
     }
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)))
