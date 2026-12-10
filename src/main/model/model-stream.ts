@@ -5,9 +5,12 @@ import {
   chatCompletionsUrl,
   chatRequestBody,
   configErrorMessage,
+  DISABLED_MESSAGE,
   httpError,
+  INVALID_ENDPOINT_MESSAGE,
   MISSING_KEY_MESSAGE,
   type ModelClientDependencies,
+  NO_ENDPOINT_MESSAGE,
 } from './model-client'
 
 export type ModelStreamPart =
@@ -46,7 +49,7 @@ export async function* createModelStream(
   if (config.disabled) {
     yield {
       type: 'error',
-      error: { kind: 'not-configured', message: 'AI calls are turned off in settings.' },
+      error: { kind: 'not-configured', message: DISABLED_MESSAGE },
     }
     return
   }
@@ -66,7 +69,7 @@ export async function* createModelStream(
       type: 'error',
       error: {
         kind: 'not-configured',
-        message: 'No AI endpoint is saved; set the base URL in settings.',
+        message: config.baseUrl ? INVALID_ENDPOINT_MESSAGE : NO_ENDPOINT_MESSAGE,
       },
     }
     return

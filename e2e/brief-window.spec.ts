@@ -193,7 +193,9 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
     const expectDegraded = async (window: Page, state: string, texts: readonly string[]) => {
       const root = await expectBrief(window, state, [...texts, 'Inbox', '2 unread'])
       await expect(retry(window)).toBeVisible()
-      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
+      // #217: the missing connection is calm, not a red narrative alert.
+      await expect(root).toContainText('without a connection')
+      await expect(window.getByRole('alert')).toHaveCount(0)
       return root
     }
 
@@ -220,7 +222,8 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       writeFileSync(workbook, WORKBOOK_V1)
       await retry(window).click()
       await expectBrief(window, 'no-baseline', ['First look', 'Opening brief'])
-      await expect(retry(window)).toBeVisible()
+      // #217: an unconfigured connection is calm, not a retryable error.
+      await expect(retry(window)).toHaveCount(0)
     } finally {
       await first.close()
     }
@@ -243,7 +246,8 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       writeFileSync(workbook, WORKBOOK_V1)
       await retry(window).click()
       await expectBrief(window, 'ok-empty-uncovered', ['Nothing changed since', 'Opening brief'])
-      await expect(retry(window)).toBeVisible()
+      // #217: no retry for a missing connection.
+      await expect(retry(window)).toHaveCount(0)
 
       writeFileSync(workbook, 'not,a,valid,header\n')
       await window.reload()

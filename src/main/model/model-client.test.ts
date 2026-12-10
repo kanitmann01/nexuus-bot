@@ -1,7 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelErrorKind } from '../../shared/model'
-import { createModelClient, type ModelConfig } from './model-client'
+import {
+  createModelClient,
+  DISABLED_MESSAGE,
+  INVALID_ENDPOINT_MESSAGE,
+  MISSING_KEY_MESSAGE,
+  type ModelConfig,
+  NO_ENDPOINT_MESSAGE,
+  UNREADABLE_CONNECTION_MESSAGE,
+} from './model-client'
 
 const config = (overrides: Partial<ModelConfig> = {}): ModelConfig => ({
   baseUrl: 'https://llm.example/v1',
@@ -400,6 +408,17 @@ describe('model client', () => {
     },
   )
 
+  it.each([
+    ['no endpoint', { baseUrl: '' }, NO_ENDPOINT_MESSAGE],
+    ['an unusable endpoint', { baseUrl: 'file:///tmp/model' }, INVALID_ENDPOINT_MESSAGE],
+    ['no key', { apiKey: null }, MISSING_KEY_MESSAGE],
+    ['calls off', { disabled: true }, DISABLED_MESSAGE],
+  ])('names the one thing missing when there is %s', async (_name, overrides, message) => {
+    const outcome = await clientWith(vi.fn<typeof fetch>(), overrides).chat({ prompt: 'Hello' })
+
+    expect(outcome).toEqual({ ok: false, error: { kind: 'not-configured', message } })
+  })
+
   it('reports a settings read failure as not-configured', async () => {
     const client = createModelClient({
       readConfig: () => {
@@ -413,7 +432,7 @@ describe('model client', () => {
 
     expect(outcome).toEqual({
       ok: false,
-      error: { kind: 'not-configured', message: expect.any(String) },
+      error: { kind: 'not-configured', message: UNREADABLE_CONNECTION_MESSAGE },
     })
   })
 })

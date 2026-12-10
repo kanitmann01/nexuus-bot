@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const HEADER = 'id,text,amount_cents,updated_at'
 const BASELINE_AT = new Date('2026-03-03T08:00:00.000Z').getTime()
@@ -85,7 +86,7 @@ const EXPECTED_PATH = '/home/someone/Nexuus/data/workbook.csv'
 const failedNarrative: NonNullable<Brief['narrative']> = {
   status: 'error',
   message: 'The AI provider had a problem on its side.',
-  call: null,
+  call: { id: 'call-1', purpose: 'brief' },
   manifest: [],
   retryable: true,
 }
@@ -355,13 +356,56 @@ describe('DeskView pinned copy', () => {
   it('leads with the desk state, never the failed narrative', async () => {
     for (const [brief, state, lead] of [
       [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
-      [BRIEFS['no-baseline'], 'no-baseline', "First look: I've recorded where things stand."],
+      [BRIEFS['no-baseline'], 'no-baseline', 'First look: I read your workbook at'],
       [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
       [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
     ] as const) {
       const { root } = await renderBrief({ ...brief, narrative: failedNarrative }, state)
       expect(root.querySelector('[data-brief-voice="lead"]')).toHaveTextContent(lead)
     }
+  })
+
+  it('acknowledges a retry with the new read time, not an old one', async () => {
+    const at = (value: number): string =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
+    const first = { ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT }
+    const second = { ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT + 3_600_000 }
+    getBrief.mockResolvedValueOnce(ok(first)).mockResolvedValueOnce(ok(second))
+
+    const { container } = render(<DeskView />)
+    await waitForState(container, 'first-look-missing')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() =>
+      expect(textOf(stateRoot(container))).toContain(
+        normalize(`I looked again at ${at(second.generatedAt)}`),
+      ),
+    )
+    expect(textOf(stateRoot(container))).not.toContain(at(first.generatedAt))
+    // The acknowledgement reaches the live region too, not only the eye.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `I looked again at ${at(second.generatedAt)}`,
+    )
+  })
+
+  it('does not acknowledge a retry that failed once the inbox reloads', async () => {
+    getBrief
+      .mockResolvedValueOnce(ok(BRIEFS['first-look-missing']))
+      .mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: 'x' } })
+      .mockResolvedValueOnce(
+        ok({ ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT + 3_600_000 }),
+      )
+
+    const { container } = render(<DeskView />)
+    await waitForState(container, 'first-look-missing')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitForState(container, 'error')
+
+    act(() => notifyInboxChanged())
+    await waitForState(container, 'first-look-missing')
+
+    expect(textOf(stateRoot(container))).not.toContain('I looked again')
+    expect(screen.getByRole('status')).not.toHaveTextContent('I looked again')
   })
 
   it('does not call the desk quiet while the inbox has items', async () => {
