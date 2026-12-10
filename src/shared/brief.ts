@@ -47,6 +47,19 @@ export const briefInboxSchema = z.strictObject({
 
 const briefCallSchema = z.strictObject({ id: z.string(), purpose: z.literal('brief') })
 
+/**
+ * Why no model call could be made, so the desk can name the one thing that is
+ * missing instead of a vague "connect me".
+ */
+export const briefNarrativeCauseSchema = z.enum([
+  'no-endpoint',
+  'no-key',
+  'invalid-endpoint',
+  'unreadable',
+  'disabled',
+])
+export type BriefNarrativeCause = z.infer<typeof briefNarrativeCauseSchema>
+
 export const briefNarrativeSchema = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('ok'),
@@ -60,11 +73,15 @@ export const briefNarrativeSchema = z.discriminatedUnion('status', [
     call: briefCallSchema.nullable(),
     manifest: z.array(z.string()),
     retryable: z.boolean(),
+    /** Present when no call was made; absent for a real model failure. */
+    cause: briefNarrativeCauseSchema.optional(),
   }),
 ])
 
 export const briefSchema = z.strictObject({
   generatedAt: z.number().int().safe(),
+  /** True when the desk is the labelled sample, never the user's own workbook. */
+  sample: z.boolean().optional(),
   workbook: briefWorkbookSchema,
   inbox: briefInboxSchema,
   narrative: briefNarrativeSchema.optional(),

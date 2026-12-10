@@ -24,6 +24,7 @@ import { createMemoryGate, type MemoryRecord } from '../src/main/memory/memory-g
 import { createModelCallLedger } from '../src/main/model/model-call-ledger'
 import { withoutCarriedEvidence } from './ask-helpers'
 import { launch, type RendererGlobal } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const RECORDED_PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma decimal separator'
@@ -218,9 +219,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      await window.getByRole('heading', { name: 'Arrival', level: 1 }).waitFor()
-      await window.getByLabel('AI key').fill('sk-e2e-memory')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-memory')
       await window.getByRole('heading', { name: 'Desk', level: 1 }).waitFor()
     } finally {
       await first.close()

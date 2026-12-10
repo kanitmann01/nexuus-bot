@@ -4,6 +4,7 @@ import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
+import { isSampleDataSource } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 
@@ -60,6 +61,16 @@ export const gatherAskContext = async ({
   dataSourcePath: string
 }): Promise<{ text: string; sources: { name: string }[] }> => {
   const lines: string[] = []
+  try {
+    if (isSampleDataSource(database, dataSourcePath)) {
+      lines.push(
+        "SAMPLE DATA: the workbook and inbox below belong to a sample desk, not the user's real work. Never present them as real.",
+      )
+    }
+  } catch (error) {
+    if (!isAskContextError(error)) throw error
+    // An unreadable meta table is not a reason to lose the rest of the context.
+  }
   const sources: { name: string }[] = []
   const seen = new Set<string>()
   const addSource = (identity: string, name: string): void => {
