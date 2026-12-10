@@ -27,6 +27,28 @@ const workbookState = (workbook: Brief['workbook']): string => {
 const formatTimestamp = (value: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
 
+/** The agent's own voice, first on the Desk: the source state leads in every state. */
+const agentLead = (state: State): string => {
+  if (state.status === 'loading') return 'One moment while I read your desk.'
+  if (state.status === 'error') return "I couldn't read your desk just now."
+  const { workbook } = state.data
+  if (workbook.status === 'missing')
+    return workbook.reason === 'file_missing'
+      ? 'First look: workbook not found yet.'
+      : "First look: I can't reach your data folder, so I have no workbook to read."
+  if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
+  if (workbook.status === 'no-baseline') return "First look: I've recorded where things stand."
+  const { added, changed, removed } = workbook.counts
+  const moved = added + changed + removed
+  const waiting = state.data.inbox.unreadCount || state.data.inbox.items.length
+  if (moved > 0 && waiting > 0)
+    return 'Here is what moved since I last looked, and there is mail waiting in your inbox.'
+  if (moved > 0) return 'Here is what moved since I last looked.'
+  if (waiting > 0)
+    return `I found ${waiting} ${waiting === 1 ? 'thing' : 'things'} waiting in your inbox.`
+  return 'Your desk is quiet.'
+}
+
 const announcement = (state: State): string => {
   if (state.status === 'loading') return 'Loading opening brief…'
   if (state.status === 'error') return ''
@@ -45,29 +67,18 @@ const announcement = (state: State): string => {
     : `Nothing changed since ${formatTimestamp(workbook.baselineCapturedAt)}.`
 }
 
-function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element {
+function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
   if (workbook.status === 'missing') {
     return workbook.reason === 'file_missing' ? (
-      <p>
-        First look: workbook not found. Add a workbook at {workbook.expectedPath} with header
-        id,text,amount_cents,updated_at, then try again.
-      </p>
+      <p>Add it to your data folder and I'll take another look.</p>
     ) : (
-      <p>
-        First look: no data folder is available. Check your data folder, then try again. Expected
-        location: {workbook.expectedPath}. Workbook header: id,text,amount_cents,updated_at.
-      </p>
+      <p>Check your data folder and I'll try again.</p>
     )
   }
   if (workbook.status === 'invalid') {
-    return (
-      <p>
-        The workbook could not be read. Check the file size and format, including the header
-        id,text,amount_cents,updated_at, then try again.
-      </p>
-    )
+    return <p>The workbook could not be read. Check the file size and format, then try again.</p>
   }
-  if (workbook.status === 'no-baseline') return <p>First look: workbook snapshot recorded.</p>
+  if (workbook.status === 'no-baseline') return null
 
   const timestamp = formatTimestamp(workbook.baselineCapturedAt)
   const { added, changed, removed } = workbook.counts
@@ -148,7 +159,12 @@ function NarrativeSection({
   const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
-      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
+      <p
+        role={narrative.status === 'error' ? 'alert' : undefined}
+        className={narrative.status === 'error' ? 'mt-4 mb-0 text-sm text-[var(--bad)]' : undefined}
+      >
+        {text}
+      </p>
       <details>
         <summary>What I used</summary>
         <ul>
@@ -261,20 +277,18 @@ export function DeskView(): JSX.Element {
       data-error-code={state.status === 'error' ? state.error.code : undefined}
       className="max-w-[620px] text-sm leading-relaxed"
     >
-      <p
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className={state.status === 'loading' ? undefined : 'sr-only'}
-      >
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement(state)}
+      </p>
+      <p data-brief-voice="lead" className="m-0 mb-5 text-base leading-relaxed text-[var(--text)]">
+        {agentLead(state)}
       </p>
       {state.status === 'error' && (
         <p role="alert">The opening brief could not be loaded. Please try again.</p>
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="text-base font-semibold">Opening brief</h2>
+          <h2 className="mb-2 text-base font-semibold">Opening brief</h2>
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}
@@ -285,7 +299,7 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="text-base font-semibold">Inbox</h2>
+          <h2 className="mb-2 text-base font-semibold">Inbox</h2>
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (
@@ -300,12 +314,12 @@ export function DeskView(): JSX.Element {
             </button>
           )}
           {state.narrativePending || state.data.narrative ? (
-            <div className="min-h-24">
-              {state.narrativePending ? <p>Writing the summary…</p> : null}
+            <>
+              {state.narrativePending ? <p>I'm writing the summary…</p> : null}
               {state.data.narrative ? (
                 <NarrativeSection narrative={state.data.narrative} brief={state.data} />
               ) : null}
-            </div>
+            </>
           ) : null}
         </>
       )}

@@ -82,6 +82,13 @@ const okBrief = (
 
 const emptyCounts = { added: 0, changed: 0, removed: 0 }
 const EXPECTED_PATH = '/home/someone/Nexuus/data/workbook.csv'
+const failedNarrative: NonNullable<Brief['narrative']> = {
+  status: 'error',
+  message: 'The AI provider had a problem on its side.',
+  call: null,
+  manifest: [],
+  retryable: true,
+}
 
 const BRIEFS = {
   'first-look-missing': briefWith({
@@ -283,6 +290,7 @@ describe('DeskView data-brief-state', () => {
 
     expect(root).toHaveAttribute('data-error-code', 'INTERNAL')
     expect(within(root).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(root).toHaveTextContent("I couldn't read your desk just now.")
     expect(textOf(root)).not.toContain('ipc unavailable in this test')
   })
 
@@ -297,11 +305,12 @@ describe('DeskView data-brief-state', () => {
 })
 
 describe('DeskView pinned copy', () => {
-  it('first-look-missing names the expected path and the CSV header', async () => {
+  it('first-look-missing says plainly that no workbook is there yet', async () => {
     const { text } = await renderBrief(BRIEFS['first-look-missing'], 'first-look-missing')
 
-    expect(text).toContain(EXPECTED_PATH)
-    expect(text).toContain(HEADER)
+    expect(text).toContain('workbook not found yet')
+    expect(text).not.toContain(EXPECTED_PATH)
+    expect(text).not.toContain(HEADER)
   })
 
   it.each(['no_data_source', 'file_missing'] as const)(
@@ -312,8 +321,8 @@ describe('DeskView pinned copy', () => {
         'first-look-missing',
       )
 
-      expect(text).toContain(EXPECTED_PATH)
-      expect(text).toContain(HEADER)
+      expect(text).not.toContain(EXPECTED_PATH)
+      expect(text).not.toContain(HEADER)
       expect(root.querySelector('input[type="file"]')).toBeNull()
       for (const button of within(root).queryAllByRole('button')) {
         expect(button).not.toHaveAccessibleName(
@@ -326,11 +335,44 @@ describe('DeskView pinned copy', () => {
     },
   )
 
-  it('invalid says the workbook could not be read and shows the CSV header', async () => {
-    const { text } = await renderBrief(BRIEFS.invalid, 'invalid')
+  it('invalid says the workbook could not be read, without the CSV header', async () => {
+    const narrative = {
+      status: 'error' as const,
+      message: 'No AI endpoint is saved.',
+      call: null,
+      manifest: [],
+      retryable: true,
+    }
+    const { text } = await renderBrief({ ...BRIEFS.invalid, narrative }, 'invalid')
 
     expect(text).toContain('could not be read')
-    expect(text).toContain(HEADER)
+    expect(text).not.toContain(HEADER)
+    // The workbook problem leads, not the failed narrative.
+    expect(text).toContain("I found your workbook, but I couldn't read it")
+    expect(text).not.toContain("couldn't finish writing this up")
+  })
+
+  it('leads with the desk state, never the failed narrative', async () => {
+    for (const [brief, state, lead] of [
+      [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
+      [BRIEFS['no-baseline'], 'no-baseline', "First look: I've recorded where things stand."],
+      [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
+      [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
+    ] as const) {
+      const { root } = await renderBrief({ ...brief, narrative: failedNarrative }, state)
+      expect(root.querySelector('[data-brief-voice="lead"]')).toHaveTextContent(lead)
+    }
+  })
+
+  it('does not call the desk quiet while the inbox has items', async () => {
+    const { root } = await renderBrief(
+      okBrief({ windowCovered: true, counts: emptyCounts, highlights: [] }),
+      'ok-empty-covered',
+    )
+
+    const lead = root.querySelector('[data-brief-voice="lead"]')
+    expect(lead).toHaveTextContent('I found 7 things waiting in your inbox.')
+    expect(lead).not.toHaveTextContent('Your desk is quiet.')
   })
 
   it('no-baseline says First look', async () => {

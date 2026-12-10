@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AppGetVersionResult,
   AppInfo,
   BriefIpcResult,
   InboxListResult,
+  PluginListIpcResult,
   SettingEntry,
 } from '../../shared/ipc-contract'
 import { App } from './App'
@@ -19,6 +20,7 @@ const appInfo: AppInfo = {
 
 const getVersion = vi.fn(async (): Promise<AppGetVersionResult> => ({ ok: true, data: appInfo }))
 const listInbox = vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] }))
+const listPlugins = vi.fn(async (): Promise<PluginListIpcResult> => ({ ok: true, data: [] }))
 const emptyBrief: BriefIpcResult = {
   ok: true,
   data: {
@@ -49,6 +51,8 @@ beforeEach(() => {
   getVersion.mockResolvedValue({ ok: true, data: appInfo })
   listInbox.mockReset()
   listInbox.mockResolvedValue({ ok: true, data: [] })
+  listPlugins.mockReset()
+  listPlugins.mockResolvedValue({ ok: true, data: [] })
   getBrief.mockReset()
   getBrief.mockResolvedValue(emptyBrief)
   listSettings.mockClear()
@@ -59,6 +63,7 @@ beforeEach(() => {
     value: {
       getVersion,
       listInbox,
+      listPlugins,
       getBrief,
       listSettings,
       startAsk,
@@ -106,6 +111,37 @@ describe('desk shell', () => {
     const conversation = screen.getByRole('region', { name: 'Conversation' })
 
     expect(brief.nextElementSibling).toBe(conversation)
+  })
+
+  // Pins: an empty plugin list rendering as Desk setup noise, and a real action being hidden.
+  it('shows plugin actions only when an enabled plugin exists', async () => {
+    const first = render(<App />)
+
+    await screen.findByRole('region', { name: 'Opening brief' })
+    await waitFor(() => expect(listPlugins).toHaveBeenCalled())
+    expect(screen.queryByText('No plugin actions are enabled.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Plugin actions' })).not.toBeInTheDocument()
+    first.unmount()
+
+    listPlugins.mockResolvedValueOnce({
+      ok: true,
+      data: [
+        {
+          id: 'demo-widget',
+          name: 'Demo widget',
+          version: '1.0.0',
+          publisher: 'Nexuus',
+          category: 'Demo',
+          enabled: true,
+          eligible: true,
+          reasons: [],
+        },
+      ],
+    })
+    render(<App />)
+
+    const actions = await screen.findByRole('region', { name: 'Plugin actions' })
+    expect(within(actions).getByRole('button', { name: 'Run Demo widget' })).toBeInTheDocument()
   })
 
   it('does not ask for the brief or show it on the inbox view', async () => {

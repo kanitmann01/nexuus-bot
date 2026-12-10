@@ -188,7 +188,7 @@ describe('DeskView: the deterministic brief renders before the narrative', () =>
     expect(await screen.findByText(/Office rent/)).toBeInTheDocument()
     expectDeterministicVisible()
     expect(getBriefNarrative).toHaveBeenCalledWith(withData.generatedAt)
-    expect(screen.getByText('Writing the summary…')).toBeInTheDocument()
+    expect(screen.getByText("I'm writing the summary…")).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
 
     pending.resolve({
@@ -201,7 +201,7 @@ describe('DeskView: the deterministic brief renders before the narrative', () =>
       },
     })
     expect(await screen.findByText('Pay the tax notice first.')).toBeInTheDocument()
-    expect(screen.queryByText('Writing the summary…')).toBeNull()
+    expect(screen.queryByText("I'm writing the summary…")).toBeNull()
     expectDeterministicVisible()
     expect(getBrief).toHaveBeenCalledTimes(1)
   })
@@ -237,7 +237,7 @@ describe('DeskView: the deterministic brief renders before the narrative', () =>
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expectDeterministicVisible()
-    expect(screen.queryByText('Writing the summary…')).toBeNull()
+    expect(screen.queryByText("I'm writing the summary…")).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
