@@ -25,6 +25,7 @@ import type {
   LedgerListRequest,
   LedgerListResult,
   MailConnectResult,
+  MailDownloadFlowResult,
   MailGetStateResult,
   MailMarkHandledRequest,
   MailMarkHandledResult,
@@ -126,6 +127,7 @@ export interface DeskApi {
   pollMail(): Promise<MailPollResult>
   markMailHandled(request: MailMarkHandledRequest): Promise<MailMarkHandledResult>
   connectMail(): Promise<MailConnectResult>
+  downloadMailFlow(): Promise<MailDownloadFlowResult>
   onMailChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>

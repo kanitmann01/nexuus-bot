@@ -39,6 +39,7 @@ import {
   ledgerEntrySchema,
   ledgerListRequestSchema,
   type MailConnectResult,
+  type MailDownloadFlowResult,
   type MailGetStateResult,
   type MailMarkHandledResult,
   type MailPollResult,
@@ -47,6 +48,7 @@ import {
   type MemoryEntry,
   type ModelChatResult,
   mailConnectRequestSchema,
+  mailDownloadFlowRequestSchema,
   mailGetStateRequestSchema,
   mailMarkHandledRequestSchema,
   mailPollRequestSchema,
@@ -867,6 +869,7 @@ export type MailAction =
   | 'poll'
   | 'mark-handled'
   | 'connect'
+  | 'download-flow'
 
 export interface MailInput {
   readonly senderUrl: string | null
@@ -901,6 +904,7 @@ export const handleMailRequest = async (
   | MailPollResult
   | MailMarkHandledResult
   | MailConnectResult
+  | MailDownloadFlowResult
 > => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -940,6 +944,11 @@ export const handleMailRequest = async (
         if (!mailConnectRequestSchema.safeParse(input.payload).success)
           return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
         return { ok: true, data: await input.mail.connect() }
+      }
+      case 'download-flow': {
+        if (!mailDownloadFlowRequestSchema.safeParse(input.payload).success)
+          return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+        return { ok: true, data: await input.mail.downloadFlow() }
       }
     }
   } catch (error) {
@@ -1172,6 +1181,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.mailPoll, 'poll'],
     [IPC_CHANNELS.mailMarkHandled, 'mark-handled'],
     [IPC_CHANNELS.mailConnect, 'connect'],
+    [IPC_CHANNELS.mailDownloadFlow, 'download-flow'],
   ]
   const mail = options.mail
   if (mail) {

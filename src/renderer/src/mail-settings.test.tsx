@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   MailConnectResult,
+  MailDownloadFlowResult,
   MailGetStateResult,
   MailStateViewIpc,
 } from '../../shared/ipc-contract'
@@ -45,15 +46,29 @@ const connectMail = vi.fn<() => Promise<MailConnectResult>>(async () => ({
   ok: true,
   data: { opened: true, packagePath: 'C:/Downloads/nexuus-mail-flow.zip' },
 }))
+const downloadMailFlow = vi.fn<() => Promise<MailDownloadFlowResult>>(async () => ({
+  ok: true,
+  data: { saved: true, path: 'C:/Downloads/nexuus-mail-flow.zip' },
+}))
 const pickMailFolder = vi.fn(async () => ({ ok: true as const, data: watching }))
 
 beforeEach(() => {
   getMailState.mockReset().mockResolvedValue({ ok: true, data: unconfigured })
   connectMail.mockClear()
+  downloadMailFlow.mockClear().mockResolvedValue({
+    ok: true,
+    data: { saved: true, path: 'C:/Downloads/nexuus-mail-flow.zip' },
+  })
   pickMailFolder.mockClear()
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getMailState, connectMail, pickMailFolder, onMailChanged: () => () => {} },
+    value: {
+      getMailState,
+      connectMail,
+      downloadMailFlow,
+      pickMailFolder,
+      onMailChanged: () => () => {},
+    },
   })
 })
 
@@ -67,6 +82,15 @@ describe('MailSettings', () => {
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(/connected to Outlook/i)).not.toBeInTheDocument()
+  })
+
+  it('saves the flow package from the Download flow button', async () => {
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.click(screen.getByRole('button', { name: 'Download flow' }))
+    await waitFor(() => expect(downloadMailFlow).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('The flow package was saved to Downloads.')).toBeInTheDocument()
+    expect(connectMail).not.toHaveBeenCalled()
   })
 
   it('has one Connect action that hands off to Power Automate', async () => {
@@ -102,8 +126,9 @@ describe('MailSettings', () => {
     render(<MailSettings />)
     await screen.findByText(/Waiting for OneDrive/)
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    expect(await screen.findByText('Power Automate is open on the template.')).toBeInTheDocument()
-    expect(screen.queryByText(/My flows/)).not.toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /^Power Automate is open on the template\.$/,
+    )
   })
 
   it('shows the watching status and keeps Change folder as the escape hatch', async () => {
