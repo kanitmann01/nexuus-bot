@@ -251,7 +251,9 @@ export function DeskView(): JSX.Element {
 
   return (
     <section
-      aria-label="Opening brief"
+      // The named region is the readiness signal other surfaces wait on: it only claims
+      // "Opening brief" once loaded. The status region inside still announces loading.
+      aria-label={state.status === 'loading' ? 'Brief is loading' : 'Opening brief'}
       data-brief-state={
         state.status === 'success' ? workbookState(state.data.workbook) : state.status
       }

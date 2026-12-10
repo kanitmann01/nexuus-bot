@@ -55,7 +55,7 @@ const defer = () => {
   })
   return { promise, resolve: settle[0], reject: settle[1] }
 }
-const region = () => screen.getByRole('region', { name: 'Opening brief' })
+const region = () => screen.getByRole('region', { name: /Opening brief|Brief is loading/ })
 const stateIs = (state: string) =>
   waitFor(() => expect(region()).toHaveAttribute('data-brief-state', state))
 const status = () => squash(within(region()).queryByRole('status')?.textContent ?? '<no status>')
