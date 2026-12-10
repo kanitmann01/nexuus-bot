@@ -9,6 +9,7 @@ const KEY_INPUT =
   'w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]'
 
 const AI_KEY_INPUT_ID = 'ai-key'
+const AI_KEY_OPTIONAL_ID = 'ai-key-optional'
 
 /** What the user did with the data source, kept apart from what was read. */
 type SourceChoice =
@@ -128,10 +129,6 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             aria-hidden="true"
           />
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">Arrival</h1>
-          <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-            Your desk is ready with the data it should read. Add the key that powers the agent now,
-            or later when a model call needs it.
-          </p>
         </header>
 
         <div className="flex flex-col gap-2">
@@ -139,7 +136,9 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             <label htmlFor={AI_KEY_INPUT_ID} className={FIELD_LABEL}>
               AI key
             </label>
-            <span className="text-xs text-[var(--muted)]">Optional</span>
+            <span id={AI_KEY_OPTIONAL_ID} className="text-xs text-[var(--muted)]">
+              Optional
+            </span>
           </div>
           <input
             id={AI_KEY_INPUT_ID}
@@ -149,6 +148,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             placeholder="Paste your provider key"
             autoComplete="off"
             spellCheck={false}
+            aria-describedby={AI_KEY_OPTIONAL_ID}
             className={KEY_INPUT}
           />
         </div>

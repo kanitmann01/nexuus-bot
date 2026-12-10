@@ -61,8 +61,13 @@ describe('ArrivalView', () => {
     renderArrival()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Arrival' })).toBeInTheDocument()
-    expect(screen.getByLabelText('AI key')).toHaveAttribute('type', 'password')
+    const key = screen.getByLabelText('AI key')
+    expect(key).toHaveAttribute('type', 'password')
+    expect(key).toHaveAccessibleDescription('Optional')
+    expect(screen.queryByText(/Your desk is ready/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Stored encrypted/)).not.toBeInTheDocument()
     expect(await screen.findByText(defaultPath)).toBeInTheDocument()
+    expect(screen.queryByText(/The default keeps everything/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
   })
 
