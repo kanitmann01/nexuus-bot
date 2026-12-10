@@ -101,7 +101,9 @@ it('reports a fixed error and restores the state after a failed check', async ()
 
 it('downloads, installs, and changes the channel only on user action', async () => {
   const { desk, container } = setup({ status: 'available', version: '2' })
-  fireEvent.change(await screen.findByLabelText(/Update channel/), { target: { value: 'stable' } })
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Update channel' }), {
+    target: { value: 'stable' },
+  })
   await act(async () => {
     await Promise.resolve()
   })

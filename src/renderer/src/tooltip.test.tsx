@@ -7,37 +7,10 @@ import { EndpointView } from './endpoint-view'
 import { InboxView } from './inbox-view'
 import { SETTING_HINTS } from './settings-meta'
 import { SettingsView } from './settings-view'
-import { HintMark, HintTooltip, Tooltip } from './tooltip'
+import { HintTooltip, Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 
-describe('HintMark', () => {
-  it('renders a decorative 13x13 circle-i SVG in muted token colour', () => {
-    const { container } = render(<HintMark className="ml-1" />)
-    const svg = container.querySelector('svg')
-    expect(svg).not.toBeNull()
-    expect(svg).toHaveAttribute('aria-hidden', 'true')
-    expect(svg).toHaveAttribute('focusable', 'false')
-    expect(svg).toHaveAttribute('width', '13')
-    expect(svg).toHaveAttribute('height', '13')
-    expect(svg?.getAttribute('class')).toContain('text-[var(--muted)]')
-    expect(svg?.getAttribute('class')).toContain('ml-1')
-  })
-})
-
 describe('Tooltip', () => {
-  it('sets native title fallback without changing the child button accessible name', () => {
-    render(
-      <Tooltip content="Messages and requests">
-        <button type="button">Inbox</button>
-      </Tooltip>,
-    )
-
-    const button = screen.getByRole('button', { name: 'Inbox' })
-    expect(button).toHaveAttribute('title', 'Messages and requests')
-    expect(button).not.toHaveAttribute('aria-describedby')
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
-
   it('keeps an explicit child title and preserves existing aria-describedby', () => {
     render(
       <>
@@ -61,7 +34,7 @@ describe('Tooltip', () => {
     expect(button.getAttribute('aria-describedby')).toBe(`field-error ${tip.id}`)
   })
 
-  it('shows on hover and hides on mouse leave with token-only styling', () => {
+  it('shows on hover, hides on mouse leave, and swaps the native title for token-only styling', () => {
     render(
       <Tooltip content="What needs you now" side="right" className="flex">
         <button type="button">Desk</button>
@@ -69,11 +42,14 @@ describe('Tooltip', () => {
     )
 
     const button = screen.getByRole('button', { name: 'Desk' })
+    expect(button).toHaveAttribute('title', 'What needs you now')
+    expect(button).not.toHaveAttribute('aria-describedby')
     fireEvent.mouseEnter(button)
 
     const tip = screen.getByRole('tooltip')
     expect(tip).toHaveTextContent('What needs you now')
     expect(button).toHaveAttribute('aria-describedby', tip.id)
+    expect(button).not.toHaveAttribute('title')
     expect(tip.className).toContain('bg-[var(--surface-3)]')
     expect(tip.className).toContain('border-[var(--rule-strong)]')
     expect(tip.className).toContain('text-[var(--text)]')
@@ -85,6 +61,7 @@ describe('Tooltip', () => {
 
     fireEvent.mouseLeave(button)
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(button).toHaveAttribute('title', 'What needs you now')
   })
 
   it('shows on focus, ignores non-Escape keys, dismisses on Escape, and hides on blur', () => {
@@ -157,25 +134,6 @@ describe('Tooltip', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('First hint')
   })
 
-  it('suppresses native title while the custom tooltip is open and restores it on close', () => {
-    render(
-      <Tooltip content="Messages and requests">
-        <button type="button">Inbox</button>
-      </Tooltip>,
-    )
-
-    const button = screen.getByRole('button', { name: 'Inbox' })
-    expect(button).toHaveAttribute('title', 'Messages and requests')
-
-    fireEvent.mouseEnter(button)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Messages and requests')
-    expect(button).not.toHaveAttribute('title')
-
-    fireEvent.mouseLeave(button)
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-    expect(button).toHaveAttribute('title', 'Messages and requests')
-  })
-
   it('clears the active tooltip when the active trigger unmounts', () => {
     const { rerender } = render(
       <Tooltip key="a" content="Temporary hint">
@@ -196,14 +154,25 @@ describe('Tooltip', () => {
 })
 
 describe('HintTooltip', () => {
-  it('renders a keyboard-focusable HintMark trigger without a button role', () => {
-    render(<HintTooltip label="Base URL" hint="Example hint" />)
+  it('renders a keyboard-focusable hint trigger named by its label without a button role', () => {
+    render(
+      <>
+        <HintTooltip label="Base URL" hint="Example hint" />
+        <HintTooltip label="Model" hint="Which model answers" />
+      </>,
+    )
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    const trigger = screen.getByRole('img', { name: 'More information' })
+    expect(screen.getByRole('img', { name: 'Model' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'More information' })).not.toBeInTheDocument()
+
+    const trigger = screen.getByRole('img', { name: 'Base URL' })
     expect(trigger).toHaveAttribute('data-hint-for', 'Base URL')
     expect(trigger).toHaveAttribute('tabindex', '0')
     expect(trigger).toHaveAttribute('title', 'Example hint')
+    const svg = trigger.querySelector('svg')
+    expect(svg).toHaveAttribute('aria-hidden', 'true')
+    expect(svg).toHaveAttribute('focusable', 'false')
 
     fireEvent.focus(trigger)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Example hint')
@@ -264,7 +233,7 @@ describe('Tooltip wiring across surfaces', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
-  it('wires HintMark tooltips beside Settings, Endpoint, and UpdatePanel labels', async () => {
+  it('wires field tooltips beside Endpoint and UpdatePanel labels while Settings keeps inline hints', async () => {
     Object.defineProperty(window, 'desk', {
       configurable: true,
       value: {
@@ -298,17 +267,16 @@ describe('Tooltip wiring across surfaces', () => {
       await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
     ).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Base URL')).toBeInTheDocument()
-    expect(screen.getByLabelText('Model')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Model' })).toBeInTheDocument()
     expect(screen.getByLabelText(/^AI key/)).toBeInTheDocument()
-    expect(await screen.findByLabelText('Update channel')).toBeInTheDocument()
+    expect(await screen.findByRole('combobox', { name: 'Update channel' })).toBeInTheDocument()
 
     const aiCallsHint = document.querySelector(
       '[data-hint-for="AI calls (assistant and research)"]',
-    ) as HTMLElement
-    fireEvent.focus(aiCallsHint)
-    expect(screen.getByRole('tooltip')).toHaveTextContent(SETTING_HINTS.endpoint_enabled ?? '')
-    fireEvent.blur(aiCallsHint)
+    )
+    expect(aiCallsHint).toBeNull()
+    expect(screen.getByText(SETTING_HINTS.endpoint_enabled ?? '')).toBeInTheDocument()
 
     const baseHint = document.querySelector('[data-hint-for="Base URL"]') as HTMLElement
     fireEvent.mouseEnter(baseHint)
@@ -340,7 +308,7 @@ describe('Tooltip wiring across surfaces', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent(SETTING_HINTS.llm_model ?? '')
   })
 
-  it('wires Ask, Retry, Mark handled, and item/timestamp tooltips', async () => {
+  it('wires the Ask tooltip and leaves inbox metadata as plain text', async () => {
     Object.defineProperty(window, 'desk', {
       configurable: true,
       value: {
@@ -383,20 +351,20 @@ describe('Tooltip wiring across surfaces', () => {
     fireEvent.mouseLeave(askButton)
 
     const retryButton = await screen.findByRole('button', { name: 'Retry' })
+    expect(retryButton).not.toHaveAttribute('title')
     fireEvent.focus(retryButton)
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Run this request again')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     fireEvent.blur(retryButton)
 
     const inboxHeading = await screen.findByRole('heading', { name: 'North contract' })
-    expect(inboxHeading).toHaveAttribute('title', 'North contract')
+    expect(inboxHeading).not.toHaveAttribute('title')
     const article = inboxHeading.closest('article') as HTMLElement
     const timeEl = article.querySelector('time')
     expect(timeEl).toHaveAttribute('title')
 
     const markHandled = within(article).getByRole('button', { name: 'Mark handled' })
+    expect(markHandled).not.toHaveAttribute('title')
     fireEvent.mouseEnter(markHandled)
-    expect(screen.getByRole('tooltip')).toHaveTextContent(
-      'Mark this message as handled in your inbox',
-    )
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 })

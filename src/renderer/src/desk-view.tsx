@@ -4,7 +4,6 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
-import { Tooltip } from './tooltip'
 
 type State =
   | { status: 'loading' }
@@ -115,10 +114,7 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
       {workbook.highlights.length > 0 ? (
         <ul>
           {workbook.highlights.map((highlight) => (
-            <li
-              key={`${highlight.kind}:${highlight.id}`}
-              title={`${highlight.text} — ${formatMoney(highlight.amountCents)}`}
-            >
+            <li key={`${highlight.kind}:${highlight.id}`}>
               {highlight.text} — {formatMoney(highlight.amountCents)}
               {highlight.kind === 'changed' &&
               highlight.deltaCents !== null &&
@@ -186,11 +182,7 @@ function NarrativeSection({
         <ul>
           {narrative.manifest.map((entry) => {
             const label = sourceName(entry, brief)
-            return (
-              <li key={entry} title={label}>
-                {label}
-              </li>
-            )
+            return <li key={entry}>{label}</li>
           })}
         </ul>
         <p>Prompt and answer text are not stored.</p>
@@ -314,11 +306,9 @@ export function DeskView(): JSX.Element {
         </>
       )}
       {state.status === 'error' && canRetry && (
-        <Tooltip content="Run this request again" side="top" align="start" className="inline-flex">
-          <button type="button" onClick={retry} className={BUTTON}>
-            Retry
-          </button>
-        </Tooltip>
+        <button type="button" onClick={retry} className={BUTTON}>
+          Retry
+        </button>
       )}
       {state.status === 'success' && (
         <>
@@ -326,29 +316,15 @@ export function DeskView(): JSX.Element {
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (
-              <li
-                key={item.id}
-                title={
-                  item.receivedAt > 0
-                    ? `${item.title} — ${item.source} (${formatTimestamp(item.receivedAt)})`
-                    : `${item.title} — ${item.source}`
-                }
-              >
+              <li key={item.id}>
                 {item.title} — {item.source}
               </li>
             ))}
           </ul>
           {canRetry && (
-            <Tooltip
-              content="Run this request again"
-              side="top"
-              align="start"
-              className="inline-flex"
-            >
-              <button type="button" onClick={retry} className={BUTTON}>
-                Retry
-              </button>
-            </Tooltip>
+            <button type="button" onClick={retry} className={BUTTON}>
+              Retry
+            </button>
           )}
           {state.narrativePending || state.data.narrative ? (
             <>

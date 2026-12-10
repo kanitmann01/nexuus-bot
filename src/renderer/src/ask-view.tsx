@@ -307,9 +307,7 @@ export function AskView({
                     <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-[var(--text-2)]">
                       {answer.sources.map((source, sourceIndex) => (
                         // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
-                        <li key={sourceIndex} title={source.name}>
-                          {source.name}
-                        </li>
+                        <li key={sourceIndex}>{source.name}</li>
                       ))}
                     </ul>
                   ) : (

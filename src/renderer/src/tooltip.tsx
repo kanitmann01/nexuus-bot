@@ -40,33 +40,6 @@ const POSITION: Record<TooltipSide, Record<TooltipAlign, string>> = {
   },
 }
 
-/** Decorative circle-i mark indicating a setting label has a hover/focus hint. */
-export function HintMark({ className }: { readonly className?: string }): JSX.Element {
-  return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-      className={
-        className
-          ? `inline-block shrink-0 text-[var(--muted)] ${className}`
-          : 'inline-block shrink-0 text-[var(--muted)]'
-      }
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 10.5v6" />
-      <path d="M12 7.5h.01" />
-    </svg>
-  )
-}
-
 let activeTooltipId: string | null = null
 const tooltipListeners = new Set<() => void>()
 
@@ -169,7 +142,7 @@ export function Tooltip({
   )
 }
 
-/** Keyboard-focusable decorative HintMark trigger wrapped in a Tooltip. */
+/** Keyboard-focusable decorative hint trigger wrapped in a Tooltip. */
 export function HintTooltip({
   label,
   hint,
@@ -185,13 +158,29 @@ export function HintTooltip({
     <Tooltip content={hint} side={side} align={align}>
       <span
         role="img"
-        aria-label="More information"
+        aria-label={label}
         data-hint-for={label}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Focusable hint trigger surfaces tooltip via aria-describedby without adding a button role.
         tabIndex={0}
         className="inline-flex cursor-help items-center rounded-[var(--r-inner)] text-[var(--muted)] transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text-2)]"
       >
-        <HintMark />
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+          className="inline-block shrink-0 text-[var(--muted)]"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 10.5v6" />
+          <path d="M12 7.5h.01" />
+        </svg>
       </span>
     </Tooltip>
   )

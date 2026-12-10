@@ -298,7 +298,9 @@ describe('UpdatePanel: the download', () => {
 describe('UpdatePanel: the other actions use the default label', () => {
   it('a channel change that outlasts the gate lights as "Working"', async () => {
     const { channel } = await setup()
-    fireEvent.change(screen.getByLabelText(/Update channel/), { target: { value: 'stable' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Update channel' }), {
+      target: { value: 'stable' },
+    })
     advance(99)
     expect(mood()).toBe('idle')
     advance(1)

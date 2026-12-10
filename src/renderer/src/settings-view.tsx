@@ -5,7 +5,6 @@ import { type EndpointTestResult, EndpointView } from './endpoint-view'
 import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
-import { HintTooltip } from './tooltip'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -38,7 +37,6 @@ function ToggleRow({
 }): JSX.Element {
   const id = useId()
   const label = labelFor(entry.key)
-  const hint = SETTING_HINTS[entry.key]
   return (
     <div
       className="flex flex-col gap-1"
@@ -58,7 +56,6 @@ function ToggleRow({
           />
           {label}
         </label>
-        {hint ? <HintTooltip label={label} hint={hint} /> : null}
       </div>
       <Hint setting={entry.key} />
     </div>
@@ -82,7 +79,6 @@ function SecretRow({
   const [draft, setDraft] = useState('')
   const secretName = settingDefinition(entry.key)?.secretName
   const label = labelFor(entry.key)
-  const hint = SETTING_HINTS[entry.key]
   return (
     <div
       className="flex flex-col gap-1"
@@ -96,7 +92,6 @@ function SecretRow({
             {entry.hasValue ? 'Saved' : 'Not saved'}
           </span>
         </label>
-        {hint ? <HintTooltip label={label} hint={hint} /> : null}
       </div>
       <div className="flex gap-2">
         <input

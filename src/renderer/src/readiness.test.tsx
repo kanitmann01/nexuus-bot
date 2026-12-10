@@ -213,7 +213,7 @@ describe('ReadinessPill', () => {
     )
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
 
-    const field = await screen.findByLabelText('Base URL')
+    const field = await screen.findByRole('textbox', { name: 'Base URL' })
     fireEvent.change(field, { target: { value: 'http://127.0.0.1:11434/v1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
@@ -245,10 +245,12 @@ describe('ReadinessPill', () => {
     )
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
 
-    fireEvent.change(await screen.findByLabelText('Base URL'), {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Base URL' }), {
       target: { value: 'http://127.0.0.1:11434/v1' },
     })
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'local-model' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), {
+      target: { value: 'local-model' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
