@@ -77,6 +77,7 @@ describe('MailSettings', () => {
         /The flow package was written to Downloads and its folder was opened/,
       ),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/open on the template/)).not.toBeInTheDocument()
   })
 
   it('reports what Connect actually did when the package could not be written', async () => {
@@ -94,19 +95,10 @@ describe('MailSettings', () => {
     )
   })
 
-  it('spells out the import click path while no template is published', async () => {
-    render(<MailSettings />)
-    await screen.findByText(/Waiting for OneDrive/)
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    expect(
-      await screen.findByText(/in My flows choose Import, then Import Package/),
-    ).toBeInTheDocument()
-  })
-
-  it('says only that Power Automate is open on the template once one is published', async () => {
+  it('shows only the template line once one is published', async () => {
     getMailState.mockResolvedValue({
       ok: true,
-      data: { ...unconfigured, templateUrl: 'https://make.powerautomate.com/templates/mail' },
+      data: { ...unconfigured, templateUrl: 'https://t' },
     })
     render(<MailSettings />)
     await screen.findByText(/Waiting for OneDrive/)
