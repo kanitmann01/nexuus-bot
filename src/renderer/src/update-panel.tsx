@@ -12,6 +12,12 @@ import { useFaceWait } from './face/useFaceWait'
 
 type State = Extract<UpdateStateResult, { ok: true }>['data']
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
+const CARD =
+  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
+const FIELD =
+  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
+const BUTTON =
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
 export function UpdatePanel({
   dismissedUpdateVersion,
@@ -107,13 +113,14 @@ export function UpdatePanel({
     <section
       data-update-state={displayState}
       aria-label="Updates"
-      className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
+      className={`${CARD} flex flex-col gap-3`}
     >
-      <h2>Updates</h2>
-      {version && <p>Version {version.version}</p>}
-      <label>
-        Update channel{' '}
+      <h2 className="m-0 text-base font-semibold">Updates</h2>
+      {version && <p className="m-0 text-sm text-[var(--muted)]">Version {version.version}</p>}
+      <label className="flex flex-col gap-1 text-sm">
+        Update channel
         <select
+          className={FIELD}
           value={channel}
           disabled={busy || state.status === 'checking' || state.status === 'downloading'}
           onChange={(event) => {
@@ -132,53 +139,66 @@ export function UpdatePanel({
         </select>
       </label>
       {feed?.configured ? (
-        <p>Checks {feed.host} when you press Check</p>
+        <p className="m-0 text-sm text-[var(--muted)]">Checks {feed.host} when you press Check</p>
       ) : feed ? (
-        <p>Updates are not configured in this build</p>
+        <p className="m-0 text-sm text-[var(--muted)]">Updates are not configured in this build</p>
       ) : null}
       {error && (
-        <p role="alert" data-error-code={error.code}>
+        <p role="alert" data-error-code={error.code} className="m-0 text-sm text-[var(--bad)]">
           {error.message}
         </p>
       )}
-      {state.status === 'checking' && <p>Checking...</p>}
-      {state.status === 'downloading' && <p>Downloading...</p>}
-      {state.status === 'not-available' && <p>You are up to date.</p>}
+      {state.status === 'checking' && <p className="m-0 text-sm">Checking...</p>}
+      {state.status === 'downloading' && <p className="m-0 text-sm">Downloading...</p>}
+      {state.status === 'not-available' && <p className="m-0 text-sm">You are up to date.</p>}
       {state.status === 'available' && !hidden && (
-        <div>
-          <p>New version {state.version}</p>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-sm">New version {state.version}</p>
           {state.releaseDate && (
-            <p>
+            <p className="m-0 text-sm text-[var(--muted)]">
               Released <time dateTime={state.releaseDate}>{state.releaseDate}</time>
             </p>
           )}
-          {state.releaseNotes && <p className="whitespace-pre-wrap">{state.releaseNotes}</p>}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const available = state
-              setState({ ...available, status: 'downloading' })
-              void run(
-                () => window.desk.downloadUpdate(),
-                setState,
-                () => setState(available),
-              )
-            }}
-          >
-            Download
-          </button>{' '}
-          <button type="button" disabled={busy} onClick={() => onDismiss(state.version)}>
-            Not now
-          </button>
+          {state.releaseNotes && (
+            <p className="m-0 whitespace-pre-wrap text-sm">{state.releaseNotes}</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => {
+                const available = state
+                setState({ ...available, status: 'downloading' })
+                void run(
+                  () => window.desk.downloadUpdate(),
+                  setState,
+                  () => setState(available),
+                )
+              }}
+            >
+              Download
+            </button>
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={busy}
+              onClick={() => onDismiss(state.version)}
+            >
+              Not now
+            </button>
+          </div>
         </div>
       )}
       {state.status === 'downloaded' && (
-        <div>
-          <p>Update {state.version} downloaded.</p>
-          <p>This is an unsigned build; use caution when installing updates.</p>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-sm">Update {state.version} downloaded.</p>
+          <p className="m-0 text-sm text-[var(--muted)]">
+            This is an unsigned build; use caution when installing updates.
+          </p>
           <button
             type="button"
+            className={BUTTON}
             disabled={busy || installUnsupported}
             onClick={() => {
               void run(
@@ -192,10 +212,11 @@ export function UpdatePanel({
         </div>
       )}
       {previousVersion && (
-        <div>
-          <p>Previous version {previousVersion} is available.</p>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-sm">Previous version {previousVersion} is available.</p>
           <button
             type="button"
+            className={BUTTON}
             disabled={busy || installUnsupported || !feedConfigured}
             onClick={() => {
               const previous = state
@@ -211,11 +232,14 @@ export function UpdatePanel({
         </div>
       )}
       {(state.status === 'downloaded' || previousVersion) && installUnsupported && (
-        <p>Installing updates is not supported on this build yet.</p>
+        <p className="m-0 text-sm text-[var(--muted)]">
+          Installing updates is not supported on this build yet.
+        </p>
       )}
       {showCheck && (
         <button
           type="button"
+          className={`${BUTTON} self-start`}
           disabled={busy || !feed?.configured}
           onClick={() => {
             const previous = state

@@ -1,5 +1,6 @@
 import type { ModelError } from '../../shared/model'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
+import { isLoopbackUrl } from './loopback'
 import {
   chatCompletionsUrl,
   chatRequestBody,
@@ -40,8 +41,16 @@ export async function* createModelStream(
     }
     return
   }
+  if (config.disabled) {
+    yield {
+      type: 'error',
+      error: { kind: 'not-configured', message: 'AI calls are turned off in settings.' },
+    }
+    return
+  }
   const endpoint = chatCompletionsUrl(config.baseUrl)
-  if (!endpoint || !config.apiKey?.trim()) {
+  const loopback = isLoopbackUrl(config.baseUrl)
+  if (!endpoint || (!config.apiKey?.trim() && !loopback)) {
     yield {
       type: 'error',
       error: {
@@ -118,7 +127,7 @@ export async function* createModelStream(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey.trim()}`,
+          ...(loopback ? {} : { Authorization: `Bearer ${config.apiKey?.trim() ?? ''}` }),
         },
         body,
         signal: controller.signal,

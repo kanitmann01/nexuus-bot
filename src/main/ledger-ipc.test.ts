@@ -17,7 +17,13 @@ describe('handleLedgerList', () => {
   })
 
   it('rejects a malformed payload before reading', () => {
-    expect(handleLedgerList({ senderUrl: appFileUrl, payload: {}, navigationTargets })).toEqual({
+    expect(
+      handleLedgerList({
+        senderUrl: appFileUrl,
+        payload: { offset: -1 },
+        navigationTargets,
+      }),
+    ).toEqual({
       ok: false,
       error: { code: 'INVALID_PAYLOAD', message: expect.any(String) },
     })
@@ -74,6 +80,28 @@ describe('handleLedgerList', () => {
           'responseBytes',
           'startedAt',
         ])
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('reaches every row by paging newest first', () => {
+    const sqlite = new Database(':memory:')
+    try {
+      sqlite.exec(`CREATE TABLE model_calls (id TEXT, endpoint TEXT, started_at INTEGER, purpose TEXT,
+        outcome TEXT, duration_ms INTEGER, request_bytes INTEGER, response_bytes INTEGER)`)
+      const insert = sqlite.prepare('INSERT INTO model_calls VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      for (let i = 0; i < 5; i++)
+        insert.run(`call-${i}`, 'https://example.test', i, 'ask', 'complete', i, i, i)
+      const page = handleLedgerList({
+        senderUrl: appFileUrl,
+        payload: { offset: 2, limit: 2 },
+        navigationTargets,
+        database: { sqlite },
+      })
+      expect(page.ok).toBe(true)
+      if (!page.ok) throw new Error('ledger request failed')
+      expect(page.data.map((row) => row.startedAt)).toEqual([2, 1])
     } finally {
       sqlite.close()
     }

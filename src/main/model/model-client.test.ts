@@ -174,6 +174,23 @@ describe('model client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it.each(['http://127.0.0.1:11434/v1', 'http://localhost:1234/v1'])(
+    'calls a loopback endpoint without a key and sends no Authorization header (%s)',
+    async (baseUrl) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(chatReply))
+
+      const outcome = await clientWith(fetchMock, { baseUrl, apiKey: null }).chat({
+        prompt: 'Hello',
+      })
+
+      expect(outcome.ok).toBe(true)
+      const [, init] = fetchMock.mock.calls[0] ?? []
+      const headers = new Headers(init?.headers)
+      expect(headers.has('Authorization')).toBe(false)
+      expect(headers.get('Content-Type')).toBe('application/json')
+    },
+  )
+
   it('reports a settings read failure as not-configured', async () => {
     const client = createModelClient({
       readConfig: () => {

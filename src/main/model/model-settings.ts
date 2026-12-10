@@ -18,6 +18,8 @@ import {
  */
 export const MODEL_BASE_URL_SETTING_KEY = 'llm_base'
 export const MODEL_NAME_SETTING_KEY = 'llm_model'
+/** v0.1.2's master switch for calls to the AI; off means no endpoint is used. */
+export const ENDPOINT_ENABLED_SETTING_KEY = 'endpoint_enabled'
 
 /**
  * The legacy adapter's default model. The base URL has no default: an empty
@@ -35,11 +37,15 @@ export interface ModelSettingsSource {
 export type ResolvedModelConfig = ModelConfig
 
 /** Reads the connection settings, resolving an empty model to the default. */
-export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelConfig => ({
-  baseUrl: (source.getSetting(MODEL_BASE_URL_SETTING_KEY) ?? '').trim(),
-  model: (source.getSetting(MODEL_NAME_SETTING_KEY) ?? '').trim() || DEFAULT_MODEL_NAME,
-  apiKey: source.getSecret(AI_KEY_SECRET_NAME),
-})
+export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelConfig => {
+  const disabled = source.getSetting(ENDPOINT_ENABLED_SETTING_KEY) === '0'
+  return {
+    baseUrl: disabled ? '' : (source.getSetting(MODEL_BASE_URL_SETTING_KEY) ?? '').trim(),
+    model: (source.getSetting(MODEL_NAME_SETTING_KEY) ?? '').trim() || DEFAULT_MODEL_NAME,
+    apiKey: source.getSecret(AI_KEY_SECRET_NAME),
+    disabled,
+  }
+}
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type ModelDatabase = Pick<DatabaseHandle, 'orm'>

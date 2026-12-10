@@ -17,6 +17,7 @@ describe('blocked model stream sends nothing', () => {
     ['unusable scheme', { baseUrl: 'ftp://127.0.0.1:9/v1' }],
     ['missing key', { apiKey: null }],
     ['blank key', { apiKey: '  ' }],
+    ['AI calls off', { disabled: true }],
   ])('%s', async (_name, overrides) => {
     const globalFetch = vi.spyOn(globalThis, 'fetch')
     const injected = vi.fn()
@@ -35,5 +36,23 @@ describe('blocked model stream sends nothing', () => {
     expect(injected).not.toHaveBeenCalled()
     expect(globalFetch).not.toHaveBeenCalled()
     expect(begin).not.toHaveBeenCalled()
+  })
+
+  it('names the master switch when AI calls are off', async () => {
+    const injected = vi.fn()
+    const client = createModelClient({
+      readConfig: () => ({ ...good, disabled: true }),
+      fetch: injected as never,
+      timeoutMs: 1000,
+    })
+    const parts: unknown[] = []
+    for await (const part of client.stream('q', new AbortController().signal)) parts.push(part)
+    const message = 'AI calls are turned off in settings.'
+    expect(parts).toEqual([{ type: 'error', error: { kind: 'not-configured', message } }])
+    expect(await client.chat({ prompt: 'q' })).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message },
+    })
+    expect(injected).not.toHaveBeenCalled()
   })
 })
