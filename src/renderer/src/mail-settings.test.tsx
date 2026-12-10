@@ -94,6 +94,27 @@ describe('MailSettings', () => {
     )
   })
 
+  it('spells out the import click path while no template is published', async () => {
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    expect(
+      await screen.findByText(/in My flows choose Import, then Import Package/),
+    ).toBeInTheDocument()
+  })
+
+  it('says only that Power Automate is open on the template once one is published', async () => {
+    getMailState.mockResolvedValue({
+      ok: true,
+      data: { ...unconfigured, templateUrl: 'https://make.powerautomate.com/templates/mail' },
+    })
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    expect(await screen.findByText('Power Automate is open on the template.')).toBeInTheDocument()
+    expect(screen.queryByText(/My flows/)).not.toBeInTheDocument()
+  })
+
   it('shows the watching status and keeps Change folder as the escape hatch', async () => {
     getMailState.mockResolvedValue({ ok: true, data: watching })
     render(<MailSettings />)
