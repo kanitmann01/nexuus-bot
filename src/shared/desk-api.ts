@@ -36,6 +36,20 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
+import type {
+  StudioCreateRequest,
+  StudioDeleteRequest,
+  StudioDeleteResult,
+  StudioGetResult,
+  StudioIdRequest,
+  StudioListResult,
+  StudioPublicationDecideRequest,
+  StudioPublicationIdRequest,
+  StudioPublicationListResult,
+  StudioPublicationResult,
+  StudioPublishRequest,
+  StudioUpdateRequest,
+} from './studio'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -74,6 +88,15 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getWorkView(): Promise<WorkViewIpcResult>
+  listStudioPlugins(): Promise<StudioListResult>
+  getStudioPlugin(request: StudioIdRequest): Promise<StudioGetResult>
+  createStudioPlugin(request: StudioCreateRequest): Promise<StudioGetResult>
+  updateStudioPlugin(request: StudioUpdateRequest): Promise<StudioGetResult>
+  deleteStudioPlugin(request: StudioDeleteRequest): Promise<StudioDeleteResult>
+  publishStudioPlugin(request: StudioPublishRequest): Promise<StudioPublicationResult>
+  listStudioPublications(): Promise<StudioPublicationListResult>
+  getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
+  decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
   getDigest(request: DigestGetRequest): Promise<DigestIpcResult>
   addCommitment(request: CommitmentAddRequest): Promise<CommitmentIpcResult>
   completeCommitment(request: CommitmentIdRequest): Promise<CommitmentIpcResult>
