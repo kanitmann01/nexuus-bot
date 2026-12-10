@@ -194,7 +194,8 @@ for (const path of trackedPaths.filter((path) => /\.(?:woff2?|ttf|otf)$/i.test(p
 // The third-party inventory cannot see workspace packages, and no record may waive this.
 const projectLicense = readFileSync('LICENSE', 'utf8').trim()
 for (const entry of readdirSync('vendor', { withFileTypes: true })) {
-  const path = join('vendor', entry.name)
+  // A display path: the same text on every OS.
+  const path = `vendor/${entry.name}`
   if (!entry.isDirectory() || !existsSync(join(path, 'package.json'))) continue
   try {
     if (readFileSync(join(path, 'LICENSE'), 'utf8').trim() !== projectLicense)

@@ -415,8 +415,8 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
     const messages = {
       no_data_source: 'No data source is set.',
       file_missing: 'Workbook file not found.',
-      invalid_csv: 'Workbook CSV is invalid.',
-      file_too_large: 'Workbook CSV is too large.',
+      invalid_csv: 'The workbook could not be read.',
+      file_too_large: 'The workbook is too large.',
     } as const
     return failure(codes[error.code], messages[error.code])
   }

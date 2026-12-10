@@ -54,6 +54,12 @@ describe('parseWorkbookCsv: happy path', () => {
     expect(parseWorkbookCsv(`${HEADER}\na,x,1,${TS}\n\n`)).toEqual([row('a', 'x', '1', TS)])
   })
 
+  it('ignores blank and whitespace-only rows anywhere, including before the header', () => {
+    const csv = `\n  \n${HEADER}\n\n,,,\na,x,1,${TS}\n \t \nb,y,2,${TS}\n`
+
+    expect(parseWorkbookCsv(csv)).toEqual([row('a', 'x', '1', TS), row('b', 'y', '2', TS)])
+  })
+
   it('treats the amount as a string and never as a number', () => {
     const [parsed] = parseWorkbookCsv(`${HEADER}\na,x,125000,${TS}\n`)
 
@@ -68,6 +74,7 @@ describe('parseWorkbookCsv: happy path', () => {
         `a,x,9007199254740993,${TS}`,
         `b,x,-9007199254740993,${TS}`,
         `c,x,123456789012345678901234567890,${TS}`,
+        `d,x,${'9'.repeat(400)},${TS}`,
       ].join('\n'),
     )
 
@@ -75,6 +82,7 @@ describe('parseWorkbookCsv: happy path', () => {
       '9007199254740993',
       '-9007199254740993',
       '123456789012345678901234567890',
+      '9'.repeat(400),
     ])
   })
 
