@@ -1,15 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  containedPath,
   installFromRegistry,
   loadIndex,
-  localReleaseSource,
   RegistryError,
   readLock,
   resolvePin,
-  rollback,
   treeDigest,
 } from './registry'
 import { TrustError } from './trust'
@@ -270,45 +269,66 @@ describe('installFromRegistry', () => {
     )
   })
 
-  it('reads a flat local release only when its manifest names the version', () => {
+  it('installs a flat local release only when its manifest names the version', () => {
     const registry = tempDir()
     const flat = join(registry, 'plugins', 'demo')
     mkdirSync(flat, { recursive: true })
     writeFileSync(join(flat, 'manifest.json'), '{"id":"demo","version":"1.0.0"}')
-    expect(localReleaseSource(registry, 'demo', '1.0.0')).toBe(flat)
-    expect(localReleaseSource(registry, 'demo', '2.0.0')).toBeNull()
+    const digest = treeDigest(flat)
+    writeJson(
+      join(registry, 'index.json'),
+      indexDocument([plugin('demo', [release('1.0.0', digest)])]),
+    )
+    const destination = tempDir()
+    expect(
+      installFromRegistry({
+        registryRoot: registry,
+        pluginId: 'demo',
+        version: '1.0.0',
+        destination,
+      }).version,
+    ).toBe('1.0.0')
+    expectRegistryCode(
+      () =>
+        installFromRegistry({
+          registryRoot: registry,
+          pluginId: 'demo',
+          version: '2.0.0',
+          destination,
+        }),
+      'install:unknown-version',
+    )
   })
 })
 
-describe('rollback', () => {
-  it('repoints the lock at an installed version and re-verifies its digest', () => {
+describe('containment', () => {
+  it('drops lock entries whose names or digest are not safe', () => {
     const destination = tempDir()
-    const oldDir = join(destination, 'demo-0.9.0')
-    mkdirSync(oldDir, { recursive: true })
-    writeFileSync(join(oldDir, 'manifest.json'), '{"id":"demo","version":"0.9.0"}')
-    const oldDigest = treeDigest(oldDir)
+    const sha = 'a'.repeat(64)
     writeJson(join(destination, 'lock.json'), {
       plugins: {
-        demo: { version: '1.0.0', sha256: 'a'.repeat(64), history: { '0.9.0': oldDigest } },
+        demo: { version: '1.0.0', sha256: sha, history: { '0.9.0': sha } },
+        '../escape': { version: '1.0.0', sha256: sha },
+        other: { version: '../../x', sha256: sha },
+        shortsha: { version: '1.0.0', sha256: 'abc' },
       },
     })
-    expect(rollback(destination, 'demo', '0.9.0')).toEqual({
-      ok: true,
-      plugin: 'demo',
-      version: '0.9.0',
-      sha256: oldDigest,
-    })
-    expect(readLock(destination, 'demo')?.version).toBe('0.9.0')
-
-    writeFileSync(join(oldDir, 'manifest.json'), '{"id":"demo","version":"0.9.0","tampered":true}')
-    expectRegistryCode(() => rollback(destination, 'demo', '0.9.0'), 'rollback:hash-mismatch')
+    expect(readLock(destination, 'demo')).toMatchObject({ version: '1.0.0', sha256: sha })
+    expect(readLock(destination, '../escape')).toBeUndefined()
+    expect(readLock(destination, 'other')).toBeUndefined()
+    expect(readLock(destination, 'shortsha')).toBeUndefined()
   })
 
-  it('refuses a version that is not installed or pinned', () => {
-    const destination = tempDir()
-    expectRegistryCode(
-      () => rollback(destination, 'demo', '0.9.0'),
-      'rollback:version-not-installed',
+  it('refuses a path that leaves the root, lexically or through a symlink', () => {
+    const root = tempDir()
+    const outside = tempDir()
+    symlinkSync(
+      outside,
+      join(root, 'demo-1.0.0'),
+      process.platform === 'win32' ? 'junction' : 'dir',
     )
+    expectRegistryCode(() => containedPath(root, 'demo-../../../x'), 'install:unsafe-name')
+    expectRegistryCode(() => containedPath(root, 'demo-1.0.0'), 'install:unsafe-name')
+    expect(containedPath(root, 'inside-1.0.0')).toContain('inside-1.0.0')
   })
 })

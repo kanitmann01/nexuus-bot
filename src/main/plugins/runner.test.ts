@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultPolicy } from './eligibility'
 import { treeDigest, writeLock } from './registry'
-import { listPlugins, PluginRunError, readPluginState, runPlugin, setPluginEnabled } from './runner'
+import { listPlugins, PluginRunError, readPluginState, runPlugin } from './runner'
 import { type PublisherCert, type ReleaseStatement, TrustError, type TrustVerifier } from './trust'
 
 const tempDirs: string[] = []
@@ -17,24 +17,26 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-const goodTrust: TrustVerifier = {
+const trustFor = (digest: string): TrustVerifier => ({
+  check: () => undefined,
   certFor: () => ({ publisherId: 'acme', keyId: 'key-1' }) as unknown as PublisherCert,
-  verifyRelease: () => ({}) as unknown as ReleaseStatement,
+  verifyRelease: () => ({ digest }) as unknown as ReleaseStatement,
   verifyPin: () => undefined,
-}
+})
 
-const badTrust: TrustVerifier = {
-  ...goodTrust,
+const badTrustFor = (digest: string): TrustVerifier => ({
+  ...trustFor(digest),
   verifyRelease: () => {
     throw new TrustError('trust:unsigned', 'no signed release statement')
   },
-}
+})
 
 interface Installed {
   readonly installRoot: string
   readonly workspace: string
   readonly dataFile: string
   readonly versionDir: string
+  readonly sha: string
 }
 
 const install = (
@@ -87,7 +89,7 @@ const install = (
   )
   const sha = overrides.sha ?? treeDigest(versionDir)
   writeLock(installRoot, 'demo', '1.0.0', sha, { publisher: 'acme' })
-  return { installRoot, workspace, dataFile, versionDir }
+  return { installRoot, workspace, dataFile, versionDir, sha }
 }
 
 const expectRunCode = (run: () => unknown, code: string): void => {
@@ -107,8 +109,8 @@ const run = (installed: Installed, extra: Record<string, unknown> = {}) =>
     pluginId: 'demo',
     workspaceDir: installed.workspace,
     now: Date.parse('2026-11-15T12:00:00+00:00'),
-    trust: goodTrust,
-    riskTier: 'T1',
+    trust: trustFor(installed.sha),
+    riskTiers: { demo: 'T1' },
     ...extra,
   })
 
@@ -148,11 +150,45 @@ describe('runPlugin', () => {
     expectRunCode(() => run(installed), 'PLUGIN_TAMPERED')
   })
 
+  it('refuses a signed release whose digest is not the installed content', () => {
+    const installed = install()
+    expectRunCode(() => run(installed, { trust: trustFor('0'.repeat(64)) }), 'PLUGIN_TAMPERED')
+  })
+
+  it('refuses a lock entry that would escape the install root', () => {
+    const installed = install()
+    writeFileSync(
+      join(installed.installRoot, 'lock.json'),
+      JSON.stringify({
+        plugins: { demo: { version: '../../escape', sha256: '0'.repeat(64) } },
+      }),
+    )
+    expectRunCode(() => run(installed), 'PLUGIN_NOT_INSTALLED')
+  })
+
+  it('refuses a plugin whose risk tier is above the policy ceiling', () => {
+    const installed = install()
+    const policy = { ...defaultPolicy(['windows']), riskCeiling: 'T1' }
+    expectRunCode(() => run(installed, { policy, riskTiers: { demo: 'T3' } }), 'PLUGIN_INELIGIBLE')
+  })
+
   it('refuses a bad or missing signature and never runs the source', () => {
     const installed = install()
-    expectRunCode(() => run(installed, { trust: badTrust }), 'PLUGIN_UNTRUSTED')
+    expectRunCode(() => run(installed, { trust: badTrustFor(installed.sha) }), 'PLUGIN_UNTRUSTED')
     // Without a trust store the default policy requires a signature.
     expectRunCode(() => run(installed, { trust: undefined }), 'PLUGIN_INELIGIBLE')
+  })
+
+  it('refuses a broken trust store even when the policy does not require signatures', () => {
+    const installed = install()
+    const broken: TrustVerifier = {
+      ...trustFor(installed.sha),
+      check: () => {
+        throw new TrustError('trust:no-anchor', 'the trust store could not be loaded')
+      },
+    }
+    const policy = { ...defaultPolicy(['windows']), requireSignatures: false }
+    expectRunCode(() => run(installed, { trust: broken, policy }), 'PLUGIN_UNTRUSTED')
   })
 
   it('refuses a kill-switched, yanked or quarantined plugin', () => {
@@ -179,7 +215,10 @@ describe('runPlugin', () => {
 
   it('refuses a disabled plugin', () => {
     const installed = install()
-    setPluginEnabled(installed.installRoot, 'demo', false)
+    writeFileSync(
+      join(installed.installRoot, 'plugin-state.json'),
+      JSON.stringify({ plugins: { demo: { enabled: false } } }),
+    )
     expect(readPluginState(installed.installRoot).plugins.demo).toEqual({ enabled: false })
     expectRunCode(() => run(installed), 'PLUGIN_INELIGIBLE')
   })
@@ -204,7 +243,7 @@ describe('runPlugin', () => {
     expect(
       listPlugins({
         installRoot: installed.installRoot,
-        trust: goodTrust,
+        trust: trustFor(installed.sha),
         riskTiers: { demo: 'T1' },
       }),
     ).toEqual([
@@ -219,10 +258,13 @@ describe('runPlugin', () => {
         reasons: [],
       },
     ])
-    setPluginEnabled(installed.installRoot, 'demo', false)
+    writeFileSync(
+      join(installed.installRoot, 'plugin-state.json'),
+      JSON.stringify({ plugins: { demo: { enabled: false } } }),
+    )
     const disabled = listPlugins({
       installRoot: installed.installRoot,
-      trust: goodTrust,
+      trust: trustFor(installed.sha),
       riskTiers: { demo: 'T1' },
     })
     expect(disabled[0]?.eligible).toBe(false)

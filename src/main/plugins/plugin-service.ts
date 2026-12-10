@@ -39,6 +39,7 @@ export const createPluginHost = (options: PluginHostOptions): PluginHost => ({
         workspaceDir: options.workspaceDir(),
         marketplaceDir: options.marketplaceDir,
         ...(options.trust === undefined ? {} : { trust: options.trust }),
+        ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
       },
       options.now === undefined ? {} : { now: options.now },
     ),

@@ -68,6 +68,24 @@ const mtimeIso = (path: string): string => {
   }
 }
 
+/** The largest data file one source read will load into memory. */
+export const MAX_SOURCE_BYTES = 5 * 1024 * 1024
+
+/** A file over the cap is refused before it is read, with the same blank shape as any bad source. */
+const tooLarge = (path: string): SourceResult | null => {
+  try {
+    if (statSync(path).size <= MAX_SOURCE_BYTES) return null
+  } catch {
+    return null
+  }
+  return blank(
+    'file-too-large',
+    `The file ${path} is larger than ${MAX_SOURCE_BYTES} bytes; it was not read.`,
+    path,
+    [path],
+  )
+}
+
 /** Convert a named or compact recency window into milliseconds. */
 export const windowMs = (value: unknown, fallback = DEFAULT_WINDOW_MS): number => {
   const text = String(value ?? '')
@@ -138,10 +156,27 @@ const inside = (path: string, root: string): boolean => {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
+/**
+ * Expand a declared glob and resolve its static prefix, so the pattern is
+ * compared against the same real path the containment check uses. Without
+ * this a symlinked workspace (macOS `/var` -> `/private/var`) would never match.
+ */
+const realPattern = (pattern: string, context: SourceContext): string => {
+  const segments = expand(pattern, context).split(sep).join('/').split('/')
+  const staticParts: string[] = []
+  for (const segment of segments) {
+    if (/[*?[]/.test(segment)) break
+    staticParts.push(segment)
+  }
+  const base = staticParts.join('/') || '.'
+  const realBase = real(base).split(sep).join('/')
+  return [realBase, ...segments.slice(staticParts.length)].filter(Boolean).join('/')
+}
+
 const permitted = (path: string, context: SourceContext): boolean => {
   if (inside(path, context.workspaceDir) || inside(path, context.dataDir)) return true
   return context.readGlobs.some((declared) =>
-    globToRegExp(expand(declared, context).split(sep).join('/')).test(path.split(sep).join('/')),
+    globToRegExp(realPattern(declared, context)).test(path.split(sep).join('/')),
   )
 }
 
@@ -168,17 +203,21 @@ const firstMatch = (pattern: string, context: SourceContext): string | null => {
   if (/[*?[]/.test(expanded)) {
     const matches = walkMatches(expanded).sort()
     for (const match of matches) {
-      const candidate = resolve(match)
+      // Resolve before deciding: a match inside the tree may be a symlink out.
+      const candidate = real(match)
       if (permitted(candidate, context)) return candidate
     }
-    if (matches.length > 0) throw new PermissionDenied(pattern, resolve(matches[0] as string))
-    if (!permitted(resolve(expanded), context))
-      throw new PermissionDenied(pattern, resolve(expanded))
+    if (matches.length > 0) throw new PermissionDenied(pattern, real(matches[0] as string))
+    if (!permitted(real(expanded), context)) throw new PermissionDenied(pattern, real(expanded))
     return null
   }
   const resolved = resolvePath(pattern, context)
   return existsSync(resolved) ? resolved : null
 }
+
+/** Most entries and directory levels one declared glob may walk. */
+const WALK_ENTRIES = 10_000
+const WALK_DEPTH = 16
 
 const walkMatches = (pattern: string): string[] => {
   const normalised = pattern.split(sep).join('/')
@@ -191,7 +230,9 @@ const walkMatches = (pattern: string): string[] => {
   const root = staticParts.join('/') || '.'
   const matcher = globToRegExp(normalised)
   const matches: string[] = []
-  const walk = (dir: string): void => {
+  let visited = 0
+  const walk = (dir: string, depth: number): void => {
+    if (depth > WALK_DEPTH || visited >= WALK_ENTRIES) return
     let names: string[]
     try {
       names = readdirSync(dir)
@@ -199,6 +240,8 @@ const walkMatches = (pattern: string): string[] => {
       return
     }
     for (const name of names) {
+      if (visited >= WALK_ENTRIES) return
+      visited += 1
       const full = join(dir, name)
       let isDir = false
       try {
@@ -206,11 +249,13 @@ const walkMatches = (pattern: string): string[] => {
       } catch {
         continue
       }
-      if (isDir) walk(full)
+      // The caps bound a symlink loop or a huge tree; a real match is still
+      // containment-checked by the caller.
+      if (isDir) walk(full, depth + 1)
       else if (matcher.test(full.split(sep).join('/'))) matches.push(full)
     }
   }
-  walk(root)
+  walk(root, 0)
   return matches
 }
 
@@ -300,6 +345,8 @@ const readJsonWatch = (source: Record<string, unknown>, context: SourceContext):
       },
     )
   }
+  const oversized = tooLarge(path)
+  if (oversized !== null) return oversized
   let document: unknown
   try {
     document = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
@@ -388,6 +435,8 @@ const readCsvWatch = (source: Record<string, unknown>, context: SourceContext): 
       { declared },
     )
   }
+  const oversized = tooLarge(path)
+  if (oversized !== null) return oversized
   let records: string[][]
   try {
     records = parseCsv(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''), {
@@ -518,6 +567,8 @@ const readMarkdownWatch = (
       declared,
     })
   }
+  const oversized = tooLarge(path)
+  if (oversized !== null) return oversized
   let lines: string[]
   try {
     lines = readFileSync(path, 'utf8')
@@ -626,6 +677,8 @@ const readManualMetric = (
   if (!existsSync(path)) {
     return blank('missing-file', `The manual metric file ${path} does not exist yet.`, path, [path])
   }
+  const oversized = tooLarge(path)
+  if (oversized !== null) return oversized
   let document: unknown
   try {
     document = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
@@ -718,8 +771,6 @@ const READERS: Record<
   'markdown-watch': readMarkdownWatch,
   'manual-metric': readManualMetric,
 }
-
-export const SUPPORTED_SOURCE_TYPES = Object.keys(READERS)
 
 /** Read one declared data source; never throws. */
 export const readSource = (source: unknown, context: SourceContext): SourceResult => {

@@ -8,19 +8,32 @@ import { z } from 'zod'
  * renderer is not a trusted source just because it compiled against this file.
  */
 
-/** A plugin id is a path fragment in the registry, so it is a safe slug. */
+/**
+ * One safe path fragment: the oracle's SAFE_NAME plus the dot-segment ban.
+ *
+ * Ids, versions and tags become directories and git pathspecs, so a separator,
+ * a leading dash or any `..` is refused. This is the single validator the IPC
+ * contract and the registry both use, so a summary can never carry an id the
+ * runner refuses.
+ */
+export const SAFE_PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+export const isSafePluginName = (value: unknown): value is string =>
+  typeof value === 'string' && SAFE_PLUGIN_NAME.test(value) && !value.includes('..')
+
+/** A plugin id is a path fragment in the registry, so it is a safe name. */
 export const pluginIdSchema = z
   .string()
   .min(1)
   .max(64)
-  .regex(/^[a-z0-9][a-z0-9._-]*$/, 'a plugin id is a lowercase slug')
+  .refine(isSafePluginName, 'a plugin id is a safe path fragment')
 
 /** A release version is a path fragment too: no separators, no dot-segments. */
 export const pluginVersionSchema = z
   .string()
   .min(1)
   .max(64)
-  .regex(/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/, 'a version is a safe path fragment')
+  .refine(isSafePluginName, 'a version is a safe path fragment')
 
 export const PLUGIN_ELEMENT_KINDS = [
   'metric',

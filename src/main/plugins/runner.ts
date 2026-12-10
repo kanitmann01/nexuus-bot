@@ -1,6 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PluginRunResult, PluginSourceStatus, PluginSummary } from '../../shared/plugins'
+import {
+  isSafePluginName,
+  type PluginRunResult,
+  type PluginSourceStatus,
+  type PluginSummary,
+} from '../../shared/plugins'
 import {
   applyGovernance,
   type CatalogEntry,
@@ -8,8 +13,9 @@ import {
   loadEffectivePolicy,
   loadGovernance,
   type PluginPolicy,
+  stringList,
 } from './eligibility'
-import { readLock, readManifest, treeDigest } from './registry'
+import { containedPath, installedPlugins, readLock, readManifest, treeDigest } from './registry'
 import { renderElements } from './render'
 import { readSource } from './sources'
 import { TrustError, type TrustVerifier } from './trust'
@@ -78,25 +84,8 @@ export const readPluginState = (installRoot: string): PluginState => {
   return { plugins: {} }
 }
 
-export const setPluginEnabled = (
-  installRoot: string,
-  pluginId: string,
-  enabled: boolean,
-): PluginState => {
-  const current = readPluginState(installRoot)
-  const next: PluginState = {
-    plugins: { ...current.plugins, [pluginId]: { enabled } },
-  }
-  mkdirSync(installRoot, { recursive: true })
-  writeFileSync(join(installRoot, STATE_FILE), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-  return next
-}
-
 const isEnabled = (state: PluginState, pluginId: string): boolean =>
   state.plugins[pluginId]?.enabled !== false
-
-const stringList = (value: unknown): readonly string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
 type Manifest = Record<string, unknown>
 
@@ -129,11 +118,30 @@ const readUiSchema = (versionDir: string, render: unknown): Record<string, unkno
   }
 }
 
+/**
+ * The risk tier for one installed release.
+ *
+ * The registry index is the administrator's assignment and wins; the signed
+ * manifest is the fallback for a bundled or locally installed release no index
+ * describes. A missing tier stays empty and eligibility refuses it, so an
+ * unknown risk is never treated as low risk.
+ */
+const riskTierOf = (
+  manifest: Manifest,
+  pluginId: string,
+  catalog: Readonly<Record<string, string>> | undefined,
+): string => {
+  const fromCatalog = catalog?.[pluginId]
+  if (typeof fromCatalog === 'string' && fromCatalog.trim()) return fromCatalog.trim()
+  const declared = manifest.risk ?? manifest.riskTier
+  return typeof declared === 'string' ? declared.trim() : ''
+}
+
 const catalogEntry = (
   manifest: Manifest,
   lockVersion: string,
   source: string,
-  trustSupplied: boolean,
+  signatureStatus: string,
   riskTier: string,
   marketplaceDir: string | null,
 ): CatalogEntry => {
@@ -144,7 +152,7 @@ const catalogEntry = (
     publisher: String(manifest.publisher ?? ''),
     category: String(manifest.category ?? ''),
     riskTier,
-    signature: { status: trustSupplied ? 'signed' : 'unsigned' },
+    signature: { status: signatureStatus },
     platforms: stringList(manifest.platforms),
   }
   return applyGovernance(entry, loadGovernance(marketplaceDir))
@@ -160,8 +168,8 @@ export interface RunPluginRequest {
   readonly trust?: TrustVerifier
   /** The catalog source this install came from; bundled unless stated. */
   readonly source?: string
-  /** Catalog risk tier, when a marketplace index is available. */
-  readonly riskTier?: string
+  /** Registry index risk tiers by plugin id; the administrator's assignment. */
+  readonly riskTiers?: Readonly<Record<string, string>>
 }
 
 export interface RunPluginDeps {
@@ -172,11 +180,16 @@ const resolveInstalled = (
   installRoot: string,
   pluginId: string,
 ): { version: string; versionDir: string; sha256: string } => {
+  if (!isSafePluginName(pluginId)) {
+    throw new PluginRunError('PLUGIN_NOT_INSTALLED', 'That is not a plugin id.')
+  }
   const lock = readLock(installRoot, pluginId)
   if (lock === undefined) {
     throw new PluginRunError('PLUGIN_NOT_INSTALLED', `Plugin ${pluginId} is not installed.`)
   }
-  const versionDir = join(installRoot, `${pluginId}-${lock.version}`)
+  // readLock already drops unsafe lock values; containment is the second gate
+  // because a lock file is on disk and can be edited by hand.
+  const versionDir = containedPath(installRoot, `${pluginId}-${lock.version}`)
   if (!existsSync(versionDir)) {
     throw new PluginRunError(
       'PLUGIN_NOT_INSTALLED',
@@ -210,11 +223,23 @@ export const runPlugin = (request: RunPluginRequest, deps: RunPluginDeps = {}): 
     )
   }
 
+  let signatureStatus = 'unverified'
   if (request.trust !== undefined) {
     try {
+      // Re-check first: the store outlives the process start, so a root that
+      // expired or a release revoked since then must be refused now.
+      request.trust.check(now)
       const cert = request.trust.certFor(String(manifest.publisher ?? ''), undefined, now)
-      request.trust.verifyRelease(request.pluginId, version, cert, now)
+      const statement = request.trust.verifyRelease(request.pluginId, version, cert, now)
+      if (statement.digest !== sha256) {
+        throw new PluginRunError(
+          'PLUGIN_TAMPERED',
+          `Plugin ${request.pluginId} ${version} does not match its signed release digest.`,
+        )
+      }
+      signatureStatus = 'signed'
     } catch (error) {
+      if (error instanceof PluginRunError) throw error
       if (error instanceof TrustError) {
         throw new PluginRunError(
           'PLUGIN_UNTRUSTED',
@@ -231,8 +256,8 @@ export const runPlugin = (request: RunPluginRequest, deps: RunPluginDeps = {}): 
     manifest,
     version,
     request.source ?? 'bundled',
-    request.trust !== undefined,
-    request.riskTier ?? '',
+    signatureStatus,
+    riskTierOf(manifest, request.pluginId, request.riskTiers),
     request.marketplaceDir ?? null,
   )
   const decision = evaluate(entry, policy, { installed: true })
@@ -334,10 +359,16 @@ export const listPlugins = (request: {
 }): PluginSummary[] => {
   const policy = request.policy ?? loadEffectivePolicy(request.marketplaceDir ?? null).policy
   const state = readPluginState(request.installRoot)
-  const lock = readLockFileSafely(request.installRoot)
+  const lock = installedPlugins(request.installRoot)
   const summaries: PluginSummary[] = []
-  for (const [id, version] of Object.entries(lock)) {
-    const versionDir = join(request.installRoot, `${id}-${version}`)
+  for (const [id, installed] of Object.entries(lock)) {
+    const version = installed.version
+    let versionDir: string
+    try {
+      versionDir = containedPath(request.installRoot, `${id}-${version}`)
+    } catch {
+      continue
+    }
     const enabled = isEnabled(state, id)
     if (!existsSync(versionDir)) {
       summaries.push({
@@ -358,12 +389,25 @@ export const listPlugins = (request: {
     } catch {
       continue
     }
+    // Only a release whose signature actually verified is reported as signed;
+    // a loaded trust store is not itself evidence.
+    let signatureStatus = 'unverified'
+    if (request.trust !== undefined) {
+      try {
+        request.trust.check()
+        const cert = request.trust.certFor(String(manifest.publisher ?? ''), undefined)
+        request.trust.verifyRelease(id, version, cert)
+        signatureStatus = 'signed'
+      } catch {
+        signatureStatus = 'unverified'
+      }
+    }
     const entry = catalogEntry(
       manifest,
       version,
       'bundled',
-      request.trust !== undefined,
-      request.riskTiers?.[id] ?? '',
+      signatureStatus,
+      riskTierOf(manifest, id, request.riskTiers),
       request.marketplaceDir ?? null,
     )
     const decision = evaluate(entry, policy, { installed: true })
@@ -382,21 +426,4 @@ export const listPlugins = (request: {
     })
   }
   return summaries.sort((left, right) => left.id.localeCompare(right.id))
-}
-
-const readLockFileSafely = (installRoot: string): Record<string, string> => {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(join(installRoot, 'lock.json'), 'utf8'))
-    if (raw === null || typeof raw !== 'object') return {}
-    const plugins = (raw as { plugins?: unknown }).plugins
-    if (plugins === null || typeof plugins !== 'object') return {}
-    return Object.fromEntries(
-      Object.entries(plugins as Record<string, unknown>)
-        .filter(([, value]) => value !== null && typeof value === 'object')
-        .map(([id, value]) => [id, String((value as { version?: unknown }).version ?? '')])
-        .filter(([, version]) => Boolean(version)),
-    )
-  } catch {
-    return {}
-  }
 }

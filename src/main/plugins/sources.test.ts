@@ -1,8 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { globToRegExp, readSource, type SourceContext, windowMs } from './sources'
+import { globToRegExp, MAX_SOURCE_BYTES, readSource, type SourceContext, windowMs } from './sources'
 
 const NOW = Date.parse('2026-11-15T12:00:00+00:00')
 
@@ -29,6 +37,10 @@ const write = (path: string, text: string): string => {
   writeFileSync(path, text)
   return path
 }
+
+/** A directory link that works unprivileged: a junction on Windows, a dir symlink elsewhere. */
+const link = (target: string, path: string): void =>
+  symlinkSync(target, path, process.platform === 'win32' ? 'junction' : 'dir')
 
 describe('windowMs', () => {
   it('reads named and compact windows and falls back on a typo', () => {
@@ -221,6 +233,74 @@ describe('manual-metric', () => {
     expect(readSource({ type: 'manual-metric' }, context(workspace))).toMatchObject({
       state: 'blank',
       reason: 'bad-value',
+    })
+  })
+})
+
+describe('path containment', () => {
+  it('refuses a declared glob that reaches outside through a symlink', () => {
+    const workspace = tempDir()
+    const outside = tempDir()
+    write(join(outside, 'secret.json'), '{"a":1}')
+    const linked = join(workspace, 'linked')
+    link(outside, linked)
+    const read = readSource(
+      { type: 'json-watch', file: join(linked, '*.json'), selector: '$.a' },
+      context(workspace, { readGlobs: [`${workspace}/**/*.json`] }),
+    )
+    expect(read).toMatchObject({ state: 'blank', reason: 'permission-denied' })
+  })
+
+  it('still reads a declared glob that really stays inside', () => {
+    const workspace = tempDir()
+    const nested = join(workspace, 'nested')
+    write(join(nested, 'doc.json'), '{"a":7}')
+    const read = readSource(
+      { type: 'json-watch', file: 'nested/*.json', selector: '$.a' },
+      context(workspace),
+    )
+    expect(read.state).toBe('ok')
+    expect(read.bindings.value).toBe(7)
+  })
+
+  it('bounds a glob walk through a symlink loop', () => {
+    const workspace = tempDir()
+    write(join(workspace, 'a.json'), '{"a":1}')
+    link(workspace, join(workspace, 'loop'))
+    const read = readSource(
+      { type: 'json-watch', file: 'loop/**/*.json', selector: '$.a' },
+      context(workspace),
+    )
+    expect(['ok', 'blank']).toContain(read.state)
+  })
+})
+
+describe('file size cap', () => {
+  it('refuses an oversized file instead of reading it', () => {
+    const workspace = tempDir()
+    const big = write(join(workspace, 'big.json'), '{}')
+    truncateSync(big, MAX_SOURCE_BYTES + 1)
+    const bigCsv = write(join(workspace, 'big.csv'), 'a,b')
+    truncateSync(bigCsv, MAX_SOURCE_BYTES + 1)
+    const bigMd = write(join(workspace, 'big.md'), '# x')
+    truncateSync(bigMd, MAX_SOURCE_BYTES + 1)
+    const bigManual = write(join(workspace, 'data', 'manual.json'), '{}')
+    truncateSync(bigManual, MAX_SOURCE_BYTES + 1)
+    const ctx = context(workspace)
+    expect(
+      readSource({ type: 'json-watch', file: 'big.json', selector: '$.a' }, ctx),
+    ).toMatchObject({ state: 'blank', reason: 'file-too-large' })
+    expect(readSource({ type: 'csv-watch', file: 'big.csv' }, ctx)).toMatchObject({
+      state: 'blank',
+      reason: 'file-too-large',
+    })
+    expect(readSource({ type: 'markdown-watch', file: 'big.md' }, ctx)).toMatchObject({
+      state: 'blank',
+      reason: 'file-too-large',
+    })
+    expect(readSource({ type: 'manual-metric' }, ctx)).toMatchObject({
+      state: 'blank',
+      reason: 'file-too-large',
     })
   })
 })

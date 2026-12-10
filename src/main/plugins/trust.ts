@@ -88,7 +88,6 @@ export const canonicalBytes = (value: unknown): Buffer => {
 const B64U = /^[A-Za-z0-9+/_-]*={0,2}$/
 
 /** Unpadded base64url, the spelling every signed field uses. */
-export const b64uEncode = (data: Buffer): string => data.toString('base64url')
 
 /** Decode base64url, tolerating missing padding and refusing other characters. */
 export const b64uDecode = (text: string): Buffer => {
@@ -348,7 +347,7 @@ export interface RevocationList {
 const PROVENANCE_KINDS = ['dns', 'github', 'manual']
 
 /** Parse and shape-check root metadata. No signature is verified here. */
-export const parseRoot = (value: unknown): RootMetadata => {
+const parseRoot = (value: unknown): RootMetadata => {
   const document = loadDocument(value, 'root')
   rejectUnknown(document, ['payload', 'signatures'], 'root')
   const payload = asMapping(document.payload, 'root payload')
@@ -381,7 +380,7 @@ export const parseRoot = (value: unknown): RootMetadata => {
 }
 
 /** Parse and shape-check one publisher certificate. */
-export const parsePublisherCert = (value: unknown): PublisherCert => {
+const parsePublisherCert = (value: unknown): PublisherCert => {
   const document = loadDocument(value, 'publisher certificate')
   rejectUnknown(document, ['payload', 'signatures'], 'publisher certificate')
   const payload = asMapping(document.payload, 'publisher certificate payload')
@@ -574,16 +573,35 @@ export const verifyRoot = (
   return root
 }
 
+const isPublisherCert = (value: unknown): value is PublisherCert =>
+  isRecord(value) &&
+  typeof value.publisherId === 'string' &&
+  typeof value.keyId === 'string' &&
+  Buffer.isBuffer(value.publicKey) &&
+  Array.isArray(value.signatures) &&
+  isRecord(value.payload)
+
+const isReleaseStatement = (value: unknown): value is ReleaseStatement =>
+  isRecord(value) &&
+  typeof value.pluginId === 'string' &&
+  typeof value.version === 'string' &&
+  typeof value.digest === 'string' &&
+  isRecord(value.payload) &&
+  'envelope' in value
+
+const isRevocationList = (value: unknown): value is RevocationList =>
+  isRecord(value) &&
+  typeof value.epoch === 'number' &&
+  Array.isArray(value.signatures) &&
+  isRecord(value.payload)
+
 /** Verify a publisher certificate's window and root signatures. */
 export const verifyPublisherCert = (
   cert: PublisherCert | unknown,
   root: RootMetadata,
   now?: number | string | Date,
 ): PublisherCert => {
-  const document =
-    cert instanceof Object && 'publisherId' in cert
-      ? (cert as PublisherCert)
-      : parsePublisherCert(cert)
+  const document = isPublisherCert(cert) ? cert : parsePublisherCert(cert)
   const moment = nowMs(now)
   fresh(document.expiresAt, moment, 'publisher certificate')
   notBefore(document.notBefore, moment, 'publisher certificate')
@@ -613,6 +631,9 @@ export const verifyReleasePin = (
   cert: PublisherCert,
   now?: number | string | Date,
 ): void => {
+  if (!isPublisherCert(cert)) {
+    throw new TrustError('trust:bad-signature', 'malformed publisher certificate')
+  }
   if (!signature) {
     throw new TrustError('trust:unsigned', `release ${pluginId}@${version} has no signature`)
   }
@@ -638,10 +659,10 @@ export const verifyRelease = (
   cert: PublisherCert,
   now?: number | string | Date,
 ): ReleaseStatement => {
-  const statement =
-    isRecord(value) && 'pluginId' in value
-      ? (value as unknown as ReleaseStatement)
-      : parseReleaseStatement(value)
+  if (!isPublisherCert(cert)) {
+    throw new TrustError('trust:bad-signature', 'malformed publisher certificate')
+  }
+  const statement = isReleaseStatement(value) ? value : parseReleaseStatement(value)
   if (statement.envelope === null) {
     throw new TrustError(
       'trust:unsigned',
@@ -665,10 +686,7 @@ export const verifyRevocations = (
   root: RootMetadata,
   now?: number | string | Date,
 ): RevocationList => {
-  const revocations =
-    isRecord(value) && 'epoch' in value
-      ? (value as unknown as RevocationList)
-      : parseRevocations(value)
+  const revocations = isRevocationList(value) ? value : parseRevocations(value)
   const count = thresholdCount(revocations.payload, revocations.signatures, root, 'revocation list')
   if (count < root.threshold) {
     throw new TrustError(
@@ -717,7 +735,8 @@ export interface TrustStoreOptions {
 export class TrustStore {
   readonly root: RootMetadata
   readonly anchor: RootAnchor
-  readonly revocations: RevocationList
+  private revocationsList: RevocationList
+  private readonly revocationsPath: string | null
   private readonly certsByPublisher: ReadonlyMap<string, PublisherCert>
   private readonly releases: ReadonlyMap<string, ReleaseStatement>
 
@@ -725,14 +744,21 @@ export class TrustStore {
     root: RootMetadata,
     anchor: RootAnchor,
     revocations: RevocationList,
+    revocationsPath: string | null,
     certs: ReadonlyMap<string, PublisherCert>,
     releases: ReadonlyMap<string, ReleaseStatement>,
   ) {
     this.root = root
     this.anchor = anchor
-    this.revocations = revocations
+    this.revocationsList = revocations
+    this.revocationsPath = revocationsPath
     this.certsByPublisher = certs
     this.releases = releases
+  }
+
+  /** The current revocation snapshot; `check` refreshes it from disk first. */
+  get revocations(): RevocationList {
+    return this.revocationsList
   }
 
   static fromDirectory(path: string, options: TrustStoreOptions = {}): TrustStore {
@@ -828,12 +854,28 @@ export class TrustStore {
       releases.set(key, statement)
     }
 
-    return new TrustStore(root, anchor as unknown as RootAnchor, revocations, certs, releases)
+    return new TrustStore(
+      root,
+      anchor as unknown as RootAnchor,
+      revocations,
+      revocationBytes === null ? null : join(path, 'revocations.json'),
+      certs,
+      releases,
+    )
   }
 
-  /** Re-check root freshness, revocations, every certificate and publisher revocation. */
+  /**
+   * Re-check root freshness, revocations, every certificate and publisher
+   * revocation.
+   *
+   * Unlike the oracle's per-install store, this one lives for the whole app
+   * session, so the revocation snapshot is re-read and re-verified from disk
+   * first: a release revoked after startup is refused on the next use. A
+   * deleted file keeps the last good snapshot; a broken one fails closed.
+   */
   check(now?: number | string | Date): void {
     const moment = nowMs(now)
+    this.refreshRevocations(moment)
     fresh(this.root.expiresAt, moment, 'root metadata')
     this.checkRevocations(moment)
     this.assertWithinRevocationTtl(this.root.expiresAt, 'root metadata', moment)
@@ -844,6 +886,17 @@ export class TrustStore {
         throw new TrustError('trust:revoked', `publisher ${cert.publisherId} or its key is revoked`)
       }
     }
+  }
+
+  private refreshRevocations(now: number): void {
+    if (this.revocationsPath === null) return
+    let bytes: Buffer
+    try {
+      bytes = readFileSync(this.revocationsPath)
+    } catch {
+      return
+    }
+    this.revocationsList = verifyRevocations(bytes, this.root, now)
   }
 
   private checkRevocations(now: number): void {
@@ -969,6 +1022,8 @@ export class TrustStore {
 
 /** The slice of a trust store the registry and runner need, so both are testable with a fake. */
 export interface TrustVerifier {
+  /** Re-check the store is still current at this instant; throws TrustError. */
+  check(now?: number | string | Date): void
   certFor(publisherId: string, keyId?: string, now?: number | string | Date): PublisherCert
   verifyRelease(
     pluginId: string,
@@ -984,4 +1039,26 @@ export interface TrustVerifier {
     cert: PublisherCert,
     now?: number | string | Date,
   ): void
+}
+
+/**
+ * The verifier to use when a trust directory exists but could not be loaded.
+ *
+ * Dropping the store instead would make a broken trust chain look like "no
+ * trust configured", and a policy with `requireSignatures: false` would then
+ * accept an unsigned plugin. Every method throws the typed reason, so a broken
+ * store refuses every run whatever the policy says.
+ */
+export const unavailableTrust = (cause: unknown): TrustVerifier => {
+  const error =
+    cause instanceof TrustError
+      ? cause
+      : new TrustError(
+          'trust:store-unavailable',
+          cause instanceof Error ? cause.message : 'the trust store could not be loaded',
+        )
+  const fail = (): never => {
+    throw error
+  }
+  return { check: fail, certFor: fail, verifyRelease: fail, verifyPin: fail }
 }

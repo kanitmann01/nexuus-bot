@@ -5,13 +5,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   b64uDecode,
-  b64uEncode,
   canonicalBytes,
   parseReleaseStatement,
   type RootMetadata,
   releasePinPayload,
   TrustError,
   TrustStore,
+  unavailableTrust,
   verifyEnvelope,
   verifyPublisherCert,
   verifyRelease,
@@ -58,7 +58,7 @@ const signatures = (payload: unknown, signers: readonly Key[]) =>
 
 const rootPayload = (keys: readonly Key[], threshold = 2, epoch = 1, expiresAt = FUTURE) => ({
   threshold,
-  keys: keys.map((key) => ({ keyId: key.keyId, publicKey: b64uEncode(key.publicKey) })),
+  keys: keys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey.toString('base64url') })),
   epoch,
   expiresAt,
 })
@@ -83,7 +83,7 @@ const publisherPayload = (
 ) => ({
   publisherId,
   keyId: key.keyId,
-  publicKey: b64uEncode(key.publicKey),
+  publicKey: key.publicKey.toString('base64url'),
   provenance: { kind: 'manual', value: 'test' },
   notBefore,
   expiresAt,
@@ -190,6 +190,21 @@ const goodRoot = (): RootMetadata => {
   )
 }
 
+describe('unavailableTrust', () => {
+  it('refuses every call with the typed reason of the store that failed to load', () => {
+    const verifier = unavailableTrust(new TrustError('trust:no-anchor', 'missing anchor'))
+    expectCode(() => verifier.check(), 'trust:no-anchor')
+    expectCode(() => verifier.certFor('acme'), 'trust:no-anchor')
+    expectCode(() => verifier.verifyRelease('demo', '1.0.0'), 'trust:no-anchor')
+    expectCode(() => verifier.verifyPin('demo', '1.0.0', 'd', 's', {} as never), 'trust:no-anchor')
+  })
+
+  it('wraps a cause that is not already a TrustError', () => {
+    expectCode(() => unavailableTrust(new Error('boom')).check(), 'trust:store-unavailable')
+    expectCode(() => unavailableTrust('weird').check(), 'trust:store-unavailable')
+  })
+})
+
 describe('canonicalBytes', () => {
   it('sorts keys, uses compact separators and keeps unicode readable', () => {
     expect(canonicalBytes({ b: 1, a: 'é' }).toString('utf8')).toBe('{"a":"é","b":1}')
@@ -206,8 +221,8 @@ describe('canonicalBytes', () => {
 describe('base64url', () => {
   it('round-trips without padding and refuses foreign characters', () => {
     const bytes = Buffer.from([0, 1, 2, 250, 251, 252])
-    expect(b64uEncode(bytes)).not.toContain('=')
-    expect(b64uDecode(b64uEncode(bytes))).toEqual(bytes)
+    expect(bytes.toString('base64url')).not.toContain('=')
+    expect(b64uDecode(bytes.toString('base64url'))).toEqual(bytes)
     expect(() => b64uDecode('not base64!')).toThrow()
   })
 })
@@ -284,8 +299,8 @@ describe('verifyRoot', () => {
       payload: {
         ...rootPayload([...roots]),
         keys: [
-          { keyId: 'same', publicKey: b64uEncode(roots[0].publicKey) },
-          { keyId: 'same', publicKey: b64uEncode(roots[1].publicKey) },
+          { keyId: 'same', publicKey: roots[0].publicKey.toString('base64url') },
+          { keyId: 'same', publicKey: roots[1].publicKey.toString('base64url') },
         ],
       },
       signatures: [],
@@ -370,6 +385,35 @@ describe('publisher, release and revocation verification', () => {
     const expired = revocationDocument([...roots], revocationPayload({ expiresAt: PAST }))
     expectCode(() => verifyRevocations(expired, root, NOW), 'trust:expired')
   })
+
+  it('refuses a malformed document with a TrustError, never a raw TypeError', () => {
+    const root = goodRoot()
+    const cert = verifyPublisherCert(publisherDocument('acme', publisher, roots), root, NOW)
+    const expectTrustError = (run: () => unknown): void => {
+      try {
+        run()
+      } catch (error) {
+        expect(error).toBeInstanceOf(TrustError)
+        return
+      }
+      throw new Error('expected a TrustError')
+    }
+    const garbage: unknown[] = [
+      null,
+      42,
+      'x',
+      [],
+      { payload: 1 },
+      { pluginId: 'demo' },
+      { digest: 1 },
+    ]
+    for (const value of garbage) {
+      expectTrustError(() => verifyRelease(value, cert, NOW))
+      expectTrustError(() => verifyPublisherCert(value, root, NOW))
+      expectTrustError(() => verifyRevocations(value, root, NOW))
+      expectTrustError(() => verifyReleasePin('demo', '1.0.0', 'd', 's', value as never, NOW))
+    }
+  })
 })
 
 describe('TrustStore', () => {
@@ -392,6 +436,22 @@ describe('TrustStore', () => {
     )
     return { dir, store: TrustStore.fromDirectory(dir, { now: NOW }), digest }
   }
+
+  it('refuses a release revoked after the store was loaded', () => {
+    const { dir, store, digest } = build()
+    store.check(NOW)
+    const cert = store.certFor('acme', undefined, NOW)
+    expect(store.verifyRelease('demo', '1.0.0', cert, NOW).digest).toBe(digest)
+    writeJson(
+      join(dir, 'revocations.json'),
+      revocationDocument(
+        [...roots],
+        revocationPayload({ revoked: { releases: [{ id: 'demo', version: '1.0.0' }] } }),
+      ),
+    )
+    store.check(NOW)
+    expectCode(() => store.verifyRelease('demo', '1.0.0', cert, NOW), 'trust:revoked')
+  })
 
   it('loads a trust directory and verifies a release end to end', () => {
     const { store, digest } = build()

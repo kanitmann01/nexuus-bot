@@ -6,12 +6,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { compareCodePoints } from '../../shared/canonical-json'
+import { isSafePluginName } from '../../shared/plugins'
 import { TrustError, type TrustVerifier } from './trust'
 
 /**
@@ -35,13 +37,12 @@ export class RegistryError extends Error {
   }
 }
 
-export const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-
 const PROVENANCE_KINDS = ['dns', 'github', 'manual']
 
-export const safeName = (value: string, what: string): string => {
-  if (!SAFE_NAME.test(value) || value.includes('..')) {
-    throw new RegistryError(`index:unsafe-${what}`, `unsafe ${what}: ${value.slice(0, 40)}`)
+const safeName = (value: string, what: string): string => {
+  const shown = value.slice(0, 40)
+  if (!isSafePluginName(value)) {
+    throw new RegistryError(`index:unsafe-${what}`, `unsafe ${what}: ${shown}`)
   }
   return value
 }
@@ -270,11 +271,6 @@ export const loadIndex = (raw: string | Buffer): RegistryIndex => {
   }
 }
 
-export interface Pin {
-  readonly version: string
-  readonly sha256?: string
-}
-
 /**
  * Resolve a client pin against the index.
  *
@@ -311,18 +307,41 @@ export const resolvePin = (
 }
 
 const requireSafeInstallName = (value: string, what: string): void => {
-  if (
-    !value ||
-    value.includes('/') ||
-    value.includes('\\') ||
-    value.startsWith('-') ||
-    value.includes('..')
-  ) {
+  const shown = value.slice(0, 40)
+  if (!isSafePluginName(value)) {
+    throw new RegistryError('install:unsafe-name', `${what} is not a safe name: ${shown}`)
+  }
+}
+
+/** A path with symlinks resolved when it exists, and merely resolved when it does not. */
+const realOrResolved = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+/**
+ * Resolve `parts` under `root` and refuse anything that escapes it.
+ *
+ * `join` collapses `..`, so a name like `demo-../../x` silently leaves the
+ * root. Both the lexical path and its realpath (a symlinked directory inside
+ * the root can point outside it) must stay inside, and the caller gets the
+ * realpath back so it operates on the same file it checked.
+ */
+export const containedPath = (root: string, ...parts: string[]): string => {
+  const base = realOrResolved(root)
+  const target = resolve(base, ...parts)
+  for (const candidate of [target, realOrResolved(target)]) {
+    const rel = relative(base, candidate)
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) continue
     throw new RegistryError(
       'install:unsafe-name',
-      `${what} is not a safe name: ${value.slice(0, 40)}`,
+      `path escapes the install root: ${parts.join('/').slice(0, 40)}`,
     )
   }
+  return realOrResolved(target)
 }
 
 /** sha256 over sorted posix relpaths and file bytes: the release pin. */
@@ -365,7 +384,7 @@ const copyTree = (source: string, destination: string): void => {
 }
 
 /** The working-tree directory holding one local release, or null. */
-export const localReleaseSource = (
+const localReleaseSource = (
   registryRoot: string,
   pluginId: string,
   version: string,
@@ -578,9 +597,9 @@ export const installFromRegistry = (request: InstallRequest): InstallRecord => {
   }
 }
 
-// -- the client lockfile: the pointer that rollback repoints ----------------
+// -- the client lockfile: the installed pointer -----------------------------
 
-export const LOCK_NAME = 'lock.json'
+const LOCK_NAME = 'lock.json'
 
 export interface LockEntry {
   version: string
@@ -590,18 +609,52 @@ export interface LockEntry {
   history: Record<string, string>
 }
 
-export interface LockFile {
+interface LockFile {
   plugins: Record<string, LockEntry>
 }
 
-export const readLockFile = (destination: string): LockFile => {
+const SHA256_HEX = /^[0-9a-fA-F]{64}$/
+
+/**
+ * Read the lockfile, keeping only well-formed entries.
+ *
+ * Ids and versions become directory names and a sha256 becomes the digest
+ * proof, so a hand-edited or corrupted lock must never carry a value the
+ * runner would join into a path or compare against.
+ */
+const readLockFile = (destination: string): LockFile => {
   const path = join(destination, LOCK_NAME)
   if (!existsSync(path)) return { plugins: {} }
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    return isRecord(parsed) && isRecord(parsed.plugins)
-      ? ({ plugins: parsed.plugins as Record<string, LockEntry> } as LockFile)
-      : { plugins: {} }
+    if (!isRecord(parsed) || !isRecord(parsed.plugins)) return { plugins: {} }
+    const plugins: Record<string, LockEntry> = {}
+    for (const [id, raw] of Object.entries(parsed.plugins)) {
+      if (!isSafePluginName(id) || !isRecord(raw)) continue
+      if (
+        !isSafePluginName(raw.version) ||
+        typeof raw.sha256 !== 'string' ||
+        !SHA256_HEX.test(raw.sha256)
+      ) {
+        continue
+      }
+      const history: Record<string, string> = {}
+      if (isRecord(raw.history)) {
+        for (const [version, sha] of Object.entries(raw.history)) {
+          if (isSafePluginName(version) && typeof sha === 'string' && SHA256_HEX.test(sha)) {
+            history[version] = sha
+          }
+        }
+      }
+      plugins[id] = {
+        version: raw.version,
+        sha256: raw.sha256,
+        history,
+        ...(typeof raw.publisher === 'string' ? { publisher: raw.publisher } : {}),
+        ...(typeof raw.category === 'string' ? { category: raw.category } : {}),
+      }
+    }
+    return { plugins }
   } catch {
     return { plugins: {} }
   }
@@ -614,6 +667,8 @@ export const writeLock = (
   sha256: string,
   extra: { publisher?: string; category?: string } = {},
 ): LockEntry => {
+  requireSafeInstallName(pluginId, 'plugin id')
+  requireSafeInstallName(version, 'version')
   const lock = readLockFile(destination)
   const existing = lock.plugins[pluginId]
   const publisher = extra.publisher ?? existing?.publisher
@@ -634,40 +689,6 @@ export const writeLock = (
 export const readLock = (destination: string, pluginId: string): LockEntry | undefined =>
   readLockFile(destination).plugins[pluginId]
 
-/**
- * Repoint the lock at an already-installed older version, re-verifying its
- * digest first so a tampered directory can never be certified by the lock.
- */
-export const rollback = (
-  destination: string,
-  pluginId: string,
-  toVersion: string,
-): { ok: true; plugin: string; version: string; sha256: string } => {
-  requireSafeInstallName(pluginId, 'plugin id')
-  requireSafeInstallName(toVersion, 'version')
-  const priorDir = join(destination, `${pluginId}-${toVersion}`)
-  if (!existsSync(priorDir)) {
-    throw new RegistryError(
-      'rollback:version-not-installed',
-      `${pluginId} ${toVersion} is not installed here`,
-    )
-  }
-  const lock = readLockFile(destination)
-  const entry = lock.plugins[pluginId]
-  const pinned = entry?.history[toVersion]
-  if (entry === undefined || pinned === undefined) {
-    throw new RegistryError('rollback:unknown-pin', `no lockfile pin for ${pluginId} ${toVersion}`)
-  }
-  const actual = treeDigest(priorDir)
-  if (actual !== pinned) {
-    throw new RegistryError(
-      'rollback:hash-mismatch',
-      `${pluginId} ${toVersion} on disk hashes to ${actual.slice(0, 12)}, not the pinned ${pinned.slice(0, 12)}`,
-    )
-  }
-  const next: LockFile = {
-    plugins: { ...lock.plugins, [pluginId]: { ...entry, version: toVersion, sha256: pinned } },
-  }
-  writeFileSync(join(destination, LOCK_NAME), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-  return { ok: true, plugin: pluginId, version: toVersion, sha256: pinned }
-}
+/** Every installed entry, validated: the lockfile is on-disk input, not a trusted source. */
+export const installedPlugins = (destination: string): Readonly<Record<string, LockEntry>> =>
+  readLockFile(destination).plugins

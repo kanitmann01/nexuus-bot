@@ -1,4 +1,4 @@
-﻿import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -26,7 +26,7 @@ import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
-import { TrustStore } from './plugins/trust'
+import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
@@ -134,8 +134,10 @@ void app.whenReady().then(() => {
 
   const appDataDir = resolveDataDirectory()
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
-  // Plugins live under the app data directory; the trust store is optional and
-  // its absence is fail-closed (the default policy requires a signature).
+  // Plugins live under the app data directory. A missing trust directory is
+  // fail-closed (the default policy requires a signature); a present but
+  // broken one becomes a verifier that refuses everything with its typed
+  // reason, so it can never be mistaken for "no trust configured".
   const pluginRoot = join(appDataDir, 'plugins')
   const marketplaceDir = join(appDataDir, 'marketplace')
   const pluginRiskTiers = (): Record<string, string> => {
@@ -146,11 +148,14 @@ void app.whenReady().then(() => {
       return {}
     }
   }
-  const pluginTrust = ((): TrustStore | undefined => {
+  const pluginTrust = ((): TrustVerifier | undefined => {
+    const trustDir = join(pluginRoot, 'trust')
+    if (!existsSync(trustDir)) return undefined
     try {
-      return TrustStore.fromDirectory(join(pluginRoot, 'trust'))
-    } catch {
-      return undefined
+      return TrustStore.fromDirectory(trustDir)
+    } catch (error) {
+      console.error('The plugin trust store could not be loaded; plugins will not run.', error)
+      return unavailableTrust(error)
     }
   })()
   const pluginHost = createPluginHost({

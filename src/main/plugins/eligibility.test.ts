@@ -13,7 +13,6 @@ import {
   loadEffectivePolicy,
   loadKillSwitch,
   riskRank,
-  setKillSwitch,
 } from './eligibility'
 
 const tempDirs: string[] = []
@@ -119,6 +118,20 @@ describe('evaluate', () => {
     expect(codes(evaluate(entry({ revocationEpoch: 3 }), policy))).toEqual(
       new Set(['policy:revoked']),
     )
+    for (const bad of ['not-a-number', '2x', -1, 2.5]) {
+      expect(codes(evaluate(entry({ revocationEpoch: bad }), defaultPolicy(platform)))).toContain(
+        'policy:revoked',
+      )
+    }
+  })
+
+  it('never lets a prototype key or an unknown mode pass the gates', () => {
+    expect(codes(evaluate(entry({ riskTier: 'constructor' }), defaultPolicy(platform)))).toEqual(
+      new Set(['policy:risk-ceiling']),
+    )
+    expect(codes(evaluate(entry(), { ...defaultPolicy(platform), mode: 'yolo' }))).toEqual(
+      new Set(['policy:mode-unknown']),
+    )
   })
 
   it('serves only org and bundled plugins in private-only mode', () => {
@@ -220,8 +233,6 @@ describe('local overlays', () => {
     writeFileSync(join(dir, 'kill-switch.json'), JSON.stringify({ plugins: ['bad-plugin'] }))
     expect(loadKillSwitch(dir)).toEqual(['bad-plugin'])
     expect(applyKillSwitch(defaultPolicy(platform), dir).killSwitch).toEqual(['bad-plugin'])
-    expect(setKillSwitch(dir, 'worse-plugin', true)).toEqual(['bad-plugin', 'worse-plugin'])
-    expect(setKillSwitch(dir, 'bad-plugin', false)).toEqual(['worse-plugin'])
     expect(loadKillSwitch(null)).toEqual([])
   })
 
@@ -256,7 +267,6 @@ describe('local overlays', () => {
     expect(loaded.policy.mode).toBe('private-only')
     expect(loaded.policy.riskCeiling).toBe('T2')
     expect(loaded.policy.killSwitch).toEqual(['bad-plugin'])
-    expect(loaded.policy.source).toBe('local-admin')
 
     writeFileSync(join(dir, 'policy.json'), JSON.stringify({ riskCeiling: 'T9' }))
     const fallback = loadEffectivePolicy(dir, platform)

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PluginEligibilityReason } from '../../shared/plugins'
 
@@ -61,8 +61,6 @@ export interface PluginPolicy {
   readonly platforms: readonly string[]
   readonly minRevocationEpoch: number
   readonly requireSignatures: boolean
-  readonly signatureStatus: string
-  readonly source: string
 }
 
 /** The platform vocabulary the policy speaks, from the running OS. */
@@ -90,15 +88,13 @@ export const defaultPolicy = (platforms: readonly string[] = currentPlatforms())
   platforms,
   minRevocationEpoch: 0,
   requireSignatures: true,
-  signatureStatus: 'unsigned',
-  source: 'built-in',
 })
 
 /** Rank a risk tier, or null when the tier is missing or unknown. */
 export const riskRank = (tier: unknown): number | null => {
   if (typeof tier !== 'string') return null
   const value = tier.trim()
-  if (value in RISK_RANK) return RISK_RANK[value] ?? null
+  if (Object.hasOwn(RISK_RANK, value)) return RISK_RANK[value] ?? null
   const alias = RISK_ALIASES[value.toLowerCase()]
   return alias === undefined ? null : (RISK_RANK[alias] ?? null)
 }
@@ -150,7 +146,7 @@ const hostAllowed = (host: string, patterns: readonly string[]): boolean =>
 
 const reason = (code: string, message: string): PluginEligibilityReason => ({ code, message })
 
-const stringList = (value: unknown): readonly string[] =>
+export const stringList = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
 export type CatalogEntry = Record<string, unknown>
@@ -231,6 +227,12 @@ export const evaluate = (
     )
   }
 
+  if (!['curated', 'private-only', 'open'].includes(policy.mode)) {
+    reasons.push(
+      reason('policy:mode-unknown', `the policy mode ${policy.mode || '(missing)'} is not known`),
+    )
+  }
+
   if (policy.mode === 'curated' || policy.mode === 'private-only') {
     if (policy.allowedPublishers.length > 0 && !policy.allowedPublishers.includes(publisher)) {
       reasons.push(
@@ -298,10 +300,16 @@ export const evaluate = (
 
   let revoked = Boolean(entry.revoked) || Boolean(entry.revokedAt)
   let epoch = 0
-  try {
-    epoch = Number.parseInt(String(entry.revocationEpoch ?? 0), 10) || 0
-  } catch {
-    revoked = true
+  const rawEpoch = entry.revocationEpoch
+  if (rawEpoch !== undefined && rawEpoch !== null && rawEpoch !== '') {
+    const parsed =
+      typeof rawEpoch === 'number'
+        ? rawEpoch
+        : /^\d+$/.test(String(rawEpoch).trim())
+          ? Number(String(rawEpoch).trim())
+          : Number.NaN
+    if (!Number.isInteger(parsed) || parsed < 0) revoked = true
+    else epoch = parsed
   }
   if (epoch > (policy.minRevocationEpoch || 0)) revoked = true
   if (revoked) {
@@ -385,27 +393,6 @@ export const applyKillSwitch = (
   const overlay = loadKillSwitch(marketplaceDir)
   if (overlay.length === 0) return policy
   return { ...policy, killSwitch: [...new Set([...policy.killSwitch, ...overlay])].sort() }
-}
-
-/** Turn the kill switch on or off for one plugin and persist the overlay. */
-export const setKillSwitch = (
-  marketplaceDir: string,
-  pluginId: string,
-  enabled: boolean,
-): readonly string[] => {
-  const id = pluginId.trim()
-  if (!id) throw new Error('a plugin id is required')
-  const current = new Set(loadKillSwitch(marketplaceDir))
-  if (enabled) current.add(id)
-  else current.delete(id)
-  const plugins = [...current].sort()
-  mkdirSync(marketplaceDir, { recursive: true })
-  writeFileSync(
-    join(marketplaceDir, KILL_SWITCH_FILE),
-    `${JSON.stringify({ plugins, updatedAt: new Date().toISOString() }, null, 2)}\n`,
-    'utf8',
-  )
-  return plugins
 }
 
 /** The admin governance record; a missing or broken file is empty. */
@@ -520,7 +507,6 @@ export const loadEffectivePolicy = (
       typeof document.requireSignatures === 'boolean'
         ? document.requireSignatures
         : base.requireSignatures,
-    source: 'local-admin',
   }
   return {
     policy: applyKillSwitch(policy, marketplaceDir),
