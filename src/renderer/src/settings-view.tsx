@@ -2,6 +2,7 @@ import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } f
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { EndpointView } from './endpoint-view'
+import { notifyReadinessChanged } from './readiness-signals'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { useIpcResult } from './use-ipc-result'
@@ -167,6 +168,7 @@ export function SettingsView({
       }
       setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
       setNotice(`${labelFor(key)} saved.`)
+      notifyReadinessChanged()
     } catch {
       setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })
     }
@@ -202,6 +204,7 @@ export function SettingsView({
           }
           setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
         }
+        notifyReadinessChanged()
         return null
       } catch {
         return {
@@ -226,6 +229,7 @@ export function SettingsView({
       }
       setSaved((previous) => ({ ...previous, [entry.key]: { ...entry, hasValue: true } }))
       setNotice(`${labelFor(entry.key)} saved.`)
+      notifyReadinessChanged()
       return true
     } catch {
       setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })

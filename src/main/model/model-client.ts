@@ -1,7 +1,7 @@
 import { z } from 'zod'
+import { isLoopbackUrl } from '../../shared/loopback'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
 import { SecretReadError } from '../secrets/secrets'
-import { isLoopbackUrl } from './loopback'
 import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 

@@ -8,6 +8,7 @@ import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
+import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
 import { UpdatePanel } from './update-panel'
@@ -142,9 +143,7 @@ export function App(): JSX.Element {
             <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
             <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
           </div>
-          <span className="rounded-full border border-[var(--rule)] px-2.5 py-1 text-xs text-[var(--muted)]">
-            Ready
-          </span>
+          <ReadinessPill />
         </header>
 
         {active === 'desk' ? (
