@@ -48,7 +48,11 @@ export const deriveDeskHealth = ({ brief, error }: DeskHealthInput): DeskHealth 
   if (!brief) return UNKNOWN
   const { workbook } = brief
   if (workbook.status === 'invalid') return { status: 'blocked', reason: 'workbook' }
-  if (workbook.status === 'missing') return FIRST_LOOK
+  if (workbook.status === 'missing') {
+    // The brief says a snapshot exists: the source was readable before, so its
+    // absence now is a break, not a first look.
+    return workbook.hadBaseline ? { status: 'blocked', reason: 'workbook' } : FIRST_LOOK
+  }
   return HEALTHY
 }
 
@@ -65,6 +69,6 @@ export const deskHealthLabel = (health: DeskHealth): string | undefined =>
 export const deskHealthText = (health: DeskHealth): string | null => {
   if (health.status === 'healthy') return null
   if (health.status === 'first-look') return 'First look: no workbook yet.'
-  if (health.status === 'unknown') return 'Desk status is not known yet.'
+  if (health.status === 'unknown') return null
   return `Desk needs attention: ${BLOCKED_LABEL[health.reason]}.`
 }

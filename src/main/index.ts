@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -28,6 +28,7 @@ import {
   recordRunningVersion,
   setUpdateChannel,
 } from './database/settings-repository'
+import { hasSnapshots } from './database/workbook-snapshot-repository'
 import { registerIpcHandlers } from './ipc'
 import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
@@ -298,6 +299,7 @@ void app.whenReady().then(() => {
         ),
         inbox: captureInbox(() => listInboxItems(opened)),
         dataSourcePath,
+        hadBaseline: hasSnapshots(opened, resolve(dataSourcePath)),
         sample: sampleDesk.isActive(),
         now,
       }

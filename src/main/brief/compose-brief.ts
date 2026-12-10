@@ -12,10 +12,17 @@ export interface ComposeBriefInput {
   workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookReadFailureCode }
   inbox: readonly InboxItem[]
   dataSourcePath: string
+  /** A snapshot already exists for this source, so a missing workbook is a break. */
+  hadBaseline?: boolean
   /** The desk is showing labelled sample data instead of the user's workbook. */
   sample?: boolean
   now: number
 }
+
+const isUnreadableFile = (error: unknown): boolean =>
+  error instanceof Error &&
+  'code' in error &&
+  (error.code === 'ENOENT' || error.code === 'EACCES' || error.code === 'EPERM')
 
 export const captureWorkbook = async (
   read: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>,
@@ -25,8 +32,9 @@ export const captureWorkbook = async (
   } catch (error) {
     if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
     // An unreadable file (EACCES, a vanished folder) is still the workbook's
-    // failure, not the whole desk's: keep it attributed here like work-view.
-    return { ok: false, code: 'unreadable' }
+    // failure, not the whole desk's. A programmer error stays one.
+    if (isUnreadableFile(error)) return { ok: false, code: 'unreadable' }
+    throw error
   }
 }
 
@@ -79,7 +87,12 @@ const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
     const expectedPath = workbookPath(input.dataSourcePath)
     const { code } = input.workbook
     if (code === 'no_data_source' || code === 'file_missing') {
-      return { status: 'missing', reason: code, expectedPath }
+      return {
+        status: 'missing',
+        reason: code,
+        expectedPath,
+        ...(input.hadBaseline ? { hadBaseline: true } : {}),
+      }
     }
     return { status: 'invalid', expectedPath }
   }

@@ -69,6 +69,14 @@ beforeEach(() => {
         },
       })),
       listInbox: vi.fn(async (): Promise<InboxListResult> => ({ ok: true, data: [] })),
+      checkDataSource: vi.fn(async () => ({
+        ok: true as const,
+        data: { status: 'found' as const },
+      })),
+      getDataSource: vi.fn(async () => ({
+        ok: true as const,
+        data: { path: 'C:/desk', isDefault: true },
+      })),
     },
   })
 })

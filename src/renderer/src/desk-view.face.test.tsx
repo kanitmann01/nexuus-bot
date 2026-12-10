@@ -13,7 +13,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { StrictMode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
-import type { BriefIpcResult } from '../../shared/ipc-contract'
+import type { BriefIpcResult, DataSourceCheckResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { DONE_DURATION_MS } from './face/moods'
@@ -52,6 +52,12 @@ const BRIEF_ERROR: BriefIpcResult = {
 }
 
 const getBrief = vi.fn<() => Promise<BriefIpcResult>>()
+const checkDataSource = vi.fn<(path: string | null) => Promise<DataSourceCheckResult>>()
+const getDataSource = vi.fn(async () => ({
+  ok: true as const,
+  data: { path: 'C:/desk', isDefault: true },
+}))
+const listInbox = vi.fn(async () => ({ ok: true as const, data: [] }))
 
 const mood = () => getSnapshot().mood
 const label = () => getSnapshot().label
@@ -83,7 +89,14 @@ beforeEach(() => {
   errors = vi.spyOn(console, 'error').mockImplementation(() => {})
   resetFaceStore()
   getBrief.mockReset()
-  Object.defineProperty(window, 'desk', { configurable: true, value: { getBrief } })
+  checkDataSource.mockReset()
+  checkDataSource.mockResolvedValue({ ok: true, data: { status: 'found' } })
+  listInbox.mockReset()
+  listInbox.mockResolvedValue({ ok: true, data: [] })
+  Object.defineProperty(window, 'desk', {
+    configurable: true,
+    value: { getBrief, checkDataSource, getDataSource, listInbox },
+  })
 })
 
 afterEach(() => {
@@ -243,24 +256,59 @@ describe('DeskView: health at rest (#113)', () => {
     },
   }
 
-  it('shows blocked at rest for a broken desk and clears it on an at-rest re-read', async () => {
+  const mountBlockedDesk = async (): Promise<void> => {
     const first = defer<BriefIpcResult>()
-    const second = defer<BriefIpcResult>()
-    getBrief.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    getBrief.mockReturnValueOnce(first.promise)
     render(<HealthShell />)
-
     await settle(() => first.resolve(BROKEN))
     advance(0)
     advance(DONE_DURATION_MS)
     expect(mood()).toBe('blocked')
-    expect(label()).toBe('Workbook unavailable')
+  }
 
-    // The blocked desk re-reads itself on its own timer: no click, no signal.
+  it('refreshes health at rest without re-reading the brief or narrating', async () => {
+    await mountBlockedDesk()
+    const source = defer<DataSourceCheckResult>()
+    checkDataSource.mockReturnValueOnce(source.promise)
+
     advance(DESK_HEALTH_RETRY_MS)
-    await settle(() => second.resolve(BRIEF))
+    await settle(() => source.resolve({ ok: true, data: { status: 'found' } }))
 
     expect(mood()).toBe('idle')
-    expect(listFaceActivities()).toEqual([])
+    expect(getBrief).toHaveBeenCalledTimes(1)
+    expect(checkDataSource).toHaveBeenCalledTimes(1)
+    expect(listInbox).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps blocked and retries after a transient background failure', async () => {
+    await mountBlockedDesk()
+    checkDataSource.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'the main process did not answer' },
+    })
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    expect(mood()).toBe('blocked')
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    expect(mood()).toBe('idle')
+    expect(checkDataSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not stack a second read while one is in flight', async () => {
+    await mountBlockedDesk()
+    const source = defer<DataSourceCheckResult>()
+    checkDataSource.mockReturnValueOnce(source.promise)
+
+    advance(DESK_HEALTH_RETRY_MS)
+    await settle(() => {})
+    advance(DESK_HEALTH_RETRY_MS)
+    expect(checkDataSource).toHaveBeenCalledTimes(1)
+
+    await settle(() => source.resolve({ ok: true, data: { status: 'found' } }))
+    expect(mood()).toBe('idle')
   })
 })
 

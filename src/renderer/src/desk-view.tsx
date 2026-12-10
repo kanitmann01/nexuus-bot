@@ -260,8 +260,11 @@ export function DeskView({
   readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
 }): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
+  // A background tick never stacks reads on a slow or hung one.
+  const refreshing = useRef(false)
   // Set by a Retry click, so an inbox-triggered reload never claims one.
   const retryRequested = useRef(false)
   useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
@@ -271,22 +274,65 @@ export function DeskView({
     quiet: state.status === 'error',
     mood: 'working',
   })
-  const health = useMemo(() => {
+  const settledHealth = useMemo(() => {
     const brief = state.status === 'success' ? state.data : null
     const error = state.status === 'error' ? state.error : null
     return deriveDeskHealth({ brief, error })
   }, [state])
-  // The shell owns the face, so it owns the health it shows there. Publish only
-  // settled reads: a reload keeps the last known state until the new one lands.
+  // Only a foreground read may change the settled answer (including to unknown).
   useEffect(() => {
     if (state.status === 'loading') return
+    setHealth(settledHealth)
+  }, [settledHealth, state.status])
+  // The shell owns the face, so it owns the health it shows there.
+  useEffect(() => {
     onHealthChange?.(health)
-  }, [health, state.status, onHealthChange])
-  // A blocked desk re-reads itself at rest, so recovery needs no Retry click.
+  }, [health, onHealthChange])
+  // A blocked desk re-reads itself at rest with the existing read-only
+  // channels: no brief, no narrative, no billed model call, no stacked reads.
   useEffect(() => {
     if (health.status !== 'blocked') return undefined
-    const timer = window.setInterval(() => setAttempt((value) => value + 1), DESK_HEALTH_RETRY_MS)
-    return () => window.clearInterval(timer)
+    if (
+      typeof window.desk.getDataSource !== 'function' ||
+      typeof window.desk.checkDataSource !== 'function' ||
+      typeof window.desk.listInbox !== 'function'
+    ) {
+      return undefined
+    }
+    let active = true
+    const timer = window.setInterval(() => {
+      if (refreshing.current) return
+      refreshing.current = true
+      void (async () => {
+        const located = await window.desk.getDataSource()
+        if (!located.ok) return
+        const [source, inbox] = await Promise.all([
+          window.desk.checkDataSource(located.data.path),
+          window.desk.listInbox(),
+        ])
+        if (!active) return
+        if (!inbox.ok) {
+          setHealth({ status: 'blocked', reason: 'inbox' })
+          return
+        }
+        if (!source.ok || source.data.status === 'missing') return
+        setHealth(
+          source.data.status === 'invalid'
+            ? { status: 'blocked', reason: 'workbook' }
+            : { status: 'healthy' },
+        )
+      })()
+        .catch(() => {
+          // Keep the last settled health and try again on the next tick.
+        })
+        .finally(() => {
+          refreshing.current = false
+        })
+    }, DESK_HEALTH_RETRY_MS)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
   }, [health.status])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.

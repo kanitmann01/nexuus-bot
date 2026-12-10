@@ -19,6 +19,12 @@ const MISSING_FILE = briefWithWorkbook({
   reason: 'file_missing',
   expectedPath: 'C:/desk/workbook.csv',
 })
+const MISSING_WITH_BASELINE = briefWithWorkbook({
+  status: 'missing',
+  reason: 'file_missing',
+  expectedPath: 'C:/desk/workbook.csv',
+  hadBaseline: true,
+})
 const NO_DATA_SOURCE = briefWithWorkbook({
   status: 'missing',
   reason: 'no_data_source',
@@ -41,6 +47,13 @@ describe('deriveDeskHealth', () => {
     expect(deriveDeskHealth({ brief: MISSING_FILE, error: null })).toEqual({ status: 'first-look' })
     expect(deriveDeskHealth({ brief: NO_DATA_SOURCE, error: null })).toEqual({
       status: 'first-look',
+    })
+  })
+
+  it('is blocked when a source that had a baseline has gone missing', () => {
+    expect(deriveDeskHealth({ brief: MISSING_WITH_BASELINE, error: null })).toEqual({
+      status: 'blocked',
+      reason: 'workbook',
     })
   })
 
@@ -78,7 +91,7 @@ describe('deriveDeskHealth', () => {
 
     expect(deskHealthText({ status: 'healthy' })).toBeNull()
     expect(deskHealthText({ status: 'first-look' })).toBe('First look: no workbook yet.')
-    expect(deskHealthText({ status: 'unknown' })).toBe('Desk status is not known yet.')
+    expect(deskHealthText({ status: 'unknown' })).toBeNull()
     expect(deskHealthText({ status: 'blocked', reason: 'inbox' })).toBe(
       'Desk needs attention: Inbox unavailable.',
     )

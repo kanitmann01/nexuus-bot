@@ -98,6 +98,23 @@ describe('composeBrief: workbook states', () => {
     })
   })
 
+  it('keeps a recorded baseline on a missing section, so health can tell a break from a first look', () => {
+    const brief = composeBrief({
+      workbook: { ok: false, code: 'file_missing' },
+      inbox: [],
+      dataSourcePath: DATA_SOURCE,
+      hadBaseline: true,
+      now: NOW,
+    })
+
+    expect(brief.workbook).toEqual({
+      status: 'missing',
+      reason: 'file_missing',
+      expectedPath: EXPECTED_PATH,
+      hadBaseline: true,
+    })
+  })
+
   it('maps a no-baseline delta to the no-baseline section', () => {
     const brief = compose({
       ok: true,
@@ -475,20 +492,33 @@ describe('captureWorkbook', () => {
     expect(calls).toBe(1)
   })
 
+  it.each([['ENOENT'], ['EACCES'], ['EPERM']])(
+    'attributes a filesystem error (%s) to the workbook as unreadable',
+    async (code) => {
+      const fsError = Object.assign(new Error(code), { code })
+      expect(
+        await captureWorkbook(() => {
+          throw fsError
+        }),
+      ).toEqual({ ok: false, code: 'unreadable' })
+    },
+  )
+
   it.each([
     ['an Error', new Error('disk I/O error')],
     ['a TypeError', new TypeError('x is not a function')],
+    ['a SQLite error', new Database.SqliteError('database is locked', 'SQLITE_BUSY')],
     [
       'an Error that only looks like a delta error',
       Object.assign(new Error('look-alike'), { code: 'file_missing' }),
     ],
     ['a thrown string', 'boom'],
-  ])('attributes %s to the workbook as unreadable', async (_name, thrown) => {
-    expect(
-      await captureWorkbook(() => {
+  ])('rethrows %s unchanged', async (_name, thrown) => {
+    await expect(
+      captureWorkbook(() => {
         throw thrown
       }),
-    ).toEqual({ ok: false, code: 'unreadable' })
+    ).rejects.toBe(thrown)
   })
 })
 
