@@ -77,7 +77,7 @@ describe('WorkView', () => {
 
     await screen.findByText('In one view')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    const summary = screen.getByRole('list', { name: 'Sources' })
+    const summary = await screen.findByRole('list', { name: 'Sources' })
     await waitFor(() => expect(summary).toHaveTextContent('Nothing on calendar.ics'))
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })

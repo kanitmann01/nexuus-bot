@@ -4,6 +4,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
   ArrivalCompleteResult,
   ArrivalGetResult,
+  DataSourceCheckResult,
   DataSourceGetResult,
   DataSourceSetResult,
   SecretHasResult,
@@ -29,6 +30,9 @@ const getDataSource = vi.fn(
 const setDataSource = vi.fn(
   async (): Promise<DataSourceSetResult> => ({ ok: true, data: { path: 'C:/nexuus-data' } }),
 )
+const checkDataSource = vi.fn(
+  async (): Promise<DataSourceCheckResult> => ({ ok: true, data: { status: 'missing' } }),
+)
 const getArrivalState = vi.fn(
   async (): Promise<ArrivalGetResult> => ({ ok: true, data: { completed: false } }),
 )
@@ -45,6 +49,8 @@ beforeEach(() => {
   getDataSource.mockResolvedValue({ ok: true, data: { path: 'C:/nexuus-data', isDefault: true } })
   setDataSource.mockReset()
   setDataSource.mockResolvedValue({ ok: true, data: { path: 'C:/nexuus-data' } })
+  checkDataSource.mockReset()
+  checkDataSource.mockResolvedValue({ ok: true, data: { status: 'missing' } })
   getArrivalState.mockReset()
   getArrivalState.mockResolvedValue({ ok: true, data: { completed: false } })
   completeArrival.mockReset()
@@ -58,6 +64,7 @@ beforeEach(() => {
       completeArrival,
       getDataSource,
       setDataSource,
+      checkDataSource,
       pickDataSource: vi.fn(),
     },
   })

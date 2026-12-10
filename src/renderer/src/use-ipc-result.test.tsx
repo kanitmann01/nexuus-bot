@@ -197,6 +197,22 @@ describe('useIpcResult: the unchanged contract (passes today)', () => {
     expect(screen.getByTestId('probe')).toHaveTextContent('fast')
   })
 
+  it('returns to loading when the call identity changes, so no stale result shows', async () => {
+    const first = defer<IpcResult<string>>()
+    const second = defer<IpcResult<string>>()
+    const { rerender } = render(<Probe call={() => first.promise} />)
+    await settle(() => first.resolve(ok('first')))
+    expect(status()).toBe('success')
+
+    rerender(<Probe call={() => second.promise} />)
+    expect(status()).toBe('loading')
+    expect(screen.getByTestId('probe')).not.toHaveTextContent('first')
+
+    await settle(() => second.resolve(ok('second')))
+    expect(status()).toBe('success')
+    expect(screen.getByTestId('probe')).toHaveTextContent('second')
+  })
+
   it('still accepts the one-argument form', async () => {
     const call = vi.fn(() => Promise.resolve(ok('x')))
     render(<OneArgProbe call={call} />)

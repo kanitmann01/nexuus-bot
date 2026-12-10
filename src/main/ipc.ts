@@ -19,9 +19,12 @@ import {
   type CalendarViewResult,
   type CommitmentListResult,
   calendarViewRequestSchema,
+  type DataSourceCheckResult,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
+  dataSourceCheckRequestSchema,
+  dataSourceCheckSchema,
   dataSourceGetRequestSchema,
   dataSourcePickRequestSchema,
   dataSourceSetRequestSchema,
@@ -376,6 +379,26 @@ export const handlePickDataSource = async (
   }
 
   return { ok: true, data: { path: await input.dataSource.pick() } }
+}
+
+/** Pure handler for `data-source:check`: inspects the folder without writing to it. */
+export const handleCheckDataSource = async (
+  input: DataSourceInput,
+): Promise<DataSourceCheckResult> => {
+  const untrusted = trustedDataSource(input)
+  if (untrusted) {
+    return { ok: false, error: untrusted }
+  }
+
+  const request = dataSourceCheckRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+
+  return {
+    ok: true,
+    data: dataSourceCheckSchema.parse(await input.dataSource.check(request.data.path)),
+  }
 }
 
 const SECRET_STORAGE_UNAVAILABLE_MESSAGE = 'Secret storage is unavailable on this machine.'
@@ -1276,6 +1299,17 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.dataSourcePick, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handlePickDataSource({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        dataSource: options.dataSource,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.dataSourceCheck, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleCheckDataSource({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,

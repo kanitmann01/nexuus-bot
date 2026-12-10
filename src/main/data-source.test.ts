@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -62,5 +62,20 @@ describe('data source api', () => {
 
     const cancelled = createDataSourceApi(freshDatabase(), defaultPath, async () => null)
     expect(await cancelled.pick()).toBeNull()
+  })
+
+  it('checks the chosen folder, and the default when path is null', async () => {
+    const withWorkbook = mkdtempSync(join(tmpdir(), 'nexuus-check-folder-'))
+    temporaryDirectories.push(withWorkbook)
+    const emptyDefault = mkdtempSync(join(tmpdir(), 'nexuus-check-default-'))
+    temporaryDirectories.push(emptyDefault)
+    writeFileSync(
+      join(withWorkbook, 'workbook.csv'),
+      'id,text,amount_cents,updated_at\n1,hello,100,2026-03-01T09:00:00Z\n',
+    )
+    const api = createDataSourceApi(freshDatabase(), emptyDefault, async () => null)
+
+    expect(await api.check(withWorkbook)).toEqual({ status: 'found' })
+    expect(await api.check(null)).toEqual({ status: 'missing' })
   })
 })

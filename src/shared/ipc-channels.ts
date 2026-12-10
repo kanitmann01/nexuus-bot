@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   dataSourceGet: 'data-source:get',
   dataSourceSet: 'data-source:set',
   dataSourcePick: 'data-source:pick',
+  dataSourceCheck: 'data-source:check',
   secretSet: 'secret:set',
   secretGet: 'secret:get',
   secretHas: 'secret:has',

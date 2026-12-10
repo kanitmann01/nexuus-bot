@@ -16,6 +16,7 @@ import type {
   BriefNarrativeIpcResult,
   CalendarViewResult,
   CommitmentListResult,
+  DataSourceCheckResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
@@ -95,6 +96,7 @@ export interface DeskApi {
   getDataSource(): Promise<DataSourceGetResult>
   setDataSource(path: string | null): Promise<DataSourceSetResult>
   pickDataSource(): Promise<DataSourcePickResult>
+  checkDataSource(path: string | null): Promise<DataSourceCheckResult>
   setSecret(name: string, value: string): Promise<SecretSetResult>
   getSecret(name: string): Promise<SecretGetResult>
   hasSecret(name: string): Promise<SecretHasResult>

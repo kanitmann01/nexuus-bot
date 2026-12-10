@@ -54,23 +54,12 @@ export class WorkbookDeltaError extends Error {
 }
 
 /**
- * Reads the local workbook asynchronously; snapshots live only in the app DB.
- * `readOnly` skips capture and retention, so a reader that is not the desk brief (the ask path)
- * cannot advance the baseline the brief is supposed to show.
+ * Reads and validates the first accepted workbook in `dataSourcePath`, in the
+ * same precedence order and with the same error codes as the desk brief. It
+ * only reads: no snapshot is captured, so an inspection cannot advance a
+ * baseline or touch the user's file.
  */
-export const readWorkbookDelta = async ({
-  db,
-  dataSourcePath,
-  now,
-  readOnly = false,
-}: {
-  db: WorkbookDatabase
-  dataSourcePath: string | null
-  now: number
-  readOnly?: boolean
-}): Promise<WorkbookDeltaResult> => {
-  if (dataSourcePath === null)
-    throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
+export const readWorkbookRows = async (dataSourcePath: string): Promise<WorkbookRow[]> => {
   const sourcePath = resolve(dataSourcePath)
   let rows: WorkbookRow[] | null = null
   for (const name of WORKBOOK_FILE_NAMES) {
@@ -102,6 +91,29 @@ export const readWorkbookDelta = async ({
     }
   }
   if (rows === null) throw new WorkbookDeltaError('file_missing', 'Workbook file not found.')
+  return rows
+}
+
+/**
+ * Reads the local workbook asynchronously; snapshots live only in the app DB.
+ * `readOnly` skips capture and retention, so a reader that is not the desk brief (the ask path)
+ * cannot advance the baseline the brief is supposed to show.
+ */
+export const readWorkbookDelta = async ({
+  db,
+  dataSourcePath,
+  now,
+  readOnly = false,
+}: {
+  db: WorkbookDatabase
+  dataSourcePath: string | null
+  now: number
+  readOnly?: boolean
+}): Promise<WorkbookDeltaResult> => {
+  if (dataSourcePath === null)
+    throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
+  const sourcePath = resolve(dataSourcePath)
+  const rows = await readWorkbookRows(sourcePath)
   const result = (snapshots: Snapshot[], first = snapshots.length === 0): WorkbookDeltaResult => {
     if (first)
       return {

@@ -167,6 +167,7 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
       get: () => ({ path: 'x', isDefault: true }),
       set: () => ({ path: 'x' }),
       pick: async () => null,
+      check: async () => ({ status: 'missing' }),
     },
     secrets: {
       set: () => undefined,
@@ -355,6 +356,24 @@ describe('brief:get with the real workbook service and inbox store', () => {
       windowCovered: false,
       baselineCapturedAt: T0 + HOUR_MS,
       counts: { added: 1, changed: 1, removed: 0 },
+    })
+  })
+})
+
+describe('data-source:check through registerIpcHandlers', () => {
+  it('answers the trusted sender with the folder state', async () => {
+    const listener = registerAll(() => sampleBrief).get(IPC_CHANNELS.dataSourceCheck)
+    if (!listener) {
+      throw new Error('no handler registered for data-source:check')
+    }
+
+    expect(await listener({ senderFrame: { url: appFileUrl } }, { path: 'D:/work' })).toEqual({
+      ok: true,
+      data: { status: 'missing' },
+    })
+    expect(await listener({ senderFrame: { url: appFileUrl } }, { path: null })).toEqual({
+      ok: true,
+      data: { status: 'missing' },
     })
   })
 })
