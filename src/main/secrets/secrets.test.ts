@@ -11,6 +11,7 @@ import {
   getSecret,
   hasSecret,
   type SecretCipher,
+  SecretReadError,
   SecretStorageUnavailableError,
   setSecret,
 } from './secrets'
@@ -148,7 +149,7 @@ describe('secret store', () => {
     expect(database.orm.select().from(secrets).all()).toEqual([])
   })
 
-  it('refuses to read when encryption is unavailable', () => {
+  it('refuses to read an existing secret when encryption is unavailable', () => {
     const database = freshDatabase()
     setSecret(database, xorCipher(), 'openai', 'sk-first')
 
@@ -158,7 +159,7 @@ describe('secret store', () => {
         xorCipher(() => false),
         'openai',
       ),
-    ).toThrow(SecretStorageUnavailableError)
+    ).toThrow(SecretReadError)
   })
 
   it('still deletes when encryption is unavailable', () => {
