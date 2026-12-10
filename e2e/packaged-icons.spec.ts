@@ -28,6 +28,12 @@ interface PackagedIcons {
   /** `app.getFileIcon(...)` of the stock Electron binary, asked of the same running app. */
   readonly stock: Buffer
   readonly resourcesPath: string
+  /** The shipped `resources/icon.png` decoded by Electron: its size and sampled RGB pixels. */
+  readonly windowIcon: {
+    readonly size: { readonly width: number; readonly height: number }
+    readonly corner: readonly number[]
+    readonly face: readonly number[]
+  }
 }
 
 const readPackagedIcons = async (): Promise<PackagedIcons> => {
@@ -40,20 +46,37 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
     try {
       // Both icons come from the same OS call in the same process, so any
       // difference is the binary's own icon and not a rendering difference.
-      const result = await app.evaluate(async ({ app: electronApp }, stockExecutable) => {
-        const packaged = await electronApp.getFileIcon(process.execPath)
-        const stock = await electronApp.getFileIcon(stockExecutable)
-        return {
-          packaged: packaged.toPNG().toString('base64'),
-          stock: stock.toPNG().toString('base64'),
-          resourcesPath: process.resourcesPath,
-        }
-      }, stockElectronExecutable())
+      const result = await app.evaluate(
+        async ({ app: electronApp, nativeImage }, stockExecutable) => {
+          const packaged = await electronApp.getFileIcon(process.execPath)
+          const stock = await electronApp.getFileIcon(stockExecutable)
+          const icon = nativeImage.createFromPath(`${process.resourcesPath}/icon.png`)
+          const size = icon.getSize()
+          const bitmap = icon.toBitmap()
+          const rgb = (x: number, y: number) => {
+            const index = (y * size.width + x) * 4
+            const channel = (offset: number) => bitmap[index + offset] ?? 0
+            return [channel(2), channel(1), channel(0)]
+          }
+          return {
+            packaged: packaged.toPNG().toString('base64'),
+            stock: stock.toPNG().toString('base64'),
+            resourcesPath: process.resourcesPath,
+            windowIcon: {
+              size,
+              corner: rgb(2, 2),
+              face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
+            },
+          }
+        },
+        stockElectronExecutable(),
+      )
 
       return {
         packaged: Buffer.from(result.packaged, 'base64'),
         stock: Buffer.from(result.stock, 'base64'),
         resourcesPath: result.resourcesPath,
+        windowIcon: result.windowIcon,
       }
     } finally {
       await app.close()
@@ -73,6 +96,15 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
 const comparesWithStockElectron = process.platform === 'win32'
 
 test.describe('packaged app icon', () => {
+  test('the packaged window icon is the face on a dark background', async () => {
+    const { windowIcon } = await readPackagedIcons()
+
+    expect(windowIcon.size).toEqual({ width: 512, height: 512 })
+    // The corner sits on the solid dark canvas; the sampled face pixel is near-white.
+    expect(windowIcon.corner.every((channel) => channel < 40)).toBe(true)
+    expect(windowIcon.face.every((channel) => channel > 200)).toBe(true)
+  })
+
   test(
     comparesWithStockElectron
       ? 'the packaged executable has its own file icon, not the Electron default'

@@ -1,55 +1,64 @@
-// Run manually on macOS: node scripts/generate-icons.mjs
+// Run manually on any OS: node scripts/generate-icons.mjs
 // This is not a build step. Outputs are committed so electron-builder does not
 // download its icons toolset, which contains MPL/LGPL components (D31).
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+//
+// The source SVG is rendered once by Playwright's Chromium (Apache-2.0, already
+// approved) and resized in the same browser. The ICO and ICNS containers are
+// written in plain JS, so the script needs no macOS `sips`/`iconutil` (D99).
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 
-if (process.platform !== 'darwin') throw new Error('Icon generation requires macOS')
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const temp = mkdtempSync(join(tmpdir(), 'nexuus-icons-'))
-const iconset = join(temp, 'icon.iconset')
-const source = join(temp, 'source.png')
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
-function resize(size, destination) {
-  execFileSync('sips', ['-z', String(size), String(size), source, '--out', destination], {
-    stdio: 'ignore',
-  })
-  const png = readFileSync(destination)
+function assertPng(png, size) {
   if (
     !png.subarray(0, 8).equals(pngSignature) ||
     png.subarray(12, 16).toString('ascii') !== 'IHDR' ||
     png.readUInt32BE(16) !== size ||
     png.readUInt32BE(20) !== size
   ) {
-    throw new Error(`Invalid ${size}x${size} PNG: ${destination}`)
+    throw new Error(`Invalid ${size}x${size} PNG`)
   }
   return png
 }
 
+const svg = readFileSync(join(root, 'src/renderer/public/icon.svg'), 'utf8')
+const browser = await chromium.launch()
 try {
-  const svg = readFileSync(join(root, 'src/renderer/public/icon.svg'), 'utf8')
-  const browser = await chromium.launch()
-  try {
-    const page = await browser.newPage({
-      viewport: { width: 1024, height: 1024 },
-      deviceScaleFactor: 1,
-    })
-    await page.goto(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
-    await page.screenshot({ path: source, omitBackground: true })
-  } finally {
-    await browser.close()
+  const page = await browser.newPage({
+    viewport: { width: 1024, height: 1024 },
+    deviceScaleFactor: 1,
+  })
+  await page.goto(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
+  const source = await page.screenshot({ omitBackground: true })
+
+  const resize = async (size) => {
+    const dataUrl = await page.evaluate(
+      async ({ source, size }) => {
+        const image = new Image()
+        image.src = `data:image/png;base64,${source}`
+        await image.decode()
+        const canvas = document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas')
+        canvas.width = size
+        canvas.height = size
+        const context = canvas.getContext('2d')
+        context.imageSmoothingQuality = 'high'
+        context.drawImage(image, 0, 0, size, size)
+        return canvas.toDataURL('image/png')
+      },
+      { source: source.toString('base64'), size },
+    )
+    return assertPng(Buffer.from(dataUrl.split(',')[1], 'base64'), size)
   }
 
-  resize(512, join(root, 'build/icon.png'))
+  writeFileSync(join(root, 'build/icon.png'), await resize(512))
 
   const sizes = [16, 32, 48, 64, 128, 256]
-  const images = sizes.map((size) => resize(size, join(temp, `ico-${size}.png`)))
+  const images = []
+  for (const size of sizes) images.push(await resize(size))
   const header = Buffer.alloc(6 + sizes.length * 16)
   header.writeUInt16LE(1, 2)
   header.writeUInt16LE(sizes.length, 4)
@@ -67,12 +76,29 @@ try {
   }
   writeFileSync(join(root, 'build/icon.ico'), Buffer.concat([header, ...images]))
 
-  execFileSync('mkdir', [iconset])
-  for (const size of [16, 32, 128, 256, 512]) {
-    resize(size, join(iconset, `icon_${size}x${size}.png`))
-    resize(size * 2, join(iconset, `icon_${size}x${size}@2x.png`))
+  // PNG-bearing ICNS entries: 16, 32, 64, 128, 256, 512 and 512@2x (1024).
+  const icnsTypes = [
+    ['icp4', 16],
+    ['icp5', 32],
+    ['icp6', 64],
+    ['ic07', 128],
+    ['ic08', 256],
+    ['ic09', 512],
+    ['ic10', 1024],
+  ]
+  const entries = []
+  for (const [type, size] of icnsTypes) {
+    const image = await resize(size)
+    const entry = Buffer.alloc(8)
+    entry.write(type, 0, 'ascii')
+    entry.writeUInt32BE(image.length + 8, 4)
+    entries.push(entry, image)
   }
-  execFileSync('iconutil', ['-c', 'icns', iconset, '-o', join(root, 'build/icon.icns')])
+  const body = Buffer.concat(entries)
+  const icns = Buffer.alloc(8)
+  icns.write('icns', 0, 'ascii')
+  icns.writeUInt32BE(body.length + 8, 4)
+  writeFileSync(join(root, 'build/icon.icns'), Buffer.concat([icns, body]))
 } finally {
-  rmSync(temp, { recursive: true, force: true })
+  await browser.close()
 }
