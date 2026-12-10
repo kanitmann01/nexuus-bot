@@ -1,5 +1,7 @@
 import { type JSX, useEffect, useState } from 'react'
 import type { Proposal } from '../../shared/action'
+import type { Commitment } from '../../shared/commitment'
+import type { InboxItem, IpcResult } from '../../shared/ipc-contract'
 import { notifyInboxChanged } from './inbox-refresh'
 
 export type CardState =
@@ -12,8 +14,7 @@ export type CardState =
   | 'failed'
   | 'unknown'
 
-const COPY: Record<Exclude<CardState, 'idle' | 'pending'>, string> = {
-  executed: 'Marked as read',
+const COPY: Record<Exclude<CardState, 'idle' | 'pending' | 'executed'>, string> = {
   cancelled: 'Cancelled; nothing changed',
   dismissed: 'Dismissed; nothing changed',
   unavailable: 'This proposal is no longer available',
@@ -21,9 +22,43 @@ const COPY: Record<Exclude<CardState, 'idle' | 'pending'>, string> = {
   unknown: 'Outcome unknown; check the inbox',
 }
 
+/** What a committed execution says, in the words of the thing it changed. */
+const executedCopy = (action: Proposal['action']): string => {
+  if (action === 'commitment.add') return 'Commitment added'
+  if (action === 'commitment.complete') return 'Commitment finished'
+  if (action === 'commitment.dismiss') return 'Commitment set aside'
+  return 'Marked as read'
+}
+
+const copyFor = (state: CardState, action: Proposal['action']): string => {
+  if (state === 'executed') return executedCopy(action)
+  if (state === 'idle' || state === 'pending') return ''
+  return COPY[state]
+}
+
 /** Human copy for the closed action set; the protocol id stays internal. */
 const ACTION_LABELS: Record<Proposal['action'], string> = {
   'inbox.mark_read': 'Mark inbox item as read',
+  'commitment.add': 'Add a commitment',
+  'commitment.complete': 'Finish a commitment',
+  'commitment.dismiss': 'Set a commitment aside',
+}
+
+type Target =
+  | { readonly kind: 'inbox'; readonly id: string }
+  | { readonly kind: 'commitment'; readonly id: string }
+  | { readonly kind: 'text'; readonly text: string }
+
+const targetOf = (proposal: Proposal): Target => {
+  switch (proposal.action) {
+    case 'inbox.mark_read':
+      return { kind: 'inbox', id: proposal.params.itemId }
+    case 'commitment.add':
+      return { kind: 'text', text: proposal.params.text }
+    case 'commitment.complete':
+    case 'commitment.dismiss':
+      return { kind: 'commitment', id: proposal.params.commitmentId }
+  }
 }
 
 /** The inbox title lookup: the ids are only a fallback when no lookup exists. */
@@ -69,32 +104,45 @@ export function AskApprovalCard({
     else setLocalState(next)
   }
   const busy = state === 'pending'
-  const itemId = proposal.params.itemId
+  const target = targetOf(proposal)
+  const targetKey = target.kind === 'text' ? target.text : target.id
 
-  // Prefer the inbox title the user already knows; the opaque ids are only a
-  // fallback for a card rendered without inbox access (or a missing item).
+  // Prefer the title the user already knows; the opaque ids are only a fallback
+  // for a card rendered without the matching list (or a missing entry).
   useEffect(() => {
-    const listInbox = window.desk?.listInbox
-    if (typeof listInbox !== 'function') return
+    if (target.kind === 'text') {
+      setTitleLookup({ status: 'hit', title: targetKey })
+      return
+    }
+    const hasList =
+      target.kind === 'inbox'
+        ? typeof window.desk?.listInbox === 'function'
+        : typeof window.desk?.listCommitments === 'function'
+    if (!hasList) return
     let alive = true
     setTitleLookup({ status: 'loading' })
-    void Promise.resolve(listInbox.call(window.desk))
-      .then((result) => {
-        if (!alive) return
-        if (!result.ok) {
-          setTitleLookup({ status: 'unavailable' })
-          return
-        }
-        const item = result.data.find((entry) => entry.id === itemId)
-        setTitleLookup(item ? { status: 'hit', title: item.title } : { status: 'miss' })
-      })
-      .catch(() => {
-        if (alive) setTitleLookup({ status: 'unavailable' })
-      })
+    const apply = (result: IpcResult<readonly (InboxItem | Commitment)[]>): void => {
+      if (!alive) return
+      if (!result.ok) {
+        setTitleLookup({ status: 'unavailable' })
+        return
+      }
+      const entry = result.data.find((row) => row.id === targetKey)
+      if (entry === undefined) {
+        setTitleLookup({ status: 'miss' })
+        return
+      }
+      setTitleLookup({ status: 'hit', title: 'title' in entry ? entry.title : entry.text })
+    }
+    const request =
+      target.kind === 'inbox' ? window.desk.listInbox() : window.desk.listCommitments()
+    void request.then(apply).catch(() => {
+      if (alive) setTitleLookup({ status: 'unavailable' })
+    })
     return () => {
       alive = false
     }
-  }, [itemId])
+  }, [target.kind, targetKey])
 
   const approve = async (): Promise<void> => {
     if (state !== 'idle') return
@@ -148,11 +196,22 @@ export function AskApprovalCard({
           className="m-0 h-4 w-40 animate-pulse motion-reduce:animate-none rounded bg-[var(--rule)]"
         />
       ) : titleLookup.status === 'miss' ? (
-        <p className="m-0 text-sm text-[var(--text-2)]">This item is no longer in your inbox</p>
+        <p className="m-0 text-sm text-[var(--text-2)]">
+          {target.kind === 'inbox'
+            ? 'This item is no longer in your inbox'
+            : 'This commitment is no longer on your desk'}
+        </p>
       ) : (
         <p className="m-0 flex flex-wrap gap-x-2 text-xs text-[var(--muted)]">
           <code>{proposal.action}</code>
-          <span>Item ID: {itemId}</span>
+          <span>
+            {target.kind === 'inbox'
+              ? 'Item ID'
+              : target.kind === 'commitment'
+                ? 'Commitment ID'
+                : 'Commitment'}
+            : {targetKey}
+          </span>
         </p>
       )}
       {busy ? (
@@ -176,7 +235,7 @@ export function AskApprovalCard({
         </div>
       ) : (
         <p role="status" className="m-0 text-sm text-[var(--text-2)]">
-          {COPY[state]}
+          {copyFor(state, proposal.action)}
         </p>
       )}
     </section>

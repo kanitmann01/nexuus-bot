@@ -91,6 +91,7 @@ const deskApi: DeskApi = {
   getStudioPublication: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioPublicationGet, request),
   decideStudioPublication: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.studioPublicationDecide, request),
+  listCommitments: () => ipcRenderer.invoke(IPC_CHANNELS.commitmentList, {}),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

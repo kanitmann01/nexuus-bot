@@ -4,12 +4,13 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
-import type { AppInfo } from '../shared/ipc-contract'
+import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -168,6 +169,8 @@ void app.whenReady().then(() => {
 
   const appDataDir = resolveDataDirectory()
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
+  const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
+    result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -232,6 +235,11 @@ void app.whenReady().then(() => {
     callback({ cancel: !details.url.startsWith('https://') })
   })
 
+  // One combined read, so every caller sees the same sources read the same
+  // way, and a caller can pin the time it was read at.
+  const readWorkView = (now = Date.now()) =>
+    composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now })
+
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
@@ -272,17 +280,19 @@ void app.whenReady().then(() => {
       const snapshot = briefSnapshots.get(generatedAt)
       briefSnapshots.delete(generatedAt)
       if (!snapshot) throw new Error('Brief snapshot unavailable')
+      const listed = listCommitments(opened)
       const result = await generateBrief({
         ...snapshot.input,
         brief: snapshot.brief,
         model,
         knowledge: readBriefKnowledge(memory),
+        ...(listed.ok ? { commitments: listed.data } : { commitmentsError: listed.error.code }),
       })
       if (!result.narrative) throw new Error('Brief narrative unavailable')
       return result.narrative
     },
-    readWorkView: () =>
-      composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
+    readWorkView: () => readWorkView(),
+    listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),

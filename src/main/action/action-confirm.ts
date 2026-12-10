@@ -1,7 +1,7 @@
 /** What a native confirmation needs to display and decide one action. */
 export interface ConfirmableAction {
   readonly action: string
-  readonly params: { readonly itemId: string }
+  readonly params: Readonly<Record<string, string>>
 }
 
 export interface MessageBoxOptions {
@@ -28,13 +28,35 @@ export interface ActionConfirm {
 const APPROVE = 'Approve'
 const CANCEL = 'Cancel'
 
-const describe = (action: ConfirmableAction): { message: string; detail: string } =>
-  action.action === 'inbox.mark_read'
-    ? { message: 'Mark inbox item as read?', detail: `Item ID: ${action.params.itemId}` }
-    : {
-        message: 'Apply this action?',
-        detail: `Action: ${action.action}\nItem ID: ${action.params.itemId}`,
+const describe = (action: ConfirmableAction): { message: string; detail: string } => {
+  switch (action.action) {
+    case 'inbox.mark_read':
+      return {
+        message: 'Mark inbox item as read?',
+        detail: `Item ID: ${action.params.itemId ?? ''}`,
       }
+    case 'commitment.add':
+      return {
+        message: 'Add this commitment?',
+        detail: `Commitment: ${action.params.text ?? ''}`,
+      }
+    case 'commitment.complete':
+      return {
+        message: 'Finish this commitment?',
+        detail: `Commitment ID: ${action.params.commitmentId ?? ''}`,
+      }
+    case 'commitment.dismiss':
+      return {
+        message: 'Set this commitment aside?',
+        detail: `Commitment ID: ${action.params.commitmentId ?? ''}`,
+      }
+    default:
+      return {
+        message: 'Apply this action?',
+        detail: `Action: ${action.action}\nTarget: ${JSON.stringify(action.params)}`,
+      }
+  }
+}
 
 /**
  * The main-owned native confirmation. The renderer can only ask for it; only

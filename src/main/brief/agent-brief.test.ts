@@ -92,6 +92,62 @@ describe('generateBrief: the agent authors the narrative', () => {
     expect(model.calls[0]?.prompt).toContain('Prefers euro amounts')
   })
 
+  it('puts open commitments in the prompt and the manifest, and leaves settled ones out', async () => {
+    const model = fakeModel(ok('Send the invoice still waits on you.'))
+    const brief = await generateBrief({
+      ...input(),
+      model,
+      commitments: [
+        {
+          id: 'c-open',
+          text: 'Send the invoice',
+          status: 'active',
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        { id: 'c-done', text: 'Old task', status: 'done', createdAt: NOW, updatedAt: NOW },
+      ],
+      callId: 'call-2',
+    })
+    expect(model.calls[0]?.prompt).toContain('Open commitments: Send the invoice')
+    expect(model.calls[0]?.prompt).not.toContain('Old task')
+    if (brief.narrative?.status !== 'ok') throw new Error('expected a narrative')
+    expect(brief.narrative.manifest).toContain('brief:commitment:c-open')
+    expect(brief.narrative.manifest).not.toContain('brief:commitment:c-done')
+    // An id is provenance in the manifest, never context in the prompt.
+    expect(model.calls[0]?.prompt).not.toContain('c-open')
+  })
+
+  it('sends the newest 20 commitments and says how many older ones it left out', async () => {
+    const many = Array.from({ length: 25 }, (_, n) => ({
+      id: `c-${n}`,
+      text: `Task ${n}`,
+      status: 'active' as const,
+      createdAt: NOW,
+      updatedAt: NOW,
+    }))
+    const model = fakeModel(ok('The newest ones matter.'))
+    await generateBrief({ ...input(), model, commitments: many, callId: 'call-4' })
+    const prompt = model.calls[0]?.prompt ?? ''
+    expect(prompt).toContain('Task 24')
+    expect(prompt).not.toContain('Task 0')
+    expect(prompt).toContain('(5 older not shown)')
+  })
+
+  it('tells the brief when commitments could not be read instead of saying none are open', async () => {
+    const model = fakeModel(ok('I could not read your commitments.'))
+    await generateBrief({
+      ...input(),
+      model,
+      commitmentsError: 'COMMITMENTS_UNAVAILABLE',
+      callId: 'call-3',
+    })
+    expect(model.calls[0]?.prompt).toContain(
+      'Open commitments could not be read (COMMITMENTS_UNAVAILABLE)',
+    )
+    expect(model.calls[0]?.prompt).not.toContain('No open commitments.')
+  })
+
   it.each([
     [
       'a provider failure',

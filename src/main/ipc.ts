@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
+import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
 import {
   type AppGetVersionResult,
   type AppInfo,
@@ -8,6 +9,7 @@ import {
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
+  type CommitmentListResult,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
@@ -158,11 +160,12 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
+  readonly listCommitments: () => IpcResult<Commitment[]>
   readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly confirm?:
-    | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
+    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
   readonly mail?: MailService | undefined
@@ -623,6 +626,22 @@ export const handleWorkViewRequest = async (input: {
   return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
 }
 
+/** Trust and validate before reading the commitments. */
+export const handleCommitmentListRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly listCommitments: () => IpcResult<Commitment[]>
+}): CommitmentListResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!commitmentListRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return input.listCommitments()
+}
+
 type UpdateAction =
   | 'state'
   | 'check'
@@ -880,6 +899,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readWorkView: options.readWorkView,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleCommitmentListRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        listCommitments: options.listCommitments,
       }),
     ),
   )
