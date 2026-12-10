@@ -60,6 +60,21 @@ const deskApi: DeskApi = {
   correctMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, request),
   forgetMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, request),
   getWorkView: () => ipcRenderer.invoke(IPC_CHANNELS.workViewGet, {}),
+  getMailState: () => ipcRenderer.invoke(IPC_CHANNELS.mailGetState),
+  setMailFolder: (request) => ipcRenderer.invoke(IPC_CHANNELS.mailSetFolder, request),
+  pickMailFolder: () => ipcRenderer.invoke(IPC_CHANNELS.mailPickFolder),
+  pollMail: () => ipcRenderer.invoke(IPC_CHANNELS.mailPoll),
+  markMailHandled: (request) => ipcRenderer.invoke(IPC_CHANNELS.mailMarkHandled, request),
+  connectMail: () => ipcRenderer.invoke(IPC_CHANNELS.mailConnect),
+  onMailChanged: (listener) => {
+    const wrapper = (): void => listener()
+    ipcRenderer.on(IPC_CHANNELS.mailChanged, wrapper)
+    let active = true
+    return () => {
+      if (active) ipcRenderer.removeListener(IPC_CHANNELS.mailChanged, wrapper)
+      active = false
+    }
+  },
   listPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.pluginList),
   runPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginRun, request),
   listStudioPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.studioList, {}),

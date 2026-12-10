@@ -34,11 +34,14 @@ export const WORKBOOK_V2 = [
  * `NEXUUS_DATA_DIR` is blanked so a developer's override can never redirect the
  * database or workbook out of the disposable profile.
  */
-export const launch = (userDataDir: string): Promise<ElectronApplication> =>
+export const launch = (
+  userDataDir: string,
+  env: Record<string, string> = {},
+): Promise<ElectronApplication> =>
   electron.launch({
     executablePath: packagedExecutablePath(),
     args: [`--user-data-dir=${userDataDir}`],
-    env: { ...(process.env as Record<string, string>), NEXUUS_DATA_DIR: '' },
+    env: { ...(process.env as Record<string, string>), NEXUUS_DATA_DIR: '', ...env },
   })
 
 export const briefRoot = (window: Page) => window.locator('[data-brief-state]')

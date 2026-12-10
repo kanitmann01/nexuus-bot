@@ -1,7 +1,8 @@
-import { desc } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { DatabaseHandle } from './database'
 import { type InboxItemRow, inboxItems, type NewInboxItemRow } from './schema'
+import { getSetting, INBOX_SEEDED_SETTING_KEY, setSetting } from './settings-repository'
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type InboxDatabase = Pick<DatabaseHandle, 'orm'>
@@ -76,6 +77,81 @@ export const executeMarkRead = (database: InboxSqlite, receipt: ActionReceipt): 
   }
 }
 
+/** One inbox line as the mail watch would store it. */
+export interface MailThreadItem {
+  readonly id: string
+  readonly title: string
+  readonly body: string
+  readonly source: string
+  readonly receivedAt: number
+}
+
+/** What an upsert did, so a poll can report honest counts. */
+export type MailItemUpsert = 'created' | 'updated' | 'unchanged'
+
+/**
+ * Files one mail thread as an inbox line without ever reopening a read item.
+ *
+ * The id is stable per thread, so a newer message refreshes the line instead
+ * of stacking a second one. The read flag belongs to the user: an update keeps
+ * it, and an older message never overwrites a newer line.
+ */
+export const upsertMailThreadItem = (
+  database: InboxSqlite,
+  item: MailThreadItem,
+): MailItemUpsert => {
+  const { sqlite } = database
+  const existing = sqlite
+    .prepare('SELECT received_at FROM inbox_items WHERE id = ?')
+    .get(item.id) as { received_at: number } | undefined
+  if (existing === undefined) {
+    sqlite
+      .prepare(
+        'INSERT INTO inbox_items (id, title, body, source, received_at, read) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .run(item.id, item.title, item.body, item.source, item.receivedAt)
+    return 'created'
+  }
+  if (item.receivedAt <= existing.received_at) return 'unchanged'
+  sqlite
+    .prepare('UPDATE inbox_items SET title = ?, body = ?, source = ?, received_at = ? WHERE id = ?')
+    .run(item.title, item.body, item.source, item.receivedAt, item.id)
+  return 'updated'
+}
+
+/** One stored inbox line by id, or null when it is gone. */
+export const findInboxItem = (database: InboxDatabase, itemId: string): InboxItem | null => {
+  const row = database.orm.select().from(inboxItems).where(eq(inboxItems.id, itemId)).get()
+  return row === undefined ? null : toInboxItem(row)
+}
+
+/** Removes one inbox line; returns whether a row was there. */
+export const deleteInboxItem = (database: InboxSqlite, itemId: string): boolean =>
+  database.sqlite.prepare('DELETE FROM inbox_items WHERE id = ?').run(itemId).changes === 1
+
+/**
+ * Drops mail lines whose thread is no longer in the watched folder.
+ *
+ * The folder is the source of truth, so a deleted or renamed .eml cannot leave
+ * a row behind forever. Only ids this watch owns are considered; other inbox
+ * lines are never touched.
+ */
+export const pruneMailThreadItems = (
+  database: InboxSqlite,
+  keepIds: ReadonlySet<string>,
+  prefix: string,
+): number => {
+  const rows = database.sqlite
+    .prepare('SELECT id FROM inbox_items WHERE id LIKE ?')
+    .all(`${prefix}%`) as { id: string }[]
+  const remove = database.sqlite.prepare('DELETE FROM inbox_items WHERE id = ?')
+  let removed = 0
+  for (const row of rows) {
+    if (!keepIds.has(row.id)) removed += remove.run(row.id).changes
+  }
+  return removed
+}
+
 const starterItems = (now: Date): NewInboxItemRow[] => [
   {
     id: 'welcome',
@@ -96,17 +172,20 @@ const starterItems = (now: Date): NewInboxItemRow[] => [
 ]
 
 /**
- * Writes the starter items only when the store is empty, so a first run has
- * something to render without ever overwriting real data. Returns how many
+ * Writes the starter items once, on the first run of a store, so a later
+ * empty Inbox stays empty instead of re-seeding itself. Returns how many
  * rows were inserted.
  */
 export const seedInboxIfEmpty = (database: InboxDatabase, now: Date = new Date()): number => {
+  if (getSetting(database, INBOX_SEEDED_SETTING_KEY) === '1') return 0
   const existing = database.orm.select({ id: inboxItems.id }).from(inboxItems).limit(1).all()
   if (existing.length > 0) {
+    setSetting(database, INBOX_SEEDED_SETTING_KEY, '1')
     return 0
   }
 
   const items = starterItems(now)
   database.orm.insert(inboxItems).values(items).run()
+  setSetting(database, INBOX_SEEDED_SETTING_KEY, '1')
   return items.length
 }

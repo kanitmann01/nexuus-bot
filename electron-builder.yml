@@ -27,6 +27,9 @@ extraResources:
     to: app-update.yml
   - from: build/icon.png
     to: icon.png
+  # The Power Automate package the Mail card saves for the user to import.
+  - from: resources/power-automate/nexuus-mail-flow.zip
+    to: mail/nexuus-mail-flow.zip
 
 # The native addon must live outside the asar archive to be loadable.
 asarUnpack:
