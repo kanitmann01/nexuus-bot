@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isLoopbackUrl } from '../../shared/loopback'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
 import { SecretReadError } from '../secrets/secrets'
+import { gatewayHeaders } from './gateway-session'
 import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 
@@ -310,6 +311,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
         headers: {
           'Content-Type': 'application/json',
           ...(loopback ? {} : { Authorization: `Bearer ${apiKey}` }),
+          ...gatewayHeaders(config.baseUrl),
         },
         body: chatRequestBody(config, request.prompt),
         signal,

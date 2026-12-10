@@ -1,6 +1,7 @@
 import { isLoopbackUrl } from '../../shared/loopback'
 import type { ModelError } from '../../shared/model'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
+import { gatewayHeaders } from './gateway-session'
 import {
   chatCompletionsUrl,
   chatRequestBody,
@@ -140,6 +141,7 @@ export async function* createModelStream(
         headers: {
           'Content-Type': 'application/json',
           ...(loopback ? {} : { Authorization: `Bearer ${config.apiKey?.trim() ?? ''}` }),
+          ...gatewayHeaders(config.baseUrl),
         },
         body,
         signal: controller.signal,
