@@ -4,7 +4,7 @@ import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
-import { getSetting, SAMPLE_DATA_SETTING_KEY } from '../database/settings-repository'
+import { isSampleDataSource } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 
@@ -62,7 +62,7 @@ export const gatherAskContext = async ({
 }): Promise<{ text: string; sources: { name: string }[] }> => {
   const lines: string[] = []
   try {
-    if (getSetting(database, SAMPLE_DATA_SETTING_KEY) === '1') {
+    if (isSampleDataSource(database, dataSourcePath)) {
       lines.push(
         "SAMPLE DATA: the workbook and inbox below belong to a sample desk, not the user's real work. Never present them as real.",
       )

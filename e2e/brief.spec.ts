@@ -53,7 +53,9 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       // The first look offers a way back to a data source instead of a dead end.
       await expect(root.getByRole('button', { name: 'Choose folder' })).toBeVisible()
       await expect(root.getByRole('button', { name: 'Use the sample desk' })).toBeVisible()
-      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
+      await expect(
+        window.getByText('The brief is ready. The written summary needs your AI connection.'),
+      ).toBeVisible()
     } finally {
       await first.close()
     }
@@ -98,7 +100,9 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       expect(text).toContain('+1.50')
       expect(text).toContain('12.50')
       expect(text).toContain('-45.50')
-      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
+      await expect(
+        window.getByText('The brief is ready. The written summary needs your AI connection.'),
+      ).toBeVisible()
 
       const screenshotPath = testInfo.outputPath('brief.png')
       await window.screenshot({ path: screenshotPath })

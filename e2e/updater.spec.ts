@@ -30,6 +30,7 @@ test('packaged app does not contact the update feed until an explicit check', as
         { ok: true, data: { status: 'idle', version: null } },
         { ok: true, data: { channel: 'alpha' } },
       ])
+      await expect(window.getByRole('dialog')).toBeVisible()
       await enterDesk(window, 'sk-e2e-update')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await window.getByRole('button', { name: 'Settings' }).click()

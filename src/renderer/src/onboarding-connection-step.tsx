@@ -2,8 +2,8 @@ import { type JSX, useCallback, useId, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
-import { EndpointView } from './endpoint-view'
-import { FIELD_INPUT, FIELD_LABEL, PRIMARY } from './onboarding-styles'
+import { type EndpointTestResult, EndpointView } from './endpoint-view'
+import { FIELD_LABEL, PRIMARY } from './onboarding-styles'
 import { useIpcResult } from './use-ipc-result'
 
 export interface ConnectionStepProps {
@@ -41,6 +41,30 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
   const model = read('llm_model')
   const master = read('endpoint_enabled')
   const disabled = master?.value === false
+
+  /**
+   * One minimal, ledgered call through the saved endpoint and key. The prompt
+   * carries no user data and the key never leaves the main process.
+   */
+  const testConnection = useCallback(async (): Promise<EndpointTestResult> => {
+    try {
+      const result = await window.desk.chatWithModel({ prompt: 'Reply with OK.' })
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            code: result.error.code,
+            message: result.error.message,
+            ...(result.error.field ? { field: result.error.field } : {}),
+          }
+    } catch {
+      return {
+        ok: false,
+        code: 'INTERNAL',
+        message: 'The main process did not respond. Try again.',
+      }
+    }
+  }, [])
 
   const saveEndpoint = useCallback(
     async (change: {
@@ -129,6 +153,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
             model={typeof model?.value === 'string' ? model.value : ''}
             disabled={disabled}
             onSave={saveEndpoint}
+            onTest={testConnection}
           />
           {disabled ? (
             <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
@@ -153,7 +178,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
               autoComplete="off"
               spellCheck={false}
               aria-describedby={`${keyOptionalId} ${keyHintId}`}
-              className={FIELD_INPUT}
+              className="w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]"
             />
             <p id={keyHintId} className="m-0 text-xs leading-relaxed text-[var(--muted)]">
               Encrypted by this computer. Never written to your data folder.

@@ -3,7 +3,7 @@ import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
 
 /** Plain words for the workbook inspection; a path or header names never lead. */
-export const CHECK_COPY = {
+const CHECK_COPY = {
   found: 'Workbook found.',
   missing: 'No workbook in this folder yet.',
   oversized: 'The workbook here is too large to read.',

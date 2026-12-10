@@ -90,7 +90,9 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
       const window = await first.firstWindow()
       await enterDesk(window, 'sk-e2e-feedback')
       await expect(window.getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
-      await expect(window.getByRole('alert')).toContainText('No AI endpoint is saved')
+      await expect(
+        window.getByText('The brief is ready. The written summary needs your AI connection.'),
+      ).toBeVisible()
       seedProfile(dir, stub.url)
       stub.release()
       const accepted = await ask(window, 'E2E-APPROVE mark this item')

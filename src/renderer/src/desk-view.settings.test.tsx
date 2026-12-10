@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
@@ -19,7 +19,7 @@ beforeEach(() => {
   })
 })
 
-it('keeps Retry for an unconfigured brief until the endpoint screen can set a key', async () => {
+it('shows a calm connection state, not an alert, for an unconfigured brief', async () => {
   getBrief.mockResolvedValue({
     ok: true,
     data: {
@@ -29,14 +29,16 @@ it('keeps Retry for an unconfigured brief until the endpoint screen can set a ke
         message: 'No AI endpoint is saved; set the base URL in settings.',
         call: null,
         manifest: [],
-        retryable: true,
+        retryable: false,
       },
     },
   })
   render(<DeskView />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('No AI endpoint is saved')
+  expect(
+    await screen.findByText('The brief is ready. The written summary needs your AI connection.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
 })

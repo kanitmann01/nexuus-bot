@@ -85,7 +85,7 @@ export const composeBrief = (input: ComposeBriefInput): Brief => {
     .map(({ id, title, source, receivedAt }) => ({ id, title, source, receivedAt }))
   return {
     generatedAt: input.now,
-    sample: input.sample ?? false,
+    ...(input.sample ? { sample: true } : {}),
     workbook: workbookSection(input),
     inbox: { unreadCount: unread.length, items },
   }

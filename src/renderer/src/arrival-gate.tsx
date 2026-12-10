@@ -20,6 +20,7 @@ interface FirstRunState {
  */
 export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   const [done, setDone] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
   const [session, setSession] = useState(0)
   const [attempt, setAttempt] = useState(0)
 
@@ -62,7 +63,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     )
   }
 
-  const showModal = !done && !firstRun.data.completed
+  const showModal = !done && !dismissed && !firstRun.data.completed
 
   return (
     <>
@@ -73,6 +74,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
       </div>
       {showModal ? (
         <OnboardingModal
+          onClose={() => setDismissed(true)}
           onComplete={() => {
             setDone(true)
             setSession((value) => value + 1)

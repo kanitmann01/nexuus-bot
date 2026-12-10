@@ -10,7 +10,9 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const run = async (action: () => Promise<{ ok: boolean; message?: string }>): Promise<void> => {
+  const run = async (
+    action: () => Promise<{ ok: boolean; changed?: boolean; message?: string }>,
+  ): Promise<void> => {
     if (busy) return
     setBusy(true)
     setError(null)
@@ -20,7 +22,8 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
         setError(result.message ?? 'That could not be saved.')
         return
       }
-      onChanged()
+      // A cancelled picker is not a change: nothing was written and nothing needs a reload.
+      if (result.changed !== false) onChanged()
     } catch {
       setError('The main process did not respond.')
     } finally {
@@ -32,7 +35,7 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
     run(async () => {
       const picked = await window.desk.pickDataSource()
       if (!picked.ok) return { ok: false, message: picked.error.message }
-      if (picked.data.path === null) return { ok: true }
+      if (picked.data.path === null) return { ok: true, changed: false }
       const stored = await window.desk.setDataSource(picked.data.path)
       if (!stored.ok) return { ok: false, message: stored.error.message }
       const cleared = await window.desk.clearSampleDesk()

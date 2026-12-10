@@ -99,12 +99,13 @@ const failed = (
   message: string,
   manifest: string[],
   call: { readonly id: string; readonly purpose: 'brief' } | null,
+  retryable = true,
 ): Brief['narrative'] => ({
   status: 'error',
   message,
   call,
   manifest,
-  retryable: true,
+  retryable,
 })
 
 /** User copy for a provider failure: no raw HTTP status, no transport detail. */
@@ -137,10 +138,13 @@ const narrative = async (
       callId,
     })
     if (!outcome.ok) {
+      const unconfigured = outcome.error.kind === 'not-configured'
       return failed(
         briefErrorMessage(outcome.error.kind, outcome.error.message),
         manifest,
-        outcome.error.kind === 'not-configured' ? null : linkedCall,
+        unconfigured ? null : linkedCall,
+        // Retrying without an endpoint or key cannot help; the calm state says what to do.
+        !unconfigured,
       )
     }
     const text = outcome.data.text.trim()

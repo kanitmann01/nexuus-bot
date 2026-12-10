@@ -114,7 +114,8 @@ beforeEach(() => {
 
 const renderModal = () => {
   const onComplete = vi.fn()
-  render(<OnboardingModal onComplete={onComplete} />)
+  const onClose = vi.fn()
+  render(<OnboardingModal onComplete={onComplete} onClose={onClose} />)
   return onComplete
 }
 
@@ -216,6 +217,38 @@ describe('OnboardingModal', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(completeArrival).not.toHaveBeenCalled()
+  })
+
+  it('wraps Tab forward and Shift+Tab backward over the visible step only', async () => {
+    renderModal()
+    const dialog = await screen.findByRole('dialog')
+    const focusables = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ].filter((element) => element.closest('[hidden]') === null)
+    const first = focusables[0] as HTMLElement
+    const last = focusables.at(-1) as HTMLElement
+
+    last.focus()
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+
+    first.focus()
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+  })
+
+  it('moves focus into the next step instead of dropping it on the body', async () => {
+    renderModal()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    const panel = await screen.findByRole('heading', { name: 'Your AI connection' })
+    await waitFor(() =>
+      expect(panel.closest('[data-onboarding-step]')?.contains(document.activeElement)).toBe(true),
+    )
   })
 
   it('keeps the modal open and names the failure when completion cannot be stored', async () => {

@@ -30,6 +30,12 @@ const SAMPLE_INBOX_IDS = [
 
 const DAY_MS = 86_400_000
 
+/** The sample folder the flag refers to, so labelling never trusts the flag alone. */
+const SAMPLE_SOURCE_SETTING_KEY = 'sample_source_path'
+
+/** What the desk read before the sample, restored when the sample is cleared. */
+const SAMPLE_PREVIOUS_SOURCE_SETTING_KEY = 'sample_previous_source_path'
+
 const SAMPLE_ROWS: readonly WorkbookRow[] = [
   {
     id: 'nw-1042',
@@ -134,18 +140,27 @@ export interface SampleDeskApi {
  * so every surface reads it through the ordinary paths. It is only ever
  * activated by an explicit choice, and it is labelled everywhere it shows.
  */
+/**
+ * True only when the sample flag is set AND `path` is the folder it was set
+ * for. The brief and the ask context both use this one answer.
+ */
+export const isSampleDataSource = (
+  database: Pick<DatabaseHandle, 'orm'>,
+  path: string,
+): boolean => {
+  const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
+  return isSampleDataActive(database) && source !== null && resolve(source) === resolve(path)
+}
+
 export const createSampleDeskApi = (
   database: DatabaseHandle,
   dataDirectory: string,
-  dataSource: Pick<DataSourceApi, 'get' | 'set'>,
+  dataSource: Pick<DataSourceApi, 'get'>,
   now: () => Date = () => new Date(),
 ): SampleDeskApi => {
   const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
 
-  const isActive = (): boolean => {
-    const source = getSetting(database, DATA_SOURCE_SETTING_KEY)
-    return isSampleDataActive(database) && source !== null && resolve(source) === folder
-  }
+  const isActive = (): boolean => isSampleDataSource(database, dataSource.get().path)
 
   return {
     use: () => {
@@ -167,30 +182,36 @@ export const createSampleDeskApi = (
           orm.insert(inboxItems).values(sampleInboxItems(now())).onConflictDoNothing().run()
           setSetting(transaction, SAMPLE_DESK_SEEDED_SETTING_KEY, '1')
         }
+        const current = getSetting(transaction, DATA_SOURCE_SETTING_KEY)
+        if (current === null || resolve(current) !== folder) {
+          // Remember where to return to; the default folder when nothing was stored.
+          setSetting(transaction, SAMPLE_PREVIOUS_SOURCE_SETTING_KEY, current ?? dataDirectory)
+        }
+        setSetting(transaction, SAMPLE_SOURCE_SETTING_KEY, folder)
+        setSetting(transaction, DATA_SOURCE_SETTING_KEY, folder)
         setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '1')
       })
-      try {
-        dataSource.set(folder)
-      } catch (error) {
-        // The folder could not be selected, so do not leave a flag pointing at nothing.
-        setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
-        throw error
-      }
       return { path: folder, active: true }
     },
     clear: () => {
       if (!isSampleDataActive(database)) return { cleared: false }
+      // One transaction: the rows, the flag and the restored folder land together.
       database.orm.transaction((orm) => {
         const transaction = { orm }
+        const current = getSetting(transaction, DATA_SOURCE_SETTING_KEY)
+        if (current !== null && resolve(current) === folder) {
+          setSetting(
+            transaction,
+            DATA_SOURCE_SETTING_KEY,
+            getSetting(transaction, SAMPLE_PREVIOUS_SOURCE_SETTING_KEY) ?? dataDirectory,
+          )
+        }
         orm
           .delete(inboxItems)
           .where(inArray(inboxItems.id, [...SAMPLE_INBOX_IDS]))
           .run()
         setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '0')
       })
-      // Leaving the desk pointed at the sample folder after a clear would show
-      // sample rows with no label. A real folder chosen by the caller is kept.
-      if (resolve(dataSource.get().path) === folder) dataSource.set(null)
       return { cleared: true }
     },
     isActive,

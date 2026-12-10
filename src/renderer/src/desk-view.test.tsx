@@ -109,6 +109,7 @@ const BRIEF_STATES = Object.entries(BRIEFS) as Array<[keyof typeof BRIEFS, Brief
 const getBrief = vi.fn<() => Promise<BriefIpcResult>>()
 const setDataSource = vi.fn()
 const pickDataSource = vi.fn()
+const clearSampleDesk = vi.fn()
 
 const ok = (brief: Brief): BriefIpcResult => ({ ok: true, data: brief })
 
@@ -132,10 +133,12 @@ beforeEach(() => {
   getBrief.mockReset()
   setDataSource.mockReset()
   pickDataSource.mockReset()
+  clearSampleDesk.mockReset()
+  clearSampleDesk.mockResolvedValue({ ok: true, data: { cleared: true } })
   getBrief.mockResolvedValue(ok(briefWith({ status: 'no-baseline' })))
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getBrief, setDataSource, pickDataSource },
+    value: { getBrief, setDataSource, pickDataSource, clearSampleDesk },
   })
 })
 
@@ -711,5 +714,34 @@ describe('DeskView sample labelling', () => {
     const { text } = await renderBrief(briefWith({ status: 'no-baseline' }), 'no-baseline')
 
     expect(text).not.toContain('You are looking at sample data.')
+  })
+})
+
+describe('DeskView sample clearing', () => {
+  it('names a refused Clear samples action instead of dropping it', async () => {
+    clearSampleDesk.mockResolvedValue({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The sample rows could not be cleared.' },
+    })
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The sample rows could not be cleared.',
+    )
+  })
+
+  it('reloads the brief after samples are cleared', async () => {
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    await waitFor(() => expect(clearSampleDesk).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
 })

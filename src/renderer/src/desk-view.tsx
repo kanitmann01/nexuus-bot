@@ -157,12 +157,27 @@ function NarrativeSection({
   narrative: NonNullable<Brief['narrative']>
   brief: Brief
 }): JSX.Element {
-  const text = narrative.status === 'error' ? narrative.message : narrative.text
+  // A missing endpoint or key is a state to finish, not a failure: `call` is
+  // null exactly when the model client refused before sending anything.
+  const unconfigured =
+    narrative.status === 'error' && narrative.call === null && !narrative.retryable
+  const isError = narrative.status === 'error' && !unconfigured
+  const text = unconfigured
+    ? 'The brief is ready. The written summary needs your AI connection.'
+    : narrative.status === 'error'
+      ? narrative.message
+      : narrative.text
   return (
-    <div data-narrative-state={narrative.status}>
+    <div data-narrative-state={narrative.status} data-narrative-unconfigured={unconfigured}>
       <p
-        role={narrative.status === 'error' ? 'alert' : undefined}
-        className={narrative.status === 'error' ? 'mt-4 mb-0 text-sm text-[var(--bad)]' : undefined}
+        role={isError ? 'alert' : undefined}
+        className={
+          isError
+            ? 'mt-4 mb-0 text-sm text-[var(--bad)]'
+            : unconfigured
+              ? 'mt-4 mb-0 text-sm text-[var(--muted)]'
+              : undefined
+        }
       >
         {text}
       </p>

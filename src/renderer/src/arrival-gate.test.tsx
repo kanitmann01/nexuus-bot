@@ -4,10 +4,15 @@ import type { ArrivalGetResult } from '../../shared/ipc-contract'
 import { FirstRunGate } from './arrival-gate'
 
 vi.mock('./onboarding-modal', () => ({
-  OnboardingModal: ({ onComplete }: { onComplete: () => void }) => (
-    <button type="button" onClick={onComplete}>
-      Finish setup
-    </button>
+  OnboardingModal: ({ onComplete, onClose }: { onComplete: () => void; onClose: () => void }) => (
+    <>
+      <button type="button" onClick={onComplete}>
+        Finish setup
+      </button>
+      <button type="button" onClick={onClose}>
+        Close setup
+      </button>
+    </>
   ),
 }))
 
@@ -68,6 +73,18 @@ describe('FirstRunGate', () => {
 
     expect(await screen.findByText('Desk shell')).toBeInTheDocument()
     expect(getArrivalState).toHaveBeenCalledTimes(2)
+  })
+
+  it('hands the desk back when the modal is closed with Escape', async () => {
+    renderGate()
+
+    const wrapper = (await screen.findByText('Desk shell')).parentElement
+    expect(wrapper).toHaveAttribute('inert')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close setup' }))
+
+    expect(wrapper).not.toHaveAttribute('inert')
+    expect(getArrivalState).toHaveBeenCalledTimes(1)
   })
 
   it('closes the modal after completion without asking again', async () => {

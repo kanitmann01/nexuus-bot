@@ -32,9 +32,11 @@ export function ExtrasStep({ finishing, onFinish, onBack }: ExtrasStepProps): JS
       ? 'Checking…'
       : mail.status === 'error'
         ? 'Could not check mail right now.'
-        : mail.data.status.state === 'unconfigured'
-          ? 'Not connected. You can connect a mail folder later in Settings.'
-          : `Connected to ${mail.data.status.folder ?? 'your mail folder'}.`
+        : mail.data.status.state === 'error'
+          ? `Mail could not be checked: ${mail.data.status.lastError || 'unknown error'}.`
+          : mail.data.status.state === 'unconfigured'
+            ? 'Not connected. You can connect a mail folder later in Settings.'
+            : `Connected to ${mail.data.status.folder ?? 'your mail folder'}.`
   const calendarState =
     calendar.status === 'loading'
       ? 'Checking…'

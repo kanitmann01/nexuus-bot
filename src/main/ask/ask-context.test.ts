@@ -431,15 +431,19 @@ describe('ask context: calendar', () => {
   })
 })
 
-it('flags sample data first in the model context', async () => {
+it('flags sample data first only while the source is the sample', async () => {
   const { db, dir } = setup()
   setSetting(db, 'sample_data', '1')
+  setSetting(db, 'sample_source_path', resolve(dir))
   seedInbox(db, [item('s1', 'Sample renewal', T0)])
 
   const context = await gatherAskContext({ database: db, dataSourcePath: dir })
-
   expect(context.text.split('\n')[0]).toMatch(/^SAMPLE DATA:/)
   expect(context.text).toContain('Sample renewal')
+
+  setSetting(db, 'sample_source_path', resolve(dir, 'other'))
+  const real = await gatherAskContext({ database: db, dataSourcePath: dir })
+  expect(real.text).not.toContain('SAMPLE DATA:')
 })
 
 it('formats added and removed workbook rows', async () => {
