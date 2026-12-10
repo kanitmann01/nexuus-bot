@@ -6,6 +6,7 @@ import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
 import { MailSettings } from './mail-settings'
+import { MarketplaceView, PluginDesk } from './marketplace-view'
 import { SettingsView } from './settings-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
@@ -89,6 +90,8 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView />
+            <PluginDesk />
+            <MarketplaceView />
             <AskView store={conversation} onOpenSettings={() => setActive('settings')} />
             <WorkView omitSources={['workbook', 'mail']} />
           </>

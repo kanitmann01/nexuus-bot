@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { modelReplySchema } from './model'
-import { pluginRunResultSchema, pluginSummariesSchema } from './plugins'
+import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
 
@@ -58,6 +58,8 @@ export const ipcErrorCodeSchema = z.enum([
   'STUDIO_REVISION_CONFLICT',
   'STUDIO_VALIDATION_FAILED',
   'STUDIO_UNAVAILABLE',
+  'MARKETPLACE_UNAVAILABLE',
+  'PLUGIN_INSTALL_FAILED',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -387,3 +389,14 @@ export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>
 /** One plugin's rendered card. The request names the plugin id. */
 export const pluginRunIpcResultSchema = ipcResultSchema(pluginRunResultSchema)
 export type PluginRunIpcResult = z.infer<typeof pluginRunIpcResultSchema>
+
+/** The marketplace catalog with each entry's local install and enabled state. */
+export const marketplaceListIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+export type MarketplaceListIpcResult = z.infer<typeof marketplaceListIpcResultSchema>
+
+/** After an install or an enable toggle the whole refreshed catalog is returned. */
+export const marketplaceInstallIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+export type MarketplaceInstallIpcResult = z.infer<typeof marketplaceInstallIpcResultSchema>
+
+export const pluginSetEnabledIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+export type PluginSetEnabledIpcResult = z.infer<typeof pluginSetEnabledIpcResultSchema>

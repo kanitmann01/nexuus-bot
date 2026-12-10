@@ -24,6 +24,8 @@ import type {
   MailPollResult,
   MailSetFolderRequest,
   MailSetFolderResult,
+  MarketplaceInstallIpcResult,
+  MarketplaceListIpcResult,
   MemoryCorrectRequest,
   MemoryEntry,
   MemoryForgetRequest,
@@ -31,6 +33,7 @@ import type {
   ModelChatResult,
   PluginListIpcResult,
   PluginRunIpcResult,
+  PluginSetEnabledIpcResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -46,7 +49,11 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
-import type { PluginRunRequest } from './plugins'
+import type {
+  MarketplaceInstallRequest,
+  PluginRunRequest,
+  PluginSetEnabledRequest,
+} from './plugins'
 import type {
   StudioCreateRequest,
   StudioDeleteRequest,
@@ -110,6 +117,9 @@ export interface DeskApi {
   onMailChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
+  listMarketplace(): Promise<MarketplaceListIpcResult>
+  installMarketplacePlugin(request: MarketplaceInstallRequest): Promise<MarketplaceInstallIpcResult>
+  setPluginEnabled(request: PluginSetEnabledRequest): Promise<PluginSetEnabledIpcResult>
   listStudioPlugins(): Promise<StudioListResult>
   getStudioPlugin(request: StudioIdRequest): Promise<StudioGetResult>
   createStudioPlugin(request: StudioCreateRequest): Promise<StudioGetResult>

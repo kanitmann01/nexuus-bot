@@ -77,6 +77,10 @@ const deskApi: DeskApi = {
   },
   listPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.pluginList),
   runPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginRun, request),
+  listMarketplace: () => ipcRenderer.invoke(IPC_CHANNELS.marketplaceList),
+  installMarketplacePlugin: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.marketplaceInstall, request),
+  setPluginEnabled: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginSetEnabled, request),
   listStudioPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.studioList, {}),
   getStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioGet, request),
   createStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioCreate, request),

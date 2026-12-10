@@ -64,7 +64,7 @@ import {
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
-import type { PluginRunResult, PluginSummary } from '../shared/plugins'
+import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
@@ -76,7 +76,13 @@ import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
-import { handlePluginListRequest, handlePluginRunRequest } from './plugins/plugin-ipc'
+import {
+  handleMarketplaceInstallRequest,
+  handleMarketplaceListRequest,
+  handlePluginListRequest,
+  handlePluginRunRequest,
+  handlePluginSetEnabledRequest,
+} from './plugins/plugin-ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { listSettingEntries, setSettingEntry } from './settings/settings-store'
@@ -163,6 +169,13 @@ export interface IpcHandlerOptions {
   readonly pickMailFolder?: (() => Promise<string | null>) | undefined
   readonly listPlugins?: (() => PluginSummary[]) | undefined
   readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
+  readonly listMarketplace?: (() => MarketplaceEntry[]) | undefined
+  readonly installMarketplacePlugin?:
+    | ((pluginId: string, version?: string) => MarketplaceEntry[])
+    | undefined
+  readonly setPluginEnabled?:
+    | ((pluginId: string, enabled: boolean) => MarketplaceEntry[])
+    | undefined
   readonly studio?: StudioStore | undefined
 }
 
@@ -892,6 +905,45 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           payload,
           navigationTargets: options.navigationTargets,
           run: runPlugin,
+        }),
+      ),
+    )
+  }
+  const listMarketplace = options.listMarketplace
+  if (listMarketplace) {
+    ipcMain.handle(IPC_CHANNELS.marketplaceList, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleMarketplaceListRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          list: listMarketplace,
+        }),
+      ),
+    )
+  }
+  const installMarketplacePlugin = options.installMarketplacePlugin
+  if (installMarketplacePlugin) {
+    ipcMain.handle(IPC_CHANNELS.marketplaceInstall, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleMarketplaceInstallRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          install: installMarketplacePlugin,
+        }),
+      ),
+    )
+  }
+  const setPluginEnabled = options.setPluginEnabled
+  if (setPluginEnabled) {
+    ipcMain.handle(IPC_CHANNELS.pluginSetEnabled, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handlePluginSetEnabledRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          setEnabled: setPluginEnabled,
         }),
       ),
     )

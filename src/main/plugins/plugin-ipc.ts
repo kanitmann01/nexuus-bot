@@ -1,19 +1,31 @@
 import type {
   IpcError,
   IpcErrorCode,
+  MarketplaceInstallIpcResult,
+  MarketplaceListIpcResult,
   PluginListIpcResult,
   PluginRunIpcResult,
+  PluginSetEnabledIpcResult,
 } from '../../shared/ipc-contract'
-import type { PluginRunResult, PluginSummary } from '../../shared/plugins'
-import { pluginListRequestSchema, pluginRunRequestSchema } from '../../shared/plugins'
+import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../../shared/plugins'
+import {
+  marketplaceInstallRequestSchema,
+  marketplaceListRequestSchema,
+  pluginListRequestSchema,
+  pluginRunRequestSchema,
+  pluginSetEnabledRequestSchema,
+} from '../../shared/plugins'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
+import { MarketplaceError } from './marketplace'
+import { RegistryError } from './registry'
 import { PluginRunError } from './runner'
+import { TrustError } from './trust'
 
 /**
- * IPC handlers for the plugin runner.
+ * IPC handlers for the plugin runner and the marketplace.
  *
  * The order is the same as every other channel: trust the sender first, then
- * validate the payload, and only then do any work. A PluginRunError keeps its
+ * validate the payload, and only then do any work. A known error keeps its
  * stable code; anything unexpected becomes INTERNAL so no path or stack trace
  * crosses the bridge.
  */
@@ -25,6 +37,22 @@ const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcEr
 
 const untrusted = (senderUrl: string | null, navigationTargets: NavigationTargets): boolean =>
   !senderUrl || !isAllowedNavigationTarget(senderUrl, navigationTargets)
+
+/** Map a marketplace/registry failure onto the typed envelope, never leaking paths. */
+const marketplaceFailure = (error: unknown): { ok: false; error: IpcError } => {
+  if (error instanceof TrustError) {
+    return failure('PLUGIN_UNTRUSTED', 'The plugin could not be trusted, so it was not installed.')
+  }
+  if (error instanceof MarketplaceError) {
+    return error.code === 'marketplace:unavailable'
+      ? failure('MARKETPLACE_UNAVAILABLE', 'The marketplace catalog is not available.')
+      : failure('PLUGIN_NOT_INSTALLED', 'That plugin is not installed.')
+  }
+  if (error instanceof RegistryError) {
+    return failure('PLUGIN_INSTALL_FAILED', 'The plugin could not be installed.')
+  }
+  return failure('INTERNAL', 'The app could not complete the request.')
+}
 
 export const handlePluginListRequest = (input: {
   readonly senderUrl: string | null
@@ -65,5 +93,70 @@ export const handlePluginRunRequest = (input: {
       return failure(error.code, error.message)
     }
     return failure('INTERNAL', 'The app could not complete the request.')
+  }
+}
+
+export const handleMarketplaceListRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly list: () => MarketplaceEntry[]
+}): MarketplaceListIpcResult => {
+  if (untrusted(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!marketplaceListRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: input.list() }
+  } catch (error) {
+    return marketplaceFailure(error)
+  }
+}
+
+export const handleMarketplaceInstallRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly install: (pluginId: string, version?: string) => MarketplaceEntry[]
+}): MarketplaceInstallIpcResult => {
+  if (untrusted(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = marketplaceInstallRequestSchema.safeParse(input.payload)
+  if (!parsed.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return {
+      ok: true,
+      data:
+        parsed.data.version === undefined
+          ? input.install(parsed.data.pluginId)
+          : input.install(parsed.data.pluginId, parsed.data.version),
+    }
+  } catch (error) {
+    return marketplaceFailure(error)
+  }
+}
+
+export const handlePluginSetEnabledRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly setEnabled: (pluginId: string, enabled: boolean) => MarketplaceEntry[]
+}): PluginSetEnabledIpcResult => {
+  if (untrusted(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = pluginSetEnabledRequestSchema.safeParse(input.payload)
+  if (!parsed.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: input.setEnabled(parsed.data.pluginId, parsed.data.enabled) }
+  } catch (error) {
+    return marketplaceFailure(error)
   }
 }
