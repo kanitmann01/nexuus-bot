@@ -35,6 +35,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await expect(answer).toHaveAttribute('data-answer-state', 'failed')
       await expect(answer).toHaveAttribute('data-error-code', 'MODEL_NOT_CONFIGURED')
       await expect(answer.locator('[data-blocked]')).toContainText('nothing was sent')
+      await expect(answer.getByRole('button', { name: 'Open AI settings' })).toBeVisible()
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
         .getByRole('button', { name: 'Ledger' })
@@ -71,6 +72,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await expect(answer).toHaveAttribute('data-answer-state', 'failed')
       await expect(answer).toHaveAttribute('data-error-code', 'MODEL_NOT_CONFIGURED')
       await expect(answer.locator('[data-blocked]')).toContainText('nothing was sent')
+      await expect(answer.getByRole('button', { name: 'Open AI settings' })).toBeVisible()
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
         .getByRole('button', { name: 'Ledger' })

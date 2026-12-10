@@ -95,6 +95,17 @@ describe('FirstRunGate', () => {
     expect(hasSecret).toHaveBeenCalledTimes(2)
   })
 
+  it('enters the desk from Arrival with no AI key', async () => {
+    renderGate()
+
+    const enter = await screen.findByRole('button', { name: 'Enter the desk' })
+    await waitFor(() => expect(enter).toBeEnabled())
+    fireEvent.click(enter)
+
+    expect(await screen.findByText('Desk shell')).toBeInTheDocument()
+    expect(setSecret).not.toHaveBeenCalled()
+  })
+
   it('enters the desk after Arrival stores the key and the data source', async () => {
     renderGate()
 

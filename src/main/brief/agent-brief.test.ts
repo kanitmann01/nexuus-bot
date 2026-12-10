@@ -111,6 +111,7 @@ describe('generateBrief: the agent authors the narrative', () => {
       retryable: true,
       call: call === null ? null : { purpose: 'brief' },
       manifest: expect.arrayContaining(['brief:workbook:ok', 'brief:inbox:item:u1']),
+      ...(call === null ? { action: 'settings' } : {}),
     })
   })
 

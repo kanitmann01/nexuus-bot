@@ -65,12 +65,14 @@ const failed = (
   message: string,
   manifest: string[],
   call: { readonly id: string; readonly purpose: 'brief' } | null,
+  action?: 'settings',
 ): Brief['narrative'] => ({
   status: 'error',
   message,
   call,
   manifest,
   retryable: true,
+  ...(action ? { action } : {}),
 })
 
 const narrative = async (
@@ -88,10 +90,12 @@ const narrative = async (
       callId,
     })
     if (!outcome.ok) {
+      const notConfigured = outcome.error.kind === 'not-configured'
       return failed(
         outcome.error.message,
         manifest,
-        outcome.error.kind === 'not-configured' ? null : linkedCall,
+        notConfigured ? null : linkedCall,
+        notConfigured ? 'settings' : undefined,
       )
     }
     const text = outcome.data.text.trim()

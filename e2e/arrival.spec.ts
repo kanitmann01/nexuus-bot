@@ -65,7 +65,6 @@ test('a packaged app arrives with only the two asks and no Python', async ({}, t
       // Ask two: the data source, defaulting to the app folder on a fresh profile.
       await expect(arrival.getByText('Data source', { exact: true })).toBeVisible()
       await expect(arrival.getByRole('button', { name: 'Choose folder' })).toBeVisible()
-      await expect(arrival.getByText('The default keeps everything in Nexuus.')).toBeVisible()
 
       // Nothing more: one field (the key), the source action, and the way in.
       await expect(arrival.locator('input, textarea, select')).toHaveCount(1)
@@ -118,7 +117,8 @@ test('a packaged app arrives with only the two asks and no Python', async ({}, t
         testInfo.annotations.push({ type: 'python-check', description: reason })
       }
 
-      await keyInput.fill('sk-e2e-arrival')
+      // A key is optional on first run: the desk is reachable without one and a
+      // model call asks for it later.
       await arrival.getByRole('button', { name: 'Enter the desk' }).click()
 
       await expect(heading).toHaveText('Desk')

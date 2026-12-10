@@ -63,18 +63,18 @@ const emit = async (n: number, ev: Ev | ({ requestId: string } & Ev)) =>
     for (const l of [...listeners]) l({ requestId: idOf(n), ...ev })
   })
 
-const mount = async (strict = false) => {
+const mount = async (strict = false, onOpenSettings?: () => void) => {
   const path = './ask-view'
   const { AskView } = (await import(/* @vite-ignore */ path)) as {
-    AskView: () => React.JSX.Element
+    AskView: (props: { onOpenSettings?: (() => void) | undefined }) => React.JSX.Element
   }
   return render(
     strict ? (
       <StrictMode>
-        <AskView />
+        <AskView onOpenSettings={onOpenSettings} />
       </StrictMode>
     ) : (
-      <AskView />
+      <AskView onOpenSettings={onOpenSettings} />
     ),
   )
 }
@@ -318,6 +318,20 @@ describe('ask answer state from an event sequence', () => {
       expect(errCode(answers()[0])).toBe('MODEL_NOT_CONFIGURED')
       expect(answers()[0]).toHaveTextContent(NOT_CONFIGURED.error.message)
       expect(blocked()).toHaveTextContent('The call was blocked; nothing was sent.')
+    })
+
+    it('offers the way to settings instead of a dead end', async () => {
+      const onOpenSettings = vi.fn()
+      await mount(false, onOpenSettings)
+      await ask('q')
+      await emit(1, end(0, 'error', NOT_CONFIGURED))
+
+      const prompt = answers()[0]?.querySelector('[data-ai-key-prompt]')
+      expect(prompt).toHaveTextContent(NOT_CONFIGURED.error.message)
+      fireEvent.click(
+        within(prompt as HTMLElement).getByRole('button', { name: 'Open AI settings' }),
+      )
+      expect(onOpenSettings).toHaveBeenCalledTimes(1)
     })
 
     it('does not claim a block for an ordinary failure', async () => {

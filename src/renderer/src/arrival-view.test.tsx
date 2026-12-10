@@ -66,20 +66,21 @@ describe('ArrivalView', () => {
     expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
   })
 
-  it('refuses an empty key without touching the secret channel', async () => {
-    renderArrival()
-    await screen.findByText(defaultPath)
+  it.each(['', '   '])(
+    'enters the desk without a key (%j) and stores only the data source',
+    async (key) => {
+      const onComplete = renderArrival()
+      await screen.findByText(defaultPath)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your AI key to continue.')
+      if (key) fireEvent.change(screen.getByLabelText('AI key'), { target: { value: key } })
+      fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
 
-    fireEvent.change(screen.getByLabelText('AI key'), { target: { value: '   ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your AI key to continue.')
-    expect(setSecret).not.toHaveBeenCalled()
-    expect(setDataSource).not.toHaveBeenCalled()
-  })
+      await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
+      expect(setSecret).not.toHaveBeenCalled()
+      expect(setDataSource).toHaveBeenCalledWith(defaultPath)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
 
   it('stores the key through the secret channel and enters the desk', async () => {
     const onComplete = renderArrival()
