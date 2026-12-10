@@ -58,6 +58,10 @@ const deskApi: DeskApi = {
   correctMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, request),
   forgetMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, request),
   getWorkView: () => ipcRenderer.invoke(IPC_CHANNELS.workViewGet, {}),
+  getDigest: () => ipcRenderer.invoke(IPC_CHANNELS.digestGet, {}),
+  addCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentAdd, request),
+  completeCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentComplete, request),
+  dismissCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentDismiss, request),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

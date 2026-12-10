@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { AppInfo } from '../shared/ipc-contract'
+import type { Commitment } from '../shared/digest'
+import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
@@ -20,6 +22,14 @@ import {
   recordRunningVersion,
   setUpdateChannel,
 } from './database/settings-repository'
+import {
+  addCommitment,
+  CommitmentsError,
+  type CommitmentsResult,
+  listCommitments,
+  setCommitmentStatus,
+} from './digest/commitments-store'
+import { composeDigest } from './digest/compose-digest'
 import { registerIpcHandlers } from './ipc'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
@@ -130,6 +140,8 @@ void app.whenReady().then(() => {
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
   const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
+  const commitmentEnvelope = (result: CommitmentsResult<Commitment>): IpcResult<Commitment> =>
+    result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   const briefSnapshots = new Map<
@@ -195,6 +207,23 @@ void app.whenReady().then(() => {
     },
     readWorkView: () =>
       composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
+    readDigest: async () => {
+      const now = Date.now()
+      const listed = listCommitments(opened)
+      if (!listed.ok) throw new CommitmentsError(listed.error.code, listed.error.message)
+      const view = await composeWorkView({
+        database: opened,
+        dataSourcePath: dataSource.get().path,
+        now,
+      })
+      return composeDigest({ commitments: listed.data, view, now })
+    },
+    addCommitment: (text) =>
+      commitmentEnvelope(addCommitment(opened, { text, id: randomUUID(), now: Date.now() })),
+    completeCommitment: (id) =>
+      commitmentEnvelope(setCommitmentStatus(opened, { id, status: 'done', now: Date.now() })),
+    dismissCommitment: (id) =>
+      commitmentEnvelope(setCommitmentStatus(opened, { id, status: 'dismissed', now: Date.now() })),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
     updater: createUpdater(autoUpdater, {

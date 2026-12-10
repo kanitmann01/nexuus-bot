@@ -82,6 +82,18 @@ const registerWorkbookHandler = (
     readWorkView: () => {
       throw new Error('the workbook:delta tests never ask for the combined view')
     },
+    readDigest: async () => {
+      throw new Error('the workbook:delta tests never ask for the digest')
+    },
+    addCommitment: () => {
+      throw new Error('the workbook:delta tests never add a commitment')
+    },
+    completeCommitment: () => {
+      throw new Error('the workbook:delta tests never complete a commitment')
+    },
+    dismissCommitment: () => {
+      throw new Error('the workbook:delta tests never dismiss a commitment')
+    },
     updater: {
       getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),

@@ -6,13 +6,16 @@ import type {
   Proposal,
 } from './action'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
+import type { CommitmentAddRequest, CommitmentIdRequest } from './digest'
 import type {
   AppGetVersionResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
+  CommitmentIpcResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
+  DigestIpcResult,
   InboxListResult,
   IpcResult,
   LedgerListResult,
@@ -71,4 +74,8 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getWorkView(): Promise<WorkViewIpcResult>
+  getDigest(): Promise<DigestIpcResult>
+  addCommitment(request: CommitmentAddRequest): Promise<CommitmentIpcResult>
+  completeCommitment(request: CommitmentIdRequest): Promise<CommitmentIpcResult>
+  dismissCommitment(request: CommitmentIdRequest): Promise<CommitmentIpcResult>
 }

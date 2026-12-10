@@ -1,0 +1,158 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Commitment, Digest } from '../../shared/digest'
+import type { CommitmentIpcResult, DigestIpcResult } from '../../shared/ipc-contract'
+import { DigestView } from './digest-view'
+
+const commitment = (n: number, text: string): Commitment => ({
+  id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  text,
+  status: 'active',
+  createdAt: 1_772_611_200_000,
+  updatedAt: 1_772_611_200_000,
+})
+
+const digest: Digest = {
+  generatedAt: 1_772_611_200_000,
+  note: '1 commitment and 1 change in your digest.',
+  commitments: [commitment(1, 'Send the invoice · 日本語')],
+  changes: [
+    {
+      key: 'mail:m1',
+      source: 'mail',
+      title: 'Renewal 👍',
+      detail: 'one unread message',
+      at: 1_772_611_000_000,
+      endsAt: null,
+      allDay: false,
+    },
+  ],
+  sources: [
+    { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
+    { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
+    { id: 'mail', status: 'ready', count: 1, note: '1 unread message.' },
+  ],
+}
+
+const getDigest = vi.fn<() => Promise<DigestIpcResult>>()
+const addCommitment = vi.fn<(request: { text: string }) => Promise<CommitmentIpcResult>>()
+const completeCommitment = vi.fn<(request: { id: string }) => Promise<CommitmentIpcResult>>()
+const dismissCommitment = vi.fn<(request: { id: string }) => Promise<CommitmentIpcResult>>()
+
+beforeEach(() => {
+  for (const mock of [getDigest, addCommitment, completeCommitment, dismissCommitment]) {
+    mock.mockReset()
+  }
+  Object.defineProperty(window, 'desk', {
+    configurable: true,
+    value: { getDigest, addCommitment, completeCommitment, dismissCommitment },
+  })
+  getDigest.mockResolvedValue({ ok: true, data: digest })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('DigestView', () => {
+  it('shows a status while the digest loads', () => {
+    getDigest.mockReturnValue(new Promise(() => {}))
+    render(<DigestView />)
+    expect(screen.getByRole('status')).toHaveTextContent('Reading your digest…')
+  })
+
+  it('renders the note, the commitments and the changes unchanged', async () => {
+    render(<DigestView />)
+    expect(await screen.findByText(digest.note)).toBeInTheDocument()
+    expect(screen.getByText('Send the invoice · 日本語')).toBeInTheDocument()
+    expect(screen.getByText('Renewal 👍')).toBeInTheDocument()
+    expect(screen.getByText('one unread message')).toBeInTheDocument()
+  })
+
+  it('shows an empty state instead of an error when nothing is there', async () => {
+    getDigest.mockResolvedValue({
+      ok: true,
+      data: { ...digest, note: 'Nothing in your digest yet.', commitments: [], changes: [] },
+    })
+    render(<DigestView />)
+    expect(await screen.findByText('Nothing in your digest yet.')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Nothing is on you today. It stays empty until a commitment or a change arrives.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the typed error and retries on request', async () => {
+    getDigest
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'COMMITMENTS_UNAVAILABLE', message: 'The commitments could not be read.' },
+      })
+      .mockResolvedValueOnce({ ok: true, data: digest })
+    render(<DigestView />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveAttribute('data-error-code', 'COMMITMENTS_UNAVAILABLE')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(digest.note)).toBeInTheDocument()
+    expect(getDigest).toHaveBeenCalledTimes(2)
+  })
+
+  it('adds a commitment and reloads the digest', async () => {
+    addCommitment.mockResolvedValue({ ok: true, data: commitment(2, 'Call Priya') })
+    render(<DigestView />)
+    await screen.findByText(digest.note)
+    fireEvent.change(screen.getByLabelText('Add a commitment'), {
+      target: { value: '  Call Priya  ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(addCommitment).toHaveBeenCalledWith({ text: 'Call Priya' })
+    })
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalledTimes(2)
+    })
+    expect(screen.getByLabelText('Add a commitment')).toHaveValue('')
+  })
+
+  it('completes and dismisses by id, each reloading the digest', async () => {
+    completeCommitment.mockResolvedValue({
+      ok: true,
+      data: { ...commitment(1, 'x'), status: 'done' },
+    })
+    dismissCommitment.mockResolvedValue({
+      ok: true,
+      data: { ...commitment(1, 'x'), status: 'dismissed' },
+    })
+    render(<DigestView />)
+    await screen.findByText(digest.note)
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Send the invoice · 日本語' }))
+    await waitFor(() => {
+      expect(completeCommitment).toHaveBeenCalledWith({ id: digest.commitments[0]?.id })
+    })
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalledTimes(2)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss Send the invoice · 日本語' }))
+    await waitFor(() => {
+      expect(dismissCommitment).toHaveBeenCalledWith({ id: digest.commitments[0]?.id })
+    })
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalledTimes(3)
+    })
+  })
+
+  it('reports a refused mutation and does not reload', async () => {
+    addCommitment.mockResolvedValue({
+      ok: false,
+      error: { code: 'COMMITMENT_LIMIT', message: 'The commitments list is full.' },
+    })
+    render(<DigestView />)
+    await screen.findByText(digest.note)
+    fireEvent.change(screen.getByLabelText('Add a commitment'), { target: { value: 'One more' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The commitments list is full.')
+    expect(getDigest).toHaveBeenCalledTimes(1)
+  })
+})

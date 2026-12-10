@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
+import { commitmentErrorCodes, commitmentSchema, digestSchema } from './digest'
 import { modelReplySchema } from './model'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
@@ -43,6 +44,7 @@ export const ipcErrorCodeSchema = z.enum([
   'MEMORY_NOT_ACTIVE',
   'MEMORY_DUPLICATE',
   'MEMORY_UNAVAILABLE',
+  ...commitmentErrorCodes,
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -282,3 +284,11 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>
 export const workViewGetRequestSchema = z.strictObject({})
 export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
 export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
+
+/** The digest: open commitments plus the pooled changes. It takes no arguments. */
+export const digestIpcResultSchema = ipcResultSchema(digestSchema)
+export type DigestIpcResult = z.infer<typeof digestIpcResultSchema>
+
+/** One commitment, as a mutation returns it. */
+export const commitmentIpcResultSchema = ipcResultSchema(commitmentSchema)
+export type CommitmentIpcResult = z.infer<typeof commitmentIpcResultSchema>

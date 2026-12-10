@@ -1,0 +1,151 @@
+import { z } from 'zod'
+import {
+  type Commitment,
+  type CommitmentErrorCode,
+  commitmentSchema,
+  MAX_COMMITMENT_TEXT,
+} from '../../shared/digest'
+import type { DatabaseHandle } from '../database/database'
+import { getSetting, setSetting } from '../database/settings-repository'
+
+/**
+ * The commitments store: what Kanit said he would do, kept until he finishes it
+ * or sets it aside. Rows are never deleted, so a completed or dismissed
+ * commitment keeps its history.
+ *
+ * It rides the app's `meta` table as one JSON document rather than taking a
+ * table of its own: a new table is a database migration and the migration
+ * numbering is the Chief of Staff's call, not this store's. Moving it to
+ * SQLite rows later is that decision, and this interface does not change.
+ */
+
+/** The `meta` key holding the whole commitments document. */
+export const COMMITMENTS_SETTING_KEY = 'digest_commitments'
+
+/** Rows kept in total, and open ones at once. */
+export const MAX_COMMITMENTS = 200
+export const MAX_ACTIVE_COMMITMENTS = 100
+
+/** Only the ORM is needed, so tests can pass a handle without a real file. */
+export type CommitmentsDatabase = Pick<DatabaseHandle, 'orm'>
+
+export type CommitmentsResult<T> =
+  | { readonly ok: true; readonly data: T }
+  | {
+      readonly ok: false
+      readonly error: { readonly code: CommitmentErrorCode; readonly message: string }
+    }
+
+const documentSchema = z.strictObject({
+  version: z.literal(1),
+  commitments: z.array(commitmentSchema).max(MAX_COMMITMENTS),
+})
+type CommitmentsDocument = z.infer<typeof documentSchema>
+
+const EMPTY: CommitmentsDocument = { version: 1, commitments: [] }
+
+/**
+ * A commitment read that could not be trusted: the digest names the code
+ * instead of pretending the list is empty.
+ */
+export class CommitmentsError extends Error {
+  readonly code: CommitmentErrorCode
+
+  constructor(code: CommitmentErrorCode, message: string) {
+    super(message)
+    this.name = 'CommitmentsError'
+    this.code = code
+  }
+}
+
+const refuse = <T>(code: CommitmentErrorCode, message: string): CommitmentsResult<T> => ({
+  ok: false,
+  error: { code, message },
+})
+
+const unavailable = <T>(): CommitmentsResult<T> =>
+  refuse('COMMITMENTS_UNAVAILABLE', 'The commitments could not be read. Nothing was changed.')
+
+/**
+ * Parse the stored document. A missing document is an empty list; a document
+ * that cannot be trusted is reported and never replaced, so a bad write cannot
+ * destroy commitments that a later version could still read.
+ */
+const read = (database: CommitmentsDatabase): CommitmentsResult<CommitmentsDocument> => {
+  const raw = getSetting(database, COMMITMENTS_SETTING_KEY)
+  if (raw === null) return { ok: true, data: EMPTY }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return unavailable()
+  }
+  const document = documentSchema.safeParse(parsed)
+  return document.success ? { ok: true, data: document.data } : unavailable()
+}
+
+const write = (database: CommitmentsDatabase, document: CommitmentsDocument, now: number): void => {
+  setSetting(database, COMMITMENTS_SETTING_KEY, JSON.stringify(document), new Date(now))
+}
+
+/** One line, trimmed, with runs of whitespace folded to a single space. */
+export const normalizeCommitmentText = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+
+/** Every commitment, oldest first, terminal rows included. */
+export const listCommitments = (database: CommitmentsDatabase): CommitmentsResult<Commitment[]> => {
+  const document = read(database)
+  return document.ok ? { ok: true, data: [...document.data.commitments] } : document
+}
+
+/** Add one open commitment. `id` and `now` are injected so tests are exact. */
+export const addCommitment = (
+  database: CommitmentsDatabase,
+  input: { readonly text: string; readonly id: string; readonly now: number },
+): CommitmentsResult<Commitment> => {
+  const text = normalizeCommitmentText(input.text)
+  if (text.length === 0 || [...text].length > MAX_COMMITMENT_TEXT) {
+    return refuse(
+      'COMMITMENT_TOO_LONG',
+      `A commitment needs one line of text, at most ${MAX_COMMITMENT_TEXT} characters.`,
+    )
+  }
+  const document = read(database)
+  if (!document.ok) return document
+  const rows = document.data.commitments
+  if (rows.length >= MAX_COMMITMENTS) {
+    return refuse('COMMITMENT_LIMIT', 'The commitments list is full; finish or dismiss some first.')
+  }
+  if (rows.filter((row) => row.status === 'active').length >= MAX_ACTIVE_COMMITMENTS) {
+    return refuse('COMMITMENT_LIMIT', 'Too many open commitments; finish or dismiss some first.')
+  }
+  const row: Commitment = {
+    id: input.id,
+    text,
+    status: 'active',
+    createdAt: input.now,
+    updatedAt: input.now,
+  }
+  write(database, { version: 1, commitments: [...rows, row] }, input.now)
+  return { ok: true, data: row }
+}
+
+/** Finish or set aside one open commitment. A terminal row does not move again. */
+export const setCommitmentStatus = (
+  database: CommitmentsDatabase,
+  input: { readonly id: string; readonly status: 'done' | 'dismissed'; readonly now: number },
+): CommitmentsResult<Commitment> => {
+  const document = read(database)
+  if (!document.ok) return document
+  const rows = document.data.commitments
+  const index = rows.findIndex((row) => row.id === input.id)
+  const current = rows[index]
+  if (current === undefined)
+    return refuse('COMMITMENT_NOT_FOUND', 'That commitment does not exist.')
+  if (current.status !== 'active') {
+    return refuse('COMMITMENT_NOT_ACTIVE', 'That commitment is already finished or dismissed.')
+  }
+  const row: Commitment = { ...current, status: input.status, updatedAt: input.now }
+  const next = rows.map((existing, position) => (position === index ? row : existing))
+  write(database, { version: 1, commitments: next }, input.now)
+  return { ok: true, data: row }
+}

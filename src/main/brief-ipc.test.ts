@@ -182,6 +182,18 @@ const registerAll = (readBrief: () => Brief): Map<string, Listener> => {
     readWorkView: () => {
       throw new Error('the brief must not go through the combined-view dependency')
     },
+    readDigest: async () => {
+      throw new Error('the brief must not go through the digest dependency')
+    },
+    addCommitment: () => {
+      throw new Error('the brief must not add a commitment')
+    },
+    completeCommitment: () => {
+      throw new Error('the brief must not complete a commitment')
+    },
+    dismissCommitment: () => {
+      throw new Error('the brief must not dismiss a commitment')
+    },
     updater: {
       getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),

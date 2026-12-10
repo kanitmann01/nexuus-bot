@@ -35,6 +35,10 @@ export const IPC_CHANNELS = {
   memoryCorrect: 'memory:correct',
   memoryForget: 'memory:forget',
   workViewGet: 'work-view:get',
+  digestGet: 'digest:get',
+  commitmentAdd: 'commitment:add',
+  commitmentComplete: 'commitment:complete',
+  commitmentDismiss: 'commitment:dismiss',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

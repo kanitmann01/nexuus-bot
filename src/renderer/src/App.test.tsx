@@ -45,6 +45,20 @@ beforeEach(() => {
         ok: true as const,
         data: { generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] },
       })),
+      getDigest: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          generatedAt: 1,
+          note: 'Nothing in your digest yet.',
+          commitments: [],
+          changes: [],
+          sources: [
+            { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
+            { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
+            { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
+          ],
+        },
+      })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
