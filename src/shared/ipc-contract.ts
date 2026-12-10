@@ -222,16 +222,12 @@ export const dataSourceCheckSchema = z.discriminatedUnion('status', [
 
 export type DataSourceCheck = z.infer<typeof dataSourceCheckSchema>
 
-export const dataSourceCheckResultSchema = ipcResultSchema(dataSourceCheckSchema)
-
-export type DataSourceCheckResult = z.infer<typeof dataSourceCheckResultSchema>
+export type DataSourceCheckResult = IpcResult<DataSourceCheck>
 
 /** A folder to inspect; `null` checks the app's default data folder. */
 export const dataSourceCheckRequestSchema = z.strictObject({
   path: dataSourcePathSchema.nullable(),
 })
-
-export type DataSourceCheckRequest = z.infer<typeof dataSourceCheckRequestSchema>
 
 /** A secret's name: a short, non-empty identifier chosen by the caller. */
 export const secretNameSchema = z.string().trim().min(1).max(128)

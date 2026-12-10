@@ -1,17 +1,20 @@
 import type { DataSourceCheck } from '../../shared/ipc-contract'
-import {
-  readWorkbookRows,
-  WorkbookDeltaError,
-  type WorkbookDeltaErrorCode,
-} from './workbook-delta-service'
+import { readWorkbookRows, WorkbookDeltaError } from './workbook-delta-service'
 
-/** How each workbook-reader refusal reads on Arrival. */
-const CHECK_BY_CODE: Record<WorkbookDeltaErrorCode, DataSourceCheck> = {
-  no_data_source: { status: 'missing' },
-  file_missing: { status: 'missing' },
-  file_too_large: { status: 'invalid', reason: 'oversized' },
-  worker_failed: { status: 'invalid', reason: 'unreadable' },
-  invalid_csv: { status: 'invalid', reason: 'malformed' },
+const checkFor = (error: WorkbookDeltaError): DataSourceCheck => {
+  switch (error.code) {
+    case 'file_missing':
+      return { status: 'missing' }
+    case 'file_too_large':
+      return { status: 'invalid', reason: 'oversized' }
+    case 'worker_failed':
+      return { status: 'invalid', reason: 'unreadable' }
+    case 'invalid_csv':
+      return { status: 'invalid', reason: 'malformed' }
+    default:
+      // A folder read cannot report no_data_source; anything unexpected is unreadable.
+      return { status: 'invalid', reason: 'unreadable' }
+  }
 }
 
 /**
@@ -25,7 +28,7 @@ export const checkWorkbookFolder = async (folder: string): Promise<DataSourceChe
     return { status: 'found' }
   } catch (error) {
     return error instanceof WorkbookDeltaError
-      ? CHECK_BY_CODE[error.code]
+      ? checkFor(error)
       : { status: 'invalid', reason: 'unreadable' }
   }
 }

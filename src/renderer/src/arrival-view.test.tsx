@@ -213,6 +213,29 @@ describe('ArrivalView', () => {
     await waitFor(() => expect(checkDataSource).toHaveBeenLastCalledWith(pickedPath))
   })
 
+  it('clears the old folder state while the newly chosen folder is checked', async () => {
+    checkDataSource.mockResolvedValueOnce({ ok: true, data: { status: 'missing' } })
+    let resolveSecond: (result: DataSourceCheckResult) => void = () => {}
+    checkDataSource.mockImplementationOnce(
+      () =>
+        new Promise<DataSourceCheckResult>((resolve) => {
+          resolveSecond = resolve
+        }),
+    )
+    pickDataSource.mockResolvedValueOnce({ ok: true, data: { path: pickedPath } })
+    renderArrival()
+    expect(await screen.findByText('No workbook in this folder yet.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    await screen.findByText(pickedPath)
+
+    expect(screen.getByText('Checking the folder…')).toBeInTheDocument()
+    expect(screen.queryByText('No workbook in this folder yet.')).not.toBeInTheDocument()
+
+    resolveSecond({ ok: true, data: { status: 'found' } })
+    expect(await screen.findByText('Workbook found.')).toBeInTheDocument()
+  })
+
   it('keeps Enter the desk enabled when the check itself fails and retries', async () => {
     checkDataSource.mockResolvedValueOnce({
       ok: false,
@@ -228,7 +251,9 @@ describe('ArrivalView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByText('Workbook found.')).toBeInTheDocument()
+    const found = await screen.findByText('Workbook found.')
+    // The retry button is gone; focus lands on the settled row, not BODY.
+    expect(found.parentElement).toBe(document.activeElement)
   })
 
   it('shows a failed data source read with a retry and keeps submit disabled', async () => {

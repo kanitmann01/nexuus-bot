@@ -12,7 +12,6 @@ vi.mock('./workbook-delta-service', async (original) => {
 
 describe('checkWorkbookFolder: reader refusals', () => {
   it.each<[WorkbookDeltaErrorCode, unknown]>([
-    ['no_data_source', { status: 'missing' }],
     ['file_missing', { status: 'missing' }],
     ['file_too_large', { status: 'invalid', reason: 'oversized' }],
     ['worker_failed', { status: 'invalid', reason: 'unreadable' }],

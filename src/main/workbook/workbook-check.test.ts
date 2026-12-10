@@ -1,5 +1,12 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -34,6 +41,17 @@ describe('checkWorkbookFolder', () => {
     writeFileSync(join(directory, 'workbook.csv'), CSV)
 
     expect(await checkWorkbookFolder(directory)).toEqual({ status: 'found' })
+  })
+
+  it('only reads: the workbook is unchanged and no snapshot file is written', async () => {
+    const directory = freshDirectory()
+    const path = join(directory, 'workbook.csv')
+    writeFileSync(path, CSV)
+
+    expect(await checkWorkbookFolder(directory)).toEqual({ status: 'found' })
+
+    expect(readFileSync(path, 'utf8')).toBe(CSV)
+    expect(readdirSync(directory)).toEqual(['workbook.csv'])
   })
 
   it('reports found for a readable XLSX workbook', async () => {

@@ -1,4 +1,4 @@
-import { type FormEvent, type JSX, useCallback, useState } from 'react'
+import { type FormEvent, type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
@@ -37,6 +37,8 @@ export interface ArrivalViewProps {
  */
 function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
   const [attempt, setAttempt] = useState(0)
+  const region = useRef<HTMLDivElement>(null)
+  const restoreFocus = useRef(false)
   const check = useCallback(() => {
     // `attempt` is read on purpose: a retry must change the callback identity.
     void attempt
@@ -44,43 +46,63 @@ function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
   }, [path, attempt])
   const result = useIpcResult(check)
 
-  if (result.status === 'loading') {
-    return (
-      <p role="status" className="m-0 text-xs text-[var(--muted)]">
-        Checking the folder…
-      </p>
-    )
-  }
+  // The retry button unmounts with the error; put focus back on the settled row
+  // so keyboard users are not dropped to the document body.
+  useEffect(() => {
+    if (restoreFocus.current && result.status !== 'loading') {
+      restoreFocus.current = false
+      region.current?.focus()
+    }
+  }, [result.status])
 
-  if (result.status === 'error') {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <p
-          role="alert"
-          data-error-code={result.error.code}
-          className="m-0 text-xs text-[var(--bad)]"
-        >
-          {result.error.message}
-        </p>
-        <button type="button" className={BUTTON} onClick={() => setAttempt((value) => value + 1)}>
-          Try again
-        </button>
-      </div>
-    )
+  const retry = (): void => {
+    restoreFocus.current = true
+    setAttempt((value) => value + 1)
   }
 
   const copy =
-    result.data.status === 'found'
-      ? CHECK_COPY.found
-      : result.data.status === 'missing'
-        ? CHECK_COPY.missing
-        : result.data.reason === 'oversized'
-          ? CHECK_COPY.oversized
-          : result.data.reason === 'malformed'
-            ? CHECK_COPY.malformed
-            : CHECK_COPY.unreadable
+    result.status !== 'success'
+      ? null
+      : result.data.status === 'found'
+        ? CHECK_COPY.found
+        : result.data.status === 'missing'
+          ? CHECK_COPY.missing
+          : result.data.reason === 'oversized'
+            ? CHECK_COPY.oversized
+            : result.data.reason === 'malformed'
+              ? CHECK_COPY.malformed
+              : CHECK_COPY.unreadable
 
-  return <p className="m-0 text-xs text-[var(--muted)]">{copy}</p>
+  return (
+    <div ref={region} tabIndex={-1} className="flex flex-col gap-2 focus:outline-none">
+      {result.status === 'loading' ? (
+        <p role="status" className="m-0 text-xs text-[var(--muted)]">
+          Checking the folder…
+        </p>
+      ) : null}
+
+      {result.status === 'error' ? (
+        <>
+          <p
+            role="alert"
+            data-error-code={result.error.code}
+            className="m-0 text-xs text-[var(--bad)]"
+          >
+            {result.error.message}
+          </p>
+          <button type="button" className={`${BUTTON} self-start`} onClick={retry}>
+            Try again
+          </button>
+        </>
+      ) : null}
+
+      {copy === null ? null : (
+        <p role="status" className="m-0 text-xs text-[var(--muted)]">
+          {copy}
+        </p>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -189,7 +211,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         onSubmit={handleSubmit}
         noValidate
         aria-label="Arrival"
-        className="my-auto flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
+        className="my-auto flex w-full max-w-[520px] flex-col gap-5 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-6"
       >
         <header className="flex flex-col gap-2">
           <div className="mb-1">
