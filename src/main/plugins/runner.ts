@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   isSafePluginName,
@@ -62,6 +62,15 @@ export interface PluginState {
 }
 
 const STATE_FILE = 'plugin-state.json'
+
+/** Persist the enabled map. The file is on-disk input, so it is written whole. */
+export const writePluginState = (installRoot: string, state: PluginState): void => {
+  mkdirSync(installRoot, { recursive: true })
+  const target = join(installRoot, STATE_FILE)
+  const temporary = `${target}.${process.pid}.tmp`
+  writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, 'utf8')
+  renameSync(temporary, target)
+}
 
 export const readPluginState = (installRoot: string): PluginState => {
   try {
@@ -139,11 +148,13 @@ const riskTierOf = (
 
 const catalogEntry = (
   manifest: Manifest,
+  pluginId: string,
   lockVersion: string,
   source: string,
   signatureStatus: string,
   riskTier: string,
   marketplaceDir: string | null,
+  yankedReleases: ReadonlySet<string> | undefined,
 ): CatalogEntry => {
   const entry: CatalogEntry = {
     id: String(manifest.id ?? ''),
@@ -154,6 +165,7 @@ const catalogEntry = (
     riskTier,
     signature: { status: signatureStatus },
     platforms: stringList(manifest.platforms),
+    ...(yankedReleases?.has(`${pluginId}@${lockVersion}`) ? { yanked: true } : {}),
   }
   return applyGovernance(entry, loadGovernance(marketplaceDir))
 }
@@ -170,6 +182,8 @@ export interface RunPluginRequest {
   readonly source?: string
   /** Registry index risk tiers by plugin id; the administrator's assignment. */
   readonly riskTiers?: Readonly<Record<string, string>>
+  /** Releases the catalog marks yanked, as `id@version`; they cannot run. */
+  readonly yankedReleases?: ReadonlySet<string>
 }
 
 export interface RunPluginDeps {
@@ -254,11 +268,13 @@ export const runPlugin = (request: RunPluginRequest, deps: RunPluginDeps = {}): 
   const state = readPluginState(request.installRoot)
   const entry = catalogEntry(
     manifest,
+    request.pluginId,
     version,
     request.source ?? 'bundled',
     signatureStatus,
     riskTierOf(manifest, request.pluginId, request.riskTiers),
     request.marketplaceDir ?? null,
+    request.yankedReleases,
   )
   const decision = evaluate(entry, policy, { installed: true })
   if (!isEnabled(state, request.pluginId)) {
@@ -356,6 +372,7 @@ export const listPlugins = (request: {
   readonly marketplaceDir?: string | null
   readonly trust?: TrustVerifier
   readonly riskTiers?: Readonly<Record<string, string>>
+  readonly yankedReleases?: ReadonlySet<string>
 }): PluginSummary[] => {
   const policy = request.policy ?? loadEffectivePolicy(request.marketplaceDir ?? null).policy
   const state = readPluginState(request.installRoot)
@@ -409,11 +426,13 @@ export const listPlugins = (request: {
     }
     const entry = catalogEntry(
       manifest,
+      id,
       version,
       'bundled',
       signatureStatus,
       riskTierOf(manifest, id, request.riskTiers),
       request.marketplaceDir ?? null,
+      request.yankedReleases,
     )
     const decision = evaluate(entry, policy, { installed: true })
     const reasons = enabled

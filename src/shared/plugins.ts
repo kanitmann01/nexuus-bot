@@ -120,3 +120,38 @@ export const pluginSummariesSchema = z.array(pluginSummarySchema)
 export const pluginRunRequestSchema = z.strictObject({ pluginId: pluginIdSchema })
 
 export type PluginRunRequest = z.infer<typeof pluginRunRequestSchema>
+
+/** One catalog entry as the marketplace view shows it, with its local state. */
+export const marketplaceEntrySchema = z.object({
+  id: pluginIdSchema,
+  name: z.string(),
+  version: pluginVersionSchema,
+  publisher: z.string(),
+  category: z.string(),
+  risk: z.string(),
+  summary: z.string(),
+  installed: z.boolean(),
+  enabled: z.boolean(),
+  eligible: z.boolean(),
+  reasons: z.array(pluginEligibilityReasonSchema),
+})
+
+export type MarketplaceEntry = z.infer<typeof marketplaceEntrySchema>
+
+export const marketplaceEntriesSchema = z.array(marketplaceEntrySchema)
+
+export const marketplaceListRequestSchema = z.void()
+
+export const marketplaceInstallRequestSchema = z.strictObject({
+  pluginId: pluginIdSchema,
+  version: pluginVersionSchema.optional(),
+})
+
+export type MarketplaceInstallRequest = z.infer<typeof marketplaceInstallRequestSchema>
+
+export const pluginSetEnabledRequestSchema = z.strictObject({
+  pluginId: pluginIdSchema,
+  enabled: z.boolean(),
+})
+
+export type PluginSetEnabledRequest = z.infer<typeof pluginSetEnabledRequestSchema>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Brief } from '../../shared/brief'
+import type { Commitment } from '../../shared/commitment'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
@@ -10,6 +11,10 @@ export type BriefKnowledge = Pick<MemoryRecord, 'id' | 'kind' | 'content'>
 export interface GenerateBriefInput extends ComposeBriefInput {
   readonly model: Pick<ModelClient, 'chat'>
   readonly knowledge?: readonly BriefKnowledge[]
+  /** Open commitments, so the brief the agent writes can carry them. */
+  readonly commitments?: readonly Commitment[]
+  /** Why the commitments could not be read; the brief must say so, not "none". */
+  readonly commitmentsError?: string
   readonly callId?: string
   readonly brief?: Brief
 }
@@ -34,7 +39,11 @@ export const readBriefKnowledge = (memory: MemoryGate | undefined): readonly Bri
  *
  * The manifest carries ids and statuses only, never stored text.
  */
-export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]): string[] => [
+export const briefManifest = (
+  brief: Brief,
+  knowledge: readonly BriefKnowledge[],
+  commitments: readonly Commitment[] = [],
+): string[] => [
   `brief:workbook:${brief.workbook.status}`,
   ...(brief.workbook.status === 'ok'
     ? brief.workbook.highlights.map(
@@ -43,6 +52,10 @@ export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]
     : []),
   ...brief.inbox.items.map((item) => `brief:inbox:item:${item.id}`),
   ...knowledge.map((entry) => `brief:memory:${entry.id}`),
+  ...commitments
+    .filter((commitment) => commitment.status === 'active')
+    .slice(0, 20)
+    .map((commitment) => `brief:commitment:${commitment.id}`),
 ]
 
 /**
@@ -50,16 +63,35 @@ export const briefManifest = (brief: Brief, knowledge: readonly BriefKnowledge[]
  *
  * The deterministic brief data and the ask path's bounded memory candidates are embedded.
  */
-export const briefPrompt = (brief: Brief, knowledge: readonly BriefKnowledge[]): string =>
-  formatMemoryCandidates(
+export const briefPrompt = (
+  brief: Brief,
+  knowledge: readonly BriefKnowledge[],
+  commitments: readonly Commitment[] = [],
+  commitmentsError?: string,
+): string => {
+  const active = commitments.filter((commitment) => commitment.status === 'active')
+  // The newest matter most, and the count says what was left out instead of
+  // silently dropping it. Only the text is sent: an id is not context.
+  const newest = active.slice(-20)
+  const older = active.length - newest.length
+  const commitmentLine = commitmentsError
+    ? `Open commitments could not be read (${commitmentsError}). Say that plainly instead of saying none are open.`
+    : newest.length === 0
+      ? 'No open commitments.'
+      : `Open commitments: ${newest.map((commitment) => commitment.text).join('; ')}${older > 0 ? ` (${older} older not shown)` : ''}`
+  return formatMemoryCandidates(
     knowledge,
     `You are Nexuus, Kanit Mann's personal agent. Write the opening brief yourself from what you know about him and his data.
 Lead with what matters most and say why it matters; skip anything that does not change what he should do. No fixed headings, no filler, at most 120 words.
 If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
 You may use the known context above, but do not invent facts about him.
+If commitments are listed, say what is still open and leave out what is finished.
+
+${commitmentLine}
 
 Deterministic brief data: ${JSON.stringify(brief)}`,
   ).text
+}
 
 const failed = (
   message: string,
@@ -79,7 +111,7 @@ const narrative = async (
   knowledge: readonly BriefKnowledge[],
   callId: string,
 ): Promise<Brief['narrative']> => {
-  const allEntries = briefManifest(brief, knowledge)
+  const allEntries = briefManifest(brief, knowledge, input.commitments)
   // Never under-report what was sent: the capped list names how many entries it hides.
   const manifest =
     allEntries.length > MAX_MANIFEST
@@ -88,7 +120,7 @@ const narrative = async (
   const linkedCall = { id: callId, purpose: 'brief' as const }
   try {
     const outcome = await input.model.chat({
-      prompt: briefPrompt(brief, knowledge),
+      prompt: briefPrompt(brief, knowledge, input.commitments, input.commitmentsError),
       purpose: 'brief',
       callId,
     })

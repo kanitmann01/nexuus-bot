@@ -83,6 +83,9 @@ const registerWorkbookHandler = (
     readWorkView: () => {
       throw new Error('the workbook:delta tests never ask for the combined view')
     },
+    listCommitments: () => {
+      throw new Error('the workbook:delta tests never ask for commitments')
+    },
     updater: {
       getFeed: () => ({ configured: false, host: null }),
       getState: () => ({ status: 'idle', version: null }),

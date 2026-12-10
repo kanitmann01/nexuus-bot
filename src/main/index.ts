@@ -4,12 +4,13 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
-import type { AppInfo } from '../shared/ipc-contract'
+import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -26,6 +27,7 @@ import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
 import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
@@ -167,6 +169,8 @@ void app.whenReady().then(() => {
 
   const appDataDir = resolveDataDirectory()
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
+  const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
+    result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -193,6 +197,22 @@ void app.whenReady().then(() => {
       return {}
     }
   }
+  // The catalog is the install source, so its yanked flags are what the runner
+  // must refuse: a release yanked after it was installed stops running. A
+  // missing catalog means nothing is yanked, but an unreadable one fails
+  // closed (the error refuses the run) rather than silently allowing a yank.
+  const pluginYankedReleases = (): ReadonlySet<string> => {
+    const indexPath = join(marketplaceDir, 'index.json')
+    if (!existsSync(indexPath)) return new Set()
+    const index = loadIndex(readFileSync(indexPath))
+    return new Set(
+      index.plugins.flatMap((plugin) =>
+        plugin.releases
+          .filter((release) => release.yanked)
+          .map((release) => `${plugin.id}@${release.version}`),
+      ),
+    )
+  }
   const pluginTrust = ((): TrustVerifier | undefined => {
     const trustDir = join(pluginRoot, 'trust')
     if (!existsSync(trustDir)) return undefined
@@ -207,6 +227,13 @@ void app.whenReady().then(() => {
     installRoot: pluginRoot,
     marketplaceDir,
     workspaceDir: () => dataSource.get().path,
+    trust: pluginTrust,
+    riskTiers: pluginRiskTiers,
+    yankedReleases: pluginYankedReleases,
+  })
+  const marketplace = createMarketplaceHost({
+    marketplaceDir,
+    installRoot: pluginRoot,
     trust: pluginTrust,
     riskTiers: pluginRiskTiers,
   })
@@ -224,6 +251,11 @@ void app.whenReady().then(() => {
   autoUpdater.netSession.webRequest.onBeforeRequest((details, callback) => {
     callback({ cancel: !details.url.startsWith('https://') })
   })
+
+  // One combined read, so every caller sees the same sources read the same
+  // way, and a caller can pin the time it was read at.
+  const readWorkView = (now = Date.now()) =>
+    composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now })
 
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
@@ -267,17 +299,19 @@ void app.whenReady().then(() => {
       const snapshot = briefSnapshots.get(generatedAt)
       briefSnapshots.delete(generatedAt)
       if (!snapshot) throw new Error('Brief snapshot unavailable')
+      const listed = listCommitments(opened)
       const result = await generateBrief({
         ...snapshot.input,
         brief: snapshot.brief,
         model,
         knowledge: readBriefKnowledge(memory),
+        ...(listed.ok ? { commitments: listed.data } : { commitmentsError: listed.error.code }),
       })
       if (!result.narrative) throw new Error('Brief narrative unavailable')
       return result.narrative
     },
-    readWorkView: () =>
-      composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
+    readWorkView: () => readWorkView(),
+    listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
@@ -292,6 +326,9 @@ void app.whenReady().then(() => {
     pickMailFolder,
     listPlugins: () => pluginHost.list(),
     runPlugin: (pluginId) => pluginHost.run(pluginId),
+    listMarketplace: () => marketplace.list(),
+    installMarketplacePlugin: (pluginId, version) => marketplace.install(pluginId, version),
+    setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
   })
   mail.start()
   stopMailPolling = () => mail.stop()

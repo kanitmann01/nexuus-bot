@@ -2,12 +2,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { PluginRunResult, PluginSummary } from '../../shared/plugins'
+import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../../shared/plugins'
 import type { NavigationTargets } from '../security'
-import { handlePluginListRequest, handlePluginRunRequest } from './plugin-ipc'
+import { MarketplaceError } from './marketplace'
+import {
+  handleMarketplaceInstallRequest,
+  handleMarketplaceListRequest,
+  handlePluginListRequest,
+  handlePluginRunRequest,
+  handlePluginSetEnabledRequest,
+} from './plugin-ipc'
 import { createPluginHost } from './plugin-service'
-import { treeDigest, writeLock } from './registry'
+import { RegistryError, treeDigest, writeLock } from './registry'
 import { PluginRunError } from './runner'
+import { TrustError } from './trust'
 
 const appFileUrl = 'file:///app/renderer/index.html'
 const navigationTargets: NavigationTargets = { appFileUrl, devServerUrl: 'http://localhost:5173' }
@@ -214,5 +222,126 @@ describe('plugin:run end to end', () => {
     if (response.ok) throw new Error('expected a refusal')
     expect(response.error.code).toBe('PLUGIN_INELIGIBLE')
     expect(response.error.message).toContain('policy:risk-ceiling')
+  })
+})
+
+describe('marketplace IPC handlers', () => {
+  const entry: MarketplaceEntry = {
+    id: 'demo',
+    name: 'Demo',
+    version: '1.0.0',
+    publisher: 'acme',
+    category: 'demo',
+    risk: 'T1',
+    summary: 'First release',
+    installed: false,
+    enabled: false,
+    eligible: true,
+    reasons: [],
+  }
+
+  it('refuses a sender that is not the app renderer on every marketplace channel', () => {
+    const senderUrl = 'https://evil.example/'
+    expect(
+      handleMarketplaceListRequest({
+        senderUrl,
+        payload: undefined,
+        navigationTargets,
+        list: () => [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNTRUSTED_SENDER' } })
+    expect(
+      handleMarketplaceInstallRequest({
+        senderUrl,
+        payload: { pluginId: 'demo' },
+        navigationTargets,
+        install: () => [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNTRUSTED_SENDER' } })
+    expect(
+      handlePluginSetEnabledRequest({
+        senderUrl,
+        payload: { pluginId: 'demo', enabled: true },
+        navigationTargets,
+        setEnabled: () => [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'UNTRUSTED_SENDER' } })
+  })
+
+  it('validates every marketplace payload before doing work', () => {
+    let called = false
+    for (const payload of [undefined, { pluginId: '../bad' }, { pluginId: 'demo', extra: 1 }]) {
+      expect(
+        handleMarketplaceInstallRequest({
+          senderUrl: appFileUrl,
+          payload,
+          navigationTargets,
+          install: () => {
+            called = true
+            return []
+          },
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
+    }
+    expect(
+      handlePluginSetEnabledRequest({
+        senderUrl: appFileUrl,
+        payload: { pluginId: 'demo', enabled: 'yes' },
+        navigationTargets,
+        setEnabled: () => [],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
+    expect(called).toBe(false)
+  })
+
+  it('returns the refreshed catalog for list, install and enable', () => {
+    expect(
+      handleMarketplaceListRequest({
+        senderUrl: appFileUrl,
+        payload: undefined,
+        navigationTargets,
+        list: () => [entry],
+      }),
+    ).toEqual({ ok: true, data: [entry] })
+    expect(
+      handleMarketplaceInstallRequest({
+        senderUrl: appFileUrl,
+        payload: { pluginId: 'demo' },
+        navigationTargets,
+        install: (pluginId) => [{ ...entry, id: pluginId, installed: true }],
+      }),
+    ).toMatchObject({ ok: true, data: [{ id: 'demo', installed: true }] })
+    expect(
+      handlePluginSetEnabledRequest({
+        senderUrl: appFileUrl,
+        payload: { pluginId: 'demo', enabled: true },
+        navigationTargets,
+        setEnabled: (pluginId, enabled) => [{ ...entry, id: pluginId, enabled }],
+      }),
+    ).toMatchObject({ ok: true, data: [{ enabled: true }] })
+  })
+
+  it('maps trust, catalog and registry failures onto typed codes', () => {
+    const cases: [unknown, string][] = [
+      [new TrustError('trust:bad-signature', 'tampered'), 'PLUGIN_UNTRUSTED'],
+      [new MarketplaceError('marketplace:unavailable', 'no catalog'), 'MARKETPLACE_UNAVAILABLE'],
+      [new MarketplaceError('plugin:not-installed', 'missing'), 'PLUGIN_NOT_INSTALLED'],
+      [new MarketplaceError('plugin:ineligible', 'revoked'), 'PLUGIN_INELIGIBLE'],
+      [new MarketplaceError('plugin:untrusted', 'no trust'), 'PLUGIN_UNTRUSTED'],
+      [new RegistryError('install:hash-mismatch', 'changed'), 'PLUGIN_INSTALL_FAILED'],
+      [new Error('boom'), 'INTERNAL'],
+    ]
+    for (const [thrown, code] of cases) {
+      expect(
+        handleMarketplaceInstallRequest({
+          senderUrl: appFileUrl,
+          payload: { pluginId: 'demo' },
+          navigationTargets,
+          install: () => {
+            throw thrown
+          },
+        }),
+      ).toMatchObject({ ok: false, error: { code } })
+    }
   })
 })

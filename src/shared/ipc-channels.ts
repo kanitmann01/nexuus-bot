@@ -46,6 +46,9 @@ export const IPC_CHANNELS = {
   mailChanged: 'mail:changed',
   pluginList: 'plugin:list',
   pluginRun: 'plugin:run',
+  marketplaceList: 'marketplace:list',
+  marketplaceInstall: 'marketplace:install',
+  pluginSetEnabled: 'plugin:set-enabled',
   studioList: 'studio:list',
   studioGet: 'studio:get',
   studioCreate: 'studio:create',
@@ -55,6 +58,7 @@ export const IPC_CHANNELS = {
   studioPublicationList: 'studio:publication-list',
   studioPublicationGet: 'studio:publication-get',
   studioPublicationDecide: 'studio:publication-decide',
+  commitmentList: 'commitment:list',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

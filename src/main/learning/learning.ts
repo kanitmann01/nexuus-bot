@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { desc, inArray } from 'drizzle-orm'
 import { z } from 'zod'
+import { commitmentTextSchema } from '../../shared/commitment'
 import type { DatabaseHandle } from '../database/database'
 import { type FeedbackEventRow, feedbackEvents } from '../database/schema'
 import type { MemoryGate, MemoryRecord, MemoryResult } from '../memory/memory-gate'
@@ -47,6 +48,14 @@ const toolRequestSchema = z.discriminatedUnion('tool', [
     reason: z.string().trim().min(1).max(500),
   }),
   z.strictObject({ tool: z.literal('use-skill'), id: z.string().min(1).max(64) }),
+  z.strictObject({ tool: z.literal('commitment-list') }),
+  z.strictObject({
+    tool: z.literal('commitment-propose'),
+    proposal: z.discriminatedUnion('action', [
+      z.strictObject({ action: z.literal('add'), text: commitmentTextSchema }),
+      z.strictObject({ action: z.enum(['complete', 'dismiss']), id: z.string().uuid() }),
+    ]),
+  }),
 ])
 
 export type ToolRequest = z.infer<typeof toolRequestSchema>

@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
+import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
 import {
   type AppGetVersionResult,
   type AppInfo,
@@ -8,6 +9,7 @@ import {
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
+  type CommitmentListResult,
   type DataSourceGetResult,
   type DataSourcePickResult,
   type DataSourceSetResult,
@@ -64,7 +66,7 @@ import {
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
-import type { PluginRunResult, PluginSummary } from '../shared/plugins'
+import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
@@ -76,7 +78,13 @@ import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
-import { handlePluginListRequest, handlePluginRunRequest } from './plugins/plugin-ipc'
+import {
+  handleMarketplaceInstallRequest,
+  handleMarketplaceListRequest,
+  handlePluginListRequest,
+  handlePluginRunRequest,
+  handlePluginSetEnabledRequest,
+} from './plugins/plugin-ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { listSettingEntries, setSettingEntry } from './settings/settings-store'
@@ -157,16 +165,24 @@ export interface IpcHandlerOptions {
         | { text: string; sources: { name: string }[] }
         | Promise<{ text: string; sources: { name: string }[] }>)
     | undefined
+  readonly listCommitments: () => IpcResult<Commitment[]>
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly confirm?:
-    | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
+    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
   readonly mail?: MailService | undefined
   readonly pickMailFolder?: (() => Promise<string | null>) | undefined
   readonly listPlugins?: (() => PluginSummary[]) | undefined
   readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
+  readonly listMarketplace?: (() => MarketplaceEntry[]) | undefined
+  readonly installMarketplacePlugin?:
+    | ((pluginId: string, version?: string) => MarketplaceEntry[])
+    | undefined
+  readonly setPluginEnabled?:
+    | ((pluginId: string, enabled: boolean) => MarketplaceEntry[])
+    | undefined
   readonly studio?: StudioStore | undefined
 }
 
@@ -618,6 +634,22 @@ export const handleWorkViewRequest = async (input: {
   return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
 }
 
+/** Trust and validate before reading the commitments. */
+export const handleCommitmentListRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly listCommitments: () => IpcResult<Commitment[]>
+}): CommitmentListResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!commitmentListRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return input.listCommitments()
+}
+
 type UpdateAction =
   | 'state'
   | 'check'
@@ -878,6 +910,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  ipcMain.handle(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleCommitmentListRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        listCommitments: options.listCommitments,
+      }),
+    ),
+  )
   const listPlugins = options.listPlugins
   if (listPlugins) {
     ipcMain.handle(IPC_CHANNELS.pluginList, (event, payload: unknown) =>
@@ -900,6 +942,45 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           payload,
           navigationTargets: options.navigationTargets,
           run: runPlugin,
+        }),
+      ),
+    )
+  }
+  const listMarketplace = options.listMarketplace
+  if (listMarketplace) {
+    ipcMain.handle(IPC_CHANNELS.marketplaceList, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleMarketplaceListRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          list: listMarketplace,
+        }),
+      ),
+    )
+  }
+  const installMarketplacePlugin = options.installMarketplacePlugin
+  if (installMarketplacePlugin) {
+    ipcMain.handle(IPC_CHANNELS.marketplaceInstall, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleMarketplaceInstallRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          install: installMarketplacePlugin,
+        }),
+      ),
+    )
+  }
+  const setPluginEnabled = options.setPluginEnabled
+  if (setPluginEnabled) {
+    ipcMain.handle(IPC_CHANNELS.pluginSetEnabled, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handlePluginSetEnabledRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          setEnabled: setPluginEnabled,
         }),
       ),
     )
