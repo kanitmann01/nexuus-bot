@@ -1,0 +1,173 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { inArray } from 'drizzle-orm'
+import type { WorkbookRow } from '../shared/workbook'
+import type { DataSourceApi } from './data-source'
+import type { DatabaseHandle } from './database/database'
+import { inboxItems } from './database/schema'
+import {
+  getSetting,
+  isSampleDataActive,
+  SAMPLE_DATA_SETTING_KEY,
+  SAMPLE_DESK_SEEDED_SETTING_KEY,
+  setSetting,
+} from './database/settings-repository'
+import { hasSnapshots, saveSnapshotIfChanged } from './database/workbook-snapshot-repository'
+
+/** The folder under the app data directory that holds the sample workbook. */
+export const SAMPLE_DESK_FOLDER = 'sample-desk'
+
+/** The source name every seeded sample inbox item and row carries. */
+export const SAMPLE_SOURCE = 'Sample'
+
+/** Fixed ids, so clearing removes exactly what seeding wrote and nothing else. */
+export const SAMPLE_INBOX_IDS = [
+  'sample-inbox-renewal',
+  'sample-inbox-invoice',
+  'sample-inbox-planning',
+] as const
+
+const DAY_MS = 86_400_000
+
+const SAMPLE_ROWS: readonly WorkbookRow[] = [
+  {
+    id: 'nw-1042',
+    text: 'Northwind renewal',
+    amountCents: '1250000',
+    updatedAt: '2026-12-08T09:00:00.000Z',
+  },
+  {
+    id: 'ac-2201',
+    text: 'Acme expansion',
+    amountCents: '480000',
+    updatedAt: '2026-12-07T14:30:00.000Z',
+  },
+  {
+    id: 'gl-3300',
+    text: 'Globex pilot',
+    amountCents: '96000',
+    updatedAt: '2026-12-09T08:15:00.000Z',
+  },
+]
+
+/**
+ * Yesterday's picture of the same workbook, so the sample desk has something to
+ * compare against and shows real added/changed/removed lines instead of the
+ * blank first-read state.
+ */
+const SAMPLE_BASELINE: readonly WorkbookRow[] = [
+  {
+    id: 'nw-1042',
+    text: 'Northwind renewal',
+    amountCents: '1180000',
+    updatedAt: '2026-12-06T09:00:00.000Z',
+  },
+  {
+    id: 'ac-2201',
+    text: 'Acme expansion',
+    amountCents: '480000',
+    updatedAt: '2026-12-07T14:30:00.000Z',
+  },
+  {
+    id: 'old-9001',
+    text: 'Contoso renewal (lost)',
+    amountCents: '350000',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  },
+]
+
+const csvCell = (value: string): string =>
+  /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+
+/** The sample workbook in the exact header the desk reads. */
+export const sampleWorkbookCsv = (): string =>
+  [
+    'id,text,amount_cents,updated_at',
+    ...SAMPLE_ROWS.map((row) =>
+      [row.id, row.text, row.amountCents, row.updatedAt].map(csvCell).join(','),
+    ),
+  ].join('\n') + '\n'
+
+const sampleInboxItems = (now: Date) => {
+  const at = (minutesAgo: number): Date => new Date(now.getTime() - minutesAgo * 60_000)
+  return [
+    {
+      id: SAMPLE_INBOX_IDS[0],
+      title: 'Renewal call moved to Thursday',
+      body: 'Northwind asked to move the renewal call. Nothing is booked yet.',
+      source: SAMPLE_SOURCE,
+      receivedAt: at(12),
+      read: false,
+    },
+    {
+      id: SAMPLE_INBOX_IDS[1],
+      title: 'Invoice 1042 needs a decision',
+      body: 'The invoice is larger than last month. Approve it or ask for a breakdown.',
+      source: SAMPLE_SOURCE,
+      receivedAt: at(48),
+      read: false,
+    },
+    {
+      id: SAMPLE_INBOX_IDS[2],
+      title: 'Planning at 11:00',
+      body: 'A calendar event written as a sample inbox line.',
+      source: SAMPLE_SOURCE,
+      receivedAt: at(90),
+      read: false,
+    },
+  ]
+}
+
+/** The operations the setup modal and the desk use for the sample data. */
+export interface SampleDeskApi {
+  /** Writes (once) and selects the sample desk. Returns its folder. */
+  use(): { path: string; active: boolean }
+  /** Removes the seeded rows and drops the sample flag; a no-op when inactive. */
+  clear(): { cleared: boolean }
+}
+
+/**
+ * The sample desk is a real folder with a real workbook plus a few inbox lines,
+ * so every surface reads it through the ordinary paths. It is only ever
+ * activated by an explicit choice, and it is labelled everywhere it shows.
+ */
+export const createSampleDeskApi = (
+  database: DatabaseHandle,
+  dataDirectory: string,
+  dataSource: Pick<DataSourceApi, 'set'>,
+  now: () => Date = () => new Date(),
+): SampleDeskApi => {
+  const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
+
+  return {
+    use: () => {
+      mkdirSync(folder, { recursive: true })
+      const workbook = join(folder, 'workbook.csv')
+      if (!existsSync(workbook)) writeFileSync(workbook, sampleWorkbookCsv(), 'utf8')
+      if (!hasSnapshots(database, folder)) {
+        saveSnapshotIfChanged(
+          database,
+          now().getTime() - DAY_MS - 1000,
+          [...SAMPLE_BASELINE],
+          folder,
+        )
+      }
+      if (getSetting(database, SAMPLE_DESK_SEEDED_SETTING_KEY) !== '1') {
+        database.orm.insert(inboxItems).values(sampleInboxItems(now())).onConflictDoNothing().run()
+        setSetting(database, SAMPLE_DESK_SEEDED_SETTING_KEY, '1')
+      }
+      dataSource.set(folder)
+      setSetting(database, SAMPLE_DATA_SETTING_KEY, '1')
+      return { path: folder, active: true }
+    },
+    clear: () => {
+      if (!isSampleDataActive(database)) return { cleared: false }
+      database.orm
+        .delete(inboxItems)
+        .where(inArray(inboxItems.id, [...SAMPLE_INBOX_IDS]))
+        .run()
+      setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
+      return { cleared: true }
+    },
+  }
+}

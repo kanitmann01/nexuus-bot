@@ -288,7 +288,22 @@ export function DeskView(): JSX.Element {
       )}
       {state.status === 'success' && (
         <>
-          <h2 className="mb-2 text-base font-semibold">Opening brief</h2>
+          {state.data.sample ? (
+            <p
+              role="status"
+              className="mb-3 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-2)]"
+            >
+              You are looking at sample data.
+            </p>
+          ) : null}
+          <h2 className="mb-2 text-base font-semibold">
+            Opening brief
+            {state.data.sample ? (
+              <span className="ml-2 rounded-[var(--r-field)] border border-[var(--rule)] px-1.5 py-0.5 text-[10px] font-medium tracking-[0.04em] text-[var(--muted)] uppercase">
+                Sample
+              </span>
+            ) : null}
+          </h2>
           <WorkbookSection workbook={state.data.workbook} />
         </>
       )}

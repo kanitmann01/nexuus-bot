@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from './database/database'
-import { ARRIVAL_COMPLETED_SETTING_KEY, setSetting } from './database/settings-repository'
+import {
+  ARRIVAL_COMPLETED_SETTING_KEY,
+  CONNECTION_SKIPPED_SETTING_KEY,
+  getSetting,
+  setSetting,
+} from './database/settings-repository'
 import { guardIpcHandler, handleCompleteArrival, handleGetArrival } from './ipc'
 
 const appFileUrl = 'file:///C:/app/out/renderer/index.html'
@@ -72,6 +77,15 @@ describe('arrival IPC', () => {
     database = openDatabase(directory)
 
     expect(handleGetArrival(input({}))).toEqual({ ok: true, data: { completed: true } })
+  })
+
+  it('records a skipped connection alongside completion', () => {
+    expect(handleCompleteArrival(input({ payload: { connectionSkipped: true } }))).toEqual({
+      ok: true,
+      data: { completed: true },
+    })
+    expect(getSetting(database, CONNECTION_SKIPPED_SETTING_KEY)).toBe('1')
+    expect(getSetting(database, ARRIVAL_COMPLETED_SETTING_KEY)).toBe('true')
   })
 
   it('treats a corrupt stored marker as incomplete', () => {

@@ -87,6 +87,7 @@ Lead with what matters most and say why it matters; skip anything that does not 
 If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
 You may use the known context above, but do not invent facts about him.
 If commitments are listed, say what is still open and leave out what is finished.
+${brief.sample ? "The workbook and inbox are SAMPLE data, not Kanit's real work. Say so when you mention them, and never present them as real." : ''}
 
 ${commitmentLine}
 

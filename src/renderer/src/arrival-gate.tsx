@@ -1,8 +1,7 @@
 import { type JSX, type ReactNode, useCallback, useState } from 'react'
-import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type { IpcResult } from '../../shared/ipc-contract'
-import { ArrivalView } from './arrival-view'
 import { BUTTON } from './control-styles'
+import { OnboardingModal } from './onboarding-modal'
 import { useIpcResult } from './use-ipc-result'
 
 export interface FirstRunGateProps {
@@ -10,36 +9,29 @@ export interface FirstRunGateProps {
 }
 
 interface FirstRunState {
-  readonly hasKey: boolean
   readonly completed: boolean
 }
 
 /**
- * Decides between Arrival and the desk: a stored AI key or a completed Arrival
- * both go straight in. The check runs in the renderer over `secret:has` and
- * `arrival:get`, so no secret value crosses the bridge just to decide.
+ * Decides between the desk alone and the desk under the setup modal. The one
+ * durable marker is `arrival_completed`, written by completing or skipping the
+ * modal; a stored AI key is no longer a shortcut past setup, because the data
+ * choice comes first.
  */
 export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
-  const [arrived, setArrived] = useState(false)
+  const [done, setDone] = useState(false)
+  const [session, setSession] = useState(0)
   const [attempt, setAttempt] = useState(0)
 
   const getFirstRun = useCallback(async (): Promise<IpcResult<FirstRunState>> => {
     // `attempt` is read on purpose: a retry must change the callback identity
     // so useIpcResult runs the request again.
     void attempt
-    const [key, arrival] = await Promise.all([
-      window.desk.hasSecret(AI_KEY_SECRET_NAME),
-      window.desk.getArrivalState(),
-    ])
-    if (!key.ok) return key
+    const arrival = await window.desk.getArrivalState()
     if (!arrival.ok) return arrival
-    return { ok: true, data: { hasKey: key.data.exists, completed: arrival.data.completed } }
+    return { ok: true, data: { completed: arrival.data.completed } }
   }, [attempt])
   const firstRun = useIpcResult(getFirstRun)
-
-  if (arrived) {
-    return <>{children}</>
-  }
 
   if (firstRun.status === 'loading') {
     return (
@@ -70,9 +62,23 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
     )
   }
 
-  if (firstRun.data.hasKey || firstRun.data.completed) {
-    return <>{children}</>
-  }
+  const showModal = !done && !firstRun.data.completed
 
-  return <ArrivalView onComplete={() => setArrived(true)} />
+  return (
+    <>
+      {/* The key remounts the desk after setup, so it reads the chosen data
+          source instead of the one it painted behind the modal. */}
+      <div key={session} className="contents">
+        {children}
+      </div>
+      {showModal ? (
+        <OnboardingModal
+          onComplete={() => {
+            setDone(true)
+            setSession((value) => value + 1)
+          }}
+        />
+      ) : null}
+    </>
+  )
 }

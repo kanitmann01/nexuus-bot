@@ -59,6 +59,18 @@ export const hasMailFolderChoice = (
 /** Set once starter inbox items have been considered, so deleting them stays deleted. */
 export const INBOX_SEEDED_SETTING_KEY = 'inbox_seeded'
 
+/** Whether the desk is showing the labelled sample data, not a real workbook. */
+export const SAMPLE_DATA_SETTING_KEY = 'sample_data'
+
+/** Set once sample rows have been written, so a clear is never undone by a re-seed. */
+export const SAMPLE_DESK_SEEDED_SETTING_KEY = 'sample_desk_seeded'
+
+/** Set when the user chose to finish setup with no AI connection. */
+export const CONNECTION_SKIPPED_SETTING_KEY = 'connection_skipped'
+
+export const isSampleDataActive = (database: SettingsDatabase): boolean =>
+  getSetting(database, SAMPLE_DATA_SETTING_KEY) === '1'
+
 /** Set once Arrival has been completed, with or without an AI key. */
 export const ARRIVAL_COMPLETED_SETTING_KEY = 'arrival_completed'
 

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
+import { setSetting } from '../database/settings-repository'
 import { xlsxOf } from '../workbook/__fixtures__/xlsx-builder'
 import { readWorkbookDelta } from '../workbook/workbook-delta-service'
 import { gatherAskContext, MAX_ASK_CONTEXT_ENTRY_BYTES } from './ask-context'
@@ -428,4 +429,25 @@ describe('ask context: calendar', () => {
     const { db, dir } = setup()
     expect(await gatherAskContext({ database: db, dataSourcePath: dir })).toEqual(EMPTY)
   })
+})
+
+it('flags sample data first in the model context', async () => {
+  const { db, dir } = setup()
+  setSetting(db, 'sample_data', '1')
+  seedInbox(db, [item('s1', 'Sample renewal', T0)])
+
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+
+  expect(context.text.split('\n')[0]).toMatch(/^SAMPLE DATA:/)
+  expect(context.text).toContain('Sample renewal')
+})
+
+it('formats added and removed workbook rows', async () => {
+  const { db, dir } = setup()
+  seedWorkbook(db, dir, [row('gone', 'removed row', '300')], [row('new', 'added row', '250')])
+
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+
+  expect(context.text).toContain('new | added row | $2.50')
+  expect(context.text).toContain('gone | removed | removed row | $3.00')
 })

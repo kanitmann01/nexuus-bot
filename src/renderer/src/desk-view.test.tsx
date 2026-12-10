@@ -702,3 +702,21 @@ describe('DeskView lifecycle', () => {
     expect(errors).not.toHaveBeenCalled()
   })
 })
+
+describe('DeskView sample labelling', () => {
+  it('shows one banner and a Sample chip when the desk is the sample', async () => {
+    const { text } = await renderBrief(
+      { ...briefWith({ status: 'no-baseline' }), sample: true },
+      'no-baseline',
+    )
+
+    expect(text).toContain('You are looking at sample data.')
+    expect(text).toContain('Sample')
+  })
+
+  it('shows neither label for a real desk', async () => {
+    const { text } = await renderBrief(briefWith({ status: 'no-baseline' }), 'no-baseline')
+
+    expect(text).not.toContain('You are looking at sample data.')
+  })
+})

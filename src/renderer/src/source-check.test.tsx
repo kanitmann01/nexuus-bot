@@ -1,16 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DataSourceCheckResult, DataSourceGetResult } from '../../shared/ipc-contract'
-import { ArrivalView } from './arrival-view'
+import type { DataSourceCheckResult } from '../../shared/ipc-contract'
+import { SourceCheck } from './source-check'
 
 const defaultPath = 'C:/nexuus-data'
 
-const getDataSource = vi.fn(
-  async (): Promise<DataSourceGetResult> => ({
-    ok: true,
-    data: { path: defaultPath, isDefault: true },
-  }),
-)
 const checkDataSource = vi.fn(
   async (): Promise<DataSourceCheckResult> => ({
     ok: true,
@@ -19,18 +13,16 @@ const checkDataSource = vi.fn(
 )
 
 beforeEach(() => {
-  getDataSource.mockReset()
-  getDataSource.mockResolvedValue({ ok: true, data: { path: defaultPath, isDefault: true } })
   checkDataSource.mockReset()
   checkDataSource.mockResolvedValue({ ok: true, data: { status: 'found' } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getDataSource, checkDataSource },
+    value: { checkDataSource },
   })
 })
 
-const renderArrival = (): void => {
-  render(<ArrivalView onComplete={vi.fn()} />)
+const renderCheck = (): void => {
+  render(<SourceCheck path={defaultPath} />)
 }
 
 describe('SourceCheck live region and focus', () => {
@@ -42,8 +34,7 @@ describe('SourceCheck live region and focus', () => {
           settle = resolve
         }),
     )
-    renderArrival()
-    await screen.findByText(defaultPath)
+    renderCheck()
 
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('Checking the folder…')
@@ -68,7 +59,7 @@ describe('SourceCheck live region and focus', () => {
           settle = resolve
         }),
     )
-    renderArrival()
+    renderCheck()
     await screen.findByRole('alert')
 
     const retry = screen.getByRole('button', { name: 'Try again' })
