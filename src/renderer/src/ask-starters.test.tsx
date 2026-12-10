@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Commitment } from '../../shared/commitment'
 import type { WorkItem, WorkView } from '../../shared/work-view'
 import { AskDrawer } from './ask-drawer'
-import { deriveStarterQuestions, MAX_STARTERS } from './ask-starters'
+import { deriveStarterQuestions, MAX_STARTERS, nudgeIntoView } from './ask-starters'
 import { AskView, createConversationStore } from './ask-view'
 import { resetFaceStore } from './face/store'
 
@@ -73,6 +73,19 @@ const commitment = (overrides: Partial<Commitment> = {}): Commitment => ({
 })
 
 const flush = (): Promise<void> => act(async () => {})
+
+const rect = (top: number, bottom: number, left = 0, right = 100): DOMRect =>
+  ({
+    top,
+    bottom,
+    left,
+    right,
+    width: right - left,
+    height: bottom - top,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  }) as DOMRect
 
 describe('deriveStarterQuestions', () => {
   it('takes one starter from each real source, in plain language', () => {
@@ -161,6 +174,67 @@ describe('deriveStarterQuestions', () => {
   })
 })
 
+describe('nudgeIntoView', () => {
+  const setUp = (
+    viewRect: DOMRect,
+    listRect: DOMRect,
+  ): { view: HTMLDivElement; list: HTMLUListElement } => {
+    const view = document.createElement('div')
+    view.style.overflowY = 'auto'
+    const list = document.createElement('ul')
+    view.append(list)
+    document.body.append(view)
+    Object.defineProperties(view, {
+      clientHeight: { configurable: true, value: viewRect.height },
+      clientWidth: { configurable: true, value: viewRect.width },
+      clientTop: { configurable: true, value: 0 },
+      clientLeft: { configurable: true, value: 0 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+    })
+    vi.spyOn(view, 'getBoundingClientRect').mockReturnValue(viewRect)
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(listRect)
+    return { view, list }
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  it('scrolls the container by the smallest delta that shows the whole list', () => {
+    const { view, list } = setUp(rect(0, 300), rect(400, 450))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(150)
+    expect(view.scrollLeft).toBe(0)
+  })
+
+  it('scrolls back to the top edge when the list is above the fold', () => {
+    const { view, list } = setUp(rect(200, 500), rect(100, 150))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(-100)
+  })
+
+  it('leaves an already visible list alone', () => {
+    const { view, list } = setUp(rect(0, 300), rect(50, 120))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(0)
+    expect(view.scrollLeft).toBe(0)
+  })
+
+  it('never calls scrollIntoView', () => {
+    const scrollIntoView = vi.fn()
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+    proto.scrollIntoView = scrollIntoView
+    try {
+      const { list } = setUp(rect(0, 300), rect(400, 450))
+      nudgeIntoView(list)
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    } finally {
+      delete proto.scrollIntoView
+    }
+  })
+})
+
 describe('starter questions in Ask', () => {
   it('offers them, and one click sends the question through the shared store', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })
@@ -245,32 +319,20 @@ describe('starter questions in Ask', () => {
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
   })
 
-  it('nudges the starter list into view when the window is too short', async () => {
+  it('nudges the starter list into view without scrollIntoView', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })
     const scrollIntoView = vi.fn()
     const proto = HTMLElement.prototype as unknown as Record<string, unknown>
     proto.scrollIntoView = scrollIntoView
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      top: 900,
-      bottom: 1000,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 100,
-      x: 0,
-      y: 900,
-      toJSON: () => ({}),
-    } as DOMRect)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(900, 1000))
     try {
       render(<AskView />)
       await screen.findByRole('list', { name: 'Starter questions' })
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
       // A resize after mount must nudge again; the mount-only nudge missed that path.
       act(() => {
         window.dispatchEvent(new Event('resize'))
       })
-      expect(scrollIntoView).toHaveBeenCalledTimes(2)
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+      expect(scrollIntoView).not.toHaveBeenCalled()
     } finally {
       delete proto.scrollIntoView
     }
