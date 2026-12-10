@@ -33,6 +33,7 @@ const fakeMail = (overrides: Partial<MailService> = {}): MailService => ({
   poll: vi.fn(async () => state),
   markHandled: vi.fn(() => true),
   connect: vi.fn(async () => ({ opened: true, packagePath: null })),
+  downloadFlow: vi.fn(async () => ({ saved: true, path: 'C:/Downloads/flow.zip' })),
   start: () => {},
   stop: () => {},
   ...overrides,

@@ -454,6 +454,13 @@ export const mailConnectResultSchema = ipcResultSchema(
 )
 export type MailConnectResult = z.infer<typeof mailConnectResultSchema>
 
+/** `mail:download-flow` saves the bundled package without opening a browser. */
+export const mailDownloadFlowRequestSchema = z.void()
+export const mailDownloadFlowResultSchema = ipcResultSchema(
+  z.object({ saved: z.boolean(), path: z.string().nullable() }),
+)
+export type MailDownloadFlowResult = z.infer<typeof mailDownloadFlowResultSchema>
+
 /** The installed plugins and their eligibility. It takes no arguments. */
 export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)
 export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>
