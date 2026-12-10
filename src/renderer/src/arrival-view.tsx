@@ -115,12 +115,12 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
   }
 
   return (
-    <main className="flex min-h-full items-center justify-center px-6 py-10">
+    <main className="flex h-full items-start justify-center overflow-y-auto px-6 py-10">
       <form
         onSubmit={handleSubmit}
         noValidate
         aria-label="Arrival"
-        className="flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
+        className="my-auto flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
       >
         <header className="flex flex-col gap-2">
           <span

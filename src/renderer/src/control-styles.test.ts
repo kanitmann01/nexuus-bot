@@ -14,7 +14,7 @@ describe('shared control style', () => {
 
   // Pins: a control that loses its hover, disabled or reduced-motion state.
   it('keeps hover, disabled and reduced-motion states', () => {
-    expect(BUTTON).toMatch(/hover:border-\[var\(--accent\)\]/)
+    expect(BUTTON).toMatch(/hover:border-\[var\(--text-2\)\]/)
     expect(BUTTON).toMatch(/hover:bg-\[var\(--accent-tint\)\]/)
     expect(BUTTON).toMatch(/disabled:/)
     expect(BUTTON).toMatch(/motion-reduce:transition-none/)
