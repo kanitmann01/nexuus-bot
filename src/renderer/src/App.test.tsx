@@ -4,6 +4,7 @@ import type {
   AppGetVersionResult,
   AppInfo,
   BriefIpcResult,
+  DigestIpcResult,
   InboxListResult,
 } from '../../shared/ipc-contract'
 import { App } from './App'
@@ -27,6 +28,21 @@ const emptyBrief: BriefIpcResult = {
   },
 }
 const getBrief = vi.fn(async (): Promise<BriefIpcResult> => emptyBrief)
+const emptyDigest: DigestIpcResult = {
+  ok: true,
+  data: {
+    generatedAt: 1,
+    note: 'Nothing in your digest yet.',
+    commitments: [],
+    changes: [],
+    sources: [
+      { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
+      { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
+      { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
+    ],
+  },
+}
+const getDigest = vi.fn(async (): Promise<DigestIpcResult> => emptyDigest)
 
 beforeEach(() => {
   getVersion.mockReset()
@@ -35,6 +51,8 @@ beforeEach(() => {
   listInbox.mockResolvedValue({ ok: true, data: [] })
   getBrief.mockReset()
   getBrief.mockResolvedValue(emptyBrief)
+  getDigest.mockReset()
+  getDigest.mockResolvedValue(emptyDigest)
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
@@ -45,20 +63,7 @@ beforeEach(() => {
         ok: true as const,
         data: { generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] },
       })),
-      getDigest: vi.fn(async () => ({
-        ok: true as const,
-        data: {
-          generatedAt: 1,
-          note: 'Nothing in your digest yet.',
-          commitments: [],
-          changes: [],
-          sources: [
-            { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.' },
-            { id: 'calendar', status: 'quiet', count: 0, note: 'Nothing on the calendar.' },
-            { id: 'mail', status: 'quiet', count: 0, note: 'No unread messages.' },
-          ],
-        },
-      })),
+      getDigest,
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -131,6 +136,37 @@ describe('desk shell', () => {
       await screen.findByText('Checks updates.example.com when you press Check'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+  })
+
+  it('omits from the digest exactly the entries the opening brief shows', async () => {
+    getBrief.mockResolvedValue({
+      ok: true,
+      data: {
+        ...emptyBrief.data,
+        workbook: {
+          status: 'ok',
+          baselineCapturedAt: 1,
+          windowCovered: true,
+          counts: { added: 1, changed: 0, removed: 0 },
+          highlights: [
+            { kind: 'added', id: 'row-1', text: 'Acme', amountCents: '100', deltaCents: null },
+          ],
+        },
+        inbox: {
+          unreadCount: 1,
+          items: [{ id: 'm-1', title: 'One', source: 'E2E', receivedAt: 1 }],
+        },
+      },
+    })
+
+    render(<App />)
+
+    await screen.findByRole('region', { name: 'Opening brief' })
+    await waitFor(() => {
+      expect(getDigest).toHaveBeenCalledWith({
+        omitEntries: ['workbook:added:row-1', 'mail:m-1'],
+      })
+    })
   })
 
   it('shows the version reported by the main process in the footer', async () => {

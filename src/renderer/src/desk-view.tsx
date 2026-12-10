@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
+import { briefShownEntries } from './brief-shown'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -159,7 +160,12 @@ function NarrativeSection({
   )
 }
 
-export function DeskView(): JSX.Element {
+export function DeskView({
+  onBriefLoaded,
+}: {
+  /** Reports the entries this brief shows, so another card can skip exactly them. */
+  onBriefLoaded?: (entries: string[]) => void
+} = {}): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -228,6 +234,11 @@ export function DeskView(): JSX.Element {
       active = false
     }
   }, [attempt, inboxRevision])
+
+  // An errored brief shows no entries, so the digest goes back to omitting nothing.
+  useEffect(() => {
+    onBriefLoaded?.(state.status === 'success' ? briefShownEntries(state.data) : [])
+  }, [state, onBriefLoaded])
 
   const retry = (): void => {
     if (

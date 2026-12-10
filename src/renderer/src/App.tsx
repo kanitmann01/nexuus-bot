@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useMemo, useState } from 'react'
 import { AskView, createConversationStore } from './ask-view'
 import { DeskView } from './desk-view'
 import { DigestView } from './digest-view'
@@ -28,10 +28,10 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
-// Each source renders on exactly one card per screen: the brief owns the
-// workbook and the inbox, so the digest on the Desk takes the rest.
-const DIGEST_OMITS = ['workbook', 'mail'] as const
-// On the calendar screen the combined view is the calendar's own reading.
+// Each source renders on exactly one card per screen. The digest is told which
+// entries the opening brief actually shows (its caps included); the calendar
+// screen's combined view is the calendar's own reading.
+const NO_ENTRIES: readonly string[] = []
 const CALENDAR_OMITS = ['workbook', 'mail'] as const
 
 export function App(): JSX.Element {
@@ -42,6 +42,14 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
+  // The brief's shown entries, as one stable string so the digest's request
+  // identity changes only when the brief actually changes.
+  const [briefEntries, setBriefEntries] = useState('')
+  const reportBrief = useCallback((entries: string[]) => setBriefEntries(entries.join('\n')), [])
+  const omitEntries = useMemo(
+    () => (briefEntries === '' ? NO_ENTRIES : briefEntries.split('\n')),
+    [briefEntries],
+  )
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)
@@ -94,8 +102,8 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView />
-            <DigestView omitSources={DIGEST_OMITS} />
+            <DeskView onBriefLoaded={reportBrief} />
+            <DigestView omitEntries={omitEntries} />
             <AskView store={conversation} />
           </>
         ) : active === 'inbox' ? (

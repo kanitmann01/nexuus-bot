@@ -211,12 +211,12 @@ void app.whenReady().then(() => {
       return result.narrative
     },
     readWorkView: () => readWorkView(),
-    readDigest: async (omitSources) => {
+    readDigest: async (omitEntries) => {
       const now = Date.now()
       const listed = listCommitments(opened)
       if (!listed.ok) throw new CommitmentsError(listed.error.code, listed.error.message)
       const view = await readWorkView(now)
-      return composeDigest({ commitments: listed.data, view, now, omitSources })
+      return composeDigest({ commitments: listed.data, view, now, omitEntries })
     },
     addCommitment: (text) =>
       commitmentEnvelope(addCommitment(opened, { text, id: randomUUID(), now: Date.now() })),

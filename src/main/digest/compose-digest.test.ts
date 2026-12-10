@@ -69,7 +69,7 @@ describe('composeDigest', () => {
     expect(digest.commitments[0]?.text).toBe('Commitment 0')
     expect(digest.commitments.some((row) => row.status !== 'active')).toBe(false)
     expect(digest.note).toBe(
-      `${MAX_DIGEST_COMMITMENTS} commitments in your digest. 5 more entries are in their stores.`,
+      `${MAX_DIGEST_COMMITMENTS} commitments in your digest. 5 more entries are not shown here.`,
     )
   })
 
@@ -81,7 +81,7 @@ describe('composeDigest', () => {
       items.slice(0, MAX_DIGEST_CHANGES).map((row) => row.key),
     )
     expect(digest.note).toBe(
-      `${MAX_DIGEST_CHANGES} changes in your digest. 3 more entries are in their stores.`,
+      `${MAX_DIGEST_CHANGES} changes in your digest. 3 more entries are not shown here.`,
     )
   })
 
@@ -103,7 +103,7 @@ describe('composeDigest', () => {
     )
   })
 
-  it('drops omitted sources from the changes, the sources and the count', () => {
+  it('drops only the entries another card shows, keeping every source state', () => {
     const digest = composeDigest({
       commitments: [],
       view: view(
@@ -111,10 +111,10 @@ describe('composeDigest', () => {
         [source('workbook', 'ready'), source('calendar', 'ready'), source('mail', 'ready')],
       ),
       now: NOW,
-      omitSources: ['workbook', 'mail'],
+      omitEntries: ['workbook:1', 'mail:3'],
     })
-    expect(digest.changes.map((row) => row.source)).toEqual(['calendar'])
-    expect(digest.sources.map((row) => row.id)).toEqual(['calendar'])
+    expect(digest.changes.map((row) => row.key)).toEqual(['calendar:2'])
+    expect(digest.sources.map((row) => row.id)).toEqual(['workbook', 'calendar', 'mail'])
     expect(digest.note).toBe('1 change in your digest.')
   })
 
@@ -122,7 +122,7 @@ describe('composeDigest', () => {
     const commitments = [commitment(1)]
     const input = view([item(1)])
     const before = JSON.stringify({ commitments, input })
-    composeDigest({ commitments, view: input, now: NOW, omitSources: ['mail'] })
+    composeDigest({ commitments, view: input, now: NOW, omitEntries: ['mail:1'] })
     expect(JSON.stringify({ commitments, input })).toBe(before)
   })
 })

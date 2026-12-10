@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { workItemSchema, workSourceIdSchema, workSourceStateSchema } from './work-view'
+import { workItemSchema, workSourceStateSchema } from './work-view'
 
 /**
  * The digest: what the day is asking of this person. It pools the commitments
@@ -48,18 +48,23 @@ export const digestSchema = z.strictObject({
   commitments: z.array(commitmentSchema),
   changes: z.array(workItemSchema),
   /** Each source's own state, kept visible rather than folded into the note. */
-  sources: z.array(workSourceStateSchema),
+  sources: z
+    .array(workSourceStateSchema)
+    .max(3)
+    .refine((sources) => new Set(sources.map((source) => source.id)).size === sources.length, {
+      message: 'Each source appears at most once.',
+    }),
 })
 export type Digest = z.infer<typeof digestSchema>
 
 /**
- * The digest request names the sources the card does not show, because another
- * surface on the same screen already renders them. Nothing is read differently:
- * the omitted sources still feed the sources list's omission and the note only
- * counts what is shown.
+ * The digest request names the entries another card on the same screen already
+ * renders, by their work-item key. It is a display partition, not a different
+ * read: an omitted entry is still counted nowhere, but no source is dropped and
+ * every entry the other card does not show stays here.
  */
 export const digestGetRequestSchema = z.strictObject({
-  omitSources: z.array(workSourceIdSchema).max(3),
+  omitEntries: z.array(z.string().min(1).max(200)).max(200),
 })
 export type DigestGetRequest = z.infer<typeof digestGetRequestSchema>
 

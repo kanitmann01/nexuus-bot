@@ -34,11 +34,11 @@ const digest: Digest = {
 
 describe('digest:get', () => {
   it('refuses a sender that is not the app renderer', async () => {
-    const readDigest = vi.fn<(omitSources: readonly string[]) => Promise<Digest>>()
+    const readDigest = vi.fn<(omitEntries: readonly string[]) => Promise<Digest>>()
     expect(
       await handleDigestRequest({
         senderUrl: 'https://evil.example/',
-        payload: { omitSources: [] },
+        payload: { omitEntries: [] },
         navigationTargets,
         readDigest,
       }),
@@ -53,11 +53,11 @@ describe('digest:get', () => {
   })
 
   it.each([
-    ['an unknown extra key', { omitSources: [], extra: true }],
-    ['a source that does not exist', { omitSources: ['nope'] }],
-    ['no omitSources at all', {}],
+    ['an unknown extra key', { omitEntries: [], extra: true }],
+    ['an entry that is not a string', { omitEntries: [1] }],
+    ['no omitEntries at all', {}],
   ])('refuses %s', async (_name, payload) => {
-    const readDigest = vi.fn<(omitSources: readonly string[]) => Promise<Digest>>()
+    const readDigest = vi.fn<(omitEntries: readonly string[]) => Promise<Digest>>()
     const result = await handleDigestRequest({
       senderUrl: READER,
       payload,
@@ -72,29 +72,29 @@ describe('digest:get', () => {
     expect(
       await handleDigestRequest({
         senderUrl: READER,
-        payload: { omitSources: [] },
+        payload: { omitEntries: [] },
         navigationTargets,
         readDigest: async () => digest,
       }),
     ).toEqual({ ok: true, data: digest })
   })
 
-  it('passes the omitted sources to the reader', async () => {
+  it('passes the omitted entries to the reader', async () => {
     const readDigest = vi.fn(async () => digest)
     await handleDigestRequest({
       senderUrl: READER,
-      payload: { omitSources: ['workbook', 'mail'] },
+      payload: { omitEntries: ['workbook:changed:row-1', 'mail:m-1'] },
       navigationTargets,
       readDigest,
     })
-    expect(readDigest).toHaveBeenCalledWith(['workbook', 'mail'])
+    expect(readDigest).toHaveBeenCalledWith(['workbook:changed:row-1', 'mail:m-1'])
   })
 
   it('keeps a commitments failure typed instead of calling it internal', async () => {
     expect(
       await handleDigestRequest({
         senderUrl: READER,
-        payload: { omitSources: [] },
+        payload: { omitEntries: [] },
         navigationTargets,
         readDigest: async () => {
           throw new CommitmentsError('COMMITMENTS_UNAVAILABLE', 'Nothing could be read.')

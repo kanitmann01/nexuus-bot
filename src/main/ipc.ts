@@ -60,7 +60,7 @@ import {
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
-import { type WorkSourceId, type WorkView, workViewSchema } from '../shared/work-view'
+import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
@@ -141,7 +141,7 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
-  readonly readDigest: (omitSources: readonly WorkSourceId[]) => Promise<Digest>
+  readonly readDigest: (omitEntries: readonly string[]) => Promise<Digest>
   readonly addCommitment: (text: string) => IpcResult<Commitment>
   readonly completeCommitment: (id: string) => IpcResult<Commitment>
   readonly dismissCommitment: (id: string) => IpcResult<Commitment>
@@ -555,7 +555,7 @@ export const handleDigestRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readDigest: (omitSources: readonly WorkSourceId[]) => Promise<Digest>
+  readonly readDigest: (omitEntries: readonly string[]) => Promise<Digest>
 }): Promise<DigestIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -565,7 +565,7 @@ export const handleDigestRequest = async (input: {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: digestSchema.parse(await input.readDigest(request.data.omitSources)) }
+    return { ok: true, data: digestSchema.parse(await input.readDigest(request.data.omitEntries)) }
   } catch (error) {
     if (error instanceof CommitmentsError) return failure(error.code, error.message)
     throw error

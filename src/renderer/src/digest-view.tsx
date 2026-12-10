@@ -13,7 +13,7 @@ const SOURCE_LABEL: Record<WorkSourceId, string> = {
   mail: 'Mail',
 }
 
-const NO_SOURCES: readonly WorkSourceId[] = []
+const NO_ENTRIES: readonly string[] = []
 
 const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
@@ -23,28 +23,25 @@ const bridgeFailure: IpcError = { code: 'INTERNAL', message: 'The main process d
  * change is written to its store before the list is read again - so it is
  * still there after a relaunch.
  *
- * `omitSources` names the sources another card on the same screen already
- * renders, so the same entry never appears twice.
+ * `omitEntries` names the entries another card on the same screen already
+ * renders, so the same entry never appears twice. It must be a stable array:
+ * a fresh array on every render would re-read the digest on every render.
  */
 export function DigestView({
-  omitSources = NO_SOURCES,
+  omitEntries = NO_ENTRIES,
 }: {
-  omitSources?: readonly WorkSourceId[]
+  omitEntries?: readonly string[]
 } = {}): JSX.Element {
   const [revision, setRevision] = useState(0)
   const [text, setText] = useState('')
   const [pending, setPending] = useState(false)
   const [problem, setProblem] = useState<IpcError | null>(null)
   const hintId = useId()
-  // A joined key keeps the callback stable when a caller passes a fresh array.
-  const omitKey = omitSources.join(',')
   const getDigest = useCallback(() => {
     // `revision` is read on purpose: a change must change the callback identity.
     void revision
-    return window.desk.getDigest({
-      omitSources: omitKey === '' ? [] : (omitKey.split(',') as WorkSourceId[]),
-    })
-  }, [revision, omitKey])
+    return window.desk.getDigest({ omitEntries: [...omitEntries] })
+  }, [revision, omitEntries])
   const digest = useIpcResult(getDigest, { label: 'Reading your digest' })
   const refresh = (): void => setRevision((value) => value + 1)
 
@@ -68,14 +65,16 @@ export function DigestView({
     }
   }
 
-  const length = [...text].length
+  // The same normalisation main applies, so the count and the cap agree with
+  // what would actually be stored.
+  const normalized = text.replace(/\s+/gu, ' ').trim()
+  const length = [...normalized].length
   const tooLong = length > MAX_COMMITMENT_TEXT
 
   const add = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
-    const value = text.trim()
-    if (value === '' || tooLong) return
-    void mutate(() => window.desk.addCommitment({ text: value })).then((accepted) => {
+    if (normalized === '' || tooLong) return
+    void mutate(() => window.desk.addCommitment({ text: normalized })).then((accepted) => {
       if (accepted) setText('')
     })
   }
@@ -125,7 +124,7 @@ export function DigestView({
             className="rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
           />
         </label>
-        <button type="submit" disabled={pending || text.trim() === '' || tooLong}>
+        <button type="submit" disabled={pending || normalized === '' || tooLong}>
           Add
         </button>
       </form>
@@ -214,7 +213,6 @@ export function DigestView({
       {data.sources.length > 0 ? (
         <ul
           aria-label="Digest sources"
-          aria-live="polite"
           className="mt-5 mb-0 flex list-none flex-col gap-1 p-0 text-xs leading-[1.5]"
         >
           {data.sources.map((source) => (

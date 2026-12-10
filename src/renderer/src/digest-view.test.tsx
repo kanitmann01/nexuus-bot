@@ -174,8 +174,7 @@ describe('DigestView', () => {
       },
     })
     render(<DigestView />)
-    const sources = await screen.findByRole('list', { name: 'Digest sources' })
-    expect(sources).toHaveAttribute('aria-live', 'polite')
+    expect(await screen.findByRole('list', { name: 'Digest sources' })).toBeInTheDocument()
     expect(screen.getByText('The workbook file was not found.')).toBeInTheDocument()
     // Degradation is announced, not carried by colour alone.
     expect(screen.getByText('Unavailable:')).toBeInTheDocument()
@@ -185,11 +184,13 @@ describe('DigestView', () => {
     })
   })
 
-  it('asks only for the sources it was told to omit', async () => {
-    const omitSources = ['workbook', 'mail'] as const
-    render(<DigestView omitSources={omitSources} />)
+  it('asks only to omit the entries it was given', async () => {
+    const omitEntries = ['workbook:changed:row-1', 'mail:m-1'] as const
+    render(<DigestView omitEntries={omitEntries} />)
     await screen.findByText(digest.note)
-    expect(getDigest).toHaveBeenCalledWith({ omitSources: ['workbook', 'mail'] })
+    expect(getDigest).toHaveBeenCalledWith({
+      omitEntries: ['workbook:changed:row-1', 'mail:m-1'],
+    })
   })
 
   it('counts the cap in code points and never sends a text over it', async () => {
@@ -204,5 +205,20 @@ describe('DigestView', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
     expect(addCommitment).not.toHaveBeenCalled()
+  })
+
+  it('counts after trimming and folding, as the store does', async () => {
+    render(<DigestView />)
+    await screen.findByText(digest.note)
+    const field = screen.getByLabelText('Add a commitment')
+    // 280 real characters plus padding: over the raw count, exactly at the cap.
+    fireEvent.change(field, { target: { value: `  ${'a'.repeat(280)}   ` } })
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled()
+    expect(screen.queryByText(/At most 280 characters/)).not.toBeInTheDocument()
+    addCommitment.mockResolvedValue({ ok: true, data: commitment(3, 'a'.repeat(280)) })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      expect(addCommitment).toHaveBeenCalledWith({ text: 'a'.repeat(280) })
+    })
   })
 })
