@@ -35,6 +35,8 @@ const watching: MailStateViewIpc = {
   },
 }
 
+const templated: MailStateViewIpc = { ...unconfigured, templateUrl: 'https://t' }
+
 const getMailState = vi.fn<() => Promise<MailGetStateResult>>(async () => ({
   ok: true,
   data: unconfigured,
@@ -77,6 +79,7 @@ describe('MailSettings', () => {
         /The flow package was written to Downloads and its folder was opened/,
       ),
     ).toBeInTheDocument()
+    expect(screen.queryByText(/open on the template/)).not.toBeInTheDocument()
   })
 
   it('reports what Connect actually did when the package could not be written', async () => {
@@ -92,6 +95,15 @@ describe('MailSettings', () => {
     expect(alert).toHaveTextContent(
       /Power Automate is open in your browser; in My flows choose Import/,
     )
+  })
+
+  it('shows only the template line once one is published', async () => {
+    getMailState.mockResolvedValue({ ok: true, data: templated })
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    expect(await screen.findByText('Power Automate is open on the template.')).toBeInTheDocument()
+    expect(screen.queryByText(/My flows/)).not.toBeInTheDocument()
   })
 
   it('shows the watching status and keeps Change folder as the escape hatch', async () => {
