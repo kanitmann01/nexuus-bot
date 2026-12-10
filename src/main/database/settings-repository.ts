@@ -59,6 +59,16 @@ export const hasMailFolderChoice = (
 /** Set once starter inbox items have been considered, so deleting them stays deleted. */
 export const INBOX_SEEDED_SETTING_KEY = 'inbox_seeded'
 
+/** Set once Arrival has been completed, with or without an AI key. */
+export const ARRIVAL_COMPLETED_SETTING_KEY = 'arrival_completed'
+
+export const isArrivalCompleted = (database: SettingsDatabase): boolean =>
+  getSetting(database, ARRIVAL_COMPLETED_SETTING_KEY) === 'true'
+
+export const markArrivalCompleted = (database: SettingsDatabase, now: Date = new Date()): void => {
+  setSetting(database, ARRIVAL_COMPLETED_SETTING_KEY, 'true', now)
+}
+
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type SettingsDatabase = Pick<DatabaseHandle, 'orm'>
 

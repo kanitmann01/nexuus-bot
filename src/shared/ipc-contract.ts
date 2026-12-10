@@ -250,6 +250,17 @@ export const secretDeleteResultSchema = ipcResultSchema(
 
 export type SecretDeleteResult = z.infer<typeof secretDeleteResultSchema>
 
+/** Whether Arrival has been completed, with or without an AI key. */
+const arrivalStateSchema = z.object({ completed: z.boolean() })
+
+export const arrivalGetRequestSchema = z.void()
+const arrivalGetResultSchema = ipcResultSchema(arrivalStateSchema)
+export type ArrivalGetResult = z.infer<typeof arrivalGetResultSchema>
+
+export const arrivalCompleteRequestSchema = z.void()
+const arrivalCompleteResultSchema = ipcResultSchema(arrivalStateSchema)
+export type ArrivalCompleteResult = z.infer<typeof arrivalCompleteResultSchema>
+
 /** The envelope of one model call; failures carry a MODEL_* error code. */
 export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
 

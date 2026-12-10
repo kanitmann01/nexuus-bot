@@ -18,7 +18,7 @@ type SourceChoice =
   | { readonly kind: 'folder'; readonly path: string }
 
 export interface ArrivalViewProps {
-  /** Called once the key and the data source are both stored. */
+  /** Called once the key (if any), the data source and the arrival marker are stored. */
   onComplete: () => void
 }
 
@@ -99,6 +99,13 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
       const source = await window.desk.setDataSource(sourcePath)
       if (!source.ok) {
         setFormError(source.error.message)
+        return
+      }
+
+      // Entering the desk is what ends first run, with or without a key.
+      const arrival = await window.desk.completeArrival()
+      if (!arrival.ok) {
+        setFormError(arrival.error.message)
         return
       }
 
