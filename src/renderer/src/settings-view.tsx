@@ -138,6 +138,36 @@ export function SettingsView(): JSX.Element {
     }
   }, [])
 
+  /**
+   * Saves the endpoint as one action and returns a human refusal for the
+   * field that caused it; EndpointView shows it beside that field.
+   */
+  const saveEndpoint = useCallback(
+    async (change: { baseUrl?: string; model?: string }): Promise<string | null> => {
+      setNotice(null)
+      const writes: Array<[string, string]> = [
+        ...(change.baseUrl === undefined ? [] : [['llm_base', change.baseUrl] as [string, string]]),
+        ...(change.model === undefined ? [] : [['llm_model', change.model] as [string, string]]),
+      ]
+      try {
+        for (const [key, value] of writes) {
+          const result = await window.desk.setSetting({ key, value })
+          if (!result.ok) {
+            return result.error.message.includes('http(s) URL')
+              ? 'Enter an http(s) URL, for example https://api.openai.com/v1.'
+              : result.error.message
+          }
+          setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
+        }
+        setNotice('AI endpoint saved.')
+        return null
+      } catch {
+        return 'The main process did not respond.'
+      }
+    },
+    [],
+  )
+
   const saveSecret = useCallback<SaveSecret>(async (entry, value) => {
     setSaveError(null)
     setNotice(null)
@@ -181,8 +211,8 @@ export function SettingsView(): JSX.Element {
       <section className={CARD}>
         <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-          The AI connection and update channel apply at once. Every other 0.1.2 preference stays
-          stored in the local database, but this build does not read or show it yet.
+          The AI connection and update channel apply at once. Other 0.1.2 preferences stay stored
+          locally for parity.
         </p>
         {notice ? (
           <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">
@@ -212,7 +242,7 @@ export function SettingsView(): JSX.Element {
                 baseUrl={typeof baseUrl.value === 'string' ? baseUrl.value : ''}
                 model={typeof model.value === 'string' ? model.value : ''}
                 disabled={parentOff}
-                onSave={save}
+                onSave={saveEndpoint}
               />
             ) : null}
             {keyEntry ? (

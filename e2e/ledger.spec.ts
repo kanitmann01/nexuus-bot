@@ -136,7 +136,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
         .click()
       const row = window
         .locator('[data-ledger-row]')
-        .filter({ has: window.locator('[data-ledger-purpose]', { hasText: 'ask' }) })
+        .filter({ has: window.locator('[data-ledger-purpose]', { hasText: 'Ask' }) })
       await expect(row).toHaveCount(1)
       await expect(row.locator('[data-ledger-endpoint]')).toHaveText(record.endpoint)
       await expect(row.locator('[data-ledger-time]')).toHaveAttribute(
@@ -144,33 +144,30 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
         new Date(record.started_at).toISOString(),
       )
       await expect(row.locator('[data-ledger-time]')).not.toBeEmpty()
-      await expect(row.locator('[data-ledger-purpose]')).toHaveText('ask')
+      await expect(row.locator('[data-ledger-purpose]')).toHaveText('Ask')
       await expect(row).toContainText('Complete')
       await row.getByRole('button').click()
       const detail = window.getByRole('region', { name: 'Ledger detail' })
       const fields: [string, string][] = [
-        ['Call ID', record.id],
+        ['Call', record.id],
         ['Endpoint', record.endpoint],
-        ['Purpose', record.purpose],
-        [
-          'Outcome',
-          record.outcome.replace(/_/g, ' ').replace(/^./, (letter: string) => letter.toUpperCase()),
-        ],
-        ['Duration (ms)', String(record.duration_ms)],
-        ['Request bytes', String(record.request_bytes)],
-        ['Response bytes', String(record.response_bytes)],
+        ['Purpose', 'Ask'],
+        ['Outcome', 'Complete'],
+        ['Duration', `${record.duration_ms} ms`],
+        ['Request size', `${record.request_bytes} bytes`],
+        ['Response size', `${record.response_bytes} bytes`],
       ]
       for (const [label, value] of fields) {
         await expect(detail.locator('dt').filter({ hasText: label }).locator('+ dd')).toHaveText(
           value,
         )
       }
-      await expect(
-        detail.locator('dt').filter({ hasText: 'Started at' }).locator('+ dd'),
-      ).toHaveText(new Date(record.started_at).toISOString())
+      await expect(detail.locator('dt').filter({ hasText: 'Started' }).locator('+ dd')).toHaveText(
+        new Date(record.started_at).toISOString(),
+      )
       await expect(detail).toContainText('Request and response text are not stored by design.')
       await expect(detail.locator('[data-ledger-request-bytes]')).toHaveText(
-        String(askCalls[0]?.requestBytes),
+        `${askCalls[0]?.requestBytes} bytes`,
       )
       const screenshot = testInfo.outputPath('statement-7-ledger.png')
       await window.screenshot({ path: screenshot })

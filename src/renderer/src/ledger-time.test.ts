@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ledgerTime, outcomeLabel } from './ledger-time'
+import { ledgerTime, outcomeLabel, purposeLabel } from './ledger-time'
 
 const now = Date.parse('2026-01-02T12:00:00.000Z')
 const ago = (ms: number) => now - ms
@@ -31,5 +31,15 @@ describe('outcomeLabel', () => {
     expect(outcomeLabel('interrupted')).toBe('Interrupted')
     expect(outcomeLabel('in_progress')).toBe('In progress')
     expect(outcomeLabel('new-outcome')).toBe('new-outcome')
+  })
+})
+
+describe('purposeLabel', () => {
+  it('names the stored purposes and keeps an unknown one', () => {
+    expect(purposeLabel('ask')).toBe('Ask')
+    expect(purposeLabel('model_chat')).toBe('Model chat')
+    expect(purposeLabel('memory')).toBe('Memory')
+    expect(purposeLabel('brief')).toBe('Brief')
+    expect(purposeLabel('new-purpose')).toBe('new-purpose')
   })
 })

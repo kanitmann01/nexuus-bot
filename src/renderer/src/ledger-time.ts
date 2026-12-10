@@ -34,3 +34,13 @@ const OUTCOME_WORDS: Readonly<Record<string, string>> = {
 
 /** A short outcome word, with an unknown stored value shown as it is. */
 export const outcomeLabel = (outcome: string): string => OUTCOME_WORDS[outcome] ?? outcome
+
+const PURPOSE_WORDS: Readonly<Record<string, string>> = {
+  ask: 'Ask',
+  model_chat: 'Model chat',
+  memory: 'Memory',
+  brief: 'Brief',
+}
+
+/** A short purpose word, with an unknown stored value shown as it is. */
+export const purposeLabel = (purpose: string): string => PURPOSE_WORDS[purpose] ?? purpose

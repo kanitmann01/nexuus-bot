@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useState } from 'react'
+import { type JSX, useEffect, useId, useRef, useState } from 'react'
 
 interface ProviderOption {
   readonly id: string
@@ -9,7 +9,7 @@ interface ProviderOption {
 /**
  * The provider catalogue from #177. The base URLs are editable defaults, not a
  * promise that a hosted provider speaks the OpenAI-compatible protocol at that
- * exact path; the field below the select is the source of truth.
+ * exact path; the URL field below the select is the source of truth.
  */
 const CATALOGUE: ReadonlyArray<{
   readonly label: string
@@ -77,18 +77,26 @@ const FIELD =
 const BUTTON =
   'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
+/** The endpoint values that changed; an omitted key is left alone. */
+export interface EndpointChange {
+  readonly baseUrl?: string
+  readonly model?: string
+}
+
 export interface EndpointViewProps {
   readonly baseUrl: string
   readonly model: string
   readonly disabled?: boolean
-  readonly onSave: (key: 'llm_base' | 'llm_model', value: string) => Promise<void> | void
+  /** Saves the change and resolves to a human refusal, or null on success. */
+  readonly onSave: (change: EndpointChange) => Promise<string | null>
 }
 
 /**
  * The one endpoint control: pick a provider from #177's catalogue, then edit
- * and save the base URL and model it talks to. It replaces the raw text rows so
- * the connection reads as one thing, and every field is disabled while the
- * `endpoint_enabled` master switch is off.
+ * the base URL and model it talks to. One Save writes every changed field, so
+ * the connection reads as one thing. A refusal is shown beside the field that
+ * caused it (with aria-invalid/aria-describedby) and scrolled into view, and
+ * every field is disabled while the `endpoint_enabled` master switch is off.
  */
 export function EndpointView({
   baseUrl,
@@ -99,14 +107,45 @@ export function EndpointView({
   const providerId = useId()
   const baseId = useId()
   const modelId = useId()
+  const baseErrorId = useId()
+  const modelErrorId = useId()
+  const baseField = useRef<HTMLInputElement>(null)
+  const modelField = useRef<HTMLInputElement>(null)
   const [baseDraft, setBaseDraft] = useState(baseUrl)
   const [modelDraft, setModelDraft] = useState(model)
+  const [error, setError] = useState<{
+    field: 'base-url' | 'model'
+    message: string
+  } | null>(null)
+  const [saving, setSaving] = useState(false)
   useEffect(() => setBaseDraft(baseUrl), [baseUrl])
   useEffect(() => setModelDraft(model), [model])
+  useEffect(() => {
+    if (!error) return
+    const field = error.field === 'base-url' ? baseField.current : modelField.current
+    field?.scrollIntoView?.({ block: 'center' })
+  }, [error])
 
   const current = providerFor(baseDraft)
   const baseDirty = baseDraft !== baseUrl
   const modelDirty = modelDraft !== model
+  const dirty = baseDirty || modelDirty
+
+  const submit = async (): Promise<void> => {
+    if (!dirty || disabled) return
+    setSaving(true)
+    setError(null)
+    const change: EndpointChange = {
+      ...(baseDirty ? { baseUrl: baseDraft } : {}),
+      ...(modelDirty ? { model: modelDraft } : {}),
+    }
+    try {
+      const refusal = await onSave(change)
+      if (refusal) setError({ field: baseDirty ? 'base-url' : 'model', message: refusal })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-3" data-endpoint-control>
@@ -121,7 +160,9 @@ export function EndpointView({
           className={FIELD}
           onChange={(event) => {
             const next = ENTRIES.find((entry) => entry.id === event.target.value)
-            if (next && next.baseUrl !== '') setBaseDraft(next.baseUrl)
+            if (!next) return
+            setError(null)
+            setBaseDraft(next.id === 'custom' ? '' : next.baseUrl)
           }}
         >
           {CATALOGUE.map((group) => (
@@ -149,57 +190,77 @@ export function EndpointView({
         <label htmlFor={baseId} className="text-sm">
           Base URL
         </label>
-        <div className="flex items-center gap-2">
-          <input
-            id={baseId}
-            type="url"
-            className={FIELD}
-            placeholder="https://provider.example/v1"
-            value={baseDraft}
-            disabled={disabled}
-            onChange={(event) => setBaseDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && baseDirty && !disabled)
-                void onSave('llm_base', baseDraft)
-            }}
-          />
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={disabled || !baseDirty}
-            onClick={() => void onSave('llm_base', baseDraft)}
+        <input
+          ref={baseField}
+          id={baseId}
+          type="url"
+          className={FIELD}
+          placeholder="https://provider.example/v1"
+          value={baseDraft}
+          disabled={disabled}
+          aria-invalid={error?.field === 'base-url' || undefined}
+          aria-describedby={error?.field === 'base-url' ? baseErrorId : undefined}
+          onChange={(event) => {
+            setBaseDraft(event.target.value)
+            if (error?.field === 'base-url') setError(null)
+          }}
+        />
+        {error?.field === 'base-url' ? (
+          <p
+            id={baseErrorId}
+            role="alert"
+            data-endpoint-error="base-url"
+            className="m-0 text-xs leading-relaxed text-[var(--bad)]"
           >
-            Save base URL
-          </button>
-        </div>
+            {error.message}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-1" data-endpoint-field="model">
         <label htmlFor={modelId} className="text-sm">
           Model
         </label>
-        <div className="flex items-center gap-2">
-          <input
-            id={modelId}
-            className={FIELD}
-            placeholder="gpt-4o-mini"
-            value={modelDraft}
-            disabled={disabled}
-            onChange={(event) => setModelDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && modelDirty && !disabled)
-                void onSave('llm_model', modelDraft)
-            }}
-          />
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={disabled || !modelDirty}
-            onClick={() => void onSave('llm_model', modelDraft)}
+        <input
+          ref={modelField}
+          id={modelId}
+          className={FIELD}
+          placeholder="gpt-4o-mini"
+          value={modelDraft}
+          disabled={disabled}
+          aria-invalid={error?.field === 'model' || undefined}
+          aria-describedby={error?.field === 'model' ? modelErrorId : undefined}
+          onChange={(event) => {
+            setModelDraft(event.target.value)
+            if (error?.field === 'model') setError(null)
+          }}
+        />
+        {error?.field === 'model' ? (
+          <p
+            id={modelErrorId}
+            role="alert"
+            data-endpoint-error="model"
+            className="m-0 text-xs leading-relaxed text-[var(--bad)]"
           >
-            Save model
-          </button>
-        </div>
+            {error.message}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={disabled || !dirty || saving}
+          onClick={() => void submit()}
+        >
+          Save endpoint
+        </button>
+        {dirty ? (
+          <p className="m-0 text-xs text-[var(--muted)]" role="status">
+            Unsaved changes.
+          </p>
+        ) : null}
       </div>
 
       {disabled ? (

@@ -96,6 +96,77 @@ describe('LedgerView', () => {
     ])
   })
 
+  it('keeps the open row selected across a refresh and closes it when the row is gone', async () => {
+    let call = 0
+    install(async () => {
+      call += 1
+      if (call === 1) return ok([entry('one'), entry('two')])
+      if (call === 2) return ok([entry('one'), entry('two')])
+      return ok([entry('two')])
+    })
+    const { container } = render(<LedgerView />)
+
+    const firstRow = await waitFor(() => {
+      const row = container.querySelector('[data-ledger-row] button')
+      if (!row) throw new Error('row missing')
+      return row
+    })
+    fireEvent.click(firstRow)
+    expect(firstRow).toHaveAttribute('aria-expanded', 'true')
+    expect(firstRow).toHaveAttribute('data-selected', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Ledger detail' })).toBeVisible())
+    expect(container.querySelector('[data-ledger-row] button')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Ledger detail' })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('refreshes the pages already on screen instead of collapsing to one', async () => {
+    const first = Array.from({ length: 50 }, (_, index) => entry(`call-${index}`))
+    const desk = install(async ({ offset }: { offset?: number } = {}) =>
+      offset === 50 ? ok([entry('call-50')]) : ok(first),
+    )
+    const { container } = render(<LedgerView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(51))
+    desk.listLedger.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+
+    await waitFor(() =>
+      expect(desk.listLedger.mock.calls).toEqual([
+        [{ offset: 0, limit: 50 }],
+        [{ offset: 50, limit: 50 }],
+      ]),
+    )
+    expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(51)
+  })
+
+  it('closes the detail on Escape and returns focus to its row', async () => {
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    const row = await waitFor(() => {
+      const button = container.querySelector('[data-ledger-row] button')
+      if (!button) throw new Error('row missing')
+      return button
+    })
+    fireEvent.click(row)
+    const detail = screen.getByRole('region', { name: 'Ledger detail' })
+    await waitFor(() => expect(detail).toHaveFocus())
+    fireEvent.keyDown(detail, { key: 'Escape' })
+
+    expect(screen.queryByRole('region', { name: 'Ledger detail' })).not.toBeInTheDocument()
+    expect(row).toHaveFocus()
+  })
+
   it('offers a retry when the first read fails instead of a dead end', async () => {
     let call = 0
     install(async () => {

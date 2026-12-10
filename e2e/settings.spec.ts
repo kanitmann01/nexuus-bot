@@ -28,7 +28,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
 
       const endpoint = window.getByLabel('Base URL')
       await endpoint.fill(stub.url)
-      await window.getByRole('button', { name: 'Save base URL' }).click()
+      await window.getByRole('button', { name: 'Save endpoint' }).click()
       await expect(window.getByText('AI endpoint saved.')).toBeVisible()
 
       const key = window.getByLabel(/^AI key/)

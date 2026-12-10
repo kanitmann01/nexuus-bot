@@ -1,9 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { EndpointView } from './endpoint-view'
 
 const renderView = (overrides: Partial<Parameters<typeof EndpointView>[0]> = {}) => {
-  const onSave = vi.fn()
+  const onSave = vi.fn(async () => null as string | null)
   render(
     <EndpointView
       baseUrl="https://api.openai.com/v1"
@@ -34,19 +34,50 @@ describe('EndpointView', () => {
     ).toBeInTheDocument()
   })
 
-  it('saves the base URL and the model only from their own actions', () => {
+  it('clears the URL draft when Custom is picked', () => {
+    renderView()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'custom' },
+    })
+
+    expect(screen.getByLabelText('Base URL')).toHaveValue('')
+    expect(screen.getByText(/Custom is selected\./)).toHaveTextContent(
+      'Enter the base URL it should call.',
+    )
+  })
+
+  it('saves every changed endpoint field with one action', async () => {
     const onSave = renderView()
 
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: 'https://next.example/v1' },
     })
-    expect(onSave).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Save base URL' }))
-    expect(onSave).toHaveBeenCalledWith('llm_base', 'https://next.example/v1')
-
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'next-model' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save model' }))
-    expect(onSave).toHaveBeenCalledWith('llm_model', 'next-model')
+    expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        baseUrl: 'https://next.example/v1',
+        model: 'next-model',
+      }),
+    )
+  })
+
+  it('shows a refusal beside the field and keeps the draft', async () => {
+    const onSave = vi.fn(async () => 'Enter an http(s) URL, for example https://api.openai.com/v1.')
+    renderView({ onSave })
+
+    const field = screen.getByLabelText('Base URL')
+    fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Enter an http(s) URL')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveAttribute('aria-describedby', alert.id)
+    expect(field).toHaveValue('ftp://example.test/v1')
   })
 
   it('disables the provider, URL and model while the endpoint master switch is off', () => {
@@ -55,6 +86,7 @@ describe('EndpointView', () => {
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeDisabled()
     expect(screen.getByLabelText('Base URL')).toBeDisabled()
     expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save endpoint' })).toBeDisabled()
     expect(screen.getByText(/Turn on AI calls/)).toBeInTheDocument()
   })
 })

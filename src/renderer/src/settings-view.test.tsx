@@ -123,7 +123,7 @@ describe('SettingsView', () => {
     const field = await screen.findByLabelText('Base URL')
     fireEvent.change(field, { target: { value: 'https://next.example/v1' } })
     expect(desk.setSetting).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Save base URL' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
     await waitFor(() =>
       expect(desk.setSetting).toHaveBeenCalledWith({
@@ -144,9 +144,12 @@ describe('SettingsView', () => {
 
     const field = await screen.findByLabelText('Base URL')
     fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save base URL' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('llm_base must be an http(s) URL.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter an http(s) URL, for example https://api.openai.com/v1.',
+    )
+    expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(field).toHaveValue('ftp://example.test/v1')
   })
 
