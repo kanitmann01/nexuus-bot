@@ -162,6 +162,7 @@ const registerAll = (readBrief: () => Brief | Promise<Brief>): Map<string, Liste
   registerIpcHandlers(ipcMain, {
     appInfo,
     navigationTargets,
+    openExternal: async () => {},
     listInbox: () => [],
     dataSource: {
       get: () => ({ path: 'x', isDefault: true }),

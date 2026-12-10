@@ -66,6 +66,19 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
     }
   }, [])
 
+  /**
+   * Opens a provider's console page. The renderer sends only the catalogue id;
+   * main owns the allow-listed URL and reports whether it opened.
+   */
+  const openProviderConsole = useCallback(async (providerId: string): Promise<boolean> => {
+    try {
+      const result = await window.desk.openProviderConsole({ providerId })
+      return result.ok && result.data.opened
+    } catch {
+      return false
+    }
+  }, [])
+
   const saveEndpoint = useCallback(
     async (change: {
       baseUrl?: string
@@ -154,6 +167,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
             disabled={disabled}
             onSave={saveEndpoint}
             onTest={testConnection}
+            onOpenConsole={openProviderConsole}
           />
           {disabled ? (
             <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">

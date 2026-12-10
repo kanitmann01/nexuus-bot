@@ -52,6 +52,7 @@ export const IPC_CHANNELS = {
   mailConnect: 'mail:connect',
   mailDownloadFlow: 'mail:download-flow',
   mailChanged: 'mail:changed',
+  providerOpenConsole: 'provider:open-console',
   pluginList: 'plugin:list',
   pluginRun: 'plugin:run',
   marketplaceList: 'marketplace:list',

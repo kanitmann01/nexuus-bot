@@ -66,6 +66,7 @@ const registerWorkbookHandler = (
   registerIpcHandlers(ipcMain, {
     appInfo,
     navigationTargets,
+    openExternal: async () => {},
     listInbox: () => [],
     dataSource: {
       get: () => ({ path: 'x', isDefault: true }),

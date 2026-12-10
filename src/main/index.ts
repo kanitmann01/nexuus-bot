@@ -35,7 +35,7 @@ import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trus
 import { createSampleDeskApi } from './sample-desk'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
-import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { createStudioStore } from './studio/studio-store'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
@@ -130,12 +130,9 @@ const createWindow = (onReady?: () => void): void => {
   })
   mainWindow = window
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isHttpUrl(url)) {
-      void shell.openExternal(url)
-    }
-    return { action: 'deny' }
-  })
+  // A renderer link never reaches the shell by itself: main opens external
+  // pages only from an allow-listed map behind a typed IPC call.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   window.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedNavigationTarget(url, targets)) {
@@ -335,6 +332,7 @@ void app.whenReady().then(() => {
     }),
     mail,
     pickMailFolder,
+    openExternal: (url) => shell.openExternal(url),
     listPlugins: () => pluginHost.list(),
     runPlugin: (pluginId) => pluginHost.run(pluginId),
     listMarketplace: () => marketplace.list(),

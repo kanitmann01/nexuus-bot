@@ -284,6 +284,19 @@ export function SettingsView({
     }
   }, [])
 
+  /**
+   * Opens a provider's console page. The renderer sends only the catalogue id;
+   * main owns the allow-listed URL and reports whether it opened.
+   */
+  const openProviderConsole = useCallback(async (providerId: string): Promise<boolean> => {
+    try {
+      const result = await window.desk.openProviderConsole({ providerId })
+      return result.ok && result.data.opened
+    } catch {
+      return false
+    }
+  }, [])
+
   if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
   if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
 
@@ -350,6 +363,7 @@ export function SettingsView({
                 onSave={saveEndpoint}
                 onTest={testConnection}
                 testBlocked={keyDraft ? 'Save the AI key before testing.' : null}
+                onOpenConsole={openProviderConsole}
               />
             ) : null}
             {keyEntry ? (

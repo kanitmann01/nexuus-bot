@@ -466,6 +466,14 @@ export const mailConnectResultSchema = ipcResultSchema(
 )
 export type MailConnectResult = z.infer<typeof mailConnectResultSchema>
 
+/** One provider's console page. The renderer names the id; main owns the URL. */
+export const providerOpenConsoleRequestSchema = z.strictObject({
+  providerId: z.string().trim().min(1).max(64),
+})
+export type ProviderOpenConsoleRequest = z.infer<typeof providerOpenConsoleRequestSchema>
+export const providerOpenConsoleResultSchema = ipcResultSchema(z.object({ opened: z.boolean() }))
+export type ProviderOpenConsoleResult = z.infer<typeof providerOpenConsoleResultSchema>
+
 /** `mail:download-flow` saves the bundled package without opening a browser. */
 export const mailDownloadFlowRequestSchema = z.void()
 export const mailDownloadFlowResultSchema = ipcResultSchema(
