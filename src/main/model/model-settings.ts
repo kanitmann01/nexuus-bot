@@ -5,10 +5,13 @@ import { getSecret, type SecretCipher } from '../secrets/secrets'
 import { createModelCallLedger } from './model-call-ledger'
 import {
   createModelClient,
+  DEFAULT_MODEL_NAME,
   DEFAULT_MODEL_TIMEOUT_MS,
   type ModelClient,
   type ModelConfig,
 } from './model-client'
+
+export { DEFAULT_MODEL_NAME }
 
 /**
  * Where the model client reads its connection from. The base URL and model
@@ -20,13 +23,6 @@ export const MODEL_BASE_URL_SETTING_KEY = 'llm_base'
 export const MODEL_NAME_SETTING_KEY = 'llm_model'
 /** v0.1.2's master switch for calls to the AI; off means no endpoint is used. */
 export const ENDPOINT_ENABLED_SETTING_KEY = 'endpoint_enabled'
-
-/**
- * The legacy adapter's default model. The base URL has no default: an empty
- * base is the documented "no AI connection saved" state, so the app never
- * silently calls an endpoint the user did not choose.
- */
-export const DEFAULT_MODEL_NAME = 'gpt-4o-mini'
 
 /** The stores one config resolution needs; small enough to fake in tests. */
 export interface ModelSettingsSource {

@@ -5,9 +5,9 @@ import {
   chatCompletionsUrl,
   chatRequestBody,
   configErrorMessage,
+  httpError,
   MISSING_KEY_MESSAGE,
   type ModelClientDependencies,
-  statusError,
 } from './model-client'
 
 export type ModelStreamPart =
@@ -146,7 +146,7 @@ export async function* createModelStream(
     ])
     if (!response.ok) {
       finalize('error')
-      yield { type: 'error', error: statusError(response.status) }
+      yield { type: 'error', error: await httpError(response, config.model) }
       return
     }
     if (!response.body) {

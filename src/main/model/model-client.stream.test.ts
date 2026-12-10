@@ -2,7 +2,7 @@
 // RED tests for #39 (spec-39-interfaces.md "Provider seam and framing"): the SSE reader behind
 // `ModelClient.stream(question, signal)`. Assumed shape (the spec pins AskProvider, not where it
 // lives): the existing client gains `stream`, yielding {type:'text'|'complete'|'error'} parts.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createModelClient, type ModelConfig } from './model-client'
 
 const config: ModelConfig = { baseUrl: 'https://llm.example/v1', model: 'm', apiKey: 'sk-test' }
@@ -169,6 +169,7 @@ describe('SSE framing: stream(question, signal)', () => {
   // pre-stream failures keep the existing typed kinds and never open a stream
   it.each<[string, () => Response, Partial<ModelConfig>, string]>([
     ['HTTP 401', () => sse([], 401), {}, 'unauthorized'],
+    ['HTTP 403', () => sse([], 403), {}, 'unauthorized'],
     ['HTTP 429', () => sse([], 429), {}, 'rate-limited'],
     ['HTTP 500', () => sse([], 500), {}, 'provider-error'],
     ['HTTP 302 (manual redirect)', () => sse([], 302), {}, 'invalid-response'],
@@ -185,6 +186,39 @@ describe('SSE framing: stream(question, signal)', () => {
       terminal: { type: 'error', error: expect.objectContaining({ kind }) },
       terminals: 1,
     })
+  })
+
+  it('reports a network failure when the provider cannot be reached', async () => {
+    const out = await run(() => Promise.reject(new TypeError('connection refused')))
+    expect(out).toEqual({
+      text: '',
+      terminal: { type: 'error', error: expect.objectContaining({ kind: 'network' }) },
+      terminals: 1,
+    })
+  })
+
+  it('reports a timeout when the provider never answers', async () => {
+    vi.useFakeTimers()
+    try {
+      const client = createModelClient({
+        readConfig: () => config,
+        fetch: (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+          }),
+        timeoutMs: 1000,
+      })
+      const parts: Part[] = []
+      const drain = (async () => {
+        for await (const part of client.stream('q', new AbortController().signal))
+          parts.push(part as Part)
+      })()
+      await vi.advanceTimersByTimeAsync(15_001)
+      await drain
+      expect(parts.at(-1)).toMatchObject({ type: 'error', error: { kind: 'timeout' } })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('posts the chat-completions body with stream:true, the key, manual redirect and the signal', async () => {
