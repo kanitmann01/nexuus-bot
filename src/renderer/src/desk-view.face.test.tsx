@@ -258,7 +258,7 @@ describe('DeskView: health at rest (#113)', () => {
 
   const mountBlockedDesk = async (): Promise<void> => {
     const first = defer<BriefIpcResult>()
-    getBrief.mockReturnValueOnce(first.promise)
+    getBrief.mockReturnValueOnce(first.promise).mockResolvedValue(BRIEF)
     render(<HealthShell />)
     await settle(() => first.resolve(BROKEN))
     advance(0)
@@ -266,16 +266,21 @@ describe('DeskView: health at rest (#113)', () => {
     expect(mood()).toBe('blocked')
   }
 
-  it('refreshes health at rest without re-reading the brief or narrating', async () => {
+  it('refreshes health at rest, then reconciles the desk once without narrating', async () => {
     await mountBlockedDesk()
+    const narrative = vi.fn()
+    window.desk.getBriefNarrative = narrative
     const source = defer<DataSourceCheckResult>()
     checkDataSource.mockReturnValueOnce(source.promise)
 
     advance(DESK_HEALTH_RETRY_MS)
     await settle(() => source.resolve({ ok: true, data: { status: 'found' } }))
+    await settle(() => {})
 
     expect(mood()).toBe('idle')
-    expect(getBrief).toHaveBeenCalledTimes(1)
+    // One foreground read to reconcile the card and pill; never a narrative.
+    expect(getBrief).toHaveBeenCalledTimes(2)
+    expect(narrative).not.toHaveBeenCalled()
     expect(checkDataSource).toHaveBeenCalledTimes(1)
     expect(listInbox).toHaveBeenCalledTimes(1)
   })

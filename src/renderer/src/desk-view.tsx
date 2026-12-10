@@ -6,6 +6,7 @@ import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
+import { notifyReadinessChanged } from './readiness-refresh'
 
 type State =
   | { status: 'loading' }
@@ -28,7 +29,8 @@ const formatMoney = (cents: string): string => {
 }
 
 const workbookState = (workbook: Brief['workbook']): string => {
-  if (workbook.status === 'missing') return 'first-look-missing'
+  if (workbook.status === 'missing')
+    return workbook.hadBaseline ? 'missing-baseline' : 'first-look-missing'
   if (workbook.status !== 'ok') return workbook.status
   const empty = workbook.counts.added + workbook.counts.changed + workbook.counts.removed === 0
   return `ok-${empty ? 'empty' : 'changes'}-${workbook.windowCovered ? 'covered' : 'uncovered'}`
@@ -37,15 +39,22 @@ const workbookState = (workbook: Brief['workbook']): string => {
 const formatTimestamp = (value: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
 
+const healthKey = (health: DeskHealth): string =>
+  health.status === 'blocked' ? `blocked:${health.reason}` : health.status
+const sameHealth = (a: DeskHealth, b: DeskHealth): boolean => healthKey(a) === healthKey(b)
+
 /** The agent's own voice, first on the Desk: the source state leads in every state. */
 const agentLead = (state: State): string => {
   if (state.status === 'loading') return 'One moment while I read your desk.'
   if (state.status === 'error') return "I couldn't read your desk just now."
   const { workbook } = state.data
-  if (workbook.status === 'missing')
+  if (workbook.status === 'missing') {
+    if (workbook.hadBaseline)
+      return 'I had read your workbook before, but it is not there now. Check the data folder and try again.'
     return workbook.reason === 'file_missing'
       ? 'First look: workbook not found yet.'
       : "First look: I can't reach your data folder, so I have no workbook to read."
+  }
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
   if (workbook.status === 'no-baseline')
     return `First look: I read your workbook at ${formatTimestamp(state.data.generatedAt)} and noted where things stand. From my next read on, I'll tell you what changed.`
@@ -69,10 +78,12 @@ const announcement = (state: State): string => {
       ? ''
       : `I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
   const base = ((): string => {
-    if (workbook.status === 'missing')
+    if (workbook.status === 'missing') {
+      if (workbook.hadBaseline) return 'Workbook not found. Check the data folder and try again.'
       return workbook.reason === 'file_missing'
         ? 'Workbook not found. Add it and try again.'
         : 'No data folder is available. Check it and try again.'
+    }
     if (workbook.status === 'invalid')
       return 'The workbook could not be read. Check it and try again.'
     if (workbook.status === 'no-baseline') return 'First look: workbook snapshot recorded.'
@@ -87,6 +98,8 @@ const announcement = (state: State): string => {
 
 function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
   if (workbook.status === 'missing') {
+    if (workbook.hadBaseline)
+      return <p>I had read it before, so check the data folder and try again.</p>
     return workbook.reason === 'file_missing' ? (
       <p>Add it to your data folder and I'll take another look.</p>
     ) : (
@@ -265,6 +278,8 @@ export function DeskView({
   const [inboxRevision, setInboxRevision] = useState(0)
   // A background tick never stacks reads on a slow or hung one.
   const refreshing = useRef(false)
+  // A health transition reconciles the desk once, without narrating.
+  const quietReload = useRef(false)
   // Set by a Retry click, so an inbox-triggered reload never claims one.
   const retryRequested = useRef(false)
   useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
@@ -282,7 +297,7 @@ export function DeskView({
   // Only a foreground read may change the settled answer (including to unknown).
   useEffect(() => {
     if (state.status === 'loading') return
-    setHealth(settledHealth)
+    setHealth((previous) => (sameHealth(previous, settledHealth) ? previous : settledHealth))
   }, [settledHealth, state.status])
   // The shell owns the face, so it owns the health it shows there.
   useEffect(() => {
@@ -312,15 +327,26 @@ export function DeskView({
         ])
         if (!active) return
         if (!inbox.ok) {
-          setHealth({ status: 'blocked', reason: 'inbox' })
+          const next = { status: 'blocked', reason: 'inbox' } as const
+          if (sameHealth(health, next)) return
+          setHealth(next)
+          quietReload.current = true
+          setAttempt((value) => value + 1)
+          notifyReadinessChanged()
           return
         }
         if (!source.ok || source.data.status === 'missing') return
-        setHealth(
+        const next =
           source.data.status === 'invalid'
-            ? { status: 'blocked', reason: 'workbook' }
-            : { status: 'healthy' },
-        )
+            ? ({ status: 'blocked', reason: 'workbook' } as const)
+            : ({ status: 'healthy' } as const)
+        if (sameHealth(health, next)) return
+        setHealth(next)
+        // One quiet foreground read, so the desk card and the pill agree with
+        // the rail; it never requests the narrative.
+        quietReload.current = true
+        setAttempt((value) => value + 1)
+        notifyReadinessChanged()
       })()
         .catch(() => {
           // Keep the last settled health and try again on the next tick.
@@ -333,7 +359,7 @@ export function DeskView({
       active = false
       window.clearInterval(timer)
     }
-  }, [health.status])
+  }, [health])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.
   useEffect(() => {
@@ -343,6 +369,8 @@ export function DeskView({
       // retry must not leak its acknowledgement into the next reload.
       const retried = retryRequested.current
       retryRequested.current = false
+      const quiet = quietReload.current
+      quietReload.current = false
       try {
         const result = await window.desk.getBrief()
         if (!active) return
@@ -351,7 +379,7 @@ export function DeskView({
           return
         }
         const needsNarrative =
-          !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
+          !quiet && !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
         const lookedAgainAt =
           retried &&
           (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
@@ -507,7 +535,8 @@ export function DeskView({
             ) : null}
           </h2>
           <WorkbookSection workbook={state.data.workbook} />
-          {state.data.workbook.status === 'missing' || state.data.workbook.status === 'invalid' ? (
+          {(state.data.workbook.status === 'missing' && !state.data.workbook.hadBaseline) ||
+          state.data.workbook.status === 'invalid' ? (
             <DeskDataRecovery onChanged={retry} />
           ) : null}
         </>
