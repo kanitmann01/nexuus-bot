@@ -15,35 +15,11 @@ const PROVIDER_CONSOLE_URLS: Readonly<Record<string, string>> = {
   opencode: 'https://opencode.ai/v2/docs/console/go/',
 }
 
-/** The only hosts a console page may live on, matching the map above. */
-export const PROVIDER_CONSOLE_HOSTS: ReadonlySet<string> = new Set([
-  'platform.openai.com',
-  'console.anthropic.com',
-  'openrouter.ai',
-  'console.groq.com',
-  'api.together.ai',
-  'aistudio.google.com',
-  'platform.deepseek.com',
-  'console.mistral.ai',
-  'opencode.ai',
-])
-
-/** Only an allow-listed https page may ever reach the shell. */
-export const isAllowedProviderConsoleUrl = (raw: string): boolean => {
-  try {
-    const url = new URL(raw)
-    return url.protocol === 'https:' && PROVIDER_CONSOLE_HOSTS.has(url.hostname)
-  } catch {
-    return false
-  }
-}
-
-/** The allow-listed console page for one provider id, or null when none is. */
-export const providerConsoleUrl = (providerId: string): string | null => {
-  if (!Object.hasOwn(PROVIDER_CONSOLE_URLS, providerId)) return null
-  const url = PROVIDER_CONSOLE_URLS[providerId]
-  return url !== undefined && isAllowedProviderConsoleUrl(url) ? url : null
-}
+/** The console page for one provider id, or null when the id is unknown. */
+export const providerConsoleUrl = (providerId: string): string | null =>
+  Object.hasOwn(PROVIDER_CONSOLE_URLS, providerId)
+    ? (PROVIDER_CONSOLE_URLS[providerId] ?? null)
+    : null
 
 /** Opens one provider's console page; a refusal reports false and opens nothing. */
 export const openProviderConsole = async (input: {

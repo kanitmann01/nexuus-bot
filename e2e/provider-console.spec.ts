@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
 import { launch } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -15,8 +16,7 @@ test('a provider console request goes through main and an unknown id is refused'
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-provider-console')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-provider-console')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
       // Record what main hands the OS instead of letting the test open a browser.

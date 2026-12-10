@@ -340,6 +340,8 @@ export function EndpointView({
             setError(null)
             setSaved(false)
             clearTest()
+            // A refusal belongs to the provider it was requested for.
+            setConsoleRefused(false)
             setBaseDraft(next.id === 'custom' ? '' : next.baseUrl)
           }}
         >

@@ -372,16 +372,20 @@ describe('EndpointView', () => {
     },
   )
 
-  it('says nothing was opened when main refuses the provider id', async () => {
+  it('clears a refusal when the provider changes', async () => {
     const onOpenConsole = vi.fn(async () => false)
     renderView({ onOpenConsole })
 
     fireEvent.click(screen.getByRole('button', { name: 'Open OpenAI API keys' }))
-
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That provider page is not available, so nothing was opened.',
     )
     expect(onOpenConsole).toHaveBeenCalledWith('openai')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'ollama' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it.each([
