@@ -9,6 +9,7 @@ import { BUTTON } from './control-styles'
 import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
 import type { SettingsFocusTarget } from './settings-focus'
+import { Tooltip } from './tooltip'
 
 type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
 interface Answer {
@@ -400,9 +401,16 @@ export function AskView({
           onChange={(event) => conversation.setDraft(event.target.value)}
           maxLength={32 * 1024}
         />
-        <button type="submit" className={`${BUTTON} self-start`}>
-          Ask
-        </button>
+        <Tooltip
+          content="Ask Nexuus (Ctrl+K / Cmd+K)"
+          side="bottom"
+          align="start"
+          className="self-start"
+        >
+          <button type="submit" className={BUTTON}>
+            Ask
+          </button>
+        </Tooltip>
       </form>
     </section>
   )

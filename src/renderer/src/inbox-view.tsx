@@ -100,12 +100,18 @@ export function InboxView(): JSX.Element {
                 {item.receivedAt > 0 ? (
                   <time
                     dateTime={new Date(item.receivedAt).toISOString()}
+                    title={new Date(item.receivedAt).toLocaleString()}
                     className="shrink-0 text-xs text-[var(--muted)]"
                   >
                     {formatReceivedAt(item.receivedAt)}
                   </time>
                 ) : (
-                  <span className="shrink-0 text-xs text-[var(--muted)]">undated</span>
+                  <span
+                    title="No date was recorded for this item"
+                    className="shrink-0 text-xs text-[var(--muted)]"
+                  >
+                    undated
+                  </span>
                 )}
               </div>
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>

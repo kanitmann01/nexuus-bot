@@ -1,4 +1,8 @@
 import { type JSX, useEffect, useId, useRef, useState } from 'react'
+import { SETTING_HINTS } from './settings-meta'
+import { HintTooltip } from './tooltip'
+
+const PROVIDER_HINT = 'Pick a preset provider to fill its base URL, or choose Custom.'
 
 interface ProviderOption {
   readonly id: string
@@ -284,9 +288,12 @@ export function EndpointView({
   return (
     <div className="flex flex-col gap-3" data-endpoint-control>
       <div className="flex flex-col gap-1">
-        <label htmlFor={providerId} className="text-sm">
-          Provider
-        </label>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={providerId} className="text-sm">
+            Provider
+          </label>
+          <HintTooltip label="Provider" hint={PROVIDER_HINT} />
+        </div>
         <select
           id={providerId}
           value={current.id}
@@ -323,9 +330,14 @@ export function EndpointView({
       </div>
 
       <div className="flex flex-col gap-1" data-endpoint-field="base-url">
-        <label htmlFor={baseId} className="text-sm">
-          Base URL
-        </label>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={baseId} className="text-sm">
+            Base URL
+          </label>
+          {SETTING_HINTS.llm_base ? (
+            <HintTooltip label="Base URL" hint={SETTING_HINTS.llm_base} />
+          ) : null}
+        </div>
         <input
           ref={baseField}
           id={baseId}
@@ -363,9 +375,14 @@ export function EndpointView({
       </div>
 
       <div className="flex flex-col gap-1" data-endpoint-field="model">
-        <label htmlFor={modelId} className="text-sm">
-          Model
-        </label>
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={modelId} className="text-sm">
+            Model
+          </label>
+          {SETTING_HINTS.llm_model ? (
+            <HintTooltip label="Model" hint={SETTING_HINTS.llm_model} />
+          ) : null}
+        </div>
         <input
           ref={modelField}
           id={modelId}

@@ -103,13 +103,25 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   return (
     <>
       {empty ? (
-        <p>
+        <p
+          title={
+            workbook.windowCovered
+              ? undefined
+              : new Date(workbook.baselineCapturedAt).toLocaleString()
+          }
+        >
           {workbook.windowCovered
             ? 'Nothing changed in the last 24 hours'
             : `Nothing changed since ${timestamp}`}
         </p>
       ) : (
-        <p>
+        <p
+          title={
+            workbook.windowCovered
+              ? undefined
+              : new Date(workbook.baselineCapturedAt).toLocaleString()
+          }
+        >
           {workbook.windowCovered
             ? 'In the last 24 hours'
             : `Since ${timestamp} (less than 24 hours)`}

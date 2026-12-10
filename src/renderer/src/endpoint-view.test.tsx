@@ -28,7 +28,9 @@ describe('EndpointView', () => {
 
     fireEvent.change(provider, { target: { value: 'ollama' } })
 
-    expect(screen.getByLabelText('Base URL')).toHaveValue('http://127.0.0.1:11434/v1')
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue(
+      'http://127.0.0.1:11434/v1',
+    )
     const sentence = screen.getByText(/Ollama is selected\./)
     expect(sentence).toHaveTextContent('It runs on this machine and needs no key.')
     expect(
@@ -43,7 +45,7 @@ describe('EndpointView', () => {
       target: { value: 'custom' },
     })
 
-    expect(screen.getByLabelText('Base URL')).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue('')
     expect(screen.getByText(/Custom is selected\./)).toHaveTextContent(
       'Enter the base URL it should call.',
     )
@@ -52,10 +54,12 @@ describe('EndpointView', () => {
   it('saves every changed endpoint field with one action', async () => {
     const { onSave } = renderView()
 
-    fireEvent.change(screen.getByLabelText('Base URL'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Base URL' }), {
       target: { value: 'https://next.example/v1' },
     })
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'next-model' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), {
+      target: { value: 'next-model' },
+    })
     expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
@@ -74,8 +78,8 @@ describe('EndpointView', () => {
     }))
     renderView({ onSave })
 
-    const base = screen.getByLabelText('Base URL')
-    const model = screen.getByLabelText('Model')
+    const base = screen.getByRole('textbox', { name: 'Base URL' })
+    const model = screen.getByRole('textbox', { name: 'Model' })
     fireEvent.change(base, { target: { value: 'https://next.example/v1' } })
     fireEvent.change(model, { target: { value: 'next model' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
@@ -92,7 +96,7 @@ describe('EndpointView', () => {
   it('confirms the save beside the control', async () => {
     renderView()
 
-    fireEvent.change(screen.getByLabelText('Base URL'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Base URL' }), {
       target: { value: 'https://next.example/v1' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
@@ -112,7 +116,7 @@ describe('EndpointView', () => {
       />,
     )
 
-    fireEvent.change(screen.getByLabelText('Base URL'), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'Base URL' }), {
       target: { value: 'https://typed.example/v1' },
     })
     rerender(
@@ -124,16 +128,18 @@ describe('EndpointView', () => {
       />,
     )
 
-    expect(screen.getByLabelText('Base URL')).toHaveValue('https://typed.example/v1')
-    expect(screen.getByLabelText('Model')).toHaveValue('second-model')
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue(
+      'https://typed.example/v1',
+    )
+    expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('second-model')
   })
 
   it('disables the provider, URL and model while the endpoint master switch is off', () => {
     renderView({ disabled: true })
 
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeDisabled()
-    expect(screen.getByLabelText('Base URL')).toBeDisabled()
-    expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Model' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save endpoint' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
     expect(screen.getByText(/Turn on AI calls/)).toBeInTheDocument()
@@ -159,8 +165,8 @@ describe('EndpointView', () => {
     }))
     renderView({ onTest })
 
-    const base = screen.getByLabelText('Base URL')
-    const model = screen.getByLabelText('Model')
+    const base = screen.getByRole('textbox', { name: 'Base URL' })
+    const model = screen.getByRole('textbox', { name: 'Model' })
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
 
     const alert = await screen.findByRole('alert')
@@ -224,8 +230,8 @@ describe('EndpointView', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveAttribute('data-error-code', code)
     expect(alert.closest('[data-endpoint-field]')).toBeNull()
-    expect(screen.getByLabelText('Base URL')).not.toHaveAttribute('aria-invalid')
-    expect(screen.getByLabelText('Model')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByRole('textbox', { name: 'Model' })).not.toHaveAttribute('aria-invalid')
   })
 
   it('places a base URL failure inside the Base URL field group', async () => {
@@ -240,8 +246,14 @@ describe('EndpointView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
 
     const alert = await screen.findByRole('alert')
-    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveAttribute(
+      'aria-describedby',
+      alert.id,
+    )
     expect(alert.closest('[data-endpoint-field]')).toHaveAttribute(
       'data-endpoint-field',
       'base-url',
@@ -294,7 +306,9 @@ describe('EndpointView', () => {
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
     expect(screen.getByText('Save the AI key before testing.')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'draft-model' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), {
+      target: { value: 'draft-model' },
+    })
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
   })
 })

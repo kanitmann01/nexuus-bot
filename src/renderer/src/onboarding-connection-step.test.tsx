@@ -55,9 +55,9 @@ describe('ConnectionStep', () => {
   it('shows the saved endpoint and saves a changed base URL in one action', async () => {
     renderStep()
 
-    const base = await screen.findByLabelText('Base URL')
+    const base = await screen.findByRole('textbox', { name: 'Base URL' })
     expect(base).toHaveValue('https://api.example/v1')
-    expect(screen.getByLabelText('Model')).toHaveValue('example-model')
+    expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('example-model')
 
     fireEvent.change(base, { target: { value: 'https://next.example/v1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
@@ -78,7 +78,7 @@ describe('ConnectionStep', () => {
     })
     renderStep()
 
-    fireEvent.change(await screen.findByLabelText('Base URL'), {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Base URL' }), {
       target: { value: 'not a url' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
@@ -98,7 +98,7 @@ describe('ConnectionStep', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The settings store is unavailable.')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByLabelText('Base URL')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Base URL' })).toBeInTheDocument()
     expect(listSettings).toHaveBeenCalledTimes(2)
   })
 

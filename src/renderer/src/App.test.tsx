@@ -322,7 +322,7 @@ describe('desk shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
     const key = await screen.findByLabelText(/^AI key/)
     await waitFor(() => expect(key).toHaveFocus())
-    expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).not.toHaveFocus()
   })
 
   it('does not move focus when Settings is opened from the rail after a request was abandoned', async () => {

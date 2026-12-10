@@ -37,24 +37,27 @@ function ToggleRow({
   inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
+  const label = labelFor(entry.key)
   return (
     <div
       className="flex flex-col gap-1"
       data-setting-key={entry.key}
       data-setting-kind={entry.kind}
     >
-      <label htmlFor={id} className="flex items-center gap-2 text-sm">
-        <input
-          ref={inputRef}
-          id={id}
-          type="checkbox"
-          className="accent-[var(--accent)]"
-          disabled={disabled}
-          checked={entry.value === true}
-          onChange={(event) => void onSave(entry.key, event.target.checked)}
-        />
-        {labelFor(entry.key)}
-      </label>
+      <div className="flex items-center gap-1.5">
+        <label htmlFor={id} className="flex items-center gap-2 text-sm">
+          <input
+            ref={inputRef}
+            id={id}
+            type="checkbox"
+            className="accent-[var(--accent)]"
+            disabled={disabled}
+            checked={entry.value === true}
+            onChange={(event) => void onSave(entry.key, event.target.checked)}
+          />
+          {label}
+        </label>
+      </div>
       <Hint setting={entry.key} />
     </div>
   )
@@ -76,18 +79,21 @@ function SecretRow({
   const id = useId()
   const [draft, setDraft] = useState('')
   const secretName = settingDefinition(entry.key)?.secretName
+  const label = labelFor(entry.key)
   return (
     <div
       className="flex flex-col gap-1"
       data-setting-key={entry.key}
       data-setting-kind={entry.kind}
     >
-      <label htmlFor={id} className="text-sm">
-        {labelFor(entry.key)}{' '}
-        <span className="text-xs text-[var(--muted)]">
-          {entry.hasValue ? 'Saved' : 'Not saved'}
-        </span>
-      </label>
+      <div className="flex items-center gap-1.5">
+        <label htmlFor={id} className="text-sm">
+          {label}{' '}
+          <span className="text-xs text-[var(--muted)]">
+            {entry.hasValue ? 'Saved' : 'Not saved'}
+          </span>
+        </label>
+      </div>
       <div className="flex gap-2">
         <input
           ref={inputRef}

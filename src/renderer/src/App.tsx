@@ -14,6 +14,7 @@ import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
 import { ThemePicker } from './theme-picker'
+import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
@@ -111,19 +112,25 @@ export function App(): JSX.Element {
 
         <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
           {VIEW_ORDER.map((id) => (
-            <button
+            <Tooltip
               key={id}
-              type="button"
-              className={id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM}
-              aria-current={id === active ? 'page' : undefined}
-              onClick={() => {
-                // A focus request belongs to the opening action; a rail move abandons it.
-                setSettingsFocus(null)
-                setActive(id)
-              }}
+              content={id === active ? '' : VIEWS[id].hint}
+              side="right"
+              className="flex"
             >
-              {VIEWS[id].label}
-            </button>
+              <button
+                type="button"
+                className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
+                aria-current={id === active ? 'page' : undefined}
+                onClick={() => {
+                  // A focus request belongs to the opening action; a rail move abandons it.
+                  setSettingsFocus(null)
+                  setActive(id)
+                }}
+              >
+                {VIEWS[id].label}
+              </button>
+            </Tooltip>
           ))}
         </nav>
 

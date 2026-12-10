@@ -26,7 +26,9 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       await openSettings(window)
       await expect(window.getByLabel('AI key')).toBeVisible()
 
-      const endpoint = window.getByLabel('Base URL')
+      // Role-scoped: the "Base URL" hint trigger also carries aria-label="Base URL",
+      // so getByLabel('Base URL') matches two elements and fails strict mode.
+      const endpoint = window.getByRole('textbox', { name: 'Base URL' })
       await endpoint.fill(stub.url)
       await window.getByRole('button', { name: 'Save endpoint' }).click()
       await expect(window.getByText('AI endpoint saved.')).toBeVisible()
@@ -66,7 +68,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       const window = await second.firstWindow()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await openSettings(window)
-      await expect(window.getByLabel('Base URL')).toHaveValue(stub.url)
+      await expect(window.getByRole('textbox', { name: 'Base URL' })).toHaveValue(stub.url)
       await expect(
         window.locator('[data-setting-key="llm_key"]').getByText('Saved', { exact: true }),
       ).toBeVisible()

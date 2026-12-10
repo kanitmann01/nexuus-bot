@@ -53,8 +53,8 @@ describe('SettingsView', () => {
       await screen.findByRole('checkbox', { name: 'AI calls (assistant and research)' }),
     ).toBeChecked()
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Base URL')).toHaveValue('')
-    expect(screen.getByLabelText('Model')).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Model' })).toHaveValue('')
     expect(screen.getByLabelText(/^AI key/)).toHaveAttribute('type', 'password')
     expect(screen.getByText('Not saved')).toBeInTheDocument()
   })
@@ -121,8 +121,8 @@ describe('SettingsView', () => {
     })
     const { container } = render(<SettingsView />)
 
-    expect(await screen.findByLabelText('Base URL')).toBeDisabled()
-    expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(await screen.findByRole('textbox', { name: 'Base URL' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Model' })).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Provider' })).toBeDisabled()
     expect(container.querySelector('[data-setting-parent-off]')).toHaveTextContent(
       'Turn on AI calls (assistant and research) to use this.',
@@ -133,7 +133,7 @@ describe('SettingsView', () => {
     const desk = install()
     render(<SettingsView />)
 
-    const field = await screen.findByLabelText('Base URL')
+    const field = await screen.findByRole('textbox', { name: 'Base URL' })
     fireEvent.change(field, { target: { value: 'https://next.example/v1' } })
     expect(desk.setSetting).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
@@ -155,7 +155,7 @@ describe('SettingsView', () => {
     })
     render(<SettingsView />)
 
-    const field = await screen.findByLabelText('Base URL')
+    const field = await screen.findByRole('textbox', { name: 'Base URL' })
     fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
@@ -176,7 +176,7 @@ describe('SettingsView', () => {
     render(<SettingsView />)
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The settings answer was not valid.')
-    expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Base URL' })).not.toBeInTheDocument()
   })
 
   it('focuses the AI key input when Add AI key asked for it, even with Custom selected', async () => {
@@ -188,7 +188,7 @@ describe('SettingsView', () => {
     await waitFor(() => expect(field).toHaveFocus())
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('custom')
-    expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).not.toHaveFocus()
     expect(handled).toHaveBeenCalledTimes(1)
   })
 
@@ -218,7 +218,7 @@ describe('SettingsView', () => {
     const handled = vi.fn()
     render(<SettingsView onFocusTargetHandled={handled} />)
 
-    const base = await screen.findByLabelText('Base URL')
+    const base = await screen.findByRole('textbox', { name: 'Base URL' })
     base.focus()
     expect(base).toHaveFocus()
     expect(screen.getByLabelText(/^AI key/)).not.toHaveFocus()
@@ -328,7 +328,10 @@ describe('SettingsView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
 
     const alert = await screen.findByRole('alert')
-    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
+    expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveAttribute(
+      'aria-describedby',
+      alert.id,
+    )
   })
 
   it('renders an Appearance card that switches themes and persists the selection', async () => {

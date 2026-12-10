@@ -9,6 +9,8 @@ import type {
 } from '../../shared/ipc-contract'
 import { isInstallSupported } from '../../shared/update-platform'
 import { useFaceWait } from './face/useFaceWait'
+import { SETTING_HINTS } from './settings-meta'
+import { HintTooltip } from './tooltip'
 
 type State = Extract<UpdateStateResult, { ok: true }>['data']
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
@@ -32,6 +34,7 @@ export function UpdatePanel({
   const [state, setState] = useState<State>({ status: 'idle', version: null })
   const [error, setError] = useState<IpcError | null>(null)
   const [busy, setBusy] = useState(false)
+  const channelId = useId()
   const waitLabel = useRef('Working')
   const wasBusy = useRef(false)
   if (busy && !wasBusy.current) {
@@ -117,9 +120,17 @@ export function UpdatePanel({
     >
       <h2 className="m-0 text-base font-semibold">Updates</h2>
       {version && <p className="m-0 text-sm text-[var(--muted)]">Version {version.version}</p>}
-      <label className="flex flex-col gap-1 text-sm">
-        Update channel
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={channelId} className="text-sm">
+            Update channel
+          </label>
+          {SETTING_HINTS.update_channel ? (
+            <HintTooltip label="Update channel" hint={SETTING_HINTS.update_channel} />
+          ) : null}
+        </div>
         <select
+          id={channelId}
           className={FIELD}
           value={channel}
           disabled={busy || state.status === 'checking' || state.status === 'downloading'}
@@ -137,7 +148,7 @@ export function UpdatePanel({
           <option value="alpha">Alpha</option>
           <option value="stable">Stable</option>
         </select>
-      </label>
+      </div>
       {feed?.configured ? (
         <p className="m-0 text-sm text-[var(--muted)]">Checks {feed.host} when you press Check</p>
       ) : feed ? (
