@@ -42,7 +42,7 @@ corepack pnpm check
 corepack pnpm test
 ```
 
-`build` produces the main, preload and renderer bundles in `out/`. `check` runs both TypeScript checks, Biome and Vitest; `test` runs Vitest separately. CI runs `check` and builds the packaged app.
+`build` produces the main, preload and renderer bundles in `out/`. `check` runs both TypeScript checks, Biome and Vitest with the coverage gate; `test` runs Vitest separately, and `test:coverage` runs it with coverage only. CI runs `check` and builds the packaged app. The [coverage guide](docs/coverage.md) lists the measured baseline, the thresholds and every excluded path.
 
 ## Development and packaging
 
