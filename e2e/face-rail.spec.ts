@@ -131,6 +131,7 @@ test('the packaged rail shows the real face: structure, computed tokens, size, o
         active: fn(document.activeElement),
         activeIndex: all.indexOf(document.activeElement as HTMLElement),
         starters: all.filter((n) => n.hasAttribute('data-starter-source')).map((n) => fn(n)),
+        all: all.map((n, i) => `${i}: ${fn(n)}`),
         inertCount: document.querySelectorAll('[inert]').length,
         dialogCount: document.querySelectorAll('[role="dialog"]').length,
       }
