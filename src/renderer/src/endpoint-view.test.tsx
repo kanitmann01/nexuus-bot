@@ -98,15 +98,18 @@ describe('EndpointView', () => {
     expect(await screen.findByText('AI endpoint saved.')).toBeInTheDocument()
   })
 
-  it('adopts endpoint values the parent changes after mount', () => {
+  it('adopts pristine endpoint values but keeps a draft the user edited', () => {
     const onSave = vi.fn(async () => null)
     const { rerender } = render(
       <EndpointView baseUrl="https://a.example/v1" model="first-model" onSave={onSave} />,
     )
 
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://typed.example/v1' },
+    })
     rerender(<EndpointView baseUrl="https://b.example/v1" model="second-model" onSave={onSave} />)
 
-    expect(screen.getByLabelText('Base URL')).toHaveValue('https://b.example/v1')
+    expect(screen.getByLabelText('Base URL')).toHaveValue('https://typed.example/v1')
     expect(screen.getByLabelText('Model')).toHaveValue('second-model')
   })
 

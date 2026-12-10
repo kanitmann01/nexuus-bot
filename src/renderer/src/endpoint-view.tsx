@@ -126,18 +126,22 @@ export function EndpointView({
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  // Only adopt a value the parent actually changed. A mount effect can run
-  // after the user has typed (React defers passive effects), and an
-  // unconditional set would then wipe the draft and disable Save.
+  // Only adopt a value the parent actually changed, and only while the draft
+  // is still pristine. A mount effect can run after the user has typed (React
+  // defers passive effects), and an unconditional set would then wipe the
+  // draft and disable Save; a blind ref guard would still wipe it when the
+  // parent updates the prop mid-edit.
   useEffect(() => {
-    if (syncedBase.current === baseUrl) return
+    const previous = syncedBase.current
+    if (previous === baseUrl) return
     syncedBase.current = baseUrl
-    setBaseDraft(baseUrl)
+    setBaseDraft((draft) => (draft === previous ? baseUrl : draft))
   }, [baseUrl])
   useEffect(() => {
-    if (syncedModel.current === model) return
+    const previous = syncedModel.current
+    if (previous === model) return
     syncedModel.current = model
-    setModelDraft(model)
+    setModelDraft((draft) => (draft === previous ? model : draft))
   }, [model])
   useEffect(() => {
     if (!error) return
