@@ -49,6 +49,7 @@ import {
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
+import type { PluginRunResult, PluginSummary } from '../shared/plugins'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
@@ -57,6 +58,7 @@ import type { DatabaseHandle } from './database/database'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
+import { handlePluginListRequest, handlePluginRunRequest } from './plugins/plugin-ipc'
 import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
@@ -138,6 +140,8 @@ export interface IpcHandlerOptions {
     | ((action: { action: string; params: { itemId: string } }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
+  readonly listPlugins?: (() => PluginSummary[]) | undefined
+  readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
   readonly studio?: StudioStore | undefined
 }
 
@@ -709,6 +713,32 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const listPlugins = options.listPlugins
+  if (listPlugins) {
+    ipcMain.handle(IPC_CHANNELS.pluginList, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handlePluginListRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          list: listPlugins,
+        }),
+      ),
+    )
+  }
+  const runPlugin = options.runPlugin
+  if (runPlugin) {
+    ipcMain.handle(IPC_CHANNELS.pluginRun, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handlePluginRunRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          run: runPlugin,
+        }),
+      ),
+    )
+  }
   const updates: ReadonlyArray<readonly [string, UpdateAction]> = [
     [IPC_CHANNELS.updateState, 'state'],
     [IPC_CHANNELS.updateCheck, 'check'],

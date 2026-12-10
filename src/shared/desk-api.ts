@@ -21,6 +21,8 @@ import type {
   MemoryForgetRequest,
   MemoryListRequest,
   ModelChatResult,
+  PluginListIpcResult,
+  PluginRunIpcResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -33,6 +35,7 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
+import type { PluginRunRequest } from './plugins'
 import type {
   StudioCreateRequest,
   StudioDeleteRequest,
@@ -85,6 +88,8 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getWorkView(): Promise<WorkViewIpcResult>
+  listPlugins(): Promise<PluginListIpcResult>
+  runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
   listStudioPlugins(): Promise<StudioListResult>
   getStudioPlugin(request: StudioIdRequest): Promise<StudioGetResult>
   createStudioPlugin(request: StudioCreateRequest): Promise<StudioGetResult>
