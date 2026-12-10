@@ -112,6 +112,104 @@ describe('model client', () => {
     })
   }
 
+  const modelNotFound = (status: number, model = 'gpt-4o-mini'): Response =>
+    jsonResponse(
+      {
+        error: {
+          message: `The model '${model}' does not exist or you do not have access to it.`,
+          type: 'invalid_request_error',
+          param: 'model',
+          code: 'model_not_found',
+        },
+      },
+      status,
+    )
+
+  it.each([400, 404])('names the configured model on a model-not-found HTTP %s', async (status) => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(modelNotFound(status, 'my-model'))
+
+    const outcome = await clientWith(fetchMock, { model: 'my-model' }).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.error.kind).toBe('invalid-response')
+      expect(outcome.error.message).toContain('my-model')
+      expect(outcome.error.message).not.toContain('base URL')
+    }
+  })
+
+  it('names the silently defaulted model when no model is configured', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(modelNotFound(404))
+
+    const outcome = await clientWith(fetchMock, { model: '' }).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).toContain('gpt-4o-mini')
+  })
+
+  it('keeps the base-URL guidance for a bare 404', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('not found', { status: 404 }))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).toContain('base URL')
+  })
+
+  it.each<[string, string | RegExp]>([
+    ['30', '30 seconds'],
+    [new Date(Date.now() + 45_000).toUTCString(), /retry in \d+ seconds/],
+    ['later', 'try again shortly'],
+  ])('surfaces Retry-After %s on HTTP 429', async (header, expected) => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response('', { status: 429, headers: { 'Retry-After': header } }))
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.error.kind).toBe('rate-limited')
+      expect(outcome.error.message).toMatch(expected)
+    }
+  })
+
+  it('recognises a model error from its code alone', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ error: { code: 'model_not_found' } }, 404))
+
+    const outcome = await clientWith(fetchMock, { model: 'my-model' }).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) expect(outcome.error.message).toContain('my-model')
+  })
+
+  it('explains quota exhaustion on HTTP 429', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse(
+        {
+          error: {
+            message: 'You exceeded your current quota, please check your plan and billing details.',
+            type: 'insufficient_quota',
+            code: 'insufficient_quota',
+          },
+        },
+        429,
+      ),
+    )
+
+    const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.error.kind).toBe('rate-limited')
+      expect(outcome.error.message).toContain('quota')
+    }
+  })
+
   it('maps a non-JSON answer to invalid-response', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

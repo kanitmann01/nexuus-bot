@@ -44,6 +44,9 @@ export interface ModelClient {
 /** Mirrors the legacy Python adapter's 30 second request cap. */
 export const DEFAULT_MODEL_TIMEOUT_MS = 30_000
 
+/** The legacy adapter's default model, named when the configured model is empty. */
+export const DEFAULT_MODEL_NAME = 'gpt-4o-mini'
+
 /** No key is saved: the user must add one before anything can be sent. */
 export const MISSING_KEY_MESSAGE = 'An AI key is needed; add it in settings.'
 /** A stored key exists but the OS keychain would not return it. */
@@ -97,7 +100,70 @@ export const chatRequestBody = (config: ModelConfig, prompt: string, stream = fa
     ...(stream ? { stream: true } : {}),
   })
 
-export const statusError = (status: number): ModelError => {
+const modelLabel = (model: string): string => model.trim() || DEFAULT_MODEL_NAME
+
+/** Reads an error body without letting a broken stream hide the HTTP status. */
+const errorBody = async (response: Response): Promise<string> => {
+  try {
+    return await response.text()
+  } catch {
+    return ''
+  }
+}
+
+const providerErrorText = (body: string): string => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return ''
+  }
+  if (!parsed || typeof parsed !== 'object') return ''
+  const record = parsed as Record<string, unknown>
+  const error =
+    record.error && typeof record.error === 'object'
+      ? (record.error as Record<string, unknown>)
+      : record
+  return ['code', 'param', 'type', 'message']
+    .map((field) => error[field])
+    .filter((value): value is string => typeof value === 'string')
+    .join(' ')
+}
+
+/** A 400/404 only blames the model when the provider says the model is the problem. */
+const isModelNotFound = (body: string): boolean => {
+  const text = providerErrorText(body)
+  if (!text) return false
+  if (
+    /\bmodel\b/i.test(text) &&
+    /(not found|does not exist|unknown|invalid|not supported|no such|unrecognized)/i.test(text)
+  ) {
+    return true
+  }
+  return /model_not_found|unknown_model|invalid_model/i.test(text)
+}
+
+const retryAfterSeconds = (value: string | null): number | undefined => {
+  const trimmed = value?.trim()
+  if (!trimmed) return undefined
+  if (/^\d+$/.test(trimmed)) return Number(trimmed)
+  const date = Date.parse(trimmed)
+  if (Number.isNaN(date)) return undefined
+  return Math.max(0, Math.ceil((date - Date.now()) / 1000))
+}
+
+const isQuotaExhausted = (body: string): boolean =>
+  /insufficient_quota|exceeded your current quota|quota|out of credit|credit balance|billing|insufficient funds/i.test(
+    body,
+  )
+
+/**
+ * One mapping from an HTTP failure to a typed, user-facing error, shared by the
+ * one-shot client and the streaming Ask path so both diagnose identically.
+ */
+export const httpError = async (response: Response, model: string): Promise<ModelError> => {
+  const { status } = response
+  const body = await errorBody(response)
   if (status >= 300 && status < 400) {
     return {
       kind: 'invalid-response',
@@ -111,9 +177,28 @@ export const statusError = (status: number): ModelError => {
     }
   }
   if (status === 429) {
+    if (isQuotaExhausted(body)) {
+      return {
+        kind: 'rate-limited',
+        message: `The AI provider reports the account is out of quota or credit (HTTP 429); check the plan or billing, then try again.`,
+      }
+    }
+    const retry = retryAfterSeconds(response.headers.get('Retry-After'))
+    if (retry !== undefined) {
+      return {
+        kind: 'rate-limited',
+        message: `The AI provider is rate limiting requests (HTTP 429); retry in ${retry} second${retry === 1 ? '' : 's'}.`,
+      }
+    }
     return {
       kind: 'rate-limited',
       message: 'The AI provider is rate limiting requests (HTTP 429); try again shortly.',
+    }
+  }
+  if ((status === 404 || status === 400) && isModelNotFound(body)) {
+    return {
+      kind: 'invalid-response',
+      message: `The AI provider does not recognise the model "${modelLabel(model)}" (HTTP ${status}); check the model name in settings.`,
     }
   }
   if (status === 404) {
@@ -191,7 +276,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
     }
 
     if (!response.ok) {
-      return { ok: false, error: statusError(response.status) }
+      return { ok: false, error: await httpError(response, config.model) }
     }
 
     let body: unknown
