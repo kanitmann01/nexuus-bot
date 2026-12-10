@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
+import { AI_KEY_SECRET_NAME } from '../src/shared/first-run'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 import { inspectProcessTree, type ProcessTreeInspection } from './process-tree'
 
@@ -122,6 +123,21 @@ test('a packaged app arrives with only the two asks and no Python', async ({}, t
       await arrival.getByRole('button', { name: 'Enter the desk' }).click()
 
       await expect(heading).toHaveText('Desk')
+
+      // Skipping the key must leave the packaged secret store empty.
+      const storedKey = await window.evaluate(async (secretName) => {
+        const desk = (globalThis as RendererGlobal).desk
+        if (!desk) {
+          throw new Error('window.desk is not exposed by the preload script')
+        }
+        const envelope = await desk.hasSecret(secretName)
+        if (!envelope.ok) {
+          throw new Error(`secret:has failed: ${envelope.error.code}`)
+        }
+        return envelope.data.exists
+      }, AI_KEY_SECRET_NAME)
+      expect(storedKey, 'skipping the key must not write one').toBe(false)
+
       await expect(window.getByRole('navigation', { name: 'Desk navigation' })).toBeVisible()
       await expect(arrival).toHaveCount(0)
       const deskHeading = (await heading.textContent())?.trim() ?? ''

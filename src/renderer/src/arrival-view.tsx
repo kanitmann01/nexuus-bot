@@ -129,15 +129,18 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
           />
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">Arrival</h1>
           <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-            Two things and your desk is ready: the key that powers the agent and the data it should
-            read.
+            Your desk is ready with the data it should read. Add the key that powers the agent now,
+            or later when a model call needs it.
           </p>
         </header>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor={AI_KEY_INPUT_ID} className={FIELD_LABEL}>
-            AI key
-          </label>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor={AI_KEY_INPUT_ID} className={FIELD_LABEL}>
+              AI key
+            </label>
+            <span className="text-xs text-[var(--muted)]">Optional</span>
+          </div>
           <input
             id={AI_KEY_INPUT_ID}
             type="password"
