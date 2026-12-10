@@ -54,8 +54,6 @@ describe('Tooltip', () => {
     expect(tip.className).toContain('border-[var(--rule-strong)]')
     expect(tip.className).toContain('text-[var(--text)]')
     expect(tip.className).toContain('rounded-[var(--r-control)]')
-    expect(tip.className).toContain('duration-[var(--dur)]')
-    expect(tip.className).toContain('motion-reduce:transition-none')
     expect(tip.className).toContain('left-full')
     expect(tip.className).not.toMatch(/shadow|gradient|#[0-9a-fA-F]{3,8}/)
 
@@ -134,6 +132,56 @@ describe('Tooltip', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('First hint')
   })
 
+  it('closes when the focused trigger becomes disabled', () => {
+    const { rerender } = render(
+      <Tooltip content="Temporary hint">
+        <button type="button">Action</button>
+      </Tooltip>,
+    )
+
+    const button = screen.getByRole('button', { name: 'Action' })
+    fireEvent.focus(button)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Temporary hint')
+
+    rerender(
+      <Tooltip content="Temporary hint">
+        <button type="button" disabled>
+          Action
+        </button>
+      </Tooltip>,
+    )
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('flips below when there is no room above the trigger', () => {
+    const rect = (top: number, height: number, left = 0, width = 100): DOMRect => ({
+      top,
+      height,
+      left,
+      width,
+      bottom: top + height,
+      right: left + width,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    })
+    const original = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return this.getAttribute('role') === 'tooltip' ? rect(0, 30, 10, 100) : rect(4, 20, 10, 80)
+    }
+    try {
+      render(
+        <Tooltip content="Edge hint">
+          <button type="button">Edge</button>
+        </Tooltip>,
+      )
+      fireEvent.focus(screen.getByRole('button', { name: 'Edge' }))
+      expect(screen.getByRole('tooltip').className).toContain('top-full')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = original
+    }
+  })
+
   it('clears the active tooltip when the active trigger unmounts', () => {
     const { rerender } = render(
       <Tooltip key="a" content="Temporary hint">
@@ -167,7 +215,6 @@ describe('HintTooltip', () => {
     expect(screen.queryByRole('img', { name: 'More information' })).not.toBeInTheDocument()
 
     const trigger = screen.getByRole('img', { name: 'Base URL' })
-    expect(trigger).toHaveAttribute('data-hint-for', 'Base URL')
     expect(trigger).toHaveAttribute('tabindex', '0')
     expect(trigger).toHaveAttribute('title', 'Example hint')
     const svg = trigger.querySelector('svg')
@@ -221,6 +268,10 @@ describe('Tooltip wiring across surfaces', () => {
 
     const inboxButton = screen.getByRole('button', { name: 'Inbox' })
     const settingsButton = screen.getByRole('button', { name: 'Settings' })
+    const deskButton = screen.getByRole('button', { name: 'Desk' })
+    fireEvent.focus(deskButton)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    fireEvent.blur(deskButton)
     fireEvent.focus(inboxButton)
     expect(screen.getAllByRole('tooltip')).toHaveLength(1)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Messages and requests')
@@ -272,18 +323,18 @@ describe('Tooltip wiring across surfaces', () => {
     expect(screen.getByLabelText(/^AI key/)).toBeInTheDocument()
     expect(await screen.findByRole('combobox', { name: 'Update channel' })).toBeInTheDocument()
 
-    const aiCallsHint = document.querySelector(
-      '[data-hint-for="AI calls (assistant and research)"]',
-    )
+    const aiCallsHint = screen.queryByRole('img', {
+      name: 'AI calls (assistant and research)',
+    })
     expect(aiCallsHint).toBeNull()
     expect(screen.getByText(SETTING_HINTS.endpoint_enabled ?? '')).toBeInTheDocument()
 
-    const baseHint = document.querySelector('[data-hint-for="Base URL"]') as HTMLElement
+    const baseHint = screen.getByRole('img', { name: 'Base URL' })
     fireEvent.mouseEnter(baseHint)
     expect(screen.getByRole('tooltip')).toHaveTextContent(SETTING_HINTS.llm_base ?? '')
     fireEvent.mouseLeave(baseHint)
 
-    const channelHint = document.querySelector('[data-hint-for="Update channel"]') as HTMLElement
+    const channelHint = screen.getByRole('img', { name: 'Update channel' })
     fireEvent.focus(channelHint)
     expect(screen.getByRole('tooltip')).toHaveTextContent(SETTING_HINTS.update_channel ?? '')
   })
@@ -298,12 +349,12 @@ describe('Tooltip wiring across surfaces', () => {
       />,
     )
 
-    const providerHint = document.querySelector('[data-hint-for="Provider"]') as HTMLElement
+    const providerHint = screen.getByRole('img', { name: 'Provider' })
     fireEvent.focus(providerHint)
     expect(screen.getByRole('tooltip')).toHaveTextContent(/preset provider/i)
     fireEvent.blur(providerHint)
 
-    const modelHint = document.querySelector('[data-hint-for="Model"]') as HTMLElement
+    const modelHint = screen.getByRole('img', { name: 'Model' })
     fireEvent.mouseEnter(modelHint)
     expect(screen.getByRole('tooltip')).toHaveTextContent(SETTING_HINTS.llm_model ?? '')
   })

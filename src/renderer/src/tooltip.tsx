@@ -5,6 +5,9 @@ import {
   type ReactElement,
   useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
+  useState,
   useSyncExternalStore,
 } from 'react'
 
@@ -14,6 +17,7 @@ export type TooltipAlign = 'start' | 'end'
 export interface TooltipTriggerProps {
   title?: string | undefined
   'aria-describedby'?: string | undefined
+  disabled?: boolean | undefined
 }
 
 export interface TooltipProps {
@@ -39,6 +43,13 @@ const POSITION: Record<TooltipSide, Record<TooltipAlign, string>> = {
     end: 'left-full top-1/2 ml-2 -translate-y-1/2',
   },
 }
+
+interface Placement {
+  readonly side: TooltipSide
+  readonly offsetX: number
+}
+
+const VIEWPORT_MARGIN = 8
 
 let activeTooltipId: string | null = null
 const tooltipListeners = new Set<() => void>()
@@ -81,8 +92,53 @@ export function Tooltip({
   const tooltipId = useId()
   const activeId = useSyncExternalStore(subscribeActiveTooltip, getActiveTooltip)
   const visible = activeId === tooltipId && content.length > 0
+  const [placement, setPlacement] = useState<Placement>({ side, offsetX: 0 })
+  const wrapperRef = useRef<HTMLSpanElement>(null)
+  const bubbleRef = useRef<HTMLSpanElement>(null)
+  const triggerDisabled = isValidElement(children) && children.props.disabled === true
 
   useEffect(() => () => deactivateTooltip(tooltipId), [tooltipId])
+
+  // A disabled control cannot keep focus, but not every browser fires blur when
+  // the focused trigger becomes disabled, so close the tooltip explicitly.
+  useEffect(() => {
+    if (visible && triggerDisabled) deactivateTooltip(tooltipId)
+  }, [visible, triggerDisabled, tooltipId])
+
+  useLayoutEffect(() => {
+    if (!visible) return
+    const update = (): void => {
+      const wrapper = wrapperRef.current
+      const bubble = bubbleRef.current
+      if (!wrapper || !bubble) return
+      const triggerRect = wrapper.getBoundingClientRect()
+      const bubbleRect = bubble.getBoundingClientRect()
+      let resolvedSide = side
+      if (side === 'top' && triggerRect.top < bubbleRect.height + VIEWPORT_MARGIN) {
+        resolvedSide = 'bottom'
+      } else if (
+        side === 'bottom' &&
+        window.innerHeight - triggerRect.bottom < bubbleRect.height + VIEWPORT_MARGIN
+      ) {
+        resolvedSide = 'top'
+      }
+      let offsetX = 0
+      if (resolvedSide !== 'right') {
+        const overflowLeft = VIEWPORT_MARGIN - bubbleRect.left
+        const overflowRight = bubbleRect.right - (window.innerWidth - VIEWPORT_MARGIN)
+        if (overflowLeft > 0) offsetX = overflowLeft
+        else if (overflowRight > 0) offsetX = -overflowRight
+      }
+      setPlacement((current) =>
+        current.side === resolvedSide && current.offsetX === offsetX
+          ? current
+          : { side: resolvedSide, offsetX },
+      )
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [visible, side])
 
   useEffect(() => {
     if (!visible) return
@@ -111,9 +167,17 @@ export function Tooltip({
       })()
     : children
 
+  const offsetStyle =
+    placement.offsetX === 0 || placement.side === 'right'
+      ? undefined
+      : align === 'end'
+        ? { marginRight: -placement.offsetX }
+        : { marginLeft: placement.offsetX }
+
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Tooltip wrapper observes hover and focus bubbling from its interactive trigger child.
     <span
+      ref={wrapperRef}
       className={className ? `relative ${className}` : 'relative inline-flex'}
       onMouseEnter={() => {
         if (content) activateTooltip(tooltipId)
@@ -132,8 +196,10 @@ export function Tooltip({
       {visible ? (
         <span
           id={tooltipId}
+          ref={bubbleRef}
           role="tooltip"
-          className={`pointer-events-none absolute z-30 w-max max-w-[260px] whitespace-normal rounded-[var(--r-control)] border border-[var(--rule-strong)] bg-[var(--surface-3)] px-2.5 py-1.5 text-xs leading-snug font-normal text-[var(--text)] opacity-100 transition-opacity duration-[var(--dur)] motion-reduce:transition-none ${POSITION[side][align]}`}
+          style={offsetStyle}
+          className={`pointer-events-none absolute z-30 w-max max-w-[260px] whitespace-normal rounded-[var(--r-control)] border border-[var(--rule-strong)] bg-[var(--surface-3)] px-2.5 py-1.5 text-xs leading-snug font-normal text-[var(--text)] ${POSITION[placement.side][align]}`}
         >
           {content}
         </span>
@@ -159,10 +225,9 @@ export function HintTooltip({
       <span
         role="img"
         aria-label={label}
-        data-hint-for={label}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Focusable hint trigger surfaces tooltip via aria-describedby without adding a button role.
         tabIndex={0}
-        className="inline-flex cursor-help items-center rounded-[var(--r-inner)] text-[var(--muted)] transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text-2)]"
+        className="-m-1.5 inline-flex cursor-help items-center rounded-[var(--r-inner)] p-1.5 text-[var(--muted)] transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text-2)]"
       >
         <svg
           width="13"

@@ -403,7 +403,7 @@ export function AskView({
         />
         <Tooltip
           content="Ask Nexuus (Ctrl+K / Cmd+K)"
-          side="top"
+          side="bottom"
           align="start"
           className="self-start"
         >

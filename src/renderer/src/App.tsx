@@ -112,7 +112,12 @@ export function App(): JSX.Element {
 
         <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
           {VIEW_ORDER.map((id) => (
-            <Tooltip key={id} content={VIEWS[id].hint} side="right" className="flex">
+            <Tooltip
+              key={id}
+              content={id === active ? '' : VIEWS[id].hint}
+              side="right"
+              className="flex"
+            >
               <button
                 type="button"
                 className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
