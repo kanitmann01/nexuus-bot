@@ -87,7 +87,7 @@ export function App(): JSX.Element {
         </div>
       </aside>
 
-      <main className="flex flex-col gap-7 overflow-y-auto px-11 py-9">
+      <main className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
         <header className="flex items-start justify-between gap-4">
           <div>
             <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
