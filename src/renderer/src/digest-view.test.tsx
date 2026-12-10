@@ -184,15 +184,6 @@ describe('DigestView', () => {
     })
   })
 
-  it('asks only to omit the entries it was given', async () => {
-    const omitEntries = ['workbook:changed:row-1', 'mail:m-1'] as const
-    render(<DigestView omitEntries={omitEntries} />)
-    await screen.findByText(digest.note)
-    expect(getDigest).toHaveBeenCalledWith({
-      omitEntries: ['workbook:changed:row-1', 'mail:m-1'],
-    })
-  })
-
   it('counts the cap in code points and never sends a text over it', async () => {
     render(<DigestView />)
     await screen.findByText(digest.note)
@@ -205,34 +196,6 @@ describe('DigestView', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
     expect(addCommitment).not.toHaveBeenCalled()
-  })
-
-  it('does not re-read when a fresh array carries the same entries', async () => {
-    const { rerender } = render(<DigestView omitEntries={['mail:1']} />)
-    await screen.findByText(digest.note)
-    rerender(<DigestView omitEntries={['mail:1']} />)
-    expect(getDigest).toHaveBeenCalledTimes(1)
-  })
-
-  it('sends an entry longer than the old 200 cap intact', async () => {
-    const entry = `workbook:changed:${'x'.repeat(300)}`
-    render(<DigestView omitEntries={[entry]} />)
-    await screen.findByText(digest.note)
-    expect(getDigest).toHaveBeenCalledWith({ omitEntries: [entry] })
-  })
-
-  it('keeps a newline in an entry instead of splitting it', async () => {
-    const entry = 'workbook:changed:line\nbreak'
-    render(<DigestView omitEntries={[entry]} />)
-    await screen.findByText(digest.note)
-    expect(getDigest).toHaveBeenCalledWith({ omitEntries: [entry] })
-  })
-
-  it('never lets an over-long entry make the request invalid', async () => {
-    render(<DigestView omitEntries={[`workbook:changed:${'x'.repeat(5000)}`]} />)
-    await screen.findByText(digest.note)
-    // It is simply not omitted: the digest still reads.
-    expect(getDigest).toHaveBeenCalledWith({ omitEntries: [] })
   })
 
   it('counts after trimming and folding, as the store does', async () => {

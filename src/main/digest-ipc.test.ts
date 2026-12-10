@@ -34,11 +34,11 @@ const digest: Digest = {
 
 describe('digest:get', () => {
   it('refuses a sender that is not the app renderer', async () => {
-    const readDigest = vi.fn<(omitEntries: readonly string[]) => Promise<Digest>>()
+    const readDigest = vi.fn<() => Promise<Digest>>()
     expect(
       await handleDigestRequest({
         senderUrl: 'https://evil.example/',
-        payload: { omitEntries: [] },
+        payload: {},
         navigationTargets,
         readDigest,
       }),
@@ -53,11 +53,10 @@ describe('digest:get', () => {
   })
 
   it.each([
-    ['an unknown extra key', { omitEntries: [], extra: true }],
-    ['an entry that is not a string', { omitEntries: [1] }],
-    ['no omitEntries at all', {}],
+    ['an unknown extra key', { extra: true }],
+    ['an entry list it does not accept', { omitEntries: ['mail:1'] }],
   ])('refuses %s', async (_name, payload) => {
-    const readDigest = vi.fn<(omitEntries: readonly string[]) => Promise<Digest>>()
+    const readDigest = vi.fn<() => Promise<Digest>>()
     const result = await handleDigestRequest({
       senderUrl: READER,
       payload,
@@ -72,29 +71,18 @@ describe('digest:get', () => {
     expect(
       await handleDigestRequest({
         senderUrl: READER,
-        payload: { omitEntries: [] },
+        payload: {},
         navigationTargets,
         readDigest: async () => digest,
       }),
     ).toEqual({ ok: true, data: digest })
   })
 
-  it('passes the omitted entries to the reader', async () => {
-    const readDigest = vi.fn(async () => digest)
-    await handleDigestRequest({
-      senderUrl: READER,
-      payload: { omitEntries: ['workbook:changed:row-1', 'mail:m-1'] },
-      navigationTargets,
-      readDigest,
-    })
-    expect(readDigest).toHaveBeenCalledWith(['workbook:changed:row-1', 'mail:m-1'])
-  })
-
   it('keeps a commitments failure typed instead of calling it internal', async () => {
     expect(
       await handleDigestRequest({
         senderUrl: READER,
-        payload: { omitEntries: [] },
+        payload: {},
         navigationTargets,
         readDigest: async () => {
           throw new CommitmentsError('COMMITMENTS_UNAVAILABLE', 'Nothing could be read.')

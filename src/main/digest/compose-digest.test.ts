@@ -103,37 +103,11 @@ describe('composeDigest', () => {
     )
   })
 
-  it('drops only the entries another card shows, keeping every source state', () => {
-    const digest = composeDigest({
-      commitments: [],
-      view: view(
-        [item(1, 'workbook'), item(2, 'calendar'), item(3, 'mail')],
-        [source('workbook', 'ready'), source('calendar', 'ready'), source('mail', 'ready')],
-      ),
-      now: NOW,
-      omitEntries: ['workbook:1', 'mail:3'],
-    })
-    expect(digest.changes.map((row) => row.key)).toEqual(['calendar:2'])
-    expect(digest.sources.map((row) => row.id)).toEqual(['workbook', 'calendar', 'mail'])
-    expect(digest.note).toBe('1 change in your digest.')
-  })
-
-  it('keeps a second entry from the same source when only the first is omitted', () => {
-    const digest = composeDigest({
-      commitments: [],
-      view: view([item(1, 'mail'), item(2, 'mail')]),
-      now: NOW,
-      omitEntries: ['mail:1'],
-    })
-    expect(digest.changes.map((row) => row.key)).toEqual(['mail:2'])
-    expect(digest.note).toBe('1 change in your digest.')
-  })
-
   it('does not mutate the commitments or the view it was given', () => {
     const commitments = [commitment(1)]
     const input = view([item(1)])
     const before = JSON.stringify({ commitments, input })
-    composeDigest({ commitments, view: input, now: NOW, omitEntries: ['mail:1'] })
+    composeDigest({ commitments, view: input, now: NOW })
     expect(JSON.stringify({ commitments, input })).toBe(before)
   })
 })

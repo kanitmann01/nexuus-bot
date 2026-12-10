@@ -57,21 +57,8 @@ export const digestSchema = z.strictObject({
 })
 export type Digest = z.infer<typeof digestSchema>
 
-/**
- * The digest request names the entries another card on the same screen already
- * renders, by their work-item key. It is a display partition, not a different
- * read: an omitted entry is still counted nowhere, but no source is dropped and
- * every entry the other card does not show stays here.
- *
- * The bounds are the request's, not the stores': a key longer than the cap is
- * left out by the caller rather than making the whole request invalid.
- */
-export const MAX_OMIT_ENTRY = 4096
-export const MAX_OMIT_ENTRIES = 200
-
-export const digestGetRequestSchema = z.strictObject({
-  omitEntries: z.array(z.string().min(1).max(MAX_OMIT_ENTRY)).max(MAX_OMIT_ENTRIES),
-})
+/** The digest takes no arguments. */
+export const digestGetRequestSchema = z.strictObject({})
 export type DigestGetRequest = z.infer<typeof digestGetRequestSchema>
 
 export const commitmentAddRequestSchema = z.strictObject({ text: commitmentTextSchema })

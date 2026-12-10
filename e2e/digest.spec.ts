@@ -21,6 +21,14 @@ const openDesk = async (window: Page): Promise<void> => {
   await expect(heading).toHaveText('Desk')
 }
 
+const openDigest = async (window: Page): Promise<void> => {
+  await window
+    .getByRole('navigation', { name: 'Desk navigation' })
+    .getByRole('button', { name: 'Calendar' })
+    .click()
+  await expect(window.getByRole('heading', { level: 1 })).toHaveText('Calendar')
+}
+
 const add = async (window: Page, text: string): Promise<void> => {
   await window.getByLabel('Add a commitment').fill(text)
   await window.getByRole('button', { name: 'Add', exact: true }).click()
@@ -53,6 +61,7 @@ test('a commitment added, completed and dismissed in the digest survives a relau
     try {
       const window = await first.firstWindow()
       await openDesk(window)
+      await openDigest(window)
       const digest = window.getByRole('region', { name: 'Digest' })
       await expect(digest).toBeVisible()
 
@@ -78,6 +87,7 @@ test('a commitment added, completed and dismissed in the digest survives a relau
     try {
       const window = await second.firstWindow()
       await openDesk(window)
+      await openDigest(window)
       const digest = window.getByRole('region', { name: 'Digest' })
       await expect(digest.getByText(keep, { exact: true })).toBeVisible()
       // A terminal commitment never comes back as new after a relaunch.

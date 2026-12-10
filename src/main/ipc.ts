@@ -143,7 +143,7 @@ export interface IpcHandlerOptions {
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
-  readonly readDigest: (omitEntries: readonly string[]) => Promise<Digest>
+  readonly readDigest: () => Promise<Digest>
   readonly addCommitment: (text: string) => IpcResult<Commitment>
   readonly completeCommitment: (id: string) => IpcResult<Commitment>
   readonly dismissCommitment: (id: string) => IpcResult<Commitment>
@@ -558,7 +558,7 @@ export const handleDigestRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readDigest: (omitEntries: readonly string[]) => Promise<Digest>
+  readonly readDigest: () => Promise<Digest>
 }): Promise<DigestIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -568,7 +568,7 @@ export const handleDigestRequest = async (input: {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: digestSchema.parse(await input.readDigest(request.data.omitEntries)) }
+    return { ok: true, data: digestSchema.parse(await input.readDigest()) }
   } catch (error) {
     if (error instanceof CommitmentsError) return failure(error.code, error.message)
     throw error

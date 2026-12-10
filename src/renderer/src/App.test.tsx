@@ -141,52 +141,6 @@ describe('desk shell', () => {
     expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
   })
 
-  it('omits from the digest exactly the entries the opening brief shows', async () => {
-    getBrief.mockResolvedValue({
-      ok: true,
-      data: {
-        ...emptyBrief.data,
-        workbook: {
-          status: 'ok',
-          baselineCapturedAt: 1,
-          windowCovered: true,
-          counts: { added: 1, changed: 0, removed: 0 },
-          highlights: [
-            { kind: 'added', id: 'row-1', text: 'Acme', amountCents: '100', deltaCents: null },
-          ],
-        },
-        inbox: {
-          unreadCount: 1,
-          items: [{ id: 'm-1', title: 'One', source: 'E2E', receivedAt: 1 }],
-        },
-      },
-    })
-
-    render(<App />)
-
-    await screen.findByRole('region', { name: 'Opening brief' })
-    await waitFor(() => {
-      expect(getDigest).toHaveBeenCalledWith({
-        omitEntries: ['workbook:added:row-1', 'mail:m-1'],
-      })
-    })
-  })
-
-  it('omits nothing when the opening brief errors, so the digest is not hidden', async () => {
-    getBrief.mockResolvedValue({
-      ok: false,
-      error: { code: 'WORKBOOK_INVALID', message: 'The workbook could not be read.' },
-    })
-
-    render(<App />)
-
-    await screen.findByText(/The opening brief could not be loaded/)
-    await waitFor(() => {
-      expect(getDigest).toHaveBeenCalled()
-    })
-    expect(getDigest.mock.calls.at(-1)?.[0]).toEqual({ omitEntries: [] })
-  })
-
   it('shows the version reported by the main process in the footer', async () => {
     render(<App />)
 

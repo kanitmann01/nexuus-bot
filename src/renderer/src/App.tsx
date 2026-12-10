@@ -28,10 +28,8 @@ const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
-// Each source renders on exactly one card per screen. The digest is told which
-// entries the opening brief actually shows (its caps included); the calendar
-// screen's combined view is the calendar's own reading.
-const NO_ENTRIES: readonly string[] = []
+// The Desk's combined view is the calendar's own reading: the opening brief
+// already renders the workbook and mail entries, so each appears once.
 const CALENDAR_OMITS = ['workbook', 'mail'] as const
 
 export function App(): JSX.Element {
@@ -42,17 +40,6 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
-  // The brief's shown entries. Matching contents keep the previous array, so
-  // the digest's request identity changes only when the brief really changes.
-  const [omitEntries, setOmitEntries] = useState<readonly string[]>(NO_ENTRIES)
-  const reportBrief = useCallback((entries: string[]) => {
-    setOmitEntries((previous) =>
-      previous.length === entries.length &&
-      previous.every((entry, index) => entry === entries[index])
-        ? previous
-        : entries,
-    )
-  }, [])
   const view = VIEWS[active]
   const getVersion = useCallback(() => window.desk.getVersion(), [])
   const version = useIpcResult(getVersion)
@@ -105,16 +92,16 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView onBriefLoaded={reportBrief} />
-            <DigestView omitEntries={omitEntries} />
+            <DeskView />
             <AskView store={conversation} />
+            <WorkView omitSources={CALENDAR_OMITS} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">
             <InboxView />
           </div>
         ) : active === 'calendar' ? (
-          <WorkView omitSources={CALENDAR_OMITS} />
+          <DigestView />
         ) : active === 'ledger' ? (
           <LedgerView />
         ) : active === 'settings' ? (
