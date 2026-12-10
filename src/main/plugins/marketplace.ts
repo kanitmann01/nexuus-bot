@@ -21,7 +21,11 @@ import type { TrustVerifier } from './trust'
  * returns the refreshed entries so the renderer has one shape to draw.
  */
 
-export type MarketplaceErrorCode = 'marketplace:unavailable' | 'plugin:not-installed'
+export type MarketplaceErrorCode =
+  | 'marketplace:unavailable'
+  | 'plugin:not-installed'
+  | 'plugin:ineligible'
+  | 'plugin:untrusted'
 
 export class MarketplaceError extends Error {
   readonly code: MarketplaceErrorCode
@@ -72,21 +76,24 @@ const latestRelease = (releases: readonly RegistryRelease[], latest: string): Re
 }
 
 export const createMarketplaceHost = (options: MarketplaceHostOptions): MarketplaceHost => {
-  const list = (): MarketplaceEntry[] => {
-    const catalog = readCatalog(options.marketplaceDir)
-    if (catalog === null) return []
-    const installed = installedPlugins(options.installRoot)
-    const state = readPluginState(options.installRoot)
-    const summaries = listPlugins({
+  const summaries = () =>
+    listPlugins({
       installRoot: options.installRoot,
       marketplaceDir: options.marketplaceDir,
       ...(options.trust === undefined ? {} : { trust: options.trust }),
       ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
     })
+
+  const list = (): MarketplaceEntry[] => {
+    const catalog = readCatalog(options.marketplaceDir)
+    if (catalog === null) return []
+    const installed = installedPlugins(options.installRoot)
+    const state = readPluginState(options.installRoot)
+    const current = summaries()
     return catalog.plugins.map((plugin) => {
       const release = latestRelease(plugin.releases, plugin.latest)
       const local = installed[plugin.id]
-      const summary = summaries.find((item) => item.id === plugin.id)
+      const summary = current.find((item) => item.id === plugin.id)
       return {
         id: plugin.id,
         name: plugin.name || plugin.id,
@@ -97,7 +104,12 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
         summary: release.changelog || plugin.tags.join(' · '),
         installed: local !== undefined,
         enabled: summary?.enabled ?? state.plugins[plugin.id]?.enabled ?? false,
-        eligible: summary?.eligible ?? true,
+        // Eligibility independent of enabled: a disabled plugin with no other
+        // reason can be enabled; a revoked or untrusted one cannot.
+        eligible:
+          summary === undefined
+            ? true
+            : summary.reasons.every((reason) => reason.code === 'plugin:disabled'),
         reasons: summary?.reasons ?? [],
       }
     })
@@ -119,18 +131,26 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
     if (release === undefined) {
       throw new MarketplaceError('marketplace:unavailable', `There is no release ${version}.`)
     }
+    if (options.trust === undefined) {
+      throw new MarketplaceError(
+        'plugin:untrusted',
+        'The plugin trust store is not available, so nothing can be installed.',
+      )
+    }
+    // A fresh install starts disabled: running a plugin is a separate decision.
+    // The state is written first, so a failed write cannot leave a just-installed
+    // plugin enabled by the runner's default.
+    const state = readPluginState(options.installRoot)
+    writePluginState(options.installRoot, {
+      plugins: { ...state.plugins, [pluginId]: { enabled: false } },
+    })
     installFromRegistry({
       registryRoot: options.marketplaceDir,
       pluginId,
       version: release.version,
       destination: options.installRoot,
-      ...(options.trust === undefined ? {} : { trust: options.trust }),
+      trust: options.trust,
       ...(options.now === undefined ? {} : { now: options.now() }),
-    })
-    // A fresh install starts disabled: running a plugin is a separate decision.
-    const state = readPluginState(options.installRoot)
-    writePluginState(options.installRoot, {
-      plugins: { ...state.plugins, [pluginId]: { enabled: false } },
     })
     return list()
   }
@@ -138,6 +158,16 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
   const setEnabled = (pluginId: string, enabled: boolean): MarketplaceEntry[] => {
     if (readLock(options.installRoot, pluginId) === undefined) {
       throw new MarketplaceError('plugin:not-installed', `Plugin ${pluginId} is not installed.`)
+    }
+    if (enabled) {
+      const summary = summaries().find((item) => item.id === pluginId)
+      const blocking = summary?.reasons.filter((reason) => reason.code !== 'plugin:disabled')
+      if (blocking === undefined || blocking.length > 0) {
+        throw new MarketplaceError(
+          'plugin:ineligible',
+          `Plugin ${pluginId} is not eligible: ${blocking?.[0]?.code ?? 'plugin:missing'}.`,
+        )
+      }
     }
     const state = readPluginState(options.installRoot)
     writePluginState(options.installRoot, {

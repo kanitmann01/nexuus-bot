@@ -206,15 +206,24 @@ const writeTrustCorpus = (trustDir: string, plugins: readonly CatalogPlugin[]): 
     })
   }
 
-  const revocationPayload = {
-    epoch: 1,
-    issuedAt: NOW,
-    expiresAt: EXPIRES,
-    revoked: { publishers: [], keys: [], releases: [] },
-  }
+  writeRevocations(trustDir, revocationPayload(NOW))
+}
+
+const revocationPayload = (
+  issuedAt: string,
+  releases: readonly (readonly [string, string])[] = [],
+) => ({
+  epoch: 1,
+  issuedAt,
+  expiresAt: EXPIRES,
+  revoked: { publishers: [], keys: [], releases },
+})
+
+/** A validly signed revocation list, so enforcement is not just JSON parsing. */
+const writeRevocations = (trustDir: string, payload: unknown): void => {
   writeJson(join(trustDir, 'revocations.json'), {
-    payload: revocationPayload,
-    signatures: signatures(revocationPayload, ROOT_KEYS),
+    payload,
+    signatures: signatures(payload, ROOT_KEYS),
   })
 }
 
@@ -280,8 +289,9 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
   const trustDir = join(installRoot, 'trust')
   const widget = writeRelease(marketplaceDir, 'e2e-widget', 'E2E widget', 'Widget count')
   const broken = writeRelease(marketplaceDir, 'e2e-broken', 'E2E broken', 'Broken count')
-  writeTrustCorpus(trustDir, [widget, broken])
-  writeCatalog(marketplaceDir, [widget, broken])
+  const revoked = writeRelease(marketplaceDir, 'e2e-revoked', 'E2E revoked', 'Revoked count')
+  writeTrustCorpus(trustDir, [widget, broken, revoked])
+  writeCatalog(marketplaceDir, [widget, broken, revoked])
   mkdirSync(join(installRoot, 'data', widget.id), { recursive: true })
   writeFileSync(
     join(installRoot, 'data', widget.id, 'manual.json'),
@@ -319,9 +329,7 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       await widgetCard.getAttribute('data-plugin-status'),
     )
 
-    // Remount the desk surfaces so the action list sees the enabled plugin.
-    await window.getByRole('button', { name: 'Settings' }).click()
-    await window.getByRole('button', { name: 'Desk' }).click()
+    // The desk's action list refreshes from the enable, with no remount.
     const actions = window.getByRole('region', { name: 'Plugin actions' })
     await actions.getByRole('button', { name: 'Run E2E widget' }).click()
     const output = window.locator(`[data-plugin-output="${widget.id}"]`)
@@ -340,9 +348,26 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       contentType: 'image/png',
     })
 
-    // --- Negative control: tamper with the corpus, then try the second install.
+    // --- Negative control 1: a validly signed revocation is enforced.
     // The same install path worked a moment ago, so a refusal now can only come
-    // from the tampered trust, not from an install that never worked.
+    // from the trust decision, not from an install that never worked.
+    writeRevocations(trustDir, revocationPayload(NOW, [[revoked.id, revoked.version]]))
+    const revokedCard = marketplace.locator(`[data-plugin-id="${revoked.id}"]`)
+    await revokedCard.getByRole('button', { name: 'Install' }).click()
+    const revokedRefusal = revokedCard.locator('[data-error-code]')
+    await expect(revokedRefusal).toHaveAttribute('data-error-code', 'PLUGIN_UNTRUSTED')
+    assertStep(
+      'a valid signed revocation refuses the install',
+      'PLUGIN_UNTRUSTED',
+      await revokedRefusal.getAttribute('data-error-code'),
+    )
+    assertStep(
+      'the revoked plugin stays disabled',
+      'Not installed',
+      await revokedCard.getAttribute('data-plugin-status'),
+    )
+
+    // --- Negative control 2: a malformed corpus fails closed too.
     writeFileSync(join(trustDir, 'revocations.json'), '{"payload":{},"signatures":[]}')
     const brokenCard = marketplace.locator(`[data-plugin-id="${broken.id}"]`)
     await expect(brokenCard).toHaveAttribute('data-plugin-status', 'Not installed')
@@ -364,7 +389,11 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
           plugins?: Record<string, { enabled?: boolean }>
         })
       : {}
-    assertStep('the refused plugin has no enabled state', undefined, state.plugins?.[broken.id])
+    assertStep(
+      'the refused plugin is not enabled',
+      false,
+      state.plugins?.[broken.id]?.enabled ?? false,
+    )
 
     const refusedShot = testInfo.outputPath('marketplace-refused.png')
     await window.screenshot({ path: refusedShot })
@@ -392,8 +421,10 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
         'the marketplace and desk renderer',
       ],
       stubbed: ['the catalog: a local index and local releases written into the profile'],
-      negativeControl:
-        'the same install path succeeds for the widget, then a tampered revocations file refuses the second plugin',
+      negativeControls: [
+        'the same install path succeeds for the widget, then a validly signed revocation refuses another plugin',
+        'a malformed revocations file refuses the next install and leaves no enabled state',
+      ],
       steps,
     }
     const logPath = testInfo.outputPath('marketplace.json')

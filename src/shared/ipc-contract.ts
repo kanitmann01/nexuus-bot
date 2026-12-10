@@ -396,12 +396,12 @@ export const pluginRunIpcResultSchema = ipcResultSchema(pluginRunResultSchema)
 export type PluginRunIpcResult = z.infer<typeof pluginRunIpcResultSchema>
 
 /** The marketplace catalog with each entry's local install and enabled state. */
-export const marketplaceListIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+const marketplaceListIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
 export type MarketplaceListIpcResult = z.infer<typeof marketplaceListIpcResultSchema>
 
 /** After an install or an enable toggle the whole refreshed catalog is returned. */
-export const marketplaceInstallIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+const marketplaceInstallIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
 export type MarketplaceInstallIpcResult = z.infer<typeof marketplaceInstallIpcResultSchema>
 
-export const pluginSetEnabledIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
+const pluginSetEnabledIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
 export type PluginSetEnabledIpcResult = z.infer<typeof pluginSetEnabledIpcResultSchema>

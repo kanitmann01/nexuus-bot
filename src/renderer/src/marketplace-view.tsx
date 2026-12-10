@@ -7,6 +7,7 @@ import type {
   PluginSummary,
 } from '../../shared/plugins'
 import { useFaceWait } from './face/useFaceWait'
+import { notifyPluginsChanged, subscribePluginsChanged } from './plugin-refresh'
 
 /**
  * The marketplace surface: browse the local catalog, install one release and
@@ -105,8 +106,11 @@ export function MarketplaceView(): JSX.Element {
     setActionError(null)
     try {
       const result = await action()
-      if (result.ok) setState({ status: 'success', data: result.data })
-      else setActionError({ id, error: result.error })
+      if (result.ok) {
+        setState({ status: 'success', data: result.data })
+        // The desk's action list is a sibling surface; tell it to reload.
+        notifyPluginsChanged()
+      } else setActionError({ id, error: result.error })
     } catch {
       setActionError({ id, error: bridgeFailure })
     } finally {
@@ -216,6 +220,7 @@ export function PluginDesk(): JSX.Element {
 
   useEffect(() => {
     void load()
+    return subscribePluginsChanged(() => void load())
   }, [load])
 
   const run = async (pluginId: string): Promise<void> => {

@@ -44,9 +44,16 @@ const marketplaceFailure = (error: unknown): { ok: false; error: IpcError } => {
     return failure('PLUGIN_UNTRUSTED', 'The plugin could not be trusted, so it was not installed.')
   }
   if (error instanceof MarketplaceError) {
-    return error.code === 'marketplace:unavailable'
-      ? failure('MARKETPLACE_UNAVAILABLE', 'The marketplace catalog is not available.')
-      : failure('PLUGIN_NOT_INSTALLED', 'That plugin is not installed.')
+    switch (error.code) {
+      case 'marketplace:unavailable':
+        return failure('MARKETPLACE_UNAVAILABLE', 'The marketplace catalog is not available.')
+      case 'plugin:not-installed':
+        return failure('PLUGIN_NOT_INSTALLED', 'That plugin is not installed.')
+      case 'plugin:ineligible':
+        return failure('PLUGIN_INELIGIBLE', 'That plugin is not eligible to run.')
+      case 'plugin:untrusted':
+        return failure('PLUGIN_UNTRUSTED', 'The plugin trust store is not available.')
+    }
   }
   if (error instanceof RegistryError) {
     return failure('PLUGIN_INSTALL_FAILED', 'The plugin could not be installed.')

@@ -326,6 +326,8 @@ describe('marketplace IPC handlers', () => {
       [new TrustError('trust:bad-signature', 'tampered'), 'PLUGIN_UNTRUSTED'],
       [new MarketplaceError('marketplace:unavailable', 'no catalog'), 'MARKETPLACE_UNAVAILABLE'],
       [new MarketplaceError('plugin:not-installed', 'missing'), 'PLUGIN_NOT_INSTALLED'],
+      [new MarketplaceError('plugin:ineligible', 'revoked'), 'PLUGIN_INELIGIBLE'],
+      [new MarketplaceError('plugin:untrusted', 'no trust'), 'PLUGIN_UNTRUSTED'],
       [new RegistryError('install:hash-mismatch', 'changed'), 'PLUGIN_INSTALL_FAILED'],
       [new Error('boom'), 'INTERNAL'],
     ]

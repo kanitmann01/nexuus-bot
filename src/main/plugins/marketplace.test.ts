@@ -35,7 +35,12 @@ const buildCatalog = (): Catalog => {
   const installRoot = tempDir()
   const pluginId = 'demo'
   const content = join(marketplaceDir, 'plugins', pluginId, '1.0.0')
-  writeJson(join(content, 'manifest.json'), { id: pluginId, version: '1.0.0', name: 'Demo' })
+  writeJson(join(content, 'manifest.json'), {
+    id: pluginId,
+    version: '1.0.0',
+    name: 'Demo',
+    risk: 'T1',
+  })
   writeJson(join(content, 'widget.ui.json'), { elements: [] })
   const digest = treeDigest(content)
   writeJson(join(marketplaceDir, 'index.json'), {
@@ -115,6 +120,10 @@ describe('marketplace host', () => {
     expect(enabled[0]).toMatchObject({ installed: true, enabled: true })
     const disabled = host.setEnabled(pluginId, false)
     expect(disabled[0]).toMatchObject({ enabled: false })
+
+    // Reinstalling is a fresh install: it starts disabled again.
+    host.setEnabled(pluginId, true)
+    expect(host.install(pluginId)[0]).toMatchObject({ installed: true, enabled: false })
   })
 
   it('refuses an unknown plugin and a broken catalog with a typed reason', () => {
@@ -124,6 +133,31 @@ describe('marketplace host', () => {
 
     writeFileSync(join(marketplaceDir, 'index.json'), '{not json')
     expectMarketplaceCode(() => host.list(), 'marketplace:unavailable')
+  })
+
+  it('refuses to install when no trust store is configured', () => {
+    const { marketplaceDir, installRoot, pluginId } = buildCatalog()
+    const host = createMarketplaceHost({ marketplaceDir, installRoot })
+    expectMarketplaceCode(() => host.install(pluginId), 'plugin:untrusted')
+    expect(readLock(installRoot, pluginId)).toBeUndefined()
+  })
+
+  it('refuses to enable a plugin trust or policy rejects, but always allows disable', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    }).install(pluginId)
+    const untrusted = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest, () => {
+        throw new TrustError('trust:revoked', 'the release is revoked')
+      }),
+    })
+    expectMarketplaceCode(() => untrusted.setEnabled(pluginId, true), 'plugin:ineligible')
+    expect(untrusted.setEnabled(pluginId, false)[0]).toMatchObject({ enabled: false })
   })
 
   it('refuses to enable a plugin that is not installed', () => {
