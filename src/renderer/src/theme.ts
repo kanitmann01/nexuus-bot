@@ -22,7 +22,7 @@ export function isThemeId(value: unknown): value is ThemeId {
 }
 
 /**
- * Read the theme saved in this browser, or the default when none is saved.
+ * Read the theme saved on this device, or the default when none is saved.
  *
  * A stored id the app no longer ships and a storage that throws (private mode)
  * both read as the default.

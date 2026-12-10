@@ -363,7 +363,7 @@ export function SettingsView({
         <h3 className="mt-0 mb-3 text-sm font-semibold">Appearance</h3>
         <ThemePicker />
         <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--muted)]">
-          The theme is kept in this browser and applies to every page of the desk.
+          The theme is kept on this device and applies to every page of the desk.
         </p>
       </section>
     </section>

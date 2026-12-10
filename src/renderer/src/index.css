@@ -28,7 +28,6 @@
   --bad: #e5484d;
   --scrim: rgb(0 0 0 / 0.72);
   --font-heading: "Geist", "Segoe UI", sans-serif;
-  --heading-weight: 560;
 }
 :root[data-theme="coforge"],
 [data-theme-preview="coforge"] {
@@ -42,18 +41,17 @@
   --text: #ffffff;
   --text-2: #ebebeb;
   --muted: #a0a1a2;
-  --faint: #787a7a;
+  --faint: #9099a0;
   --heading: #ffffff;
   --accent: #f15840;
   --accent-text: #f68076;
   --accent-tint: rgb(241 88 64 / 0.12);
   --on-accent: #082340;
   --focus: #f68076;
-  --live: #f15840;
+  --live: #f68076;
   --bad: #ff6b6b;
   --scrim: rgb(4 17 32 / 0.78);
   --font-heading: "Geist", "Segoe UI", sans-serif;
-  --heading-weight: 560;
 }
 :root[data-theme="momentuum"],
 [data-theme-preview="momentuum"] {
@@ -65,20 +63,19 @@
   --rule: #d5dde8;
   --rule-strong: #b8c4d4;
   --text: #3a4a63;
-  --text-2: #3a4a63;
+  --text-2: #4a5a73;
   --muted: #5b6b82;
-  --faint: #a9b6c8;
+  --faint: #61708a;
   --heading: #082340;
   --accent: #2470b0;
   --accent-text: #1f6ba8;
   --accent-tint: rgb(36 112 176 / 0.1);
   --on-accent: #ffffff;
   --focus: #2470b0;
-  --live: #f75c1f;
+  --live: #c2410c;
   --bad: #b42318;
   --scrim: rgb(8 35 64 / 0.45);
-  --font-heading: "Montserrat", "Geist", "Segoe UI", sans-serif;
-  --heading-weight: 700;
+  --font-heading: "Geist", "Segoe UI", sans-serif;
 }
 :root {
   --r-card: 8px;
@@ -89,7 +86,6 @@
   --r-inner: 4px;
   --r-pill: 6px;
   --dur: 120ms;
-  --font-display: var(--font-heading);
   --font-ui: "Geist", "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", "Consolas", monospace;
   --shadow-card: none;
@@ -99,16 +95,6 @@
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-@layer base {
-  h1,
-  h2,
-  h3,
-  h4 {
-    color: var(--heading);
-    font-family: var(--font-heading);
-  }
 }
 
 /* ---- Theme picker ------------------------------------------------------ */
