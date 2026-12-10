@@ -208,7 +208,7 @@ const sharedStrings = (xml: string): string[] => {
           inItem = true
           text = []
         }
-      } else if (inItem && event.name === 'rPh') inPhonetic = true
+      } else if (inItem && event.name === 'rPh' && event.kind === 'open') inPhonetic = true
       else if (inItem && event.name === 't' && event.kind === 'open') inText = true
       continue
     }
@@ -243,6 +243,7 @@ interface Cell {
   readonly inline: string[]
   inValue: boolean
   textDepth: number
+  phoneticDepth: number
 }
 
 const sheetRows = (xml: string, shared: string[]): SheetRows => {
@@ -279,7 +280,7 @@ const sheetRows = (xml: string, shared: string[]): SheetRows => {
   for (const event of xmlEvents(xml)) {
     if (event.kind === 'text') {
       if (cell?.inValue) cell.value.push(event.text)
-      else if (cell && cell.textDepth > 0) cell.inline.push(event.text)
+      else if (cell && cell.textDepth > 0 && cell.phoneticDepth === 0) cell.inline.push(event.text)
       continue
     }
     if (event.kind === 'open' || event.kind === 'self') {
@@ -290,13 +291,22 @@ const sheetRows = (xml: string, shared: string[]): SheetRows => {
         nextColumn = 0
       } else if (event.name === 'c') {
         if (!row || cell) throw malformed()
-        cell = { attrs: event.attrs, value: [], inline: [], inValue: false, textDepth: 0 }
+        cell = {
+          attrs: event.attrs,
+          value: [],
+          inline: [],
+          inValue: false,
+          textDepth: 0,
+          phoneticDepth: 0,
+        }
         if (event.kind === 'self') finishCell()
       } else if (event.name === 'v' && cell && event.kind === 'open') cell.inValue = true
+      else if (event.name === 'rPh' && cell && event.kind === 'open') cell.phoneticDepth++
       else if (event.name === 't' && cell && event.kind === 'open') cell.textDepth++
       continue
     }
     if (event.name === 'v' && cell) cell.inValue = false
+    else if (event.name === 'rPh' && cell && cell.phoneticDepth > 0) cell.phoneticDepth--
     else if (event.name === 't' && cell && cell.textDepth > 0) cell.textDepth--
     else if (event.name === 'c') finishCell()
     else if (event.name === 'row') {

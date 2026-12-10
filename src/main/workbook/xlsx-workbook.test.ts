@@ -245,6 +245,31 @@ describe('parseWorkbookXlsx: refusals', () => {
     expect(codeOf(() => parseWorkbookXlsx(data))).toBe('bad_header')
   })
 
+  it('skips phonetic runs in inline strings and survives a self-closing rPh', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData>' +
+      '<row><c r="A1" t="inlineStr"><is><t>Real</t><rPh><t>Phonetic</t></rPh></is></c></row>' +
+      '<row><c r="A2" t="inlineStr"><is><t>A</t><rPh/><t>B</t></is></c></row>' +
+      '</sheetData></worksheet>'
+
+    expect(readXlsxRows(zipOf([{ name: 'xl/worksheets/sheet1.xml', content: sheet }]))).toEqual([
+      ['Real'],
+      ['AB'],
+    ])
+  })
+
+  it('does not let a self-closing rPh swallow later shared-string text', () => {
+    const sheet =
+      '<?xml version="1.0"?><worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+    const strings = '<sst><si><t>A</t><rPh/><t>B</t></si></sst>'
+    const data = zipOf([
+      { name: 'xl/worksheets/sheet1.xml', content: sheet },
+      { name: 'xl/sharedStrings.xml', content: strings },
+    ])
+
+    expect(readXlsxRows(data)).toEqual([['AB']])
+  })
+
   it('rejects a cell reference with no column letters', () => {
     const sheet =
       '<?xml version="1.0"?><worksheet><sheetData><row><c r="1"><v>1</v></c></row></sheetData></worksheet>'
