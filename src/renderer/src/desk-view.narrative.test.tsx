@@ -49,29 +49,6 @@ describe('DeskView: the agent-authored narrative', () => {
     expect(screen.getByText(/Prompt and answer text are not stored/)).toBeInTheDocument()
   })
 
-  it('sends a not-configured narrative to settings instead of a dead retry', async () => {
-    getBrief.mockResolvedValue(
-      ok({
-        ...base,
-        narrative: {
-          status: 'error',
-          message: 'No AI key is saved; add the key in settings.',
-          call: null,
-          manifest: [],
-          retryable: true,
-          action: 'settings',
-        },
-      }),
-    )
-    const onOpenSettings = vi.fn()
-    render(<DeskView onOpenSettings={onOpenSettings} />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('No AI key is saved')
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }))
-    expect(onOpenSettings).toHaveBeenCalledTimes(1)
-  })
-
   it('explains a failed narrative and offers a retry that reloads the brief', async () => {
     getBrief
       .mockResolvedValueOnce(

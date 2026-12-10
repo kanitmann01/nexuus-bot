@@ -1,7 +1,6 @@
 import { type JSX, useEffect, useId, useState } from 'react'
 import type { Brief } from '../../shared/brief'
 import type { IpcError } from '../../shared/ipc-contract'
-import { AiKeyPrompt } from './ai-key-prompt'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -140,21 +139,14 @@ const sourceName = (entry: string, brief: Brief): string => {
 function NarrativeSection({
   narrative,
   brief,
-  onOpenSettings,
 }: {
   narrative: NonNullable<Brief['narrative']>
   brief: Brief
-  onOpenSettings?: (() => void) | undefined
 }): JSX.Element {
   const text = narrative.status === 'error' ? narrative.message : narrative.text
-  const needsSettings = narrative.status === 'error' && narrative.action === 'settings'
   return (
     <div data-narrative-state={narrative.status}>
-      {needsSettings ? (
-        <AiKeyPrompt message={text} onOpenSettings={onOpenSettings} />
-      ) : (
-        <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
-      )}
+      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
       <details>
         <summary>What I used</summary>
         <ul>
@@ -168,7 +160,7 @@ function NarrativeSection({
   )
 }
 
-export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {}): JSX.Element {
+export function DeskView(): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
@@ -254,9 +246,7 @@ export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {
     (state.status === 'success' &&
       (state.data.workbook.status === 'missing' ||
         state.data.workbook.status === 'invalid' ||
-        (state.data.narrative?.status === 'error' &&
-          state.data.narrative.retryable &&
-          state.data.narrative.action !== 'settings')))
+        (state.data.narrative?.status === 'error' && state.data.narrative.retryable)))
 
   return (
     <section
@@ -309,11 +299,7 @@ export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {
             <div className="min-h-24">
               {state.narrativePending ? <p>Writing the summary…</p> : null}
               {state.data.narrative ? (
-                <NarrativeSection
-                  narrative={state.data.narrative}
-                  brief={state.data}
-                  onOpenSettings={onOpenSettings}
-                />
+                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
               ) : null}
             </div>
           ) : null}

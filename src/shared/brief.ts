@@ -60,8 +60,6 @@ export const briefNarrativeSchema = z.discriminatedUnion('status', [
     call: briefCallSchema.nullable(),
     manifest: z.array(z.string()),
     retryable: z.boolean(),
-    /** Which control recovers the failure; absent means Retry. */
-    action: z.enum(['retry', 'settings']).optional(),
   }),
 ])
 

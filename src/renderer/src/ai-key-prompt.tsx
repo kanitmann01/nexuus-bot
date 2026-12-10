@@ -28,7 +28,7 @@ export function AiKeyPrompt({ message, code, onOpenSettings }: AiKeyPromptProps)
       </p>
       {onOpenSettings ? (
         <button type="button" className={TEXT_BUTTON} onClick={onOpenSettings}>
-          Open AI settings
+          Add AI key
         </button>
       ) : null}
     </div>

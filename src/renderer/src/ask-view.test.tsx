@@ -328,9 +328,7 @@ describe('ask answer state from an event sequence', () => {
 
       const prompt = answers()[0]?.querySelector('[data-ai-key-prompt]')
       expect(prompt).toHaveTextContent(NOT_CONFIGURED.error.message)
-      fireEvent.click(
-        within(prompt as HTMLElement).getByRole('button', { name: 'Open AI settings' }),
-      )
+      fireEvent.click(within(prompt as HTMLElement).getByRole('button', { name: 'Add AI key' }))
       expect(onOpenSettings).toHaveBeenCalledTimes(1)
     })
 
