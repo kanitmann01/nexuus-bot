@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
-import { type SecretCipher, setSecret } from '../secrets/secrets'
+import { type SecretCipher, SecretReadError, setSecret } from '../secrets/secrets'
 import { MISSING_KEY_MESSAGE, UNREADABLE_KEY_MESSAGE } from './model-client'
 import {
   createSettingsModelClient,
@@ -14,6 +14,7 @@ import {
   ENDPOINT_ENABLED_SETTING_KEY,
   MODEL_BASE_URL_SETTING_KEY,
   MODEL_NAME_SETTING_KEY,
+  readModelReadiness,
   resolveModelConfig,
 } from './model-settings'
 
@@ -259,5 +260,47 @@ describe('the AI key secret name', () => {
     expect(outcome.ok).toBe(true)
     const init = fetchMock.mock.calls[0]?.[1]
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-arrival')
+  })
+})
+
+describe('readModelReadiness', () => {
+  it('reports the first thing that would block a call', () => {
+    expect(readModelReadiness(source({}))).toBe('no-endpoint')
+    expect(readModelReadiness(source({ [ENDPOINT_ENABLED_SETTING_KEY]: '0' }))).toBe('off')
+    expect(readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'not a url' }))).toBe(
+      'invalid-endpoint',
+    )
+    expect(
+      readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'https://llm.example/v1' })),
+    ).toBe('no-key')
+  })
+
+  it('is ready with a hosted endpoint and a key, or a local endpoint alone', () => {
+    expect(
+      readModelReadiness(
+        source(
+          { [MODEL_BASE_URL_SETTING_KEY]: 'https://llm.example/v1' },
+          { [AI_KEY_SECRET_NAME]: 'sk-corp' },
+        ),
+      ),
+    ).toBe('ready')
+    expect(
+      readModelReadiness(source({ [MODEL_BASE_URL_SETTING_KEY]: 'http://127.0.0.1:11434/v1' })),
+    ).toBe('ready')
+  })
+
+  // Pins W1: main reads the stored key even for a local endpoint, so an
+  // unreadable key must never be reported as ready.
+  it('reports a stored key that cannot be decrypted, local endpoint included', () => {
+    for (const base of ['https://llm.example/v1', 'http://127.0.0.1:11434/v1']) {
+      expect(
+        readModelReadiness({
+          getSetting: (key) => (key === MODEL_BASE_URL_SETTING_KEY ? base : null),
+          getSecret: () => {
+            throw new SecretReadError()
+          },
+        }),
+      ).toBe('unreadable-key')
+    }
   })
 })

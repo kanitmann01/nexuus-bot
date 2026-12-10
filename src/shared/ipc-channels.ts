@@ -18,6 +18,7 @@ export const IPC_CHANNELS = {
   arrivalGet: 'arrival:get',
   arrivalComplete: 'arrival:complete',
   modelChat: 'model:chat',
+  modelReadiness: 'model:readiness',
   askStart: 'ask:start',
   askCancel: 'ask:cancel',
   askEvent: 'ask:event',

@@ -14,6 +14,13 @@ export const workSourceStateSchema = z.strictObject({
   status: z.enum(['ready', 'quiet', 'unavailable']),
   count: z.number().int().nonnegative(),
   note: z.string(),
+  /**
+   * Whether the user has a source here at all. An unconfigured calendar is
+   * `unavailable` for honesty in the combined view, but readiness must not
+   * treat "never set up" as a degradation. Omitted means configured, so older
+   * fixtures stay valid.
+   */
+  configured: z.boolean().optional(),
 })
 export type WorkSourceState = z.infer<typeof workSourceStateSchema>
 

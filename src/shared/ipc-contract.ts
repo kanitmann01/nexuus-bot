@@ -266,6 +266,29 @@ export const modelChatResultSchema = ipcResultSchema(modelReplySchema)
 
 export type ModelChatResult = z.infer<typeof modelChatResultSchema>
 
+/**
+ * Whether the AI connection can make a call, and the first thing to fix when
+ * it cannot. Computed in main from the same settings and secret the model
+ * client reads; the key itself never crosses the bridge.
+ */
+export const aiReadinessStatusSchema = z.enum([
+  'ready',
+  'off',
+  'no-endpoint',
+  'invalid-endpoint',
+  'no-key',
+  'unreadable-key',
+  'unknown',
+])
+export type AiReadinessStatus = z.infer<typeof aiReadinessStatusSchema>
+
+export const aiReadinessSchema = z.strictObject({ status: aiReadinessStatusSchema })
+export type AiReadiness = z.infer<typeof aiReadinessSchema>
+
+export const aiReadinessRequestSchema = z.void()
+export const aiReadinessResultSchema = ipcResultSchema(aiReadinessSchema)
+export type AiReadinessResult = z.infer<typeof aiReadinessResultSchema>
+
 /** The renderer cannot supply a clock or a path. */
 export const workbookDeltaRequestSchema = z.strictObject({})
 export const workbookDeltaIpcResultSchema = ipcResultSchema(workbookDeltaResultSchema)

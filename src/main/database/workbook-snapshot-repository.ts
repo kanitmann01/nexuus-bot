@@ -19,6 +19,15 @@ export const listSnapshots = (db: WorkbookDatabase, sourcePath: string): Snapsho
       rows: z.array(workbookRowSchema).parse(JSON.parse(entry.rows) as unknown),
     }))
 
+/** Whether this source was ever captured, without parsing any stored rows. */
+export const hasSnapshots = (db: WorkbookDatabase, sourcePath: string): boolean =>
+  db.orm
+    .select({ capturedAt: workbookSnapshots.capturedAt })
+    .from(workbookSnapshots)
+    .where(eq(workbookSnapshots.sourcePath, sourcePath))
+    .limit(1)
+    .get() !== undefined
+
 /** A duplicate capture time is ignored, preserving the existing snapshot. */
 export const saveSnapshotIfChanged = (
   db: WorkbookDatabase,

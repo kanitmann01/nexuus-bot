@@ -1,6 +1,6 @@
+import { isLoopbackUrl } from '../../shared/loopback'
 import type { ModelError } from '../../shared/model'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
-import { isLoopbackUrl } from './loopback'
 import {
   chatCompletionsUrl,
   chatRequestBody,

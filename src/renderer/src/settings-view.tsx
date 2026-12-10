@@ -2,6 +2,7 @@ import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } f
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { EndpointView } from './endpoint-view'
+import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { useIpcResult } from './use-ipc-result'
@@ -167,6 +168,7 @@ export function SettingsView({
       }
       setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
       setNotice(`${labelFor(key)} saved.`)
+      notifyReadinessChanged()
     } catch {
       setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })
     }
@@ -189,10 +191,14 @@ export function SettingsView({
           ? []
           : [['model', 'llm_model', change.model] as ['model', string, string]]),
       ]
+      let wrote = false
       try {
         for (const [field, key, value] of writes) {
           const result = await window.desk.setSetting({ key, value })
           if (!result.ok) {
+            // A later field can fail after an earlier one was stored; the pill
+            // must still see the connection that did change.
+            if (wrote) notifyReadinessChanged()
             return {
               field,
               message: result.error.message.includes('http(s) URL')
@@ -200,10 +206,14 @@ export function SettingsView({
                 : result.error.message,
             }
           }
+          wrote = true
           setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
         }
+        notifyReadinessChanged()
         return null
       } catch {
+        // A rejected bridge call may have written before it failed.
+        if (writes.length > 0) notifyReadinessChanged()
         return {
           field: writes[0]?.[0] ?? 'base-url',
           message: 'The main process did not respond. Try again.',
@@ -226,6 +236,7 @@ export function SettingsView({
       }
       setSaved((previous) => ({ ...previous, [entry.key]: { ...entry, hasValue: true } }))
       setNotice(`${labelFor(entry.key)} saved.`)
+      notifyReadinessChanged()
       return true
     } catch {
       setSaveError({ code: 'INTERNAL', message: 'The main process did not respond.' })

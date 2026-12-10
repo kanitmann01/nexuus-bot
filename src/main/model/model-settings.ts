@@ -1,9 +1,12 @@
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import type { AiReadinessStatus } from '../../shared/ipc-contract'
+import { isLoopbackUrl } from '../../shared/loopback'
 import type { DatabaseHandle } from '../database/database'
 import { getSetting } from '../database/settings-repository'
-import { getSecret, type SecretCipher } from '../secrets/secrets'
+import { getSecret, type SecretCipher, SecretReadError } from '../secrets/secrets'
 import { createModelCallLedger } from './model-call-ledger'
 import {
+  chatCompletionsUrl,
   createModelClient,
   DEFAULT_MODEL_NAME,
   DEFAULT_MODEL_TIMEOUT_MS,
@@ -45,6 +48,29 @@ export const resolveModelConfig = (source: ModelSettingsSource): ResolvedModelCo
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type ModelDatabase = Pick<DatabaseHandle, 'orm'>
+
+/**
+ * Whether a call could be made right now, without sending the key anywhere.
+ * It follows the model client's own order: the master switch, a usable base
+ * URL, then a key (not needed for a local server). Resolving the config reads
+ * the stored key, so a key that exists but cannot be decrypted is its own
+ * answer rather than a false `ready`.
+ */
+export const readModelReadiness = (source: ModelSettingsSource): AiReadinessStatus => {
+  // The master switch is checked before the key is read: with calls off, a
+  // broken key is not what blocks the user.
+  if (source.getSetting(ENDPOINT_ENABLED_SETTING_KEY) === '0') return 'off'
+  try {
+    const config = resolveModelConfig(source)
+    if (config.disabled) return 'off'
+    if (!config.baseUrl) return 'no-endpoint'
+    if (chatCompletionsUrl(config.baseUrl) === null) return 'invalid-endpoint'
+    if (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)) return 'no-key'
+    return 'ready'
+  } catch (error) {
+    return error instanceof SecretReadError ? 'unreadable-key' : 'unknown'
+  }
+}
 
 export interface ModelClientOptions {
   readonly fetch?: typeof fetch

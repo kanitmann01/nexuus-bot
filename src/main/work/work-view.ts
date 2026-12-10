@@ -1,12 +1,15 @@
-import { basename } from 'node:path'
+import { statSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import type { WorkItem, WorkSourceId, WorkSourceState, WorkView } from '../../shared/work-view'
 import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
+import { hasSnapshots } from '../database/workbook-snapshot-repository'
 import { handled } from '../mail/mail-store'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
+import { workbookPath } from '../workbook/workbook-files'
 
 /** How many pooled entries one view shows, and how many each source may offer. */
 export const MAX_WORK_ITEMS = 20
@@ -62,6 +65,40 @@ const tolerated = (error: unknown): boolean =>
 interface SourceReading {
   readonly state: WorkSourceState
   readonly items: WorkItem[]
+}
+
+/**
+ * A source counts as configured when there is something real behind it: a
+ * workbook file or an earlier capture, a chosen calendar, or mail (the local
+ * inbox store always exists). An unconfigured source still shows as
+ * `unavailable` in the combined view, but readiness must not call "never set
+ * up" a degradation.
+ */
+const sourceConfigured = (
+  database: DatabaseHandle,
+  dataSourcePath: string,
+): Record<WorkSourceId, boolean> => {
+  let workbook = true
+  try {
+    workbook = hasSnapshots(database, resolve(dataSourcePath))
+  } catch {
+    // A broken database is degradation, not "never set up".
+    workbook = true
+  }
+  if (!workbook) {
+    try {
+      workbook = statSync(workbookPath(dataSourcePath)).isFile()
+    } catch {
+      workbook = false
+    }
+  }
+  let calendar = true
+  try {
+    calendar = getCalendarPath(database) !== null
+  } catch {
+    calendar = true
+  }
+  return { workbook, calendar, mail: true }
 }
 
 /** The plain note a source shows when it fails for a reason it did not name. */
@@ -265,7 +302,11 @@ export const composeWorkView = async ({
     isolate('calendar', () => readCalendar(database, now)),
     isolate('mail', () => readMail(database)),
   ])
-  const sources = readings.map((reading) => reading.state)
+  const configured = sourceConfigured(database, dataSourcePath)
+  const sources = readings.map((reading) => ({
+    ...reading.state,
+    configured: configured[reading.state.id],
+  }))
   // An ongoing event is ranked by when it ends, not when it started, so one that
   // began hours ago does not sink below later events.
   const anchor = (item: WorkItem): number | null =>

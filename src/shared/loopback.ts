@@ -4,9 +4,8 @@
  * it; a configured key is still not sent, because a local server should never
  * receive a hosted credential.
  *
- * This lives beside the model client rather than inside it so the ask-path
- * boundary test can keep proving that no production file hard-codes a
- * localhost HTTP server.
+ * Shared because both the model client (main) and the header readiness pill
+ * (renderer) have to agree on what counts as a local endpoint.
  */
 export const isLoopbackUrl = (baseUrl: string): boolean => {
   const trimmed = baseUrl.trim()
