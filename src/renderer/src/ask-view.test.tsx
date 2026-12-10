@@ -118,6 +118,19 @@ describe('ask box: submission', () => {
     )
   })
 
+  // Pins: the question field rendering as invisible text with the focus ring across its label.
+  it('renders the question field with a visible boundary and a placeholder', async () => {
+    await mount()
+    const input = screen.getByRole('textbox', { name: /ask/i })
+    expect(input).toHaveAttribute('placeholder', 'What would you like to know?')
+    expect(input.className).toMatch(/border-\[var\(--muted\)\]/)
+    expect(input.className).toMatch(/rounded-\[var\(--r-field\)\]/)
+    expect(input.className).toMatch(/w-full/)
+    const form = input.closest('form') as HTMLFormElement
+    expect(form.className).toMatch(/flex-col/)
+    expect(form.className).toMatch(/gap-2/)
+  })
+
   it('StrictMode starts nothing on mount and one listener per submitted ask', async () => {
     await mount(true)
     expect([startAsk.mock.calls.length, listeners.size]).toEqual([0, 0])

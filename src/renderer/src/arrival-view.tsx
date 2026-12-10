@@ -4,8 +4,6 @@ import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
 
 const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
-const TEXT_BUTTON =
-  'cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--rule-strong)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const KEY_INPUT =
   'w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]'
 
@@ -193,14 +191,14 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                     ? 'Default app data folder'
                     : (currentSource ?? 'Default app data folder')}
                 </p>
-                <button type="button" className={TEXT_BUTTON} onClick={() => void chooseFolder()}>
+                <button type="button" className={BUTTON} onClick={() => void chooseFolder()}>
                   Choose folder
                 </button>
               </div>
               {usingDefault ? null : (
                 <button
                   type="button"
-                  className={`${TEXT_BUTTON} self-start border-0 px-0`}
+                  className={`${BUTTON} self-start`}
                   onClick={() => setSourceChoice({ kind: 'default' })}
                 >
                   Use the default folder

@@ -4,7 +4,7 @@ import { BUTTON } from './control-styles'
 describe('shared control style', () => {
   // Pins: a literal colour or a numeric radius creeping back into a control.
   it('uses semantic design tokens for border, fill, radius and text', () => {
-    expect(BUTTON).toMatch(/border-\[var\(--rule-strong\)\]/)
+    expect(BUTTON).toMatch(/border-\[var\(--muted\)\]/)
     expect(BUTTON).toMatch(/bg-\[var\(--surface\)\]/)
     expect(BUTTON).toMatch(/rounded-\[var\(--r-field\)\]/)
     expect(BUTTON).toMatch(/text-\[var\(--text\)\]/)
@@ -14,7 +14,8 @@ describe('shared control style', () => {
 
   // Pins: a control that loses its hover, disabled or reduced-motion state.
   it('keeps hover, disabled and reduced-motion states', () => {
-    expect(BUTTON).toMatch(/hover:/)
+    expect(BUTTON).toMatch(/hover:border-\[var\(--accent\)\]/)
+    expect(BUTTON).toMatch(/hover:bg-\[var\(--accent-tint\)\]/)
     expect(BUTTON).toMatch(/disabled:/)
     expect(BUTTON).toMatch(/motion-reduce:transition-none/)
   })

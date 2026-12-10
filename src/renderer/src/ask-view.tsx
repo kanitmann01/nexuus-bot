@@ -35,6 +35,9 @@ interface Request {
 }
 const transportError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
+const FIELD =
+  'w-full rounded-[var(--r-field)] border border-[var(--muted)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--muted)] focus:border-[var(--focus)]'
+
 /** Renderer-lifetime conversation. Requests are disposed when the owning view leaves. */
 export function createConversationStore() {
   let answers: Answer[] = []
@@ -295,15 +298,22 @@ export function AskView({
           </div>
         </div>
       ))}
-      <form onSubmit={submit}>
-        <label htmlFor="ask-question">Ask a question</label>
+      <form onSubmit={submit} className="mt-4 flex max-w-[620px] flex-col gap-2">
+        <label
+          htmlFor="ask-question"
+          className="text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase"
+        >
+          Ask a question
+        </label>
         <input
           id="ask-question"
+          className={FIELD}
+          placeholder="What would you like to know?"
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           maxLength={32 * 1024}
         />
-        <button type="submit" className={BUTTON}>
+        <button type="submit" className={`${BUTTON} self-start`}>
           Ask
         </button>
       </form>
