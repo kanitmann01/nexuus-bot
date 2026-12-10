@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { _electron as electron, expect, test } from '@playwright/test'
+import { type ElectronApplication, _electron as electron, expect, test } from '@playwright/test'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 // Slice A of #106: the packaged app must carry its own icon, not Electron's default.
@@ -22,22 +22,7 @@ const stockElectronExecutable = (): string => {
   return executable
 }
 
-interface PackagedIcons {
-  /** `app.getFileIcon` of the packaged app (its `process.execPath`), as PNG bytes. */
-  readonly packaged: Buffer
-  /** `app.getFileIcon(...)` of the stock Electron binary, asked of the same running app. */
-  readonly stock: Buffer
-  readonly resourcesPath: string
-  /** The shipped `resources/icon.png` decoded by Electron: its size and sampled RGB pixels. */
-  readonly windowIcon: {
-    readonly size: { readonly width: number; readonly height: number }
-    readonly edge: readonly number[]
-    readonly face: readonly number[]
-    readonly eye: readonly number[]
-  }
-}
-
-const readPackagedIcons = async (): Promise<PackagedIcons> => {
+const withPackagedApp = async <T>(read: (app: ElectronApplication) => Promise<T>): Promise<T> => {
   const userDataDir = makeUserDataDir()
   try {
     const app = await electron.launch({
@@ -45,46 +30,7 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
       args: [`--user-data-dir=${userDataDir}`],
     })
     try {
-      // Both icons come from the same OS call in the same process, so any
-      // difference is the binary's own icon and not a rendering difference.
-      const result = await app.evaluate(
-        async ({ app: electronApp, nativeImage }, stockExecutable) => {
-          const packaged = await electronApp.getFileIcon(process.execPath)
-          const stock = await electronApp.getFileIcon(stockExecutable)
-          const icon = nativeImage.createFromPath(`${process.resourcesPath}/icon.png`)
-          const size = icon.getSize()
-          const bitmap = icon.toBitmap()
-          // toBitmap() is platform-dependent: RGBA on macOS, BGRA on Windows/Linux.
-          const red = process.platform === 'darwin' ? 0 : 2
-          const blue = process.platform === 'darwin' ? 2 : 0
-          const rgb = (x: number, y: number) => {
-            const index = (y * size.width + x) * 4
-            const channel = (offset: number) => bitmap[index + offset] ?? 0
-            return [channel(red), channel(1), channel(blue)]
-          }
-          return {
-            packaged: packaged.toPNG().toString('base64'),
-            stock: stock.toPNG().toString('base64'),
-            resourcesPath: process.resourcesPath,
-            windowIcon: {
-              size,
-              // The top edge: inside the rounded tile, on the dark canvas.
-              edge: rgb(Math.floor(size.width / 2), 2),
-              face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
-              // The left eye of the 1024px source is x 275-450, y 437-587.
-              eye: rgb(181, 256),
-            },
-          }
-        },
-        stockElectronExecutable(),
-      )
-
-      return {
-        packaged: Buffer.from(result.packaged, 'base64'),
-        stock: Buffer.from(result.stock, 'base64'),
-        resourcesPath: result.resourcesPath,
-        windowIcon: result.windowIcon,
-      }
+      return await read(app)
     } finally {
       await app.close()
     }
@@ -92,6 +38,65 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
     removeUserDataDir(userDataDir)
   }
 }
+
+interface PackagedIcons {
+  /** `app.getFileIcon` of the packaged app (its `process.execPath`), as PNG bytes. */
+  readonly packaged: Buffer
+  /** `app.getFileIcon(...)` of the stock Electron binary, asked of the same running app. */
+  readonly stock: Buffer
+}
+
+const readPackagedIcons = (): Promise<PackagedIcons> =>
+  withPackagedApp(async (app) => {
+    // Both icons come from the same OS call in the same process, so any
+    // difference is the binary's own icon and not a rendering difference.
+    const result = await app.evaluate(async ({ app: electronApp }, stockExecutable) => {
+      const packaged = await electronApp.getFileIcon(process.execPath)
+      const stock = await electronApp.getFileIcon(stockExecutable)
+      return {
+        packaged: packaged.toPNG().toString('base64'),
+        stock: stock.toPNG().toString('base64'),
+      }
+    }, stockElectronExecutable())
+    return {
+      packaged: Buffer.from(result.packaged, 'base64'),
+      stock: Buffer.from(result.stock, 'base64'),
+    }
+  })
+
+interface WindowIcon {
+  readonly size: { readonly width: number; readonly height: number }
+  readonly edge: readonly number[]
+  readonly face: readonly number[]
+  readonly eye: readonly number[]
+}
+
+// app.getFileIcon needs a platform shell integration that Linux/X does not
+// provide, so the window icon is read without it and this probe runs everywhere.
+const readWindowIcon = (): Promise<WindowIcon> =>
+  withPackagedApp(async (app) =>
+    app.evaluate(async ({ nativeImage }) => {
+      const icon = nativeImage.createFromPath(`${process.resourcesPath}/icon.png`)
+      const size = icon.getSize()
+      const bitmap = icon.toBitmap()
+      // toBitmap() is platform-dependent: RGBA on macOS, BGRA on Windows/Linux.
+      const red = process.platform === 'darwin' ? 0 : 2
+      const blue = process.platform === 'darwin' ? 2 : 0
+      const rgb = (x: number, y: number) => {
+        const index = (y * size.width + x) * 4
+        const channel = (offset: number) => bitmap[index + offset] ?? 0
+        return [channel(red), channel(1), channel(blue)]
+      }
+      return {
+        size,
+        // The top edge: inside the rounded tile, on the dark canvas.
+        edge: rgb(Math.floor(size.width / 2), 2),
+        face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
+        // The left eye of the 1024px source is x 275-450, y 437-587.
+        eye: rgb(181, 256),
+      }
+    }),
+  )
 
 // getFileIcon only tells the packaged icon from Electron's where it reads the
 // icon embedded in the executable: Windows. On macOS it was measured to return
@@ -123,7 +128,7 @@ const largestIcoImage = (): Buffer => {
 
 test.describe('packaged app icon', () => {
   test('the packaged window icon is the face on a dark background', async () => {
-    const { windowIcon } = await readPackagedIcons()
+    const windowIcon = await readWindowIcon()
 
     expect(windowIcon.size).toEqual({ width: 512, height: 512 })
     // The edge and the eye sit on the dark canvas and pupil; the face is near-white.
@@ -135,11 +140,11 @@ test.describe('packaged app icon', () => {
   test(
     comparesWithStockElectron
       ? 'the packaged executable has its own file icon, not the Electron default'
-      : '[skipped: Windows only] Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
+      : '[skipped: Windows only] app.getFileIcon needs Windows shell integration',
     async () => {
       test.skip(
         process.platform !== 'win32',
-        'Chromium uses extension-based MIME/icon lookup; the shipped Linux icon is checked by the linux-only resources/icon.png test',
+        'app.getFileIcon needs Windows shell integration; the window icon is proved from resources/icon.png',
       )
       const { packaged, stock } = await readPackagedIcons()
 
