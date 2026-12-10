@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { modelReplySchema } from './model'
+import { pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
 
@@ -47,6 +48,16 @@ export const ipcErrorCodeSchema = z.enum([
   'MAIL_FOLDER_MISSING',
   'MAIL_FOLDER_UNREADABLE',
   'MAIL_ITEM_NOT_FOUND',
+  'PLUGIN_NOT_INSTALLED',
+  'PLUGIN_TAMPERED',
+  'PLUGIN_UNTRUSTED',
+  'PLUGIN_INELIGIBLE',
+  'PLUGIN_RUN_FAILED',
+  'STUDIO_NOT_FOUND',
+  'STUDIO_DUPLICATE_ID',
+  'STUDIO_REVISION_CONFLICT',
+  'STUDIO_VALIDATION_FAILED',
+  'STUDIO_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -339,3 +350,11 @@ export const mailConnectResultSchema = ipcResultSchema(
   z.object({ opened: z.boolean(), packagePath: z.string().nullable() }),
 )
 export type MailConnectResult = z.infer<typeof mailConnectResultSchema>
+
+/** The installed plugins and their eligibility. It takes no arguments. */
+export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)
+export type PluginListIpcResult = z.infer<typeof pluginListIpcResultSchema>
+
+/** One plugin's rendered card. The request names the plugin id. */
+export const pluginRunIpcResultSchema = ipcResultSchema(pluginRunResultSchema)
+export type PluginRunIpcResult = z.infer<typeof pluginRunIpcResultSchema>

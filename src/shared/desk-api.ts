@@ -28,6 +28,8 @@ import type {
   MemoryForgetRequest,
   MemoryListRequest,
   ModelChatResult,
+  PluginListIpcResult,
+  PluginRunIpcResult,
   SecretDeleteResult,
   SecretGetResult,
   SecretHasResult,
@@ -40,6 +42,21 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
+import type { PluginRunRequest } from './plugins'
+import type {
+  StudioCreateRequest,
+  StudioDeleteRequest,
+  StudioDeleteResult,
+  StudioGetResult,
+  StudioIdRequest,
+  StudioListResult,
+  StudioPublicationDecideRequest,
+  StudioPublicationIdRequest,
+  StudioPublicationListResult,
+  StudioPublicationResult,
+  StudioPublishRequest,
+  StudioUpdateRequest,
+} from './studio'
 
 /**
  * The narrow API the preload script exposes to the renderer as `window.desk`.
@@ -85,4 +102,15 @@ export interface DeskApi {
   markMailHandled(request: MailMarkHandledRequest): Promise<MailMarkHandledResult>
   connectMail(): Promise<MailConnectResult>
   onMailChanged(listener: () => void): () => void
+  listPlugins(): Promise<PluginListIpcResult>
+  runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
+  listStudioPlugins(): Promise<StudioListResult>
+  getStudioPlugin(request: StudioIdRequest): Promise<StudioGetResult>
+  createStudioPlugin(request: StudioCreateRequest): Promise<StudioGetResult>
+  updateStudioPlugin(request: StudioUpdateRequest): Promise<StudioGetResult>
+  deleteStudioPlugin(request: StudioDeleteRequest): Promise<StudioDeleteResult>
+  publishStudioPlugin(request: StudioPublishRequest): Promise<StudioPublicationResult>
+  listStudioPublications(): Promise<StudioPublicationListResult>
+  getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
+  decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
 }

@@ -42,6 +42,17 @@ export const IPC_CHANNELS = {
   mailMarkHandled: 'mail:mark-handled',
   mailConnect: 'mail:connect',
   mailChanged: 'mail:changed',
+  pluginList: 'plugin:list',
+  pluginRun: 'plugin:run',
+  studioList: 'studio:list',
+  studioGet: 'studio:get',
+  studioCreate: 'studio:create',
+  studioUpdate: 'studio:update',
+  studioDelete: 'studio:delete',
+  studioPublish: 'studio:publish',
+  studioPublicationList: 'studio:publication-list',
+  studioPublicationGet: 'studio:publication-get',
+  studioPublicationDecide: 'studio:publication-decide',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

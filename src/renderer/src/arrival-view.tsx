@@ -9,7 +9,7 @@ const KEY_INPUT =
   'w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]'
 
 const AI_KEY_INPUT_ID = 'ai-key'
-const AI_KEY_ERROR_ID = 'ai-key-error'
+const AI_KEY_OPTIONAL_ID = 'ai-key-optional'
 
 /** What the user did with the data source, kept apart from what was read. */
 type SourceChoice =
@@ -24,13 +24,13 @@ export interface ArrivalViewProps {
 
 /**
  * The only first-run asks: the AI key and the folder the agent reads. The key
- * goes through the encrypted secret channel; nothing is kept in local storage.
+ * is optional - a model call asks for it when it needs one - and goes through
+ * the encrypted secret channel; nothing is kept in local storage.
  */
 export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
   const [apiKey, setApiKey] = useState('')
   const [sourceChoice, setSourceChoice] = useState<SourceChoice>({ kind: 'unchosen' })
   const [sourceAttempt, setSourceAttempt] = useState(0)
-  const [validationError, setValidationError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -76,20 +76,16 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
     }
 
     const key = apiKey.trim()
-    if (key.length === 0) {
-      setValidationError('Enter your AI key to continue.')
-      return
-    }
-
-    setValidationError(null)
     setFormError(null)
     setSubmitting(true)
 
     try {
-      const secret = await window.desk.setSecret(AI_KEY_SECRET_NAME, key)
-      if (!secret.ok) {
-        setFormError(secret.error.message)
-        return
+      if (key.length > 0) {
+        const secret = await window.desk.setSecret(AI_KEY_SECRET_NAME, key)
+        if (!secret.ok) {
+          setFormError(secret.error.message)
+          return
+        }
       }
 
       // Null only when the user explicitly chose the default; an untouched
@@ -133,16 +129,17 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             aria-hidden="true"
           />
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">Arrival</h1>
-          <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-            Two things and your desk is ready: the key that powers the agent and the data it should
-            read.
-          </p>
         </header>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor={AI_KEY_INPUT_ID} className={FIELD_LABEL}>
-            AI key
-          </label>
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor={AI_KEY_INPUT_ID} className={FIELD_LABEL}>
+              AI key
+            </label>
+            <span id={AI_KEY_OPTIONAL_ID} className="text-xs text-[var(--muted)]">
+              Optional
+            </span>
+          </div>
           <input
             id={AI_KEY_INPUT_ID}
             type="password"
@@ -151,19 +148,9 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
             placeholder="Paste your provider key"
             autoComplete="off"
             spellCheck={false}
-            aria-invalid={validationError !== null}
-            aria-describedby={validationError ? AI_KEY_ERROR_ID : undefined}
+            aria-describedby={AI_KEY_OPTIONAL_ID}
             className={KEY_INPUT}
           />
-          {validationError ? (
-            <p id={AI_KEY_ERROR_ID} role="alert" className="m-0 text-xs text-[var(--bad)]">
-              {validationError}
-            </p>
-          ) : (
-            <p className="m-0 text-xs text-[var(--muted)]">
-              Stored encrypted on this machine. It is never written in plaintext.
-            </p>
-          )}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -209,11 +196,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                   Choose folder
                 </button>
               </div>
-              {usingDefault ? (
-                <p className="m-0 text-xs text-[var(--muted)]">
-                  The default keeps everything in Nexuus.
-                </p>
-              ) : (
+              {usingDefault ? null : (
                 <button
                   type="button"
                   className={`${TEXT_BUTTON} self-start border-0 px-0`}

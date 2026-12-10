@@ -73,6 +73,18 @@ const deskApi: DeskApi = {
       active = false
     }
   },
+  listPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.pluginList),
+  runPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginRun, request),
+  listStudioPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.studioList, {}),
+  getStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioGet, request),
+  createStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioCreate, request),
+  updateStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioUpdate, request),
+  deleteStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioDelete, request),
+  publishStudioPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioPublish, request),
+  listStudioPublications: () => ipcRenderer.invoke(IPC_CHANNELS.studioPublicationList, {}),
+  getStudioPublication: (request) => ipcRenderer.invoke(IPC_CHANNELS.studioPublicationGet, request),
+  decideStudioPublication: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.studioPublicationDecide, request),
 }
 
 contextBridge.exposeInMainWorld('desk', deskApi)

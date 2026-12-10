@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -26,9 +26,13 @@ import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
+import { createPluginHost } from './plugins/plugin-service'
+import { loadIndex } from './plugins/registry'
+import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, isHttpUrl, type NavigationTargets } from './security'
+import { createStudioStore } from './studio/studio-store'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
@@ -161,10 +165,11 @@ void app.whenReady().then(() => {
   // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
   const previousRun = recordRunningVersion(opened, app.getVersion())
 
-  const dataSource = createDataSourceApi(opened, resolveDataDirectory(), pickDataSourceFolder)
+  const appDataDir = resolveDataDirectory()
+  const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
   const mail = createMailService({
     database: opened,
-    dataDirectory: resolveDataDirectory(),
+    dataDirectory: appDataDir,
     clock: Date.now,
     openExternal: (url) => shell.openExternal(url),
     prepareFlowPackage,
@@ -174,6 +179,38 @@ void app.whenReady().then(() => {
       }
     },
   })
+  // Plugins live under the app data directory. A missing trust directory is
+  // fail-closed (the default policy requires a signature); a present but
+  // broken one becomes a verifier that refuses everything with its typed
+  // reason, so it can never be mistaken for "no trust configured".
+  const pluginRoot = join(appDataDir, 'plugins')
+  const marketplaceDir = join(appDataDir, 'marketplace')
+  const pluginRiskTiers = (): Record<string, string> => {
+    try {
+      const index = loadIndex(readFileSync(join(pluginRoot, 'index.json')))
+      return Object.fromEntries(index.plugins.map((plugin) => [plugin.id, plugin.risk]))
+    } catch {
+      return {}
+    }
+  }
+  const pluginTrust = ((): TrustVerifier | undefined => {
+    const trustDir = join(pluginRoot, 'trust')
+    if (!existsSync(trustDir)) return undefined
+    try {
+      return TrustStore.fromDirectory(trustDir)
+    } catch (error) {
+      console.error('The plugin trust store could not be loaded; plugins will not run.', error)
+      return unavailableTrust(error)
+    }
+  })()
+  const pluginHost = createPluginHost({
+    installRoot: pluginRoot,
+    marketplaceDir,
+    workspaceDir: () => dataSource.get().path,
+    trust: pluginTrust,
+    riskTiers: pluginRiskTiers,
+  })
+
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
   const briefSnapshots = new Map<
@@ -241,6 +278,7 @@ void app.whenReady().then(() => {
       composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now: Date.now() }),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
+    studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
     updater: createUpdater(autoUpdater, {
       feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
       installSupported: isInstallSupported(process.platform),
@@ -250,6 +288,8 @@ void app.whenReady().then(() => {
     }),
     mail,
     pickMailFolder,
+    listPlugins: () => pluginHost.list(),
+    runPlugin: (pluginId) => pluginHost.run(pluginId),
   })
   mail.start()
   stopMailPolling = () => mail.stop()
