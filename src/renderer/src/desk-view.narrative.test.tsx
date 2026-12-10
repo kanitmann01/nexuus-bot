@@ -70,6 +70,31 @@ describe('DeskView: the agent-authored narrative', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
+
+  it('stays calm when no connection was configured, without an alert or an empty sources list', async () => {
+    getBrief.mockResolvedValue(
+      ok({
+        ...base,
+        narrative: {
+          status: 'error',
+          message: 'No AI endpoint is saved; set the base URL in settings.',
+          call: null,
+          manifest: ['brief:workbook:no-baseline'],
+          retryable: true,
+        },
+      }),
+    )
+    render(<DeskView />)
+
+    expect(await screen.findByText(/without a connection/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('What I used')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Opening brief' })).toHaveAttribute(
+      'data-brief-state',
+      'no-baseline',
+    )
+  })
 })
 
 const UUID = '3f2a9c1b-7d4e-4b8a-9c3d-5e6f7a8b9c0d'

@@ -85,7 +85,7 @@ const EXPECTED_PATH = '/home/someone/Nexuus/data/workbook.csv'
 const failedNarrative: NonNullable<Brief['narrative']> = {
   status: 'error',
   message: 'The AI provider had a problem on its side.',
-  call: null,
+  call: { id: 'call-1', purpose: 'brief' },
   manifest: [],
   retryable: true,
 }
@@ -355,7 +355,7 @@ describe('DeskView pinned copy', () => {
   it('leads with the desk state, never the failed narrative', async () => {
     for (const [brief, state, lead] of [
       [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
-      [BRIEFS['no-baseline'], 'no-baseline', "First look: I've recorded where things stand."],
+      [BRIEFS['no-baseline'], 'no-baseline', 'First look: I read your workbook just now'],
       [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
       [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
     ] as const) {

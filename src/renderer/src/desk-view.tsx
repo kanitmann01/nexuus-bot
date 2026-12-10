@@ -8,7 +8,13 @@ import { subscribeInboxChanged } from './inbox-refresh'
 type State =
   | { status: 'loading' }
   | { status: 'error'; error: IpcError }
-  | { status: 'success'; data: Brief; narrativePending?: boolean }
+  | {
+      status: 'success'
+      data: Brief
+      narrativePending?: boolean
+      /** The narrative request itself failed, rather than the model declining to run. */
+      narrativeUnreachable?: boolean
+    }
 
 const formatMoney = (cents: string): string => {
   const negative = cents.startsWith('-')
@@ -37,7 +43,8 @@ const agentLead = (state: State): string => {
       ? 'First look: workbook not found yet.'
       : "First look: I can't reach your data folder, so I have no workbook to read."
   if (workbook.status === 'invalid') return "I found your workbook, but I couldn't read it."
-  if (workbook.status === 'no-baseline') return "First look: I've recorded where things stand."
+  if (workbook.status === 'no-baseline')
+    return "First look: I read your workbook just now and noted where things stand. From my next read on, I'll tell you what changed."
   const { added, changed, removed } = workbook.counts
   const moved = added + changed + removed
   const waiting = state.data.inbox.unreadCount || state.data.inbox.items.length
@@ -149,13 +156,32 @@ const sourceName = (entry: string, brief: Brief): string => {
   return 'Source'
 }
 
+type Narrative = NonNullable<Brief['narrative']>
+
+/**
+ * True when no model call was made at all - the connection is missing, off or
+ * unreadable - so there is nothing to retry and nothing to report as an error.
+ */
+const unconfigured = (narrative: Narrative, unreachable = false): boolean =>
+  !unreachable && narrative.status === 'error' && narrative.call === null
+
 function NarrativeSection({
   narrative,
   brief,
+  unreachable,
 }: {
-  narrative: NonNullable<Brief['narrative']>
+  narrative: Narrative
   brief: Brief
+  unreachable?: boolean | undefined
 }): JSX.Element {
+  if (unconfigured(narrative, unreachable)) {
+    return (
+      <p data-narrative-state="unconfigured" className="mt-4 mb-0 text-sm text-[var(--muted)]">
+        I can read your desk without a connection. I'll write the summary in my own words once you
+        connect me.
+      </p>
+    )
+  }
   const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
@@ -217,7 +243,11 @@ export function DeskView(): JSX.Element {
                 manifest: [],
                 retryable: true,
               }
-          setState({ status: 'success', data: { ...result.data, narrative } })
+          setState({
+            status: 'success',
+            data: { ...result.data, narrative },
+            narrativeUnreachable: !written.ok,
+          })
         } catch {
           if (active)
             setState({
@@ -232,6 +262,7 @@ export function DeskView(): JSX.Element {
                   retryable: true,
                 },
               },
+              narrativeUnreachable: true,
             })
         }
       } catch {
@@ -259,12 +290,15 @@ export function DeskView(): JSX.Element {
     }
     setAttempt((value) => value + 1)
   }
+  const narrative = state.status === 'success' ? state.data.narrative : undefined
   const canRetry =
     state.status === 'error' ||
     (state.status === 'success' &&
       (state.data.workbook.status === 'missing' ||
         state.data.workbook.status === 'invalid' ||
-        (state.data.narrative?.status === 'error' && state.data.narrative.retryable)))
+        (narrative?.status === 'error' &&
+          narrative.retryable &&
+          !unconfigured(narrative, state.narrativeUnreachable))))
 
   return (
     <section
@@ -317,7 +351,11 @@ export function DeskView(): JSX.Element {
             <>
               {state.narrativePending ? <p>I'm writing the summary…</p> : null}
               {state.data.narrative ? (
-                <NarrativeSection narrative={state.data.narrative} brief={state.data} />
+                <NarrativeSection
+                  narrative={state.data.narrative}
+                  brief={state.data}
+                  unreachable={state.narrativeUnreachable}
+                />
               ) : null}
             </>
           ) : null}
