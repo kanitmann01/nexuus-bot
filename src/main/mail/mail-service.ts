@@ -10,10 +10,12 @@ import { MailWatch, type MailWatchOptions } from './mail-watch'
 /** How often a running app re-reads the folder. The flow writes every few minutes. */
 export const MAIL_POLL_INTERVAL_MS = 15 * 60 * 1000
 
-/** The setup pages, in the order Connect opens them. A template wins once published. */
+/** The setup page, in the order Connect opens them. A template wins once published. */
 export const mailSetupUrls = (): readonly string[] => [
-  POWER_AUTOMATE_SIGN_IN_URL,
-  POWER_AUTOMATE_TEMPLATE_URL || POWER_AUTOMATE_IMPORT_URL,
+  ...new Set([
+    POWER_AUTOMATE_SIGN_IN_URL,
+    POWER_AUTOMATE_TEMPLATE_URL || POWER_AUTOMATE_IMPORT_URL,
+  ]),
 ]
 
 /** Only an allow-listed https page may ever reach the shell. */

@@ -3,15 +3,23 @@
  *
  * The app never talks to Outlook. A Power Automate flow that the user owns
  * writes exported messages into a folder, and the app only reads that folder.
- * Every setup link below is an exact page so the surface can feel like the
- * agent is setting itself up instead of pointing at a manual.
+ * The setup link below is the only page Power Automate serves stably; the
+ * import dialog has no address of its own, so the surface spells out the
+ * clicks instead of guessing a route.
  */
 
 /** Where the Connect action sends the user: Power Automate's own sign-in. */
 export const POWER_AUTOMATE_SIGN_IN_URL = 'https://make.powerautomate.com/'
 
-/** Where the flow setup action sends the user: the package import page. */
-export const POWER_AUTOMATE_IMPORT_URL = 'https://make.powerautomate.com/import'
+/**
+ * Where the flow setup action sends the user: Power Automate's home page.
+ *
+ * There is no deep link to the import dialog. The bare `/import` path lands on
+ * a Microsoft "there's been a disconnect" error page, so Connect opens the home
+ * page and the card says where Import lives (`My flows` → `Import` →
+ * `Import Package`).
+ */
+export const POWER_AUTOMATE_IMPORT_URL = 'https://make.powerautomate.com/'
 
 /**
  * A published template URL, when one exists. Empty means this build ships the
