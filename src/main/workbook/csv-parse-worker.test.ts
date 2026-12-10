@@ -83,6 +83,14 @@ describe('parseCsvOffThread: typed failures cross the worker boundary', () => {
 
     expect(await codeOf(parseCsvOffThread(csv, { maxBytes: bytes - 1 }))).toBe('file_too_large')
     expect(await parseCsvOffThread(csv, { maxBytes: bytes })).toHaveLength(1)
+    // The ceiling uses the file's real byte length, not the decoded string's (invalid UTF-8 inflates).
+    const unicodeCsv = `${HEADER}\na,é,1,${TS}\n`
+    expect(
+      await parseCsvOffThread(unicodeCsv, {
+        maxBytes: Buffer.byteLength(unicodeCsv) - 1,
+        byteLength: Buffer.byteLength(unicodeCsv) - 1,
+      }),
+    ).toHaveLength(1)
   })
 })
 
@@ -187,7 +195,11 @@ describe('parseCsvOffThread: a broken worker is a typed error, never a hang', ()
       },
     }
     const rows = Array.from({ length: 1001 }, (_, i) => `r${i},text,1,${TS}`).join('\n')
-    runCsvWorker(port, { text: `${HEADER}\n${rows}\n`, maxBytes: 20 * 1024 * 1024 })
+    runCsvWorker(port, {
+      text: `${HEADER}\n${rows}\n`,
+      byteLength: Buffer.byteLength(`${HEADER}\n${rows}\n`),
+      maxBytes: 20 * 1024 * 1024,
+    })
 
     expect(sent).toHaveLength(1) // one batch in flight, not the whole list
     onMessage?.({ ack: true })

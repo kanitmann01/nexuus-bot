@@ -2,9 +2,11 @@ import type { WorkbookRow } from '../../shared/workbook'
 import { parseWorkbookCsv, WorkbookParseError } from './csv-workbook'
 import type { WorkbookParseErrorCode } from './workbook-row'
 
-/** What the main thread sends the CSV worker: the file text and the byte ceiling it must respect. */
+/** What the main thread sends the CSV worker: the file text, its real size, and the ceiling. */
 export interface CsvWorkerData {
   readonly text: string
+  /** The file's byte length before decoding: invalid UTF-8 can inflate the decoded string. */
+  readonly byteLength: number
   readonly maxBytes: number
 }
 
@@ -34,8 +36,12 @@ export interface CsvWorkerAck {
  * The ceiling is checked again here: the file could have grown between the main thread's
  * `stat` and its read, and a direct caller may have no ceiling check at all.
  */
-export function* csvWorkerMessages({ text, maxBytes }: CsvWorkerData): Generator<CsvWorkerMessage> {
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+export function* csvWorkerMessages({
+  text,
+  byteLength,
+  maxBytes,
+}: CsvWorkerData): Generator<CsvWorkerMessage> {
+  if (byteLength > maxBytes) {
     yield { ok: false, code: 'file_too_large' }
     return
   }

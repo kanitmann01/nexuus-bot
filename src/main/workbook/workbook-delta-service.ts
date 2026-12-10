@@ -23,7 +23,10 @@ const PARSERS: Record<
 > = {
   // The CSV parse and its row validation run in a worker; the XLSX reader stays in-process.
   'workbook.csv': (data) =>
-    parseCsvOffThread(data.toString('utf8'), { maxBytes: MAX_WORKBOOK_BYTES }),
+    parseCsvOffThread(data.toString('utf8'), {
+      maxBytes: MAX_WORKBOOK_BYTES,
+      byteLength: data.byteLength,
+    }),
   'workbook.xlsx': (data) => parseWorkbookXlsx(data, MAX_WORKBOOK_BYTES),
 }
 

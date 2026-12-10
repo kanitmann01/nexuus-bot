@@ -43,6 +43,7 @@ const parseMessage = (message: unknown): CsvWorkerMessage | null => {
 export interface ParseCsvOptions {
   readonly createWorker?: CsvWorkerFactory
   readonly maxBytes?: number
+  readonly byteLength?: number
   readonly timeoutMs?: number
 }
 
@@ -56,13 +57,14 @@ export const parseCsvOffThread = (
   {
     createWorker = createCsvWorker,
     maxBytes = MAX_WORKBOOK_BYTES,
+    byteLength = Buffer.byteLength(text, 'utf8'),
     timeoutMs = DEFAULT_CSV_WORKER_TIMEOUT_MS,
   }: ParseCsvOptions = {},
 ): Promise<WorkbookRow[]> =>
   new Promise<WorkbookRow[]>((resolve, reject) => {
     let worker: CsvWorkerLike
     try {
-      worker = createWorker({ text, maxBytes })
+      worker = createWorker({ text, byteLength, maxBytes })
     } catch {
       reject(new WorkbookParseError('worker_failed'))
       return
