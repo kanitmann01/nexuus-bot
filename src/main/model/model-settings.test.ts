@@ -264,6 +264,32 @@ describe('createSettingsModelClient', () => {
     ])
     expect(list(database)).toMatchObject([{ outcome: 'complete' }])
   })
+
+  it('names an unreachable host from the cause code, not the bare fetch message', async () => {
+    const database = freshDatabase()
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    const messageFor = async (code: string): Promise<string | undefined> => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
+        )
+      const outcome = await createSettingsModelClient(database, xorCipher, {
+        fetch: fetchMock,
+        timeoutMs: 1000,
+      }).chat({ prompt: 'Hello' })
+      return outcome.ok ? undefined : outcome.error.message
+    }
+
+    expect(await messageFor('ECONNREFUSED')).toBe(
+      'The AI provider could not be reached; check the base URL and that the server is running.',
+    )
+    // The negative control: a request that was sent and then reset is not unreachable.
+    expect(await messageFor('ECONNRESET')).toBe(
+      'The AI provider did not answer; check the network connection and try again.',
+    )
+  })
 })
 
 describe('the AI key secret name', () => {

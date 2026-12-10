@@ -73,7 +73,7 @@ const providerFor = (baseUrl: string): ProviderOption & { local: boolean } => {
 }
 
 const FIELD =
-  'min-w-0 flex-1 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
+  'min-w-0 flex-1 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] aria-invalid:border-[var(--bad)] disabled:cursor-not-allowed disabled:opacity-60'
 const BUTTON =
   'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
@@ -91,7 +91,13 @@ export interface EndpointRefusal {
 /** What one Test connection attempt resolved to: no key or endpoint detail ever comes back. */
 export type EndpointTestResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly code: string; readonly message: string }
+  | {
+      readonly ok: false
+      readonly code: string
+      readonly message: string
+      /** The control the main process attributed the failure to, when it could. */
+      readonly field?: 'base-url' | 'model' | 'key'
+    }
 
 export interface EndpointViewProps {
   readonly baseUrl: string
@@ -135,6 +141,7 @@ export function EndpointView({
   const modelField = useRef<HTMLInputElement>(null)
   const syncedBase = useRef(baseUrl)
   const syncedModel = useRef(model)
+  const syncedBlock = useRef(testBlocked)
   const [baseDraft, setBaseDraft] = useState(baseUrl)
   const [modelDraft, setModelDraft] = useState(model)
   const [error, setError] = useState<{
@@ -146,7 +153,12 @@ export function EndpointView({
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<
     | { readonly status: 'ok'; readonly at: Date }
-    | { readonly status: 'error'; readonly code: string; readonly message: string }
+    | {
+        readonly status: 'error'
+        readonly code: string
+        readonly message: string
+        readonly field?: 'base-url' | 'model' | 'key'
+      }
     | null
   >(null)
   // Only adopt a value the parent actually changed, and only while the draft
@@ -159,18 +171,27 @@ export function EndpointView({
     if (previous === baseUrl) return
     syncedBase.current = baseUrl
     setBaseDraft((draft) => (draft === previous ? baseUrl : draft))
+    setTestResult(null)
   }, [baseUrl])
   useEffect(() => {
     const previous = syncedModel.current
     if (previous === model) return
     syncedModel.current = model
     setModelDraft((draft) => (draft === previous ? model : draft))
+    setTestResult(null)
   }, [model])
   useEffect(() => {
     if (!error) return
     const field = error.field === 'base-url' ? baseField.current : modelField.current
     field?.scrollIntoView?.({ block: 'center' })
   }, [error])
+  // A result belongs to the values it was measured against: a changed saved
+  // endpoint or a newly typed key makes it stale.
+  useEffect(() => {
+    if (syncedBlock.current === testBlocked) return
+    syncedBlock.current = testBlocked
+    setTestResult(null)
+  }, [testBlocked])
 
   const current = providerFor(baseDraft)
   const baseDirty = baseDraft !== baseUrl
@@ -179,18 +200,13 @@ export function EndpointView({
   // A test reads the saved connection, so it may not run against a draft: the
   // answer would describe the old values while the form shows the new ones.
   const testDisabled = disabled || saving || testing || dirty || testBlocked !== null
-  // The one field the failure most likely belongs to, so assistive technology
-  // hears the error with the control that can fix it. Key failures have no
-  // field here; the result stays tied to the Test button instead.
+  // Only a field the main process named is marked; key and unclassified
+  // failures render beside the form instead of blaming the base URL.
   const testField =
-    testResult?.status !== 'error'
-      ? null
-      : testResult.code === 'MODEL_UNAUTHORIZED' ||
-          (testResult.code === 'MODEL_NOT_CONFIGURED' && /key/i.test(testResult.message))
-        ? null
-        : testResult.code === 'MODEL_INVALID_RESPONSE' && /model/i.test(testResult.message)
-          ? 'model'
-          : 'base-url'
+    testResult?.status === 'error' &&
+    (testResult.field === 'base-url' || testResult.field === 'model')
+      ? testResult.field
+      : null
 
   const clearTest = (): void => setTestResult(null)
 
@@ -216,13 +232,19 @@ export function EndpointView({
   const test = async (): Promise<void> => {
     if (testDisabled) return
     setTesting(true)
+    setSaved(false)
     clearTest()
     try {
       const result = await onTest()
       setTestResult(
         result.ok
           ? { status: 'ok', at: new Date() }
-          : { status: 'error', code: result.code, message: result.message },
+          : {
+              status: 'error',
+              code: result.code,
+              message: result.message,
+              ...(result.field ? { field: result.field } : {}),
+            },
       )
     } catch {
       setTestResult({
@@ -234,6 +256,30 @@ export function EndpointView({
       setTesting(false)
     }
   }
+
+  // One notice, rendered in the field group it belongs to (or beside the form
+  // when the main process could not name a field).
+  const testNotice =
+    testResult?.status === 'ok' ? (
+      <p
+        id={testResultId}
+        role="status"
+        data-test-result="ok"
+        className="m-0 text-xs text-[var(--accent-text)]"
+      >
+        Connected, checked {clockTime(testResult.at)}.
+      </p>
+    ) : testResult?.status === 'error' ? (
+      <p
+        id={testResultId}
+        role="alert"
+        data-test-result="error"
+        data-error-code={testResult.code}
+        className="m-0 text-xs leading-relaxed text-[var(--bad)]"
+      >
+        {testResult.message}
+      </p>
+    ) : null
 
   return (
     <div className="flex flex-col gap-3" data-endpoint-control>
@@ -313,6 +359,7 @@ export function EndpointView({
             {error.message}
           </p>
         ) : null}
+        {testField === 'base-url' ? testNotice : null}
       </div>
 
       <div className="flex flex-col gap-1" data-endpoint-field="model">
@@ -351,6 +398,7 @@ export function EndpointView({
             {error.message}
           </p>
         ) : null}
+        {testField === 'model' ? testNotice : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -365,7 +413,11 @@ export function EndpointView({
         <button
           type="button"
           className={BUTTON}
-          disabled={testDisabled}
+          // Kept focusable while the test runs so keyboard focus is not dropped
+          // to the body; the guard in test() makes a second click a no-op.
+          disabled={disabled || saving || dirty || testBlocked !== null}
+          aria-busy={testing || undefined}
+          aria-disabled={testing || undefined}
           aria-describedby={
             testBlocked !== null && !dirty
               ? testBlockedId
@@ -375,8 +427,13 @@ export function EndpointView({
           }
           onClick={() => void test()}
         >
-          {testing ? 'Testing…' : 'Test connection'}
+          Test connection
         </button>
+        {testing ? (
+          <p role="status" className="sr-only">
+            Testing the connection…
+          </p>
+        ) : null}
         {saved ? (
           <p className="m-0 text-xs text-[var(--accent-text)]" role="status">
             AI endpoint saved.
@@ -394,26 +451,7 @@ export function EndpointView({
         </p>
       ) : null}
 
-      {testResult?.status === 'ok' ? (
-        <p
-          id={testResultId}
-          role="status"
-          data-test-result="ok"
-          className="m-0 text-xs text-[var(--accent-text)]"
-        >
-          Connected, checked {clockTime(testResult.at)}.
-        </p>
-      ) : testResult?.status === 'error' ? (
-        <p
-          id={testResultId}
-          role="alert"
-          data-test-result="error"
-          data-error-code={testResult.code}
-          className="m-0 text-xs leading-relaxed text-[var(--bad)]"
-        >
-          {testResult.message}
-        </p>
-      ) : null}
+      {testField === null ? testNotice : null}
 
       {disabled ? (
         <p className="m-0 text-xs leading-relaxed text-[var(--muted)]" data-setting-parent-off>

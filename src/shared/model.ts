@@ -44,6 +44,14 @@ export const modelErrorKindSchema = z.enum([
 
 export type ModelErrorKind = z.infer<typeof modelErrorKindSchema>
 
+/**
+ * The control a failure points at, when the main process can tell. It is part
+ * of the error rather than parsed out of the message, so the UI never guesses.
+ */
+export const modelErrorFieldSchema = z.enum(['base-url', 'model', 'key'])
+
+export type ModelErrorField = z.infer<typeof modelErrorFieldSchema>
+
 export const modelErrorSchema = z.object({
   kind: modelErrorKindSchema,
   message: z.string(),

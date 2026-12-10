@@ -649,17 +649,18 @@ describe('handleModelChat', () => {
     expect(calls).toBe(0)
   })
 
-  const errorCases: readonly [ModelErrorKind, string][] = [
-    ['not-configured', 'MODEL_NOT_CONFIGURED'],
-    ['timeout', 'MODEL_TIMEOUT'],
-    ['unauthorized', 'MODEL_UNAUTHORIZED'],
-    ['rate-limited', 'MODEL_RATE_LIMITED'],
-    ['invalid-response', 'MODEL_INVALID_RESPONSE'],
-    ['network', 'MODEL_NETWORK'],
-    ['provider-error', 'MODEL_PROVIDER_ERROR'],
-  ]
+  const errorCases: readonly [ModelErrorKind, string, 'base-url' | 'model' | 'key' | undefined][] =
+    [
+      ['not-configured', 'MODEL_NOT_CONFIGURED', undefined],
+      ['timeout', 'MODEL_TIMEOUT', undefined],
+      ['unauthorized', 'MODEL_UNAUTHORIZED', 'key'],
+      ['rate-limited', 'MODEL_RATE_LIMITED', undefined],
+      ['invalid-response', 'MODEL_INVALID_RESPONSE', 'base-url'],
+      ['network', 'MODEL_NETWORK', undefined],
+      ['provider-error', 'MODEL_PROVIDER_ERROR', undefined],
+    ]
 
-  for (const [kind, code] of errorCases) {
+  for (const [kind, code, field] of errorCases) {
     it(`maps a model ${kind} error to ${code}`, async () => {
       const model = makeModel({
         chat: async () => ({ ok: false, error: { kind, message: 'The call failed.' } }),
@@ -667,7 +668,7 @@ describe('handleModelChat', () => {
 
       expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
         ok: false,
-        error: { code, message: 'The call failed.' },
+        error: { code, message: 'The call failed.', ...(field ? { field } : {}) },
       })
     })
   }

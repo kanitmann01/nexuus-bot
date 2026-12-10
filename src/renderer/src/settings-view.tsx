@@ -262,7 +262,12 @@ export function SettingsView({
       const result = await window.desk.chatWithModel({ prompt: 'Reply with OK.' })
       return result.ok
         ? { ok: true }
-        : { ok: false, code: result.error.code, message: result.error.message }
+        : {
+            ok: false,
+            code: result.error.code,
+            message: result.error.message,
+            ...(result.error.field ? { field: result.error.field } : {}),
+          }
     } catch {
       return {
         ok: false,

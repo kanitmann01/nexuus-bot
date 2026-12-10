@@ -155,6 +155,7 @@ describe('EndpointView', () => {
       code: 'MODEL_INVALID_RESPONSE',
       message:
         'The AI provider does not recognise the model "gpt-4o-mini" (HTTP 404); check the model name in settings.',
+      field: 'model' as const,
     }))
     renderView({ onTest })
 
@@ -183,6 +184,108 @@ describe('EndpointView', () => {
       'The main process did not respond. Try again.',
     )
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  })
+
+  it('keeps focus and announces the wait while the test runs', async () => {
+    let resolveTest: (result: { ok: true }) => void = () => {}
+    const onTest = vi.fn(
+      () =>
+        new Promise<{ ok: true }>((resolve) => {
+          resolveTest = resolve
+        }),
+    )
+    renderView({ onTest })
+
+    const button = screen.getByRole('button', { name: 'Test connection' })
+    button.focus()
+    fireEvent.click(button)
+
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText('Testing the connection…')).toBeInTheDocument()
+
+    resolveTest({ ok: true })
+    expect(await screen.findByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeInTheDocument()
+    expect(button).not.toHaveAttribute('aria-busy')
+  })
+
+  it.each([
+    ['MODEL_NOT_CONFIGURED', 'An AI key is needed; add it in settings.'],
+    ['MODEL_TIMEOUT', 'The AI provider did not answer within 30 seconds (timeout).'],
+    ['MODEL_RATE_LIMITED', 'The AI provider is rate limiting requests (HTTP 429).'],
+    ['MODEL_PROVIDER_ERROR', 'The AI provider failed on its own side (HTTP 500).'],
+  ])('renders %s beside the form instead of blaming a field', async (code, message) => {
+    const onTest = vi.fn(async () => ({ ok: false as const, code, message }))
+    renderView({ onTest })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveAttribute('data-error-code', code)
+    expect(alert.closest('[data-endpoint-field]')).toBeNull()
+    expect(screen.getByLabelText('Base URL')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByLabelText('Model')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('places a base URL failure inside the Base URL field group', async () => {
+    const onTest = vi.fn(async () => ({
+      ok: false as const,
+      code: 'MODEL_INVALID_RESPONSE',
+      message: 'The AI provider answered HTTP 404; the base URL is likely not the API base.',
+      field: 'base-url' as const,
+    }))
+    renderView({ onTest })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
+    expect(alert.closest('[data-endpoint-field]')).toHaveAttribute(
+      'data-endpoint-field',
+      'base-url',
+    )
+  })
+
+  it('clears a connected result when the saved endpoint or the key draft changes', async () => {
+    const onSave = vi.fn(async () => null)
+    const onTest = vi.fn(async () => ({ ok: true as const }))
+    const { rerender } = render(
+      <EndpointView
+        baseUrl="https://a.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText(/^Connected/)).toBeInTheDocument()
+
+    rerender(
+      <EndpointView
+        baseUrl="https://b.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
+    )
+    expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText(/^Connected/)).toBeInTheDocument()
+
+    rerender(
+      <EndpointView
+        baseUrl="https://b.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+        testBlocked="Save the AI key before testing."
+      />,
+    )
+    expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
   })
 
   it('does not test a draft or a blocked connection, and says why for a blocked key', () => {

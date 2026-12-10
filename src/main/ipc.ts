@@ -112,9 +112,13 @@ import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
 
-const failure = (code: IpcErrorCode, message: string): { ok: false; error: IpcError } => ({
+const failure = (
+  code: IpcErrorCode,
+  message: string,
+  field?: IpcError['field'],
+): { ok: false; error: IpcError } => ({
   ok: false,
-  error: { code, message },
+  error: { code, message, ...(field ? { field } : {}) },
 })
 
 /**
@@ -555,6 +559,17 @@ const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
   'provider-error': 'MODEL_PROVIDER_ERROR',
 }
 
+/**
+ * Which control a failure points at, where the kind alone settles it. A wrong
+ * API path is an invalid response, so that code is attributed to the base URL;
+ * a missing key or URL, a timeout, a rate limit and a provider fault are left
+ * unclassified and shown beside the form rather than blaming the URL.
+ */
+const MODEL_ERROR_FIELDS: Partial<Record<ModelErrorKind, IpcError['field']>> = {
+  unauthorized: 'key',
+  'invalid-response': 'base-url',
+}
+
 export interface ModelChatInput {
   readonly senderUrl: string | null
   readonly payload: unknown
@@ -577,7 +592,11 @@ export const handleModelChat = async (input: ModelChatInput): Promise<ModelChatR
 
   const outcome = await model.chat(request.data)
   if (!outcome.ok) {
-    return failure(MODEL_ERROR_CODES[outcome.error.kind], outcome.error.message)
+    return failure(
+      MODEL_ERROR_CODES[outcome.error.kind],
+      outcome.error.message,
+      MODEL_ERROR_FIELDS[outcome.error.kind],
+    )
   }
   return { ok: true, data: outcome.data }
 }

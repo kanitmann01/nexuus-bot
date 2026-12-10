@@ -228,20 +228,37 @@ export const httpError = async (response: Response, model: string): Promise<Mode
   }
 }
 
+/** The system code under a fetch rejection: undici puts it on `cause`, not the TypeError. */
+const transportCode = (error: unknown): string | undefined => {
+  if (!(error instanceof Error)) return undefined
+  const cause = error.cause
+  const code =
+    cause && typeof cause === 'object' && 'code' in cause
+      ? (cause as { code?: unknown }).code
+      : (error as { code?: unknown }).code
+  return typeof code === 'string' ? code : undefined
+}
+
+/** Hosts or ports the request never reached; anything else was sent and lost. */
+const UNREACHABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+])
+
 const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number): ModelError => {
   if (signal.aborted) {
     return timeoutError(timeoutMs)
   }
-  const detail = error instanceof Error ? error.message : String(error)
-  // A refused or unresolvable host is a different fix (the base URL or the
-  // server) from a request that was sent and then dropped, so name it.
-  const unreachable =
-    /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|fetch failed/i.test(detail)
+  const code = transportCode(error)
   return {
     kind: 'network',
-    message: unreachable
-      ? `The AI provider could not be reached (${detail}); check the base URL and that the server is running.`
-      : `The AI provider did not answer: ${detail}`,
+    message:
+      code && UNREACHABLE_CODES.has(code)
+        ? 'The AI provider could not be reached; check the base URL and that the server is running.'
+        : 'The AI provider did not answer; check the network connection and try again.',
   }
 }
 

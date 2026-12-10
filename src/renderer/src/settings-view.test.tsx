@@ -308,4 +308,23 @@ describe('SettingsView', () => {
       'The main process did not respond. Try again.',
     )
   })
+
+  it('passes the attributed field through to the endpoint control', async () => {
+    install({
+      chatWithModel: vi.fn(async () => ({
+        ok: false,
+        error: {
+          code: 'MODEL_INVALID_RESPONSE',
+          message: 'The base URL is likely not the API base.',
+          field: 'base-url',
+        },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
+  })
 })
