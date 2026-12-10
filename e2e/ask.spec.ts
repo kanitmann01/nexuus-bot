@@ -67,6 +67,9 @@ test('packaged ask: streams an answer with a source, then approves one action an
       const starters = window.getByRole('list', { name: 'Starter questions' })
       await expect(starters).toBeVisible()
       await expect(starters).toContainText(APPROVE_TITLE)
+      // The workbook row added since the baseline is a starter too: the list
+      // reflects the real combined desk view, not only the mail.
+      await expect(starters.locator('[data-starter-source="workbook"]')).toContainText('New row')
 
       // Statement 1: ask in the box; the answer streams in and names a source.
       await input.fill('E2E-APPROVE please mark this inbox item read')
