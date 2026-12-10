@@ -150,6 +150,17 @@ export function MarketplaceView(): JSX.Element {
             </div>
             <p className="my-2 text-[var(--text-2)]">{entry.summary}</p>
             <p className="m-0 text-xs text-[var(--muted)]">{statusText(entry)}</p>
+            {entry.reasons
+              .filter((reason) => reason.code !== 'plugin:disabled')
+              .map((reason) => (
+                <p
+                  key={reason.code}
+                  data-reason-code={reason.code}
+                  className="m-0 text-xs text-[var(--bad)]"
+                >
+                  {reason.message}
+                </p>
+              ))}
             <div className="mt-3 flex gap-2">
               {entry.installed ? (
                 <button

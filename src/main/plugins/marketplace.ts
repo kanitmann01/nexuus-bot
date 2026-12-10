@@ -1,11 +1,20 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { MarketplaceEntry } from '../../shared/plugins'
+import type { MarketplaceEntry, PluginEligibilityReason } from '../../shared/plugins'
+import {
+  applyGovernance,
+  type CatalogEntry,
+  evaluate,
+  loadEffectivePolicy,
+  loadGovernance,
+  type PluginPolicy,
+} from './eligibility'
 import {
   installedPlugins,
   installFromRegistry,
   loadIndex,
   type RegistryIndex,
+  type RegistryPlugin,
   type RegistryRelease,
   readLock,
 } from './registry'
@@ -75,13 +84,68 @@ const latestRelease = (releases: readonly RegistryRelease[], latest: string): Re
   return release
 }
 
+/** One reason per code: the policy decision and the runner summary overlap. */
+const mergeReasons = (
+  ...groups: readonly (readonly PluginEligibilityReason[])[]
+): PluginEligibilityReason[] => {
+  const merged = new Map<string, PluginEligibilityReason>()
+  for (const group of groups) {
+    for (const reason of group) if (!merged.has(reason.code)) merged.set(reason.code, reason)
+  }
+  return [...merged.values()]
+}
+
+/**
+ * The policy decision for one catalog release.
+ *
+ * The catalog only serves releases the trust store verified, so the entry is
+ * signed by construction; yank is the release's own flag and quarantine comes
+ * from the administrator's governance record.
+ */
+const decide = (
+  plugin: RegistryPlugin,
+  release: RegistryRelease,
+  version: string,
+  policy: PluginPolicy,
+  governance: Record<string, unknown>,
+  installed: boolean,
+): { readonly eligible: boolean; readonly reasons: readonly PluginEligibilityReason[] } => {
+  const entry: CatalogEntry = applyGovernance(
+    {
+      id: plugin.id,
+      version,
+      source: 'bundled',
+      publisher: plugin.publisher,
+      category: plugin.category,
+      riskTier: plugin.risk,
+      signature: { status: 'signed' },
+      // Only the release being decided can carry its yank: the latest release's
+      // flag must not block an installed older release that is not yanked.
+      ...(release.yanked && release.version === version ? { yanked: true } : {}),
+    },
+    governance,
+  )
+  return evaluate(entry, policy, { installed })
+}
+
+/** The yanked `id@version` pair set the runner needs to refuse a yanked install. */
+const yankedReleases = (catalog: RegistryIndex | null): ReadonlySet<string> =>
+  new Set(
+    (catalog?.plugins ?? []).flatMap((plugin) =>
+      plugin.releases
+        .filter((release) => release.yanked)
+        .map((release) => `${plugin.id}@${release.version}`),
+    ),
+  )
+
 export const createMarketplaceHost = (options: MarketplaceHostOptions): MarketplaceHost => {
-  const summaries = () =>
+  const summaries = (catalog: RegistryIndex | null = readCatalog(options.marketplaceDir)) =>
     listPlugins({
       installRoot: options.installRoot,
       marketplaceDir: options.marketplaceDir,
       ...(options.trust === undefined ? {} : { trust: options.trust }),
       ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
+      yankedReleases: yankedReleases(catalog),
     })
 
   const list = (): MarketplaceEntry[] => {
@@ -89,28 +153,35 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
     if (catalog === null) return []
     const installed = installedPlugins(options.installRoot)
     const state = readPluginState(options.installRoot)
-    const current = summaries()
+    const current = summaries(catalog)
+    const policy = loadEffectivePolicy(options.marketplaceDir).policy
+    const governance = loadGovernance(options.marketplaceDir)
     return catalog.plugins.map((plugin) => {
       const release = latestRelease(plugin.releases, plugin.latest)
       const local = installed[plugin.id]
       const summary = current.find((item) => item.id === plugin.id)
+      const version = local?.version ?? release.version
+      const decision = decide(plugin, release, version, policy, governance, local !== undefined)
+      const reasons = mergeReasons(decision.reasons, summary?.reasons ?? [])
+      // Enabled is what the user can act on: a stored intent blocked by the
+      // kill switch, a yank or a quarantine is reported disabled, and lifting
+      // the block restores it because the intent itself is not overwritten.
+      const blocked = reasons.some((reason) => reason.code !== 'plugin:disabled')
       return {
         id: plugin.id,
         name: plugin.name || plugin.id,
-        version: local?.version ?? release.version,
+        version,
         publisher: plugin.publisher,
         category: plugin.category,
         risk: plugin.risk,
         summary: release.changelog || plugin.tags.join(' · '),
         installed: local !== undefined,
-        enabled: summary?.enabled ?? state.plugins[plugin.id]?.enabled ?? false,
-        // Eligibility independent of enabled: a disabled plugin with no other
-        // reason can be enabled; a revoked or untrusted one cannot.
-        eligible:
-          summary === undefined
-            ? true
-            : summary.reasons.every((reason) => reason.code === 'plugin:disabled'),
-        reasons: summary?.reasons ?? [],
+        enabled:
+          local !== undefined &&
+          !blocked &&
+          (summary?.enabled ?? state.plugins[plugin.id]?.enabled ?? false),
+        eligible: !blocked,
+        reasons,
       }
     })
   }
@@ -131,6 +202,22 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
     if (release === undefined) {
       throw new MarketplaceError('marketplace:unavailable', `There is no release ${version}.`)
     }
+    // Policy gates before anything is written: a yanked, quarantined or
+    // kill-switched release must leave no install and no state behind.
+    const decision = decide(
+      plugin,
+      release,
+      release.version,
+      loadEffectivePolicy(options.marketplaceDir).policy,
+      loadGovernance(options.marketplaceDir),
+      readLock(options.installRoot, pluginId) !== undefined,
+    )
+    if (!decision.eligible) {
+      throw new MarketplaceError(
+        'plugin:ineligible',
+        `Plugin ${pluginId} ${release.version} cannot be installed: ${decision.reasons.map((reason) => reason.code).join(', ')}.`,
+      )
+    }
     if (options.trust === undefined) {
       throw new MarketplaceError(
         'plugin:untrusted',
@@ -139,19 +226,24 @@ export const createMarketplaceHost = (options: MarketplaceHostOptions): Marketpl
     }
     // A fresh install starts disabled: running a plugin is a separate decision.
     // The state is written first, so a failed write cannot leave a just-installed
-    // plugin enabled by the runner's default.
+    // plugin enabled by the runner's default; a failed install restores it.
     const state = readPluginState(options.installRoot)
     writePluginState(options.installRoot, {
       plugins: { ...state.plugins, [pluginId]: { enabled: false } },
     })
-    installFromRegistry({
-      registryRoot: options.marketplaceDir,
-      pluginId,
-      version: release.version,
-      destination: options.installRoot,
-      trust: options.trust,
-      ...(options.now === undefined ? {} : { now: options.now() }),
-    })
+    try {
+      installFromRegistry({
+        registryRoot: options.marketplaceDir,
+        pluginId,
+        version: release.version,
+        destination: options.installRoot,
+        trust: options.trust,
+        ...(options.now === undefined ? {} : { now: options.now() }),
+      })
+    } catch (error) {
+      writePluginState(options.installRoot, state)
+      throw error
+    }
     return list()
   }
 

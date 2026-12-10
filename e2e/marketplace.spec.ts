@@ -9,7 +9,15 @@
 // What is stubbed: the catalog. The test writes a local index and one local
 // release per plugin into the profile, so nothing is downloaded.
 import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test'
 import { launch } from './brief-fixtures'
@@ -114,6 +122,8 @@ interface CatalogPlugin {
   readonly version: string
   readonly digest: string
   readonly summary: string
+  /** The catalog marks this release yanked: install must refuse it. */
+  readonly yanked?: boolean
 }
 
 /** Writes one local release and returns the digest the registry will pin. */
@@ -260,6 +270,7 @@ const writeCatalog = (marketplaceDir: string, plugins: readonly CatalogPlugin[])
           }),
           source: 'local',
           changelog: plugin.summary,
+          ...(plugin.yanked ? { yanked: true } : {}),
         },
       ],
     })),
@@ -290,8 +301,12 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
   const widget = writeRelease(marketplaceDir, 'e2e-widget', 'E2E widget', 'Widget count')
   const broken = writeRelease(marketplaceDir, 'e2e-broken', 'E2E broken', 'Broken count')
   const revoked = writeRelease(marketplaceDir, 'e2e-revoked', 'E2E revoked', 'Revoked count')
-  writeTrustCorpus(trustDir, [widget, broken, revoked])
-  writeCatalog(marketplaceDir, [widget, broken, revoked])
+  const yanked = {
+    ...writeRelease(marketplaceDir, 'e2e-yanked', 'E2E yanked', 'Yanked count'),
+    yanked: true,
+  }
+  writeTrustCorpus(trustDir, [widget, broken, revoked, yanked])
+  writeCatalog(marketplaceDir, [widget, broken, revoked, yanked])
   mkdirSync(join(installRoot, 'data', widget.id), { recursive: true })
   writeFileSync(
     join(installRoot, 'data', widget.id, 'manual.json'),
@@ -348,6 +363,95 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       contentType: 'image/png',
     })
 
+    // --- Safety controls: quarantine, yank and the kill switch.
+    const runItem = actions.locator(`[data-plugin-run="${widget.id}"]`)
+    // Yank after install: the catalog flag reaches the runner through the
+    // index wiring, so an already-installed release stops running.
+    writeCatalog(marketplaceDir, [{ ...widget, yanked: true }, broken, revoked, yanked])
+    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
+    const yankedRun = runItem.locator('[data-error-code]')
+    await expect(yankedRun).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'a release yanked after install stops running',
+      'PLUGIN_INELIGIBLE',
+      await yankedRun.getAttribute('data-error-code'),
+    )
+    writeCatalog(marketplaceDir, [widget, broken, revoked, yanked])
+
+    // Quarantine: the plugin stays installed, cannot be enabled, and says why.
+    writeJson(join(marketplaceDir, 'governance.json'), {
+      plugins: {
+        [widget.id]: { quarantined: { version: widget.version, reason: 'security review' } },
+      },
+    })
+    await widgetCard.getByRole('button', { name: 'Disable' }).click()
+    await expect(widgetCard).toHaveAttribute('data-plugin-status', 'Installed, disabled')
+    await expect(widgetCard.locator('[data-reason-code="policy:quarantined"]')).toBeVisible()
+    assertStep(
+      'a quarantined plugin is reported disabled and stays installed',
+      'Installed, disabled',
+      await widgetCard.getAttribute('data-plugin-status'),
+    )
+    await widgetCard.getByRole('button', { name: 'Enable' }).click()
+    const quarantineRefusal = widgetCard.locator('[data-error-code]')
+    await expect(quarantineRefusal).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'a quarantined plugin cannot be enabled',
+      'PLUGIN_INELIGIBLE',
+      await quarantineRefusal.getAttribute('data-error-code'),
+    )
+    rmSync(join(marketplaceDir, 'governance.json'))
+    await widgetCard.getByRole('button', { name: 'Enable' }).click()
+    await expect(widgetCard).toHaveAttribute('data-plugin-status', 'Enabled')
+
+    // Yank: installing a yanked version is refused and leaves nothing installed.
+    const yankedCard = marketplace.locator(`[data-plugin-id="${yanked.id}"]`)
+    await yankedCard.getByRole('button', { name: 'Install' }).click()
+    const yankedRefusal = yankedCard.locator('[data-error-code]')
+    await expect(yankedRefusal).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'a yanked version is refused',
+      'PLUGIN_INELIGIBLE',
+      await yankedRefusal.getAttribute('data-error-code'),
+    )
+    assertStep(
+      'a refused yanked plugin is not installed',
+      'Not installed',
+      await yankedCard.getAttribute('data-plugin-status'),
+    )
+
+    // Kill switch: every new install is blocked and an enabled plugin stops
+    // running; removing it restores the run without re-enabling anything.
+    writeJson(join(marketplaceDir, 'kill-switch.json'), { plugins: ['*'] })
+    const brokenCard = marketplace.locator(`[data-plugin-id="${broken.id}"]`)
+    await brokenCard.getByRole('button', { name: 'Install' }).click()
+    const killedInstall = brokenCard.locator('[data-error-code]')
+    await expect(killedInstall).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'the kill switch blocks a new install',
+      'PLUGIN_INELIGIBLE',
+      await killedInstall.getAttribute('data-error-code'),
+    )
+    const killedRun = runItem.locator('[data-error-code]')
+    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
+    await expect(killedRun).toHaveAttribute('data-error-code', 'PLUGIN_INELIGIBLE')
+    assertStep(
+      'the kill switch stops an enabled plugin running',
+      'PLUGIN_INELIGIBLE',
+      await killedRun.getAttribute('data-error-code'),
+    )
+    rmSync(join(marketplaceDir, 'kill-switch.json'))
+    await runItem.getByRole('button', { name: 'Run E2E widget' }).click()
+    await expect(window.locator(`[data-plugin-output="${widget.id}"]`)).toHaveAttribute(
+      'data-plugin-state',
+      'ok',
+    )
+    assertStep(
+      'the run resumes when the kill switch is turned back on',
+      'ok',
+      await window.locator(`[data-plugin-output="${widget.id}"]`).getAttribute('data-plugin-state'),
+    )
+
     // --- Negative control 1: a validly signed revocation is enforced.
     // The same install path worked a moment ago, so a refusal now can only come
     // from the trust decision, not from an install that never worked.
@@ -369,7 +473,6 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
 
     // --- Negative control 2: a malformed corpus fails closed too.
     writeFileSync(join(trustDir, 'revocations.json'), '{"payload":{},"signatures":[]}')
-    const brokenCard = marketplace.locator(`[data-plugin-id="${broken.id}"]`)
     await expect(brokenCard).toHaveAttribute('data-plugin-status', 'Not installed')
     await brokenCard.getByRole('button', { name: 'Install' }).click()
     const refusal = brokenCard.locator('[data-error-code]')
@@ -410,7 +513,7 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       // The app is already closed.
     }
     const log = {
-      ticket: 70,
+      ticket: 71,
       platform: process.platform,
       arch: process.arch,
       recordedAt: new Date().toISOString(),
@@ -424,6 +527,9 @@ test('marketplace: browse, install, enable, run; a tampered corpus refuses the n
       negativeControls: [
         'the same install path succeeds for the widget, then a validly signed revocation refuses another plugin',
         'a malformed revocations file refuses the next install and leaves no enabled state',
+        'a quarantined plugin stays installed, cannot be enabled and shows its reason',
+        'a yanked catalog release is refused and is not installed',
+        'the kill switch blocks a new install and stops an enabled plugin running, and the run resumes when it is removed',
       ],
       steps,
     }

@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMarketplaceHost, MarketplaceError } from './marketplace'
 import { readLock, treeDigest } from './registry'
+import { readPluginState } from './runner'
 import type { TrustVerifier } from './trust'
 import { TrustError } from './trust'
 
@@ -30,7 +31,7 @@ interface Catalog {
 }
 
 /** One local catalog with one signed-looking release. */
-const buildCatalog = (): Catalog => {
+const buildCatalog = ({ yanked = false }: { yanked?: boolean } = {}): Catalog => {
   const marketplaceDir = tempDir()
   const installRoot = tempDir()
   const pluginId = 'demo'
@@ -66,6 +67,7 @@ const buildCatalog = (): Catalog => {
             signature: 'signature',
             source: 'local',
             changelog: 'First release',
+            ...(yanked ? { yanked: true } : {}),
           },
         ],
       },
@@ -160,6 +162,107 @@ describe('marketplace host', () => {
     expect(untrusted.setEnabled(pluginId, false)[0]).toMatchObject({ enabled: false })
   })
 
+  it('refuses a yanked release and leaves nothing installed', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog({ yanked: true })
+    const host = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    })
+    expectMarketplaceCode(() => host.install(pluginId), 'plugin:ineligible')
+    expect(readLock(installRoot, pluginId)).toBeUndefined()
+    expect(readPluginState(installRoot).plugins[pluginId]).toBeUndefined()
+    expect(existsSync(join(installRoot, `${pluginId}-1.0.0`))).toBe(false)
+    const [entry] = host.list()
+    expect(entry).toMatchObject({ installed: false, eligible: false })
+    expect(entry?.reasons.map((reason) => reason.code)).toEqual(['policy:yanked'])
+  })
+
+  it('keeps a quarantined plugin installed but refuses to enable it and shows why', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    const host = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    })
+    host.install(pluginId)
+    host.setEnabled(pluginId, true)
+    writeJson(join(marketplaceDir, 'governance.json'), {
+      plugins: { [pluginId]: { quarantined: { version: '1.0.0', reason: 'security review' } } },
+    })
+    const [entry] = host.list()
+    expect(entry).toMatchObject({ installed: true, enabled: false, eligible: false })
+    expect(entry?.reasons.map((reason) => reason.code)).toContain('policy:quarantined')
+    expectMarketplaceCode(() => host.setEnabled(pluginId, true), 'plugin:ineligible')
+    expect(readLock(installRoot, pluginId)?.version).toBe('1.0.0')
+  })
+
+  it('blocks every install and enable while the kill switch is on, and restores after', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    const host = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    })
+    host.install(pluginId)
+    host.setEnabled(pluginId, true)
+    writeJson(join(marketplaceDir, 'kill-switch.json'), { plugins: ['*'] })
+    expectMarketplaceCode(() => host.install(pluginId), 'plugin:ineligible')
+    expectMarketplaceCode(() => host.setEnabled(pluginId, true), 'plugin:ineligible')
+    expect(host.list()[0]).toMatchObject({ enabled: false, eligible: false })
+    rmSync(join(marketplaceDir, 'kill-switch.json'))
+    expect(host.setEnabled(pluginId, true)[0]).toMatchObject({ enabled: true, eligible: true })
+  })
+
+  it('does not block an installed release because a newer one is yanked', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    const host = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    })
+    host.install(pluginId)
+    host.setEnabled(pluginId, true)
+    const index = JSON.parse(readFileSync(join(marketplaceDir, 'index.json'), 'utf8'))
+    index.plugins[0].latest = '1.1.0'
+    index.plugins[0].releases.push({
+      ...index.plugins[0].releases[0],
+      version: '1.1.0',
+      yanked: true,
+    })
+    writeJson(join(marketplaceDir, 'index.json'), index)
+    const [entry] = host.list()
+    expect(entry).toMatchObject({
+      version: '1.0.0',
+      installed: true,
+      enabled: true,
+      eligible: true,
+    })
+    expect(entry?.reasons).toEqual([])
+  })
+
+  it('restores the previous enabled state when a reinstall fails', () => {
+    const { marketplaceDir, installRoot, pluginId, digest } = buildCatalog()
+    createMarketplaceHost({ marketplaceDir, installRoot, trust: acceptingTrust(digest) }).install(
+      pluginId,
+    )
+    createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest),
+    }).setEnabled(pluginId, true)
+    const failing = createMarketplaceHost({
+      marketplaceDir,
+      installRoot,
+      trust: acceptingTrust(digest, () => {
+        throw new TrustError('trust:bad-signature', 'the corpus was tampered with')
+      }),
+    })
+    expect(() => failing.install(pluginId)).toThrow(TrustError)
+    expect(readPluginState(installRoot).plugins[pluginId]).toEqual({ enabled: true })
+    expect(readLock(installRoot, pluginId)?.version).toBe('1.0.0')
+  })
+
   it('refuses to enable a plugin that is not installed', () => {
     const { marketplaceDir, installRoot } = buildCatalog()
     const host = createMarketplaceHost({ marketplaceDir, installRoot })
@@ -177,6 +280,7 @@ describe('marketplace host', () => {
     })
     expect(() => host.install(pluginId)).toThrow(TrustError)
     expect(readLock(installRoot, pluginId)).toBeUndefined()
+    expect(readPluginState(installRoot).plugins[pluginId]).toBeUndefined()
     expect(host.list()[0]).toMatchObject({ installed: false, enabled: false })
   })
 })

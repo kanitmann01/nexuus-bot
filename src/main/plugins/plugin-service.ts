@@ -20,6 +20,8 @@ export interface PluginHostOptions {
   readonly workspaceDir: () => string
   readonly trust?: TrustVerifier | undefined
   readonly riskTiers?: (() => Readonly<Record<string, string>>) | undefined
+  /** Releases the catalog marks yanked, as `id@version`; they cannot run. */
+  readonly yankedReleases?: (() => ReadonlySet<string>) | undefined
   readonly now?: (() => number) | undefined
 }
 
@@ -30,6 +32,7 @@ export const createPluginHost = (options: PluginHostOptions): PluginHost => ({
       marketplaceDir: options.marketplaceDir,
       ...(options.trust === undefined ? {} : { trust: options.trust }),
       ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
+      ...(options.yankedReleases === undefined ? {} : { yankedReleases: options.yankedReleases() }),
     }),
   run: (pluginId) =>
     runPlugin(
@@ -40,6 +43,9 @@ export const createPluginHost = (options: PluginHostOptions): PluginHost => ({
         marketplaceDir: options.marketplaceDir,
         ...(options.trust === undefined ? {} : { trust: options.trust }),
         ...(options.riskTiers === undefined ? {} : { riskTiers: options.riskTiers() }),
+        ...(options.yankedReleases === undefined
+          ? {}
+          : { yankedReleases: options.yankedReleases() }),
       },
       options.now === undefined ? {} : { now: options.now },
     ),
