@@ -77,15 +77,13 @@ describe('model client', () => {
   })
 
   it.each([
-    // The request never reached the host: the base URL or the server is the fix.
+    // The host was reached but nothing accepted the connection: the server or URL is the fix.
     [
       'ECONNREFUSED',
-      'The AI provider could not be reached; check the base URL and that the server is running.',
+      'The AI provider refused the connection; check the base URL and that the server is running.',
     ],
-    [
-      'ENOTFOUND',
-      'The AI provider could not be reached; check the base URL and that the server is running.',
-    ],
+    // The name never resolved: only the URL can be wrong.
+    ['ENOTFOUND', 'The AI provider host could not be found; check the base URL.'],
     // Negative control: the host answered and the connection was then lost, so
     // the request was sent. A branch that treats every fetch failure as
     // unreachable (the old regex matched the bare message 'fetch failed') would
@@ -101,6 +99,22 @@ describe('model client', () => {
     const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
 
     expect(outcome).toEqual({ ok: false, error: { kind: 'network', message } })
+  })
+
+  it('does not collapse a refused connection and an unresolvable host into one sentence', async () => {
+    const messageFor = async (code: string): Promise<string | undefined> => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
+        )
+      const outcome = await clientWith(fetchMock).chat({ prompt: 'Hello' })
+      return outcome.ok ? undefined : outcome.error.message
+    }
+
+    // Negative control: the old shared copy made this assertion fail, because
+    // both causes rendered "The AI provider could not be reached...".
+    expect(await messageFor('ECONNREFUSED')).not.toBe(await messageFor('ENOTFOUND'))
   })
 
   it('never echoes the raw fetch message when the rejection has no cause code', async () => {
