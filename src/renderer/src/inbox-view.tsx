@@ -2,6 +2,7 @@ import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { IpcError } from '../../shared/ipc-contract'
 import { isMailThreadItemId } from '../../shared/mail'
 import { notifyInboxChanged, subscribeInboxChanged } from './inbox-refresh'
+import { Tooltip } from './tooltip'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -87,16 +88,24 @@ export function InboxView(): JSX.Element {
           <li key={item.id}>
             <article className={`${CARD} flex flex-col gap-1.5`}>
               <div className="flex items-baseline justify-between gap-4">
-                <h2 className="m-0 min-w-0 break-words text-base font-semibold">{item.title}</h2>
+                <h2 className="m-0 min-w-0 break-words text-base font-semibold" title={item.title}>
+                  {item.title}
+                </h2>
                 {item.receivedAt > 0 ? (
                   <time
                     dateTime={new Date(item.receivedAt).toISOString()}
+                    title={new Date(item.receivedAt).toLocaleString()}
                     className="shrink-0 text-xs text-[var(--muted)]"
                   >
                     {formatReceivedAt(item.receivedAt)}
                   </time>
                 ) : (
-                  <span className="shrink-0 text-xs text-[var(--muted)]">undated</span>
+                  <span
+                    title="No date was recorded for this item"
+                    className="shrink-0 text-xs text-[var(--muted)]"
+                  >
+                    undated
+                  </span>
                 )}
               </div>
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
@@ -107,28 +116,34 @@ export function InboxView(): JSX.Element {
                     .join(' · ')}
                 </p>
                 {isMailThreadItemId(item.id) ? (
-                  <button
-                    type="button"
-                    disabled={handling === item.id}
-                    className="shrink-0 cursor-pointer whitespace-nowrap rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50"
-                    onClick={() => {
-                      setHandling(item.id)
-                      void window.desk
-                        .markMailHandled({ itemId: item.id })
-                        .then((result) => {
-                          if (!result.ok) {
-                            setActionError(result.error)
-                            return
-                          }
-                          setActionError(null)
-                          notifyInboxChanged()
-                        })
-                        .catch(() => setActionError(BRIDGE_FAILURE))
-                        .finally(() => setHandling(null))
-                    }}
+                  <Tooltip
+                    content="Mark this message as handled in your inbox"
+                    side="top"
+                    align="end"
                   >
-                    Mark handled
-                  </button>
+                    <button
+                      type="button"
+                      disabled={handling === item.id}
+                      className="shrink-0 cursor-pointer whitespace-nowrap rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50"
+                      onClick={() => {
+                        setHandling(item.id)
+                        void window.desk
+                          .markMailHandled({ itemId: item.id })
+                          .then((result) => {
+                            if (!result.ok) {
+                              setActionError(result.error)
+                              return
+                            }
+                            setActionError(null)
+                            notifyInboxChanged()
+                          })
+                          .catch(() => setActionError(BRIDGE_FAILURE))
+                          .finally(() => setHandling(null))
+                      }}
+                    >
+                      Mark handled
+                    </button>
+                  </Tooltip>
                 ) : null}
               </div>
             </article>

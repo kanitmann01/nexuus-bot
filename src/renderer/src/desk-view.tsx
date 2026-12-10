@@ -4,6 +4,7 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
+import { Tooltip } from './tooltip'
 
 type State =
   | { status: 'loading' }
@@ -86,13 +87,25 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
   return (
     <>
       {empty ? (
-        <p>
+        <p
+          title={
+            workbook.windowCovered
+              ? undefined
+              : new Date(workbook.baselineCapturedAt).toLocaleString()
+          }
+        >
           {workbook.windowCovered
             ? 'Nothing changed in the last 24 hours'
             : `Nothing changed since ${timestamp}`}
         </p>
       ) : (
-        <p>
+        <p
+          title={
+            workbook.windowCovered
+              ? undefined
+              : new Date(workbook.baselineCapturedAt).toLocaleString()
+          }
+        >
           {workbook.windowCovered
             ? 'In the last 24 hours'
             : `Since ${timestamp} (less than 24 hours)`}
@@ -102,7 +115,10 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
       {workbook.highlights.length > 0 ? (
         <ul>
           {workbook.highlights.map((highlight) => (
-            <li key={`${highlight.kind}:${highlight.id}`}>
+            <li
+              key={`${highlight.kind}:${highlight.id}`}
+              title={`${highlight.text} — ${formatMoney(highlight.amountCents)}`}
+            >
               {highlight.text} — {formatMoney(highlight.amountCents)}
               {highlight.kind === 'changed' &&
               highlight.deltaCents !== null &&
@@ -168,9 +184,14 @@ function NarrativeSection({
       <details>
         <summary>What I used</summary>
         <ul>
-          {narrative.manifest.map((entry) => (
-            <li key={entry}>{sourceName(entry, brief)}</li>
-          ))}
+          {narrative.manifest.map((entry) => {
+            const label = sourceName(entry, brief)
+            return (
+              <li key={entry} title={label}>
+                {label}
+              </li>
+            )
+          })}
         </ul>
         <p>Prompt and answer text are not stored.</p>
       </details>
@@ -293,9 +314,11 @@ export function DeskView(): JSX.Element {
         </>
       )}
       {state.status === 'error' && canRetry && (
-        <button type="button" onClick={retry} className={BUTTON}>
-          Retry
-        </button>
+        <Tooltip content="Run this request again" side="top" align="start" className="inline-flex">
+          <button type="button" onClick={retry} className={BUTTON}>
+            Retry
+          </button>
+        </Tooltip>
       )}
       {state.status === 'success' && (
         <>
@@ -303,15 +326,29 @@ export function DeskView(): JSX.Element {
           <p>{state.data.inbox.unreadCount} unread</p>
           <ul>
             {state.data.inbox.items.map((item) => (
-              <li key={item.id}>
+              <li
+                key={item.id}
+                title={
+                  item.receivedAt > 0
+                    ? `${item.title} — ${item.source} (${formatTimestamp(item.receivedAt)})`
+                    : `${item.title} — ${item.source}`
+                }
+              >
                 {item.title} — {item.source}
               </li>
             ))}
           </ul>
           {canRetry && (
-            <button type="button" onClick={retry} className={BUTTON}>
-              Retry
-            </button>
+            <Tooltip
+              content="Run this request again"
+              side="top"
+              align="start"
+              className="inline-flex"
+            >
+              <button type="button" onClick={retry} className={BUTTON}>
+                Retry
+              </button>
+            </Tooltip>
           )}
           {state.narrativePending || state.data.narrative ? (
             <>

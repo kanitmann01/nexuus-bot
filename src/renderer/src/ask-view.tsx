@@ -9,6 +9,7 @@ import { BUTTON } from './control-styles'
 import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
 import type { SettingsFocusTarget } from './settings-focus'
+import { Tooltip } from './tooltip'
 
 type AnswerState = 'streaming' | 'complete' | 'failed' | 'cancelled'
 interface Answer {
@@ -306,7 +307,9 @@ export function AskView({
                     <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-[var(--text-2)]">
                       {answer.sources.map((source, sourceIndex) => (
                         // biome-ignore lint/suspicious/noArrayIndexKey: The completed list never changes and names can repeat.
-                        <li key={sourceIndex}>{source.name}</li>
+                        <li key={sourceIndex} title={source.name}>
+                          {source.name}
+                        </li>
                       ))}
                     </ul>
                   ) : (
@@ -400,9 +403,16 @@ export function AskView({
           onChange={(event) => conversation.setDraft(event.target.value)}
           maxLength={32 * 1024}
         />
-        <button type="submit" className={`${BUTTON} self-start`}>
-          Ask
-        </button>
+        <Tooltip
+          content="Ask Nexuus (Ctrl+K / Cmd+K)"
+          side="top"
+          align="start"
+          className="self-start"
+        >
+          <button type="submit" className={BUTTON}>
+            Ask
+          </button>
+        </Tooltip>
       </form>
     </section>
   )

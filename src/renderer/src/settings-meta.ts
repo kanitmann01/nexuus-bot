@@ -15,4 +15,6 @@ export const SETTING_HINTS: Readonly<Record<string, string>> = {
   endpoint_enabled: 'Turns the calls to your AI on or off, for the assistant and research.',
   llm_base: 'The OpenAI-compatible base URL, for example https://api.openai.com/v1.',
   llm_model: 'The model this desk asks; blank uses the adapter default.',
+  llm_key: 'API key for your selected hosted provider; local servers do not need one.',
+  update_channel: 'Stable gives tested releases; Alpha gives early builds.',
 }
