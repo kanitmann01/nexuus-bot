@@ -7,6 +7,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
 import { type SecretCipher, setSecret } from '../secrets/secrets'
+import { UNREADABLE_KEY_MESSAGE } from './model-client'
 import {
   createSettingsModelClient,
   DEFAULT_MODEL_NAME,
@@ -181,6 +182,25 @@ describe('createSettingsModelClient', () => {
       error: { kind: 'not-configured', message: 'AI calls are turned off in settings.' },
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports an unreadable stored secret with its own message', async () => {
+    const database = freshDatabase()
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    const cipher = {
+      ...xorCipher,
+      decryptString: () => {
+        throw new Error('gone')
+      },
+    }
+    const outcome = await createSettingsModelClient(database, cipher, {
+      fetch: vi.fn<typeof fetch>(),
+      timeoutMs: 1000,
+    }).chat({ prompt: 'Hello' })
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: UNREADABLE_KEY_MESSAGE },
+    })
   })
 })
 

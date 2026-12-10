@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelErrorKind } from '../../shared/model'
-import { createModelClient, type ModelConfig } from './model-client'
+import {
+  createModelClient,
+  MISSING_KEY_MESSAGE,
+  type ModelConfig,
+  UNREADABLE_CONNECTION_MESSAGE,
+} from './model-client'
 
 const config = (overrides: Partial<ModelConfig> = {}): ModelConfig => ({
   baseUrl: 'https://llm.example/v1',
@@ -162,14 +167,16 @@ describe('model client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses to call when no key is saved', async () => {
+  it('asks for the key, not the endpoint, when no key is saved on a fresh profile', async () => {
     const fetchMock = vi.fn<typeof fetch>()
 
-    const outcome = await clientWith(fetchMock, { apiKey: null }).chat({ prompt: 'Hello' })
+    const outcome = await clientWith(fetchMock, { baseUrl: '', apiKey: null }).chat({
+      prompt: 'Hello',
+    })
 
     expect(outcome).toEqual({
       ok: false,
-      error: { kind: 'not-configured', message: expect.any(String) },
+      error: { kind: 'not-configured', message: MISSING_KEY_MESSAGE },
     })
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -204,7 +211,7 @@ describe('model client', () => {
 
     expect(outcome).toEqual({
       ok: false,
-      error: { kind: 'not-configured', message: expect.any(String) },
+      error: { kind: 'not-configured', message: UNREADABLE_CONNECTION_MESSAGE },
     })
   })
 })

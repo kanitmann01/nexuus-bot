@@ -85,7 +85,7 @@ import {
   handlePluginRunRequest,
   handlePluginSetEnabledRequest,
 } from './plugins/plugin-ipc'
-import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
+import { SecretReadError, SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { listSettingEntries, setSettingEntry } from './settings/settings-store'
 import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
@@ -337,6 +337,7 @@ export const handlePickDataSource = async (
 }
 
 const SECRET_STORAGE_UNAVAILABLE_MESSAGE = 'Secret storage is unavailable on this machine.'
+const SECRET_READ_FAILED_MESSAGE = 'The saved secret could not be read from secure storage.'
 
 /**
  * Runs a secret operation and keeps the unavailable-encryption case a typed
@@ -347,6 +348,9 @@ const runSecretOperation = <T>(run: () => T): IpcResult<T> => {
   try {
     return { ok: true, data: run() }
   } catch (error) {
+    if (error instanceof SecretReadError) {
+      return failure('INTERNAL', SECRET_READ_FAILED_MESSAGE)
+    }
     if (error instanceof SecretStorageUnavailableError) {
       return failure('INTERNAL', SECRET_STORAGE_UNAVAILABLE_MESSAGE)
     }

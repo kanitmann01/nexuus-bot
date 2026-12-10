@@ -4,7 +4,13 @@
 // cannot be seen by an e2e listener, so it is observed here), and it must not
 // open a ledger row.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createModelClient, type ModelConfig } from './model-client'
+import { SecretReadError } from '../secrets/secrets'
+import {
+  createModelClient,
+  MISSING_KEY_MESSAGE,
+  type ModelConfig,
+  UNREADABLE_KEY_MESSAGE,
+} from './model-client'
 
 const good: ModelConfig = { baseUrl: 'https://llm.example/v1', model: 'm', apiKey: 'sk-test' }
 
@@ -53,6 +59,28 @@ describe('blocked model stream sends nothing', () => {
       ok: false,
       error: { kind: 'not-configured', message },
     })
+    expect(injected).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, () => ModelConfig, string]>([
+    [
+      'missing key with no base URL',
+      () => ({ ...good, baseUrl: '', apiKey: null }),
+      MISSING_KEY_MESSAGE,
+    ],
+    [
+      'unreadable stored secret',
+      () => {
+        throw new SecretReadError()
+      },
+      UNREADABLE_KEY_MESSAGE,
+    ],
+  ])('reports %s without sending', async (_name, readConfig, message) => {
+    const injected = vi.fn()
+    const client = createModelClient({ readConfig, fetch: injected as never, timeoutMs: 1000 })
+    const parts: unknown[] = []
+    for await (const part of client.stream('q', new AbortController().signal)) parts.push(part)
+    expect(parts).toEqual([{ type: 'error', error: { kind: 'not-configured', message } }])
     expect(injected).not.toHaveBeenCalled()
   })
 })

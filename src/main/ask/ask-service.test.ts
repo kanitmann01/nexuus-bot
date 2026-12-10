@@ -17,6 +17,8 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { MISSING_KEY_MESSAGE, UNREADABLE_KEY_MESSAGE } from '../model/model-client'
+import { SecretReadError } from '../secrets/secrets'
 import { WorkbookDeltaError } from '../workbook/workbook-delta-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -73,6 +75,7 @@ let ups: Upstream[]
 let snapshots: Record<string, unknown>[][]
 let apiKey: string | null
 let baseUrl: string
+let readConfigError: Error | null
 // biome-ignore lint/suspicious/noExplicitAny: the assumed service/client surface is untyped until built.
 let service: any
 // biome-ignore lint/suspicious/noExplicitAny: as above.
@@ -143,6 +146,7 @@ beforeEach(async () => {
   snapshots = []
   apiKey = KEY
   baseUrl = 'https://llm.example/v1'
+  readConfigError = null
   fakeFetch.mockClear()
   sender = new FakeSender()
   gather = () => ({ text: '', sources: [] })
@@ -153,7 +157,10 @@ beforeEach(async () => {
   const { createModelCallLedger } = await mod('../model/model-call-ledger')
   const { createAskService } = await mod('./ask-service')
   model = createModelClient({
-    readConfig: () => ({ baseUrl, model: 'm', apiKey }),
+    readConfig: () => {
+      if (readConfigError) throw readConfigError
+      return { baseUrl, model: 'm', apiKey }
+    },
     fetch: fakeFetch as unknown as typeof fetch,
     timeoutMs: 30_000,
     ledger: createModelCallLedger(db),
@@ -582,6 +589,21 @@ describe('model call ledger (D66, migration 0005)', () => {
     expect(ledgerRows()).toEqual([])
     expect(code(endsOf()[0])).toBe('MODEL_NOT_CONFIGURED')
     expect(endsOf()[0]?.error?.message).toContain('base URL')
+  })
+
+  it('reports a missing key and an unreadable secret as themselves', async () => {
+    apiKey = null
+    baseUrl = ''
+    await play([])
+    expect(endsOf()[0]?.error?.message).toBe(MISSING_KEY_MESSAGE)
+
+    readConfigError = new SecretReadError()
+    start(2)
+    await settle()
+    expect(fakeFetch).not.toHaveBeenCalled()
+    expect(ledgerRows()).toEqual([])
+    expect(code(endsOf(2)[0])).toBe('MODEL_NOT_CONFIGURED')
+    expect(endsOf(2)[0]?.error?.message).toBe(UNREADABLE_KEY_MESSAGE)
   })
 
   // fail closed: a failed insert must mean no egress
