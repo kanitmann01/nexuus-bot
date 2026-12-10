@@ -27,10 +27,12 @@ function ToggleRow({
   entry,
   disabled,
   onSave,
+  inputRef,
 }: {
   entry: SettingEntry
   disabled: boolean
   onSave: SaveValue
+  inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
   return (
@@ -41,6 +43,7 @@ function ToggleRow({
     >
       <label htmlFor={id} className="flex items-center gap-2 text-sm">
         <input
+          ref={inputRef}
           id={id}
           type="checkbox"
           className="accent-[var(--accent)]"
@@ -133,19 +136,31 @@ export function SettingsView({
   const load = useCallback(() => window.desk.listSettings(), [])
   const loaded = useIpcResult(load)
   const keyField = useRef<HTMLInputElement>(null)
+  const masterToggle = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<Readonly<Record<string, SettingEntry>>>({})
   const [saveError, setSaveError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [focusNotice, setFocusNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
-    keyField.current?.focus()
+    const key = keyField.current
+    if (key && !key.disabled) {
+      key.focus()
+      setFocusNotice(null)
+    } else {
+      // The key input cannot take focus while AI calls are off, so land on the
+      // switch that must be turned on first and say why.
+      masterToggle.current?.focus()
+      setFocusNotice('AI calls are off. Turn them on to add a key.')
+    }
     onFocusTargetHandled?.()
   }, [loaded.status, focusTarget, onFocusTargetHandled])
 
   const save = useCallback<SaveValue>(async (key, value) => {
     setSaveError(null)
     setNotice(null)
+    setFocusNotice(null)
     try {
       const result = await window.desk.setSetting({ key, value })
       if (!result.ok) {
@@ -264,8 +279,18 @@ export function SettingsView({
       <section className={CARD} aria-label="Your AI">
         <h3 className="mt-0 mb-3 text-sm font-semibold">Your AI</h3>
         <div className="flex flex-col gap-4">
+          {focusNotice ? (
+            <p role="status" className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+              {focusNotice}
+            </p>
+          ) : null}
           {endpointEnabled ? (
-            <ToggleRow entry={endpointEnabled} disabled={false} onSave={save} />
+            <ToggleRow
+              entry={endpointEnabled}
+              disabled={false}
+              onSave={save}
+              inputRef={masterToggle}
+            />
           ) : null}
           <div className="ml-4 flex flex-col gap-4 border-l border-[var(--rule)] pl-3">
             {baseUrl && model ? (

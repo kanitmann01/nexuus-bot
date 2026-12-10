@@ -180,6 +180,27 @@ describe('SettingsView', () => {
     expect(handled).toHaveBeenCalledTimes(1)
   })
 
+  it('focuses the master switch and says why when the key input is disabled', async () => {
+    install({
+      listSettings: vi.fn(async () => ({
+        ok: true,
+        data: entries.map((entry) =>
+          entry.key === 'endpoint_enabled' ? { ...entry, value: false } : entry,
+        ),
+      })),
+    })
+    render(<SettingsView focusTarget="ai-key" onFocusTargetHandled={vi.fn()} />)
+
+    const toggle = await screen.findByRole('checkbox', {
+      name: 'AI calls (assistant and research)',
+    })
+    await waitFor(() => expect(toggle).toHaveFocus())
+    expect(screen.getByLabelText(/^AI key/)).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'AI calls are off. Turn them on to add a key.',
+    )
+  })
+
   it('does not hijack focus on ordinary navigation to settings', async () => {
     install()
     const handled = vi.fn()

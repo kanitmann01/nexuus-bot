@@ -63,7 +63,11 @@ export function App(): JSX.Element {
               type="button"
               className={id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM}
               aria-current={id === active ? 'page' : undefined}
-              onClick={() => setActive(id)}
+              onClick={() => {
+                // A focus request belongs to the opening action; a rail move abandons it.
+                setSettingsFocus(null)
+                setActive(id)
+              }}
             >
               {VIEWS[id].label}
             </button>

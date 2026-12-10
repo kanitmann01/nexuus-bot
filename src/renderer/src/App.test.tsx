@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AppGetVersionResult,
@@ -160,8 +160,24 @@ describe('desk shell', () => {
     expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
   })
 
-  it('does not move focus when Settings is opened from the rail', async () => {
+  it('does not move focus when Settings is opened from the rail after a request was abandoned', async () => {
+    let resolveSettings: ((value: { ok: true; data: SettingEntry[] }) => void) | undefined
+    listSettings.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSettings = resolve
+        }),
+    )
     render(<App />)
+    fireEvent.change(screen.getByLabelText('Ask a question'), {
+      target: { value: 'What is next?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI key' }))
+    expect(await screen.findByText('Loading settings…')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+    await act(async () => resolveSettings?.({ ok: true, data: settingsEntries }))
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
 
     const key = await screen.findByLabelText(/^AI key/)
