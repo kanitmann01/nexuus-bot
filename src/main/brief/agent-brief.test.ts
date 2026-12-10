@@ -9,6 +9,7 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import {
   createModelClient,
+  MISSING_KEY_MESSAGE,
   UNREADABLE_CONNECTION_MESSAGE,
   UNREADABLE_KEY_MESSAGE,
 } from '../model/model-client'
@@ -244,10 +245,11 @@ describe('generateBrief: the ledger exists before egress', () => {
     ['the saved key cannot be read', UNREADABLE_KEY_MESSAGE, 'unreadable'],
     ['the connection cannot be read', UNREADABLE_CONNECTION_MESSAGE, 'unreadable'],
     [
-      'no endpoint or key is saved',
+      'a key is saved but no endpoint',
       'No AI endpoint is saved; set the base URL in settings.',
-      'no-connection',
+      'no-endpoint',
     ],
+    ['an endpoint is saved but no key', MISSING_KEY_MESSAGE, 'no-key'],
   ])('records why no call was made when %s', async (_name, message, cause) => {
     const brief = await generateBrief({
       ...input(),

@@ -73,16 +73,25 @@ describe('DeskView: the agent-authored narrative', () => {
 
   it.each([
     [
-      'no connection',
+      'no endpoint',
       {
         message: 'No AI endpoint is saved; set the base URL in settings.',
-        cause: 'no-connection' as const,
+        cause: 'no-endpoint' as const,
       },
-      /without a connection/i,
+      /an endpoint is what's missing/i,
+    ],
+    [
+      'no key',
+      { message: 'An AI key is needed; add it in settings.', cause: 'no-key' as const },
+      /the key is what's missing/i,
     ],
     [
       'an unreadable key',
-      { message: 'The saved AI key could not be read.', cause: 'unreadable' as const },
+      {
+        message:
+          'The saved AI key could not be read from secure storage; add it again in settings.',
+        cause: 'unreadable' as const,
+      },
       /saved AI key could not be read/i,
     ],
     [
@@ -282,6 +291,8 @@ describe('DeskView: the deterministic brief renders before the narrative', () =>
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expectDeterministicVisible()
     expect(screen.queryByText("I'm writing the summary…")).toBeNull()
+    // An empty manifest gets no empty "What I used" disclosure.
+    expect(screen.queryByText('What I used')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))

@@ -5,6 +5,7 @@ import type { ModelErrorKind } from '../../shared/model'
 import { formatMemoryCandidates, withMemoryCandidates } from '../ask/ask-memory'
 import type { MemoryGate, MemoryRecord } from '../memory/memory-gate'
 import {
+  MISSING_KEY_MESSAGE,
   type ModelClient,
   UNREADABLE_CONNECTION_MESSAGE,
   UNREADABLE_KEY_MESSAGE,
@@ -120,7 +121,8 @@ const notConfiguredCause = (message: string): BriefNarrativeCause => {
   if (message === DISABLED_MESSAGE) return 'disabled'
   if (message === UNREADABLE_KEY_MESSAGE || message === UNREADABLE_CONNECTION_MESSAGE)
     return 'unreadable'
-  return 'no-connection'
+  if (message === MISSING_KEY_MESSAGE) return 'no-key'
+  return 'no-endpoint'
 }
 
 /** User copy for a provider failure: no raw HTTP status, no transport detail. */

@@ -48,11 +48,10 @@ export const briefInboxSchema = z.strictObject({
 const briefCallSchema = z.strictObject({ id: z.string(), purpose: z.literal('brief') })
 
 /**
- * Why no model call could be made. `no-connection` is the plain missing
- * endpoint or key; `unreadable` is a stored connection or key that could not
- * be read; `disabled` is the AI master switch being off.
+ * Why no model call could be made, so the desk can name the one thing that is
+ * missing instead of a vague "connect me".
  */
-export const briefNarrativeCauseSchema = z.enum(['no-connection', 'unreadable', 'disabled'])
+export const briefNarrativeCauseSchema = z.enum(['no-endpoint', 'no-key', 'unreadable', 'disabled'])
 export type BriefNarrativeCause = z.infer<typeof briefNarrativeCauseSchema>
 
 export const briefNarrativeSchema = z.discriminatedUnion('status', [

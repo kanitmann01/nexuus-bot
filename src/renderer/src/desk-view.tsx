@@ -165,17 +165,21 @@ type NarrativeGap = BriefNarrativeCause
  */
 const narrativeGap = (narrative: Narrative, unreachable = false): NarrativeGap | null => {
   if (unreachable || narrative.status !== 'error' || narrative.call !== null) return null
-  return narrative.cause ?? 'no-connection'
+  return narrative.cause ?? 'no-endpoint'
 }
 
-/** A gap line that stays true: it never claims a readability the brief does not have. */
+/** What is missing, named once: the endpoint, the key, the stored value, or the switch. */
 const gapLine = (gap: NarrativeGap, detail: string): string => {
   if (gap === 'disabled')
     return "AI calls are turned off, so I can't write the summary. Turning them back on is what will help; connecting again won't."
-  if (gap === 'unreadable')
-    return `${detail} I'll write the summary once the connection can be read again.`
-  return "I can show you what I have without a connection. I'll write the summary in my own words once you connect me."
+  // The stored-value message already says what to do; adding advice would contradict it.
+  if (gap === 'unreadable') return detail
+  if (gap === 'no-key')
+    return "I can show you what I have without a connection. The key is what's missing before I can write the summary."
+  return "I can show you what I have without a connection. An endpoint is what's missing before I can write the summary."
 }
+
+const SUMMARY_HEADING = 'mb-2 mt-5 text-base font-semibold'
 
 function NarrativeSection({
   narrative,
@@ -189,34 +193,35 @@ function NarrativeSection({
   const gap = narrativeGap(narrative, unreachable)
   if (gap) {
     return (
-      <p
-        role="status"
-        data-narrative-state="unavailable"
-        data-narrative-gap={gap}
-        className="mt-4 mb-0 text-sm text-[var(--muted)]"
-      >
-        {gapLine(gap, narrative.status === 'error' ? narrative.message : '')}
-      </p>
+      <div data-narrative-state="unavailable" data-narrative-gap={gap}>
+        <h2 className={SUMMARY_HEADING}>Summary</h2>
+        <p role="status" className="m-0 text-sm text-[var(--muted)]">
+          {gapLine(gap, narrative.status === 'error' ? narrative.message : '')}
+        </p>
+      </div>
     )
   }
   const text = narrative.status === 'error' ? narrative.message : narrative.text
   return (
     <div data-narrative-state={narrative.status}>
+      <h2 className={SUMMARY_HEADING}>Summary</h2>
       <p
         role={narrative.status === 'error' ? 'alert' : undefined}
-        className={narrative.status === 'error' ? 'mt-4 mb-0 text-sm text-[var(--bad)]' : undefined}
+        className={narrative.status === 'error' ? 'm-0 text-sm text-[var(--bad)]' : 'm-0'}
       >
         {text}
       </p>
-      <details>
-        <summary>What I used</summary>
-        <ul>
-          {narrative.manifest.map((entry) => (
-            <li key={entry}>{sourceName(entry, brief)}</li>
-          ))}
-        </ul>
-        <p>Prompt and answer text are not stored.</p>
-      </details>
+      {narrative.manifest.length > 0 ? (
+        <details>
+          <summary>What I used</summary>
+          <ul>
+            {narrative.manifest.map((entry) => (
+              <li key={entry}>{sourceName(entry, brief)}</li>
+            ))}
+          </ul>
+          <p>Prompt and answer text are not stored.</p>
+        </details>
+      ) : null}
     </div>
   )
 }
@@ -360,9 +365,18 @@ export function DeskView(): JSX.Element {
             ))}
           </ul>
           {canRetry && (
-            <button type="button" onClick={retry} className={BUTTON}>
-              Retry
-            </button>
+            <>
+              <button type="button" onClick={retry} className={BUTTON}>
+                Retry
+              </button>
+              {attempt > 0 &&
+              (state.data.workbook.status === 'missing' ||
+                state.data.workbook.status === 'invalid') ? (
+                <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
+                  I looked again at {formatTimestamp(state.data.generatedAt)}.
+                </p>
+              ) : null}
+            </>
           )}
           {state.narrativePending || state.data.narrative ? (
             <>
