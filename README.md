@@ -14,7 +14,7 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 
 ## What it does today
 
-- On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. The model client also needs a configured OpenAI-compatible base URL; the base has no default, and the current Settings view does not provide a model-connection editor. On a fresh profile, you cannot get answers after setup because there is no way in the app to set the base URL.
+- On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. In Settings, pick a provider (or Custom) and set its OpenAI-compatible base URL and model; the endpoint editor's `Test connection` sends one minimal call and reports either the time it connected or the specific failure (missing URL or key, unreachable host, timeout, rejected key, unknown model, rate limit).
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
@@ -32,7 +32,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
-The first run asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint. Without a saved base URL, model requests return a configuration error.
+The first run asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint: set the base URL and model in Settings, where `Test connection` checks them before you leave.
 
 To build and run the local checks:
 

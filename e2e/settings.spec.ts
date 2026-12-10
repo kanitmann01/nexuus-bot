@@ -41,6 +41,9 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
         window.locator('[data-setting-key="llm_key"]').getByText('Saved', { exact: true }),
       ).toBeVisible()
 
+      await window.getByRole('button', { name: 'Test connection' }).click()
+      await expect(window.getByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeVisible()
+
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
         .getByRole('button', { name: 'Desk' })

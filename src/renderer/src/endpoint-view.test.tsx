@@ -4,15 +4,17 @@ import { EndpointView } from './endpoint-view'
 
 const renderView = (overrides: Partial<Parameters<typeof EndpointView>[0]> = {}) => {
   const onSave = vi.fn(async () => null as { field: 'base-url' | 'model'; message: string } | null)
+  const onTest = vi.fn(async () => ({ ok: true as const }))
   render(
     <EndpointView
       baseUrl="https://api.openai.com/v1"
       model="gpt-4o-mini"
       onSave={onSave}
+      onTest={onTest}
       {...overrides}
     />,
   )
-  return onSave
+  return { onSave, onTest }
 }
 
 describe('EndpointView', () => {
@@ -48,7 +50,7 @@ describe('EndpointView', () => {
   })
 
   it('saves every changed endpoint field with one action', async () => {
-    const onSave = renderView()
+    const { onSave } = renderView()
 
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: 'https://next.example/v1' },
@@ -100,14 +102,27 @@ describe('EndpointView', () => {
 
   it('adopts pristine endpoint values but keeps a draft the user edited', () => {
     const onSave = vi.fn(async () => null)
+    const onTest = vi.fn(async () => ({ ok: true as const }))
     const { rerender } = render(
-      <EndpointView baseUrl="https://a.example/v1" model="first-model" onSave={onSave} />,
+      <EndpointView
+        baseUrl="https://a.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
     )
 
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: 'https://typed.example/v1' },
     })
-    rerender(<EndpointView baseUrl="https://b.example/v1" model="second-model" onSave={onSave} />)
+    rerender(
+      <EndpointView
+        baseUrl="https://b.example/v1"
+        model="second-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
+    )
 
     expect(screen.getByLabelText('Base URL')).toHaveValue('https://typed.example/v1')
     expect(screen.getByLabelText('Model')).toHaveValue('second-model')
@@ -120,6 +135,166 @@ describe('EndpointView', () => {
     expect(screen.getByLabelText('Base URL')).toBeDisabled()
     expect(screen.getByLabelText('Model')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save endpoint' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
     expect(screen.getByText(/Turn on AI calls/)).toBeInTheDocument()
+  })
+
+  it('tests the saved connection and reports when it connected', async () => {
+    const { onTest } = renderView()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(await screen.findByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeInTheDocument()
+    expect(onTest).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  })
+
+  it('reports a model failure beside the model field and keeps the values', async () => {
+    const onTest = vi.fn(async () => ({
+      ok: false as const,
+      code: 'MODEL_INVALID_RESPONSE',
+      message:
+        'The AI provider does not recognise the model "gpt-4o-mini" (HTTP 404); check the model name in settings.',
+      field: 'model' as const,
+    }))
+    renderView({ onTest })
+
+    const base = screen.getByLabelText('Base URL')
+    const model = screen.getByLabelText('Model')
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('gpt-4o-mini')
+    expect(alert).toHaveAttribute('data-error-code', 'MODEL_INVALID_RESPONSE')
+    expect(model).toHaveAttribute('aria-invalid', 'true')
+    expect(model).toHaveAttribute('aria-describedby', alert.id)
+    expect(base).toHaveValue('https://api.openai.com/v1')
+    expect(model).toHaveValue('gpt-4o-mini')
+  })
+
+  it('ends the test with a message when the bridge rejects the call', async () => {
+    const onTest = vi.fn(async () => {
+      throw new Error('bridge gone')
+    })
+    renderView({ onTest })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The main process did not respond. Try again.',
+    )
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  })
+
+  it('keeps focus and announces the wait while the test runs', async () => {
+    let resolveTest: (result: { ok: true }) => void = () => {}
+    const onTest = vi.fn(
+      () =>
+        new Promise<{ ok: true }>((resolve) => {
+          resolveTest = resolve
+        }),
+    )
+    renderView({ onTest })
+
+    const button = screen.getByRole('button', { name: 'Test connection' })
+    button.focus()
+    fireEvent.click(button)
+
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByText(/^Testing the connection… up to 30 seconds\.$/)).toBeInTheDocument()
+
+    resolveTest({ ok: true })
+    expect(await screen.findByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeInTheDocument()
+    expect(button).not.toHaveAttribute('aria-busy')
+  })
+
+  it.each([
+    ['MODEL_NOT_CONFIGURED', 'An AI key is needed; add it in settings.'],
+    ['MODEL_TIMEOUT', 'The AI provider did not answer within 30 seconds (timeout).'],
+    ['MODEL_RATE_LIMITED', 'The AI provider is rate limiting requests (HTTP 429).'],
+    ['MODEL_PROVIDER_ERROR', 'The AI provider failed on its own side (HTTP 500).'],
+  ])('renders %s beside the form instead of blaming a field', async (code, message) => {
+    const onTest = vi.fn(async () => ({ ok: false as const, code, message }))
+    renderView({ onTest })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveAttribute('data-error-code', code)
+    expect(alert.closest('[data-endpoint-field]')).toBeNull()
+    expect(screen.getByLabelText('Base URL')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByLabelText('Model')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('places a base URL failure inside the Base URL field group', async () => {
+    const onTest = vi.fn(async () => ({
+      ok: false as const,
+      code: 'MODEL_INVALID_RESPONSE',
+      message: 'The AI provider answered HTTP 404; the base URL is likely not the API base.',
+      field: 'base-url' as const,
+    }))
+    renderView({ onTest })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
+    expect(alert.closest('[data-endpoint-field]')).toHaveAttribute(
+      'data-endpoint-field',
+      'base-url',
+    )
+  })
+
+  it('clears a connected result when the saved endpoint or the key draft changes', async () => {
+    const onSave = vi.fn(async () => null)
+    const onTest = vi.fn(async () => ({ ok: true as const }))
+    const { rerender } = render(
+      <EndpointView
+        baseUrl="https://a.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText(/^Connected/)).toBeInTheDocument()
+
+    rerender(
+      <EndpointView
+        baseUrl="https://b.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+      />,
+    )
+    expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Test connection' }))
+    expect(await screen.findByText(/^Connected/)).toBeInTheDocument()
+
+    rerender(
+      <EndpointView
+        baseUrl="https://b.example/v1"
+        model="first-model"
+        onSave={onSave}
+        onTest={onTest}
+        testBlocked="Save the AI key before testing."
+      />,
+    )
+    expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
+  })
+
+  it('does not test a draft or a blocked connection, and says why for a blocked key', () => {
+    renderView({ testBlocked: 'Save the AI key before testing.' })
+
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+    expect(screen.getByText('Save the AI key before testing.')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'draft-model' } })
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
   })
 })

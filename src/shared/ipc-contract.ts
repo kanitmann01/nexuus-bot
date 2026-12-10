@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { calendarViewSchema } from './calendar'
 import { commitmentErrorCodes, commitmentSchema } from './commitment'
-import { modelReplySchema } from './model'
+import { modelErrorFieldSchema, modelReplySchema } from './model'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
@@ -72,6 +72,8 @@ export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
 export const ipcErrorSchema = z.object({
   code: ipcErrorCodeSchema,
   message: z.string(),
+  /** The control a model failure points at, when the main process can tell. */
+  field: modelErrorFieldSchema.optional(),
 })
 
 export type IpcError = z.infer<typeof ipcErrorSchema>

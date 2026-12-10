@@ -1,7 +1,7 @@
 import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
-import { EndpointView } from './endpoint-view'
+import { type EndpointTestResult, EndpointView } from './endpoint-view'
 import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
@@ -63,11 +63,13 @@ function SecretRow({
   entry,
   disabled,
   onSaveSecret,
+  onDraftChange,
   inputRef,
 }: {
   entry: SettingEntry
   disabled: boolean
   onSaveSecret: SaveSecret
+  onDraftChange?: (dirty: boolean) => void
   inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
@@ -94,7 +96,10 @@ function SecretRow({
           className={`${FIELD} min-w-0 flex-1`}
           disabled={disabled}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            onDraftChange?.(event.target.value.length > 0)
+          }}
         />
         <button
           type="button"
@@ -103,7 +108,10 @@ function SecretRow({
           onClick={() => {
             if (!secretName) return
             void onSaveSecret(entry, draft).then((saved) => {
-              if (saved) setDraft('')
+              if (saved) {
+                setDraft('')
+                onDraftChange?.(false)
+              }
             })
           }}
         >
@@ -142,6 +150,7 @@ export function SettingsView({
   const [saveError, setSaveError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [focusNotice, setFocusNotice] = useState<string | null>(null)
+  const [keyDraft, setKeyDraft] = useState(false)
 
   useEffect(() => {
     if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
@@ -244,6 +253,30 @@ export function SettingsView({
     }
   }, [])
 
+  /**
+   * One minimal, ledgered call through the saved endpoint and key. The prompt
+   * carries no user data and the key never leaves the main process.
+   */
+  const testConnection = useCallback(async (): Promise<EndpointTestResult> => {
+    try {
+      const result = await window.desk.chatWithModel({ prompt: 'Reply with OK.' })
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            code: result.error.code,
+            message: result.error.message,
+            ...(result.error.field ? { field: result.error.field } : {}),
+          }
+    } catch {
+      return {
+        ok: false,
+        code: 'INTERNAL',
+        message: 'The main process did not respond. Try again.',
+      }
+    }
+  }, [])
+
   if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
   if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
 
@@ -308,6 +341,8 @@ export function SettingsView({
                 model={typeof model.value === 'string' ? model.value : ''}
                 disabled={parentOff}
                 onSave={saveEndpoint}
+                onTest={testConnection}
+                testBlocked={keyDraft ? 'Save the AI key before testing.' : null}
               />
             ) : null}
             {keyEntry ? (
@@ -315,6 +350,7 @@ export function SettingsView({
                 entry={keyEntry}
                 disabled={parentOff}
                 onSaveSecret={saveSecret}
+                onDraftChange={setKeyDraft}
                 inputRef={keyField}
               />
             ) : null}

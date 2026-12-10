@@ -79,7 +79,7 @@ describe('licence gate', () => {
     expect(result.stderr).toContain(`${NO_TEXT.name}@${NO_TEXT.version}: licence text is missing`)
   })
 
-  it('cannot be waived by a missing-licence-text record', () => {
+  it('cannot be waived by a missing-licence-text record or an ordinary package exception', () => {
     project({
       exceptions: [
         {
@@ -96,9 +96,8 @@ describe('licence gate', () => {
     const result = run('--write')
     expect(result.status).toBe(1)
     expect(result.stdout).not.toContain('Wrote notices')
-  })
 
-  it('cannot be waived by an ordinary package exception', () => {
+    rmSync(root, { recursive: true, force: true })
     project({
       exceptions: [
         {
@@ -110,10 +109,10 @@ describe('licence gate', () => {
         },
       ],
     })
-    const result = run('--write')
+    const ordinaryResult = run('--write')
     // Fails (as a stale record, since MIT is allowed) rather than excusing the missing text.
-    expect(result.status).toBe(1)
-    expect(result.stdout).not.toContain('Wrote notices')
+    expect(ordinaryResult.status).toBe(1)
+    expect(ordinaryResult.stdout).not.toContain('Wrote notices')
   })
 
   it('fails a vendored package whose LICENSE is missing or differs from the project licence', () => {

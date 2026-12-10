@@ -649,17 +649,18 @@ describe('handleModelChat', () => {
     expect(calls).toBe(0)
   })
 
-  const errorCases: readonly [ModelErrorKind, string][] = [
-    ['not-configured', 'MODEL_NOT_CONFIGURED'],
-    ['timeout', 'MODEL_TIMEOUT'],
-    ['unauthorized', 'MODEL_UNAUTHORIZED'],
-    ['rate-limited', 'MODEL_RATE_LIMITED'],
-    ['invalid-response', 'MODEL_INVALID_RESPONSE'],
-    ['network', 'MODEL_NETWORK'],
-    ['provider-error', 'MODEL_PROVIDER_ERROR'],
-  ]
+  const errorCases: readonly [ModelErrorKind, string, 'base-url' | 'model' | 'key' | undefined][] =
+    [
+      ['not-configured', 'MODEL_NOT_CONFIGURED', undefined],
+      ['timeout', 'MODEL_TIMEOUT', undefined],
+      ['unauthorized', 'MODEL_UNAUTHORIZED', 'key'],
+      ['rate-limited', 'MODEL_RATE_LIMITED', undefined],
+      ['invalid-response', 'MODEL_INVALID_RESPONSE', undefined],
+      ['network', 'MODEL_NETWORK', undefined],
+      ['provider-error', 'MODEL_PROVIDER_ERROR', undefined],
+    ]
 
-  for (const [kind, code] of errorCases) {
+  for (const [kind, code, field] of errorCases) {
     it(`maps a model ${kind} error to ${code}`, async () => {
       const model = makeModel({
         chat: async () => ({ ok: false, error: { kind, message: 'The call failed.' } }),
@@ -667,10 +668,27 @@ describe('handleModelChat', () => {
 
       expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
         ok: false,
-        error: { code, message: 'The call failed.' },
+        error: { code, message: 'The call failed.', ...(field ? { field } : {}) },
       })
     })
   }
+
+  it.each([
+    ['model', 'The AI provider does not recognise the model "no-such-model" (HTTP 404).'],
+    ['base-url', 'The AI provider answered HTTP 404; the base URL is likely not the API base.'],
+  ] as const)(
+    'carries the %s field from the classifier to the IPC error',
+    async (field, message) => {
+      const model = makeModel({
+        chat: async () => ({ ok: false, error: { kind: 'invalid-response', message, field } }),
+      })
+
+      expect(await handleModelChat(modelInput({ payload: { prompt: 'Hello' }, model }))).toEqual({
+        ok: false,
+        error: { code: 'MODEL_INVALID_RESPONSE', message, field },
+      })
+    },
+  )
 
   it('turns an unexpected model failure into an INTERNAL envelope without leaking it', async () => {
     const leak = 'C:/private/model.ts:42 at chat'
