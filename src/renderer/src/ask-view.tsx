@@ -17,6 +17,8 @@ interface Answer {
   state: AnswerState
   sources?: { name: string }[]
   error?: IpcError
+  /** A Retry was already started from this failure, so it is offered once. */
+  retried?: boolean
 }
 interface Request {
   seq: number
@@ -78,8 +80,57 @@ export function createConversationStore() {
     clearTimeout(request.grace)
     clearTimeout(request.cancelTimer)
     request.off()
+    // A failure hands the question back, but never over text the user has begun typing.
+    const answer = answers.find((a) => a.id === id)
+    if (state === 'failed' && answer && draft === '') draft = answer.question
     update(id, { state, ...(error ? { error } : {}), ...(sources ? { sources } : {}) })
     advance()
+  }
+  const submit = (question: string): void => {
+    const id = crypto.randomUUID()
+    const request: Request = { seq: 0, terminal: false, off: () => {} }
+    requests.set(id, request)
+    const wasEmpty = !answers.some((a) => a.state === 'streaming')
+    answers = [...answers, { id, question, text: '', state: 'streaming' }]
+    notify()
+    request.off = window.desk.onAskEvent((raw) => {
+      if (
+        request.terminal ||
+        !raw ||
+        typeof raw !== 'object' ||
+        !('requestId' in raw) ||
+        raw.requestId !== id
+      )
+        return
+      const parsed = askEventSchema.safeParse(raw)
+      if (!parsed.success || parsed.data.seq !== request.seq) {
+        finish(id, 'failed', transportError)
+        bestCancel(id)
+        return
+      }
+      request.seq++
+      if (request.watchdog) arm(id)
+      const event = parsed.data
+      if (event.type === 'chunk') {
+        const answer = answers.find((a) => a.id === id)
+        if (answer) update(id, { text: answer.text + event.text })
+      } else if (event.reason === 'complete') finish(id, 'complete', undefined, event.sources)
+      else if (event.reason === 'cancelled') finish(id, 'cancelled')
+      else finish(id, 'failed', event.error)
+    })
+    if (wasEmpty) arm(id)
+    try {
+      void window.desk
+        .startAsk({ requestId: id, question })
+        .then((result) => {
+          if (request.terminal) return
+          if (!result.ok) finish(id, 'failed', result.error)
+          else request.grace = setTimeout(() => finish(id, 'failed', transportError), 1000)
+        })
+        .catch(() => finish(id, 'failed', transportError))
+    } catch {
+      finish(id, 'failed', transportError)
+    }
   }
   return {
     subscribe(listener: () => void) {
@@ -115,51 +166,14 @@ export function createConversationStore() {
       stopProposal?.()
       stopProposal = null
     },
-    submit(question: string) {
-      const id = crypto.randomUUID()
-      const request: Request = { seq: 0, terminal: false, off: () => {} }
-      requests.set(id, request)
-      const wasEmpty = !answers.some((a) => a.state === 'streaming')
-      answers = [...answers, { id, question, text: '', state: 'streaming' }]
-      notify()
-      request.off = window.desk.onAskEvent((raw) => {
-        if (
-          request.terminal ||
-          !raw ||
-          typeof raw !== 'object' ||
-          !('requestId' in raw) ||
-          raw.requestId !== id
-        )
-          return
-        const parsed = askEventSchema.safeParse(raw)
-        if (!parsed.success || parsed.data.seq !== request.seq) {
-          finish(id, 'failed', transportError)
-          bestCancel(id)
-          return
-        }
-        request.seq++
-        if (request.watchdog) arm(id)
-        const event = parsed.data
-        if (event.type === 'chunk') {
-          const answer = answers.find((a) => a.id === id)
-          if (answer) update(id, { text: answer.text + event.text })
-        } else if (event.reason === 'complete') finish(id, 'complete', undefined, event.sources)
-        else if (event.reason === 'cancelled') finish(id, 'cancelled')
-        else finish(id, 'failed', event.error)
-      })
-      if (wasEmpty) arm(id)
-      try {
-        void window.desk
-          .startAsk({ requestId: id, question })
-          .then((result) => {
-            if (request.terminal) return
-            if (!result.ok) finish(id, 'failed', result.error)
-            else request.grace = setTimeout(() => finish(id, 'failed', transportError), 1000)
-          })
-          .catch(() => finish(id, 'failed', transportError))
-      } catch {
-        finish(id, 'failed', transportError)
-      }
+    submit,
+    /** Resubmits a failed question; the failed answer keeps its partial text as history. */
+    retry(id: string) {
+      const answer = answers.find((a) => a.id === id)
+      if (answer?.state !== 'failed' || answer.retried) return
+      if (draft === answer.question) draft = ''
+      update(id, { retried: true })
+      submit(answer.question)
     },
     cancel(id: string) {
       const request = requests.get(id)
@@ -289,6 +303,18 @@ export function AskView({
             ) : null}
             {answer.state === 'failed' && answer.error?.code === 'MODEL_NOT_CONFIGURED' ? (
               <p data-blocked="true">The call was blocked; nothing was sent.</p>
+            ) : null}
+            {answer.state === 'failed' &&
+            !answer.retried &&
+            answer.error?.code !== 'MODEL_NOT_CONFIGURED' ? (
+              <button
+                type="button"
+                className={BUTTON}
+                aria-label={`Retry answer to ${answer.question}`}
+                onClick={() => conversation.retry(answer.id)}
+              >
+                Retry
+              </button>
             ) : null}
             {answer.state === 'streaming' ? (
               <button
