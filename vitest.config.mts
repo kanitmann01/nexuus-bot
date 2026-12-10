@@ -18,17 +18,20 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: [
         // Electron entry points: they only run inside the app, never in a test
-        // process (main lifecycle, the preload bridge, the renderer mount).
+        // process (main lifecycle, the renderer mount). The preload bridge is
+        // importable with a mocked electron and has a test, so it is measured.
         'src/main/index.ts',
-        'src/preload/index.ts',
         'src/renderer/src/main.tsx',
-        // Test harness and type declarations, not product code.
+        // Test files and test harness are not product code. Test files are
+        // excluded explicitly rather than relying on a provider default.
+        'src/**/*.test.{ts,tsx}',
         'src/renderer/src/test-setup.ts',
         'src/**/*.d.ts',
-        // Fixtures, not product source: the xlsx test builder and the
-        // child-process updater runner. The runner is spawned by the updater
-        // tests, so it reports 0% here by construction and would drag the
-        // aggregate down for no information.
+        // Fixtures, not product source: the xlsx test builder is imported by
+        // tests, and the child-process updater runner is spawned by the updater
+        // tests, so it reports 0% here by construction. The runner is .cjs and
+        // outside the include pattern today; the exclude stays explicit so a
+        // future .ts fixture cannot slip in.
         'src/main/workbook/__fixtures__/**',
         'src/main/updater/fixtures/**',
       ],
@@ -41,16 +44,17 @@ export default defineConfig({
       // means raising these numbers in the same PR that raises coverage.
       //
       // `perFile` is deliberately not set. The honest include contains
-      // src/main/database/paths.ts, an Electron-only resolver no unit test can
-      // import, at 0%; a per-file gate would have to be 0 for main, which is an
+      // src/main/database/paths.ts, an Electron-bound resolver no test currently
+      // imports, at 0%; a per-file gate would have to be 0 for main, which is an
       // amnesty in disguise. Per-product-area aggregates below are finer than a
       // single repo number without that loophole.
       thresholds: {
         statements: 89,
         branches: 80,
-        functions: 91,
-        lines: 92,
+        functions: 87,
+        lines: 91,
         'src/main/**': { statements: 89, branches: 78, functions: 90, lines: 92 },
+        'src/preload/**': { statements: 17, branches: 33, functions: 11, lines: 17 },
         'src/renderer/**': { statements: 88, branches: 83, functions: 92, lines: 91 },
         'src/shared/**': { statements: 99, branches: 93, functions: 100, lines: 98 },
       },
