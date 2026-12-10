@@ -51,10 +51,10 @@ export type ModelDatabase = Pick<DatabaseHandle, 'orm'>
 
 /**
  * Whether a call could be made right now, without sending the key anywhere.
- * It follows the model client's own order: the master switch, a usable base
- * URL, then a key (not needed for a local server). Resolving the config reads
- * the stored key, so a key that exists but cannot be decrypted is its own
- * answer rather than a false `ready`.
+ * It follows the model client's own order: the master switch, the key (not
+ * needed for a local server), then a usable base URL. Resolving the config
+ * reads the stored key, so a key that exists but cannot be decrypted is its
+ * own answer rather than a false `ready`.
  */
 export const readModelReadiness = (source: ModelSettingsSource): AiReadinessStatus => {
   // The master switch is checked before the key is read: with calls off, a
@@ -63,9 +63,9 @@ export const readModelReadiness = (source: ModelSettingsSource): AiReadinessStat
   try {
     const config = resolveModelConfig(source)
     if (config.disabled) return 'off'
+    if (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)) return 'no-key'
     if (!config.baseUrl) return 'no-endpoint'
     if (chatCompletionsUrl(config.baseUrl) === null) return 'invalid-endpoint'
-    if (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)) return 'no-key'
     return 'ready'
   } catch (error) {
     return error instanceof SecretReadError ? 'unreadable-key' : 'unknown'

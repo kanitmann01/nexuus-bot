@@ -65,6 +65,7 @@ export function InboxView(): JSX.Element {
 
   const unread = inbox.data.filter((item) => !item.read).length
   const handled = inbox.data.length - unread
+  const hasSample = inbox.data.some((item) => item.source === 'Sample')
 
   return (
     <>
@@ -80,6 +81,14 @@ export function InboxView(): JSX.Element {
           className="m-0 mb-3 text-sm text-[var(--bad)]"
         >
           {actionError.message}
+        </p>
+      ) : null}
+      {hasSample ? (
+        <p
+          role="status"
+          className="m-0 mb-3 max-w-[620px] rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-2)]"
+        >
+          You are looking at sample data.
         </p>
       ) : null}
       <ul aria-label="Inbox items" className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0">
@@ -107,10 +116,20 @@ export function InboxView(): JSX.Element {
               </div>
               <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
               <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
-                <p className="m-0">
-                  {[isMailThreadItemId(item.id) ? 'mail' : item.source, item.read ? null : 'unread']
-                    .filter(Boolean)
-                    .join(' · ')}
+                <p className="m-0 flex items-center gap-2">
+                  <span>
+                    {[
+                      isMailThreadItemId(item.id) ? 'mail' : item.source,
+                      item.read ? null : 'unread',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {item.source === 'Sample' ? (
+                    <span className="rounded-[var(--r-field)] border border-[var(--rule)] px-1.5 py-0.5 font-medium tracking-wide uppercase">
+                      Sample
+                    </span>
+                  ) : null}
                 </p>
                 {isMailThreadItemId(item.id) ? (
                   <button

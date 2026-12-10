@@ -1,5 +1,6 @@
 {
-  "name": "9b6c2a51-3d4e-4f60-8a71-0c2d9e8f4b13",
+  "name": "e24365a8-4016-4ac3-b21b-c26a47890dee",
+  "id": "/providers/Microsoft.Flow/flows/e24365a8-4016-4ac3-b21b-c26a47890dee",
   "type": "Microsoft.Flow/flows",
   "properties": {
     "apiId": "/providers/Microsoft.PowerApps/apis/shared_logicflows",
@@ -19,19 +20,18 @@
       },
       "triggers": {
         "When_a_new_email_arrives_(V3)": {
-          "type": "OpenApiConnection",
+          "type": "OpenApiConnectionNotification",
           "inputs": {
             "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
               "connectionName": "shared_office365",
-              "operationId": "OnNewEmailV3",
-              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+              "operationId": "OnNewEmailV3"
             },
             "parameters": {
               "folderPath": "Inbox",
               "importance": "Any",
               "fetchOnlyWithAttachment": false,
-              "includeAttachments": false,
-              "subjectFilter": ""
+              "includeAttachments": false
             },
             "authentication": "@parameters('$authentication')"
           },
@@ -40,61 +40,57 @@
       },
       "actions": {
         "Export_email_(V2)": {
+          "runAfter": {},
           "type": "OpenApiConnection",
           "inputs": {
             "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
               "connectionName": "shared_office365",
-              "operationId": "ExportEmail_V2",
-              "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+              "operationId": "ExportEmail_V2"
             },
             "parameters": {
-              "messageId": "@triggerOutputs()?['body/Id']"
+              "messageId": "@triggerOutputs()?['body/id']"
             },
             "authentication": "@parameters('$authentication')"
-          },
-          "runAfter": {}
+          }
         },
         "Create_file": {
+          "runAfter": {
+            "Export_email_(V2)": [
+              "Succeeded"
+            ]
+          },
           "type": "OpenApiConnection",
           "inputs": {
             "host": {
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
               "connectionName": "shared_onedriveforbusiness",
-              "operationId": "CreateFile",
-              "apiId": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness"
+              "operationId": "CreateFile"
             },
             "parameters": {
               "folderPath": "/Nexuus Mail",
-              "name": "@concat(formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'yyyyMMdd-HHmmss'), '-', replace(replace(coalesce(triggerOutputs()?['body/subject'], 'message'), '/', '-'), ':', '-'), '-', guid(), '.eml')",
-              "body": "@outputs('Export_email_(V2)')?['body']"
+              "name": "@concat(formatDateTime(triggerOutputs()?['body/receivedDateTime'], 'yyyyMMdd-HHmmss'), '-', guid(), '.eml')",
+              "body": "@body('Export_email_(V2)')"
             },
             "authentication": "@parameters('$authentication')"
-          },
-          "runAfter": {
-            "Export_email_(V2)": ["Succeeded"]
           }
         }
       }
     },
     "connectionReferences": {
       "shared_office365": {
-        "connection": {
-          "name": "shared_office365"
-        },
-        "api": {
-          "name": "shared_office365"
-        }
+        "connectionName": "shared-office365-700ff392-3f57-462e-ae00-a2aaf91bfdf4",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_office365",
+        "tier": "NotSpecified"
       },
       "shared_onedriveforbusiness": {
-        "connection": {
-          "name": "shared_onedriveforbusiness"
-        },
-        "api": {
-          "name": "shared_onedriveforbusiness"
-        }
+        "connectionName": "shared-onedriveforbusiness-5e7535b3-803a-47a9-8c86-8782c3d90d0e",
+        "source": "Embedded",
+        "id": "/providers/Microsoft.PowerApps/apis/shared_onedriveforbusiness",
+        "tier": "NotSpecified"
       }
     },
-    "flowFailureAlertSubscribed": false,
-    "isManaged": false
-  },
-  "schemaVersion": "1.0.0.0"
+    "flowFailureAlertSubscribed": false
+  }
 }

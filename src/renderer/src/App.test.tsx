@@ -11,6 +11,7 @@ import type {
   WorkViewIpcResult,
 } from '../../shared/ipc-contract'
 import { App } from './App'
+import { THEME_KEY } from './theme'
 
 const appInfo: AppInfo = {
   version: '1.2.3',
@@ -51,6 +52,8 @@ const startAsk = vi.fn(async () => ({
 const onAskEvent = vi.fn(() => () => {})
 
 beforeEach(() => {
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
   getVersion.mockReset()
   getVersion.mockResolvedValue({ ok: true, data: appInfo })
   listInbox.mockReset()
@@ -376,6 +379,35 @@ describe('desk shell', () => {
     expect(alert).toHaveTextContent('The main process did not respond.')
     expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
     expect(alert).not.toHaveTextContent('ipc unavailable in this test')
+  })
+
+  it('syncs theme changes between the rail switcher and Settings Appearance', async () => {
+    render(<App />)
+
+    const rail = document.querySelector('aside') as HTMLElement
+    const railGroup = within(rail).getByRole('radiogroup', { name: 'Theme' })
+    const railMomentuum = within(railGroup).getByRole('radio', { name: 'Momentuum blue theme' })
+
+    fireEvent.click(railMomentuum)
+
+    expect(document.documentElement.dataset.theme).toBe('momentuum')
+    expect(localStorage.getItem(THEME_KEY)).toBe('momentuum')
+    expect(railMomentuum).toHaveAttribute('aria-checked', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const appearance = await screen.findByRole('region', { name: 'Appearance' })
+    expect(within(appearance).getByRole('radio', { name: /Momentuum blue/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+
+    fireEvent.click(within(appearance).getByRole('radio', { name: /Coforge/ }))
+    expect(within(railGroup).getByRole('radio', { name: 'Coforge theme' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(document.documentElement.dataset.theme).toBe('coforge')
+    expect(localStorage.getItem(THEME_KEY)).toBe('coforge')
   })
 })
 

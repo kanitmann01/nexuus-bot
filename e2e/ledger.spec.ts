@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const ledgerRowCount = (dir: string): number => {
@@ -25,8 +26,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     const blockedApp = await launch(unconfigured)
     try {
       const window = await blockedApp.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-ledger')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-ledger')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await window.getByLabel('Ask a question').fill('E2E-APPROVE blocked request')
       await window.getByRole('button', { name: 'Ask' }).click()
@@ -56,8 +56,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     const noKeyApp = await launch(missingKey)
     try {
       const window = await noKeyApp.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-ledger')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-ledger')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await expect(window.getByRole('heading', { name: 'Opening brief' })).toBeVisible()
       seedProfile(missingKey, 'https://blocked.invalid/v1')
@@ -92,8 +91,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     const first = await launch(configured)
     try {
       const window = await first.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-ledger')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-ledger')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
     } finally {
       await first.close()

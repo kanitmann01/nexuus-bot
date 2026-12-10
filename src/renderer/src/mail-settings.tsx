@@ -16,11 +16,7 @@ const when = (at: number | null): string =>
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 
-/**
- * The Mail card: one Connect action that hands off to Power Automate, and the
- * one honest status of the folder watch. There is no how-to list on purpose -
- * the agent sets itself up, and the folder is already watched by default.
- */
+/** The Mail card's setup actions and the status of the folder watch. */
 export function MailSettings(): JSX.Element {
   const [mail, setMail] = useState<MailStateViewIpc | null>(null)
   const [error, setError] = useState<IpcError | null>(null)
@@ -111,6 +107,19 @@ export function MailSettings(): JSX.Element {
     }
   }
 
+  const downloadFlow = (): Promise<void> =>
+    run(async () => {
+      const result = await window.desk.downloadMailFlow()
+      if (!result.ok) return result
+      if (!result.data.saved) {
+        return {
+          ok: false,
+          error: { code: 'INTERNAL', message: 'The flow package could not be saved to Downloads.' },
+        }
+      }
+      return result
+    }, 'The flow package was saved to Downloads.')
+
   const status = mail?.status
   const folder = status?.folder ?? null
 
@@ -129,6 +138,16 @@ export function MailSettings(): JSX.Element {
         >
           Connect
         </button>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={busy}
+          onClick={() => {
+            void downloadFlow()
+          }}
+        >
+          Download flow
+        </button>
         {folder !== null || status?.state === 'error' ? (
           <button
             type="button"
@@ -142,6 +161,13 @@ export function MailSettings(): JSX.Element {
           </button>
         ) : null}
       </div>
+
+      <ol className="mt-3 mb-0 list-decimal pl-5 text-xs leading-relaxed text-[var(--muted)]">
+        <li>Download the flow.</li>
+        <li>Import it in Power Automate: My flows → Import → Import Package.</li>
+        <li>Sign in to Outlook and OneDrive when asked.</li>
+        <li>Turn the flow on.</li>
+      </ol>
 
       <p className="mt-4 mb-0 text-xs leading-relaxed text-[var(--muted)]">
         The flow keeps a full copy of each message in OneDrive, and Nexuus reads only the headers.

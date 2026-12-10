@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingEntry } from '../../shared/ipc-contract'
 import { SETTING_DEFINITIONS } from '../../shared/settings'
 import { SettingsView } from './settings-view'
+import { THEME_KEY } from './theme'
 
 const entries: SettingEntry[] = [
   { key: 'endpoint_enabled', kind: 'boolean', value: true },
@@ -31,6 +32,8 @@ const install = (overrides: Record<string, unknown> = {}) => {
 const scrollIntoView = vi.fn()
 
 beforeEach(() => {
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
   Element.prototype.scrollIntoView = scrollIntoView
   scrollIntoView.mockClear()
 })
@@ -329,5 +332,19 @@ describe('SettingsView', () => {
       'aria-describedby',
       alert.id,
     )
+  })
+
+  it('renders an Appearance card that switches themes and persists the selection', async () => {
+    install()
+    render(<SettingsView />)
+
+    const appearance = await screen.findByRole('region', { name: 'Appearance' })
+    const momentuum = within(appearance).getByRole('radio', { name: /Momentuum blue/ })
+
+    fireEvent.click(momentuum)
+
+    expect(momentuum).toHaveAttribute('aria-checked', 'true')
+    expect(document.documentElement.dataset.theme).toBe('momentuum')
+    expect(localStorage.getItem(THEME_KEY)).toBe('momentuum')
   })
 })

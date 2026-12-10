@@ -13,6 +13,7 @@ import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
+import { ThemePicker } from './theme-picker'
 import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
@@ -128,16 +129,26 @@ export function App(): JSX.Element {
           ))}
         </nav>
 
-        <div className="mx-2.5 mt-auto flex flex-col gap-1 text-xs leading-relaxed text-[var(--muted)]">
-          <p className="m-0">Local only. Nothing leaves this machine.</p>
-          {version.status === 'success' ? (
-            <p className="m-0">Version {version.data.version}</p>
-          ) : null}
-          {version.status === 'error' ? (
-            <p role="alert" data-error-code={version.error.code} className="m-0 text-[var(--bad)]">
-              {version.error.message}
-            </p>
-          ) : null}
+        <div className="mt-auto flex flex-col gap-3">
+          <div className="mx-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--muted)]">Theme</span>
+            <ThemePicker compact />
+          </div>
+          <div className="mx-2.5 flex flex-col gap-1 text-xs leading-relaxed text-[var(--muted)]">
+            <p className="m-0">Local only. Nothing leaves this machine.</p>
+            {version.status === 'success' ? (
+              <p className="m-0">Version {version.data.version}</p>
+            ) : null}
+            {version.status === 'error' ? (
+              <p
+                role="alert"
+                data-error-code={version.error.code}
+                className="m-0 text-[var(--bad)]"
+              >
+                {version.error.message}
+              </p>
+            ) : null}
+          </div>
         </div>
       </aside>
 

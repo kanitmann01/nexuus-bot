@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import { launch, startModelStub } from './ask-helpers'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 // The settings surface must survive a relaunch, and a saved endpoint must apply
@@ -19,8 +20,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-settings')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-settings')
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
       await openSettings(window)

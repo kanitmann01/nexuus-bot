@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -21,9 +22,7 @@ test('the packaged desk shell opens and switches views', async () => {
       // A fresh profile has no AI key yet, so the first run is Arrival. The key
       // is optional there; entering it still proves the secret path before the
       // desk appears.
-      await expect(heading).toHaveText('Arrival')
-      await window.getByLabel('AI key').fill('sk-e2e-smoke')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-smoke')
 
       await expect(heading).toHaveText('Desk')
       await expect(rail.getByRole('button')).toHaveCount(6)
@@ -48,11 +47,11 @@ test('the packaged desk shell opens and switches views', async () => {
       await expect(
         window.getByText(`Version ${envelope.data.version}`, { exact: true }),
       ).toBeVisible()
-      // The unconfigured endpoint explains the brief's only expected alert.
-      await expect(
-        window.getByRole('region', { name: 'Opening brief' }).getByRole('alert'),
-      ).toHaveText('No AI endpoint is saved; set the base URL in settings.')
-      await expect(window.getByRole('alert')).toHaveCount(1)
+      // #217: an unconfigured endpoint reads as calm prose, not an alert.
+      await expect(window.getByRole('region', { name: 'Opening brief' })).toContainText(
+        'without a connection',
+      )
+      await expect(window.getByRole('alert')).toHaveCount(0)
 
       await rail.getByRole('button', { name: 'Memory' }).click()
 

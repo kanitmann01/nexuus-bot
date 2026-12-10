@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const HEADER = 'id,text,amount_cents,updated_at'
 const BASELINE_AT = new Date('2026-03-03T08:00:00.000Z').getTime()
@@ -85,7 +86,7 @@ const EXPECTED_PATH = '/home/someone/Nexuus/data/workbook.csv'
 const failedNarrative: NonNullable<Brief['narrative']> = {
   status: 'error',
   message: 'The AI provider had a problem on its side.',
-  call: null,
+  call: { id: 'call-1', purpose: 'brief' },
   manifest: [],
   retryable: true,
 }
@@ -109,6 +110,7 @@ const BRIEF_STATES = Object.entries(BRIEFS) as Array<[keyof typeof BRIEFS, Brief
 const getBrief = vi.fn<() => Promise<BriefIpcResult>>()
 const setDataSource = vi.fn()
 const pickDataSource = vi.fn()
+const clearSampleDesk = vi.fn()
 
 const ok = (brief: Brief): BriefIpcResult => ({ ok: true, data: brief })
 
@@ -132,10 +134,12 @@ beforeEach(() => {
   getBrief.mockReset()
   setDataSource.mockReset()
   pickDataSource.mockReset()
+  clearSampleDesk.mockReset()
+  clearSampleDesk.mockResolvedValue({ ok: true, data: { cleared: true } })
   getBrief.mockResolvedValue(ok(briefWith({ status: 'no-baseline' })))
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { getBrief, setDataSource, pickDataSource },
+    value: { getBrief, setDataSource, pickDataSource, clearSampleDesk },
   })
 })
 
@@ -314,7 +318,7 @@ describe('DeskView pinned copy', () => {
   })
 
   it.each(['no_data_source', 'file_missing'] as const)(
-    'first-look-missing (%s) offers no control that changes the data source',
+    'first-look-missing (%s) offers a way to choose a data source',
     async (reason) => {
       const { root, text } = await renderBrief(
         briefWith({ status: 'missing', reason, expectedPath: EXPECTED_PATH }),
@@ -323,15 +327,8 @@ describe('DeskView pinned copy', () => {
 
       expect(text).not.toContain(EXPECTED_PATH)
       expect(text).not.toContain(HEADER)
-      expect(root.querySelector('input[type="file"]')).toBeNull()
-      for (const button of within(root).queryAllByRole('button')) {
-        expect(button).not.toHaveAccessibleName(
-          /folder|choose|pick|change|select|browse|source|location/i,
-        )
-        fireEvent.click(button)
-      }
-      expect(setDataSource).not.toHaveBeenCalled()
-      expect(pickDataSource).not.toHaveBeenCalled()
+      expect(within(root).getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+      expect(within(root).getByRole('button', { name: 'Use the sample desk' })).toBeInTheDocument()
     },
   )
 
@@ -355,13 +352,56 @@ describe('DeskView pinned copy', () => {
   it('leads with the desk state, never the failed narrative', async () => {
     for (const [brief, state, lead] of [
       [BRIEFS['first-look-missing'], 'first-look-missing', 'First look: workbook not found yet.'],
-      [BRIEFS['no-baseline'], 'no-baseline', "First look: I've recorded where things stand."],
+      [BRIEFS['no-baseline'], 'no-baseline', 'First look: I read your workbook at'],
       [BRIEFS['ok-empty-covered'], 'ok-empty-covered', 'I found 7 things waiting in your inbox.'],
       [BRIEFS['ok-changes-covered'], 'ok-changes-covered', 'Here is what moved'],
     ] as const) {
       const { root } = await renderBrief({ ...brief, narrative: failedNarrative }, state)
       expect(root.querySelector('[data-brief-voice="lead"]')).toHaveTextContent(lead)
     }
+  })
+
+  it('acknowledges a retry with the new read time, not an old one', async () => {
+    const at = (value: number): string =>
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
+    const first = { ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT }
+    const second = { ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT + 3_600_000 }
+    getBrief.mockResolvedValueOnce(ok(first)).mockResolvedValueOnce(ok(second))
+
+    const { container } = render(<DeskView />)
+    await waitForState(container, 'first-look-missing')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    await waitFor(() =>
+      expect(textOf(stateRoot(container))).toContain(
+        normalize(`I looked again at ${at(second.generatedAt)}`),
+      ),
+    )
+    expect(textOf(stateRoot(container))).not.toContain(at(first.generatedAt))
+    // The acknowledgement reaches the live region too, not only the eye.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `I looked again at ${at(second.generatedAt)}`,
+    )
+  })
+
+  it('does not acknowledge a retry that failed once the inbox reloads', async () => {
+    getBrief
+      .mockResolvedValueOnce(ok(BRIEFS['first-look-missing']))
+      .mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: 'x' } })
+      .mockResolvedValueOnce(
+        ok({ ...BRIEFS['first-look-missing'], generatedAt: GENERATED_AT + 3_600_000 }),
+      )
+
+    const { container } = render(<DeskView />)
+    await waitForState(container, 'first-look-missing')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitForState(container, 'error')
+
+    act(() => notifyInboxChanged())
+    await waitForState(container, 'first-look-missing')
+
+    expect(textOf(stateRoot(container))).not.toContain('I looked again')
+    expect(screen.getByRole('status')).not.toHaveTextContent('I looked again')
   })
 
   it('does not call the desk quiet while the inbox has items', async () => {
@@ -700,5 +740,52 @@ describe('DeskView lifecycle', () => {
     })
 
     expect(errors).not.toHaveBeenCalled()
+  })
+})
+
+describe('DeskView sample labelling', () => {
+  it('shows one banner and a Sample chip when the desk is the sample', async () => {
+    const { text } = await renderBrief(
+      { ...briefWith({ status: 'no-baseline' }), sample: true },
+      'no-baseline',
+    )
+
+    expect(text).toContain('You are looking at sample data.')
+    expect(text).toContain('Sample')
+  })
+
+  it('shows neither label for a real desk', async () => {
+    const { text } = await renderBrief(briefWith({ status: 'no-baseline' }), 'no-baseline')
+
+    expect(text).not.toContain('You are looking at sample data.')
+  })
+})
+
+describe('DeskView sample clearing', () => {
+  it('names a refused Clear samples action instead of dropping it', async () => {
+    clearSampleDesk.mockResolvedValue({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The sample rows could not be cleared.' },
+    })
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The sample rows could not be cleared.',
+    )
+  })
+
+  it('reloads the brief after samples are cleared', async () => {
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    render(<DeskView />)
+
+    await screen.findByText('You are looking at sample data.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear samples' }))
+
+    await waitFor(() => expect(clearSampleDesk).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
 })

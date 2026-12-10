@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launch, type RendererGlobal } from './brief-fixtures'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const BODY_SENTINEL = 'PACKAGED-BODY-SENTINEL-DO-NOT-STORE'
@@ -34,9 +35,8 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
   try {
     const window = await app.firstWindow()
     await window.waitForLoadState('domcontentloaded')
-    // A fresh profile opens on Arrival; a fake key is enough to reach the desk.
-    await window.getByLabel('AI key').fill('sk-e2e-mail')
-    await window.getByRole('button', { name: 'Enter the desk' }).click()
+    // A fresh profile opens the setup modal; a fake key is enough to reach the desk.
+    await enterDesk(window, 'sk-e2e-mail')
     await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
     // The browser and Explorer are the only side effects stubbed: the real

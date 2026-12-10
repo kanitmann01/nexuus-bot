@@ -136,3 +136,23 @@ describe('InboxView', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('InboxView sample labelling', () => {
+  it('shows one banner and a per-row chip for sample mail', async () => {
+    listInbox.mockResolvedValueOnce({
+      ok: true,
+      data: [
+        {
+          ...items[0]!,
+          id: 'sample-inbox-renewal',
+          title: 'Sample renewal',
+          source: 'Sample',
+        },
+      ],
+    })
+    render(<InboxView />)
+
+    expect(await screen.findByText('You are looking at sample data.')).toBeInTheDocument()
+    expect(screen.getByText('Sample')).toBeInTheDocument()
+  })
+})

@@ -3,6 +3,7 @@
 // app" gap the PR admitted. The self-signed certificate is accepted only because the test launches
 // the app with --ignore-certificate-errors; nothing in the product is changed.
 import { _electron as electron, expect, test } from '@playwright/test'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 import { haveOpenssl, sha512, startHttpsStub } from './update-feed-stub'
 
@@ -36,8 +37,7 @@ test('packaged panel shows feed release notes as text and the feed date; Not now
     })
     try {
       const window = await app.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-verifier')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-verifier')
       await window.getByRole('button', { name: 'Settings', exact: true }).click()
       const panel = window.getByRole('region', { name: 'Updates' })
       await expect(panel).toHaveAttribute('data-update-state', 'idle')
@@ -85,8 +85,7 @@ test(downloadTestName, async () => {
     })
     try {
       const window = await app.firstWindow()
-      await window.getByLabel('AI key').fill('sk-e2e-verifier')
-      await window.getByRole('button', { name: 'Enter the desk' }).click()
+      await enterDesk(window, 'sk-e2e-verifier')
       await window.getByRole('button', { name: 'Settings', exact: true }).click()
       const panel = window.getByRole('region', { name: 'Updates' })
       await expect(panel).toHaveAttribute('data-update-state', 'idle')

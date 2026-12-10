@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
@@ -19,7 +19,7 @@ beforeEach(() => {
   })
 })
 
-it('keeps Retry for an unconfigured brief until the endpoint screen can set a key', async () => {
+it('keeps an unconfigured brief calm: no alert, no empty sources, no dead controls', async () => {
   getBrief.mockResolvedValue({
     ok: true,
     data: {
@@ -29,14 +29,23 @@ it('keeps Retry for an unconfigured brief until the endpoint screen can set a ke
         message: 'No AI endpoint is saved; set the base URL in settings.',
         call: null,
         manifest: [],
-        retryable: true,
+        retryable: false,
       },
     },
   })
   render(<DeskView />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('No AI endpoint is saved')
+  expect(await screen.findByText(/without a connection/i)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText('What I used')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  // #182 landed the endpoint screen, but DeskView still has no handler that
+  // opens it: an "Open settings" control here would be the same dead end #217
+  // removes for Retry. Pin its absence until the deep link is actually wired.
   expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-  await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
+  // The deterministic brief is not blocked by the missing connection.
+  expect(screen.getByRole('region', { name: 'Opening brief' })).toHaveAttribute(
+    'data-brief-state',
+    'no-baseline',
+  )
 })
