@@ -16,6 +16,13 @@ import type {
   InboxListResult,
   IpcResult,
   LedgerListResult,
+  MailConnectResult,
+  MailGetStateResult,
+  MailMarkHandledRequest,
+  MailMarkHandledResult,
+  MailPollResult,
+  MailSetFolderRequest,
+  MailSetFolderResult,
   MemoryCorrectRequest,
   MemoryEntry,
   MemoryForgetRequest,
@@ -88,6 +95,13 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getWorkView(): Promise<WorkViewIpcResult>
+  getMailState(): Promise<MailGetStateResult>
+  setMailFolder(request: MailSetFolderRequest): Promise<MailSetFolderResult>
+  pickMailFolder(): Promise<MailSetFolderResult>
+  pollMail(): Promise<MailPollResult>
+  markMailHandled(request: MailMarkHandledRequest): Promise<MailMarkHandledResult>
+  connectMail(): Promise<MailConnectResult>
+  onMailChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
   listStudioPlugins(): Promise<StudioListResult>

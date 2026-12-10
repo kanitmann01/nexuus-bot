@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InboxItem, InboxListResult } from '../../shared/ipc-contract'
 import { InboxView } from './inbox-view'
@@ -80,5 +80,51 @@ describe('InboxView', () => {
     expect(alert).toHaveTextContent('The main process did not respond.')
     expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
     expect(alert).not.toHaveTextContent('ipc unavailable in this test')
+  })
+
+  it('offers Mark handled on a mail line and refreshes after it succeeds', async () => {
+    const mailItem: InboxItem = {
+      id: 'mail-thread:North contract',
+      title: 'North contract',
+      body: 'Priya · 1 message',
+      source: 'North contract',
+      receivedAt: Date.parse('2026-11-11T12:00:00Z'),
+      read: false,
+    }
+    listInbox.mockResolvedValue({ ok: true, data: [mailItem] })
+    const markMailHandled = vi.fn(async () => ({ ok: true as const, data: { handled: true } }))
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: { listInbox, markMailHandled, onMailChanged: () => () => {} },
+    })
+
+    render(<InboxView />)
+    // The subject is the heading once; the source line must not repeat it.
+    expect(await screen.findByRole('heading', { name: 'North contract' })).toBeInTheDocument()
+    expect(screen.getAllByText('North contract')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark handled' }))
+
+    await waitFor(() => expect(markMailHandled).toHaveBeenCalledWith({ itemId: mailItem.id }))
+    await waitFor(() => expect(listInbox).toHaveBeenCalledTimes(2))
+  })
+
+  it('says undated instead of rendering the epoch', async () => {
+    listInbox.mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: 'mail-thread:Undated',
+          title: 'Undated',
+          body: 'An unknown sender · 1 message · undated',
+          source: 'Undated',
+          receivedAt: 0,
+          read: false,
+        },
+      ],
+    })
+    render(<InboxView />)
+    expect(await screen.findByText('undated')).toBeInTheDocument()
+    expect(screen.queryByText(/1969|1970/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('time')).not.toBeInTheDocument()
   })
 })
