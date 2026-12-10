@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
+  ArrivalCompleteResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
@@ -25,6 +26,9 @@ const getDataSource = vi.fn(
 const setDataSource = vi.fn(
   async (): Promise<DataSourceSetResult> => ({ ok: true, data: { path: defaultPath } }),
 )
+const completeArrival = vi.fn(
+  async (): Promise<ArrivalCompleteResult> => ({ ok: true, data: { completed: true } }),
+)
 const pickDataSource = vi.fn(
   async (): Promise<DataSourcePickResult> => ({ ok: true, data: { path: null } }),
 )
@@ -37,11 +41,13 @@ beforeEach(() => {
   getDataSource.mockResolvedValue({ ok: true, data: { path: defaultPath, isDefault: true } })
   setDataSource.mockReset()
   setDataSource.mockResolvedValue({ ok: true, data: { path: defaultPath } })
+  completeArrival.mockReset()
+  completeArrival.mockResolvedValue({ ok: true, data: { completed: true } })
   pickDataSource.mockReset()
   pickDataSource.mockResolvedValue({ ok: true, data: { path: null } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { setSecret, getDataSource, setDataSource, pickDataSource },
+    value: { setSecret, completeArrival, getDataSource, setDataSource, pickDataSource },
   })
 })
 
@@ -87,6 +93,7 @@ describe('ArrivalView', () => {
       await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1))
       expect(setSecret).not.toHaveBeenCalled()
       expect(setDataSource).toHaveBeenCalledWith(defaultPath)
+      expect(completeArrival).toHaveBeenCalledTimes(1)
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     },
   )
@@ -189,6 +196,20 @@ describe('ArrivalView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Secret storage is unavailable on this machine.',
     )
+    expect(onComplete).not.toHaveBeenCalled()
+  })
+
+  it('shows the typed error and stays when the arrival marker cannot be stored', async () => {
+    completeArrival.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'Arrival state is unavailable.' },
+    })
+    const onComplete = renderArrival()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enter the desk' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Arrival state is unavailable.')
     expect(onComplete).not.toHaveBeenCalled()
   })
 

@@ -4,7 +4,11 @@ import { type Commitment, commitmentListRequestSchema } from '../shared/commitme
 import {
   type AppGetVersionResult,
   type AppInfo,
+  type ArrivalCompleteResult,
+  type ArrivalGetResult,
   appGetVersionRequestSchema,
+  arrivalCompleteRequestSchema,
+  arrivalGetRequestSchema,
   type BriefIpcResult,
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
@@ -73,6 +77,7 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
+import { isArrivalCompleted, markArrivalCompleted } from './database/settings-repository'
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
@@ -441,6 +446,43 @@ export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult =
 
   const { name } = request.data
   return { ok: true, data: { name, deleted: secrets.delete(name) } }
+}
+
+export interface ArrivalInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'orm'> | undefined
+}
+
+const trustedArrivalSender = (input: ArrivalInput): IpcError | null => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return { code: 'UNTRUSTED_SENDER', message: 'The request did not come from the app renderer.' }
+  }
+  return null
+}
+
+/** Pure handler for `arrival:get`: whether first-run Arrival is already done. */
+export const handleGetArrival = (input: ArrivalInput): ArrivalGetResult => {
+  const untrusted = trustedArrivalSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!arrivalGetRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'Arrival state is unavailable.')
+  return { ok: true, data: { completed: isArrivalCompleted(input.database) } }
+}
+
+/** Pure handler for `arrival:complete`: records that the user entered the desk. */
+export const handleCompleteArrival = (input: ArrivalInput): ArrivalCompleteResult => {
+  const untrusted = trustedArrivalSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!arrivalCompleteRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'Arrival state is unavailable.')
+  markArrivalCompleted(input.database)
+  return { ok: true, data: { completed: true } }
 }
 
 const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
@@ -1202,6 +1244,28 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         secrets: options.secrets,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.arrivalGet, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleGetArrival({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.arrivalComplete, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleCompleteArrival({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
       }),
     ),
   )

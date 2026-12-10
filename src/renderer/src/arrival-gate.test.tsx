@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
+  ArrivalCompleteResult,
+  ArrivalGetResult,
   DataSourceGetResult,
   DataSourceSetResult,
   SecretHasResult,
@@ -27,6 +29,12 @@ const getDataSource = vi.fn(
 const setDataSource = vi.fn(
   async (): Promise<DataSourceSetResult> => ({ ok: true, data: { path: 'C:/nexuus-data' } }),
 )
+const getArrivalState = vi.fn(
+  async (): Promise<ArrivalGetResult> => ({ ok: true, data: { completed: false } }),
+)
+const completeArrival = vi.fn(
+  async (): Promise<ArrivalCompleteResult> => ({ ok: true, data: { completed: true } }),
+)
 
 beforeEach(() => {
   hasSecret.mockReset()
@@ -37,9 +45,21 @@ beforeEach(() => {
   getDataSource.mockResolvedValue({ ok: true, data: { path: 'C:/nexuus-data', isDefault: true } })
   setDataSource.mockReset()
   setDataSource.mockResolvedValue({ ok: true, data: { path: 'C:/nexuus-data' } })
+  getArrivalState.mockReset()
+  getArrivalState.mockResolvedValue({ ok: true, data: { completed: false } })
+  completeArrival.mockReset()
+  completeArrival.mockResolvedValue({ ok: true, data: { completed: true } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { hasSecret, setSecret, getDataSource, setDataSource, pickDataSource: vi.fn() },
+    value: {
+      hasSecret,
+      setSecret,
+      getArrivalState,
+      completeArrival,
+      getDataSource,
+      setDataSource,
+      pickDataSource: vi.fn(),
+    },
   })
 })
 

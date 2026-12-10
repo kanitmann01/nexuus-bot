@@ -20,6 +20,11 @@ interface Desk {
   getBrief(): Promise<unknown>
 }
 
+interface ArrivalDesk {
+  getArrivalState(): Promise<unknown>
+  completeArrival(): Promise<unknown>
+}
+
 describe('preload desk API: workbook delta', () => {
   beforeEach(async () => {
     vi.resetModules()
@@ -42,6 +47,22 @@ describe('preload desk API: workbook delta', () => {
 
   it('does not expose ipcRenderer on the bridge', () => {
     expect(Object.keys(electron.exposed.desk as object)).not.toContain('ipcRenderer')
+  })
+})
+
+describe('preload desk API: arrival', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('invokes only the arrival channels with no renderer-supplied data', async () => {
+    const desk = electron.exposed.desk as ArrivalDesk
+    await desk.getArrivalState()
+    await desk.completeArrival()
+
+    expect(electron.invoke.mock.calls).toEqual([['arrival:get'], ['arrival:complete']])
   })
 })
 
