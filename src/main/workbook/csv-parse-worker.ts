@@ -74,6 +74,10 @@ export const parseCsvOffThread = (
       settled = true
       if (timer !== undefined) clearTimeout(timer)
       worker.removeAllListeners?.()
+      // terminate() is asynchronous: without a listener a late Worker error event would
+      // be unhandled and take the main process down. Keep no-ops until the thread exits.
+      worker.on('error', () => {})
+      worker.on('messageerror', () => {})
       void worker.terminate()
       settle()
     }

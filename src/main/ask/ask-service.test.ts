@@ -78,7 +78,9 @@ let service: any
 // biome-ignore lint/suspicious/noExplicitAny: as above.
 let model: any
 let sender: FakeSender
-let gather: () => { text: string; sources: { name: string }[] }
+let gather: () =>
+  | { text: string; sources: { name: string }[] }
+  | Promise<{ text: string; sources: { name: string }[] }>
 let gatherCalls: number
 let log: string[]
 let prompts: string[]
@@ -690,6 +692,50 @@ describe('ask context sources', () => {
     const cancelled = endsOf(2).find((event) => event.reason === 'cancelled')
     expect(cancelled).toBeDefined()
     expect(cancelled).not.toHaveProperty('sources')
+  })
+
+  it('a dispose during an async gather resolves the request instead of stranding it', async () => {
+    let release: (() => void) | undefined
+    gather = () =>
+      new Promise((resolve) => {
+        release = () => resolve({ text: 'ctx', sources: [] })
+      })
+    const call = start(1)
+    await settle()
+    expect(gatherCalls).toBe(1)
+
+    sender.destroy()
+    release?.()
+    await settle()
+
+    await expect(call.promise).resolves.toEqual({ ok: true, data: { requestId: id(1) } })
+  })
+
+  it('a cancel during an async gather cancels and resolves the request', async () => {
+    let release: (() => void) | undefined
+    gather = () =>
+      new Promise((resolve) => {
+        release = () => resolve({ text: 'ctx', sources: [] })
+      })
+    const call = start(1)
+    await settle()
+
+    expect((await cancel(1)).data).toEqual({ requestId: id(1), cancelled: true })
+    release?.()
+    await settle()
+
+    await expect(call.promise).resolves.toEqual({ ok: true, data: { requestId: id(1) } })
+  })
+
+  it('counts requests still gathering their context against the queue cap', async () => {
+    gather = () => new Promise(() => {})
+    for (let n = 1; n <= 11; n++) start(n)
+    await settle()
+
+    expect(await start(12).promise).toMatchObject({
+      ok: false,
+      error: { code: 'ASK_QUEUE_FULL' },
+    })
   })
 
   it.each<[string, 'error' | 'cancelled']>([

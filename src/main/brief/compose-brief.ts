@@ -45,7 +45,9 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
     const expectedPath = workbookPath(input.dataSourcePath)
-    return input.workbook.code === 'invalid_csv' || input.workbook.code === 'file_too_large'
+    return input.workbook.code === 'invalid_csv' ||
+      input.workbook.code === 'file_too_large' ||
+      input.workbook.code === 'worker_failed'
       ? { status: 'invalid', expectedPath }
       : { status: 'missing', reason: input.workbook.code, expectedPath }
   }

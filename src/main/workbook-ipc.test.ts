@@ -19,12 +19,13 @@ import { readWorkbookDelta, WorkbookDeltaError } from './workbook/workbook-delta
 
 /*
  * Assumptions beyond the interface spec (pinned here):
- *  - `IpcHandlerOptions` gains `readWorkbookDelta: () => WorkbookDeltaResult`. It takes no
- *    arguments (so the renderer can never supply `now`) and may throw a `WorkbookDeltaError`.
+ *  - `IpcHandlerOptions` gains `readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>`.
+ *    It takes no arguments (so the renderer can never supply `now`) and may throw a `WorkbookDeltaError`.
  *  - The handler maps WorkbookDeltaError codes to IPC error codes:
  *      no_data_source -> WORKBOOK_NO_DATA_SOURCE
  *      file_missing   -> WORKBOOK_FILE_MISSING
  *      invalid_csv    -> WORKBOOK_INVALID
+ *      worker_failed  -> WORKBOOK_READ_FAILED
  *    Any other exception -> INTERNAL with the generic message (nothing leaks).
  *  - The request payload is `{}` (strict); extra keys and non-objects are INVALID_PAYLOAD.
  */
@@ -263,6 +264,17 @@ describe('workbook:delta through the registered IPC handler', () => {
     expect(await invoke(appFileUrl, {})).toEqual({
       ok: false,
       error: { code: 'WORKBOOK_NO_DATA_SOURCE', message: expect.any(String) },
+    })
+  })
+
+  it('maps a worker failure to its own IPC code, not the file-invalid one', async () => {
+    const invoke = registerWorkbookHandler(() => {
+      throw new WorkbookDeltaError('worker_failed', 'The workbook worker did not finish.')
+    })
+
+    expect(await invoke(appFileUrl, {})).toEqual({
+      ok: false,
+      error: { code: 'WORKBOOK_READ_FAILED', message: expect.any(String) },
     })
   })
 

@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { type CsvWorkerLike, parseCsvOffThread } from './csv-parse-worker'
 import { parseWorkbookCsv } from './csv-workbook'
+import type { CsvWorkerMessage } from './csv-worker-handler'
+import { runCsvWorker } from './csv-worker-loop'
 import { WorkbookParseError } from './workbook-row'
 
 const HEADER = 'id,text,amount_cents,updated_at'
@@ -12,6 +14,7 @@ const TS = '2026-03-01T09:00:00Z'
 /** A worker whose events a test can drive, for the crash and timeout paths. */
 const fakeWorker = () => {
   const listeners = new Map<string, ((value: unknown) => void)[]>()
+  const listenersFor = (event: string): ((value: unknown) => void)[] => listeners.get(event) ?? []
   const worker = {
     postMessage: vi.fn(),
     on: (event: string, listener: (value: unknown) => void) => {
@@ -24,7 +27,10 @@ const fakeWorker = () => {
     }),
     terminate: vi.fn(() => Promise.resolve(0)),
     emit: (event: string, value?: unknown): void => {
-      for (const listener of listeners.get(event) ?? []) listener(value)
+      const listeners = listenersFor(event)
+      // Node treats an 'error' event with no listener as an uncaught exception.
+      if (event === 'error' && listeners.length === 0) throw value
+      for (const listener of listeners) listener(value)
     },
   }
   return worker
@@ -144,7 +150,8 @@ describe('parseCsvOffThread: a broken worker is a typed error, never a hang', ()
     worker.emit('message', { ok: true, rows: [] })
     worker.emit('message', { ok: true, done: true })
     await nextMicrotask()
-    worker.emit('error', new Error('late'))
+    // The client keeps a no-op error listener until the terminated thread exits.
+    expect(() => worker.emit('error', new Error('late'))).not.toThrow()
 
     await expect(run).resolves.toEqual([])
   })
@@ -168,5 +175,27 @@ describe('parseCsvOffThread: a broken worker is a typed error, never a hang', ()
 
     worker.emit('message', { ok: true, done: true })
     await expect(run).resolves.toEqual([first, second])
+  })
+
+  it('the real worker loop sends one batch and waits for an ack', () => {
+    const sent: CsvWorkerMessage[] = []
+    let onMessage: ((message: unknown) => void) | undefined
+    const port = {
+      postMessage: (message: unknown) => sent.push(message as CsvWorkerMessage),
+      on: (_event: 'message', listener: (message: unknown) => void) => {
+        onMessage = listener
+      },
+    }
+    const rows = Array.from({ length: 1001 }, (_, i) => `r${i},text,1,${TS}`).join('\n')
+    runCsvWorker(port, { text: `${HEADER}\n${rows}\n`, maxBytes: 20 * 1024 * 1024 })
+
+    expect(sent).toHaveLength(1) // one batch in flight, not the whole list
+    onMessage?.({ ack: true })
+    expect(sent).toHaveLength(2)
+    onMessage?.({ ack: true })
+    expect(sent).toHaveLength(3)
+    expect(sent[2]).toEqual({ ok: true, done: true })
+    onMessage?.({ ack: true })
+    expect(sent).toHaveLength(3) // nothing follows done
   })
 })

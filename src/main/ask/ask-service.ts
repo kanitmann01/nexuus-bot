@@ -62,6 +62,8 @@ interface Job {
   seq: number
   controller: AbortController
   terminal: boolean
+  /** True while an accepted request is still reading its context; it holds its queue slot. */
+  gathering: boolean
   buffer: string
   bufferBytes: number
   bytes: number
@@ -285,8 +287,9 @@ export const createAskService = ({
   }
   const runNext = (doc: DocumentState): void => {
     if (!doc.live || doc.active) return
-    const job = doc.jobs.shift()
-    if (!job) return
+    const job = doc.jobs[0]
+    if (!job || job.gathering) return
+    doc.jobs.shift()
     doc.active = job
     void run(doc, job)
   }
@@ -562,46 +565,62 @@ export const createAskService = ({
       }
       if (doc.seen.has(parsed.data.requestId))
         return Promise.resolve(failure('INVALID_PAYLOAD', 'The request payload is not valid.'))
-      if (doc.active && doc.jobs.length >= 10)
+      const pending = doc.jobs.length + (doc.active ? 1 : 0)
+      if (pending >= 11)
         return Promise.resolve(failure('ASK_QUEUE_FULL', 'Too many questions are waiting.'))
       doc.seen.add(parsed.data.requestId)
       invalidateProposal(doc)
+      const target = doc
+      let settle: (result: AskStartResult) => void = () => {}
+      const settled = new Promise<AskStartResult>((resolve) => {
+        settle = resolve
+      })
+      // Enqueue before gathering: while the context read is pending the request already has
+      // a queue slot, can be cancelled, and is ended (and therefore resolved) if the renderer
+      // goes away. Gathering in front of the queue left such a request unresolvable.
+      const job: Job = {
+        id: parsed.data.requestId,
+        question: parsed.data.question,
+        ownerQuestion: parsed.data.question,
+        toolReceipts: [],
+        sources: [],
+        seq: 0,
+        controller: new AbortController(),
+        terminal: false,
+        gathering: true,
+        buffer: '',
+        bufferBytes: 0,
+        bytes: 0,
+        text: '',
+        holdback: '',
+        lineStart: true,
+        holdbackLineStart: true,
+        suppressed: false,
+        toolSuppressed: false,
+        resolve: settle,
+      }
+      target.jobs.push(job)
       let context = { text: '', sources: [] as { name: string }[] }
       try {
         const gathered = gatherContext?.()
         // Keep a synchronous gatherer synchronous: only a real promise yields the loop.
         if (gathered !== undefined) context = isPromise(gathered) ? await gathered : gathered
       } catch (error) {
-        if (!isAskContextError(error)) throw error
+        if (job.terminal) return settled
+        if (!isAskContextError(error)) {
+          end(target, job, 'error', internal)
+          throw error
+        }
         // A context read failure leaves the question-only request usable.
       }
-      return new Promise((resolve) => {
-        const question = context.text
-          ? `${context.text}\n\n${parsed.data.question}`
-          : parsed.data.question
-        const candidates = withMemoryCandidates(memory, question)
-        doc?.jobs.push({
-          id: parsed.data.requestId,
-          question: learning ? `${candidates.text}\n\n${TOOL_INSTRUCTIONS}` : candidates.text,
-          ownerQuestion: parsed.data.question,
-          toolReceipts: [],
-          sources: mergeSources(context.sources, candidates.sources),
-          seq: 0,
-          controller: new AbortController(),
-          terminal: false,
-          buffer: '',
-          bufferBytes: 0,
-          bytes: 0,
-          text: '',
-          holdback: '',
-          lineStart: true,
-          holdbackLineStart: true,
-          suppressed: false,
-          toolSuppressed: false,
-          resolve,
-        })
-        if (doc) runNext(doc)
-      })
+      if (job.terminal) return settled
+      const question = context.text ? `${context.text}\n\n${job.ownerQuestion}` : job.ownerQuestion
+      const candidates = withMemoryCandidates(memory, question)
+      job.question = learning ? `${candidates.text}\n\n${TOOL_INSTRUCTIONS}` : candidates.text
+      job.sources = mergeSources(context.sources, candidates.sources)
+      job.gathering = false
+      runNext(target)
+      return settled
     },
     cancel(input: Input): AskCancelResult {
       if (!trusted(input.senderUrl))

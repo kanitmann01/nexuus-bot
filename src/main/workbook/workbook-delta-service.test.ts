@@ -13,6 +13,8 @@ import { MAX_WORKBOOK_BYTES, readWorkbookDelta, WorkbookDeltaError } from './wor
  *   no_data_source  `dataSourcePath` is null
  *   file_missing    `<dataSourcePath>/workbook.csv` does not exist (or the folder does not)
  *   invalid_csv     the file exists but `parseWorkbookCsv` rejected it
+ *   file_too_large  the file is over the byte ceiling
+ *   worker_failed   the parse worker crashed or timed out (not the file's fault)
  * On any of these errors no snapshot is written and nothing is pruned.
  *
  * Pinned behaviour beyond the interface spec:

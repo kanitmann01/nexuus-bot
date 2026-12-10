@@ -486,12 +486,14 @@ export const handleWorkbookDelta = async (
       file_missing: 'WORKBOOK_FILE_MISSING',
       invalid_csv: 'WORKBOOK_INVALID',
       file_too_large: 'WORKBOOK_INVALID',
+      worker_failed: 'WORKBOOK_READ_FAILED',
     } as const
     const messages = {
       no_data_source: 'No data source is set.',
       file_missing: 'Workbook file not found.',
       invalid_csv: 'The workbook could not be read.',
       file_too_large: 'The workbook is too large.',
+      worker_failed: 'The workbook reader did not finish.',
     } as const
     return failure(codes[error.code], messages[error.code])
   }

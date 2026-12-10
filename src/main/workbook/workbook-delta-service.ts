@@ -38,6 +38,8 @@ export type WorkbookDeltaErrorCode =
   // Kept from the CSV-only reader: either format failed to parse.
   | 'invalid_csv'
   | 'file_too_large'
+  // The parse worker crashed or timed out; the user's file is not implicated.
+  | 'worker_failed'
 export class WorkbookDeltaError extends Error {
   constructor(
     readonly code: WorkbookDeltaErrorCode,
@@ -49,7 +51,7 @@ export class WorkbookDeltaError extends Error {
 }
 
 /**
- * Reads the local workbook synchronously; snapshots live only in the app DB.
+ * Reads the local workbook asynchronously; snapshots live only in the app DB.
  * `readOnly` skips capture and retention, so a reader that is not the desk brief (the ask path)
  * cannot advance the baseline the brief is supposed to show.
  */
@@ -80,6 +82,11 @@ export const readWorkbookDelta = async ({
         if (error instanceof WorkbookParseError) {
           if (error.code === 'file_too_large')
             throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+          if (error.code === 'worker_failed' || error.code === 'worker_timeout')
+            throw new WorkbookDeltaError(
+              'worker_failed',
+              `The workbook worker did not finish (${error.code}).`,
+            )
           throw new WorkbookDeltaError('invalid_csv', `Workbook ${name} is invalid.`)
         }
         throw error
