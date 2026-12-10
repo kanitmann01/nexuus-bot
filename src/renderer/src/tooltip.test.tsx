@@ -346,6 +346,7 @@ describe('Tooltip wiring across surfaces', () => {
         model=""
         onSave={vi.fn(async () => null)}
         onTest={vi.fn(async () => ({ ok: true as const }))}
+        onOpenConsole={vi.fn(async () => true)}
       />,
     )
 
