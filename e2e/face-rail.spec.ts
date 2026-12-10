@@ -111,6 +111,22 @@ test('the packaged rail shows the real face: structure, computed tokens, size, o
       (globalThis as unknown as RendererGlobals).document.activeElement?.blur(),
     )
     await page.keyboard.press('Tab')
+    const tabDebug = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      const tabbables = [...document.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]')]
+      return {
+        hasFocus: document.hasFocus(),
+        visibility: document.visibilityState,
+        active: el ? el.outerHTML.slice(0, 300) : null,
+        inertCount: document.querySelectorAll('[inert]').length,
+        dialogCount: document.querySelectorAll('[role="dialog"]').length,
+        tabbables: tabbables.slice(0, 6).map((n) => n.outerHTML.slice(0, 160)),
+      }
+    })
+    await testInfo.attach('tab-debug.json', {
+      body: JSON.stringify(tabDebug, null, 2),
+      contentType: 'application/json',
+    })
     await expect(page.getByRole('button', { name: 'Desk', exact: true })).toBeFocused()
 
     // Park the real mouse well away so the screenshot shows the face at rest, then attach it.
