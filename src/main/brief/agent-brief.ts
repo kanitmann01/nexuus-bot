@@ -71,9 +71,6 @@ const failed = (
   call,
   manifest,
   retryable: true,
-  // The verifier-owned pin keeps `retryable` true for every failure (D25); this
-  // discriminator tells the renderer whether Retry or Settings is the useful control.
-  action: call === null ? ('settings' as const) : ('retry' as const),
 })
 
 const narrative = async (

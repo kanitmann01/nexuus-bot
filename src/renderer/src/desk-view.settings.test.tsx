@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult } from '../../shared/ipc-contract'
@@ -19,26 +19,24 @@ beforeEach(() => {
   })
 })
 
-it('deep-links an unconfigured brief to settings instead of a dead Retry', async () => {
+it('keeps Retry for an unconfigured brief until the endpoint screen can set a key', async () => {
   getBrief.mockResolvedValue({
     ok: true,
     data: {
       ...base,
       narrative: {
         status: 'error',
-        message: 'No AI endpoint is saved.',
+        message: 'No AI endpoint is saved; set the base URL in settings.',
         call: null,
         manifest: [],
         retryable: true,
-        action: 'settings',
       },
     },
   })
-  const onOpenSettings = vi.fn()
-  render(<DeskView onOpenSettings={onOpenSettings} />)
+  render(<DeskView />)
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('No AI endpoint is saved.')
-  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
-  expect(onOpenSettings).toHaveBeenCalledTimes(1)
+  expect(await screen.findByRole('alert')).toHaveTextContent('No AI endpoint is saved')
+  expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
 })

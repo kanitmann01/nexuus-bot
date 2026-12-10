@@ -33,7 +33,7 @@ test('packaged app does not contact the update feed until an explicit check', as
       await window.getByLabel('AI key').fill('sk-e2e-update')
       await window.getByRole('button', { name: 'Enter the desk' }).click()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
-      await window.getByRole('button', { name: 'Settings', exact: true }).click()
+      await window.getByRole('button', { name: 'Settings' }).click()
       const panel = window.getByRole('region', { name: 'Updates' })
       await expect(panel).toHaveAttribute('data-update-state', 'idle')
       const version = await app.evaluate(({ app }) => app.getVersion())
