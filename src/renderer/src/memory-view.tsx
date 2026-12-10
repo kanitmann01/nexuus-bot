@@ -1,5 +1,5 @@
 import { type JSX, useCallback, useState } from 'react'
-import type { IpcResult, MemoryEntry } from '../../shared/ipc-contract'
+import type { IpcError, IpcResult, MemoryEntry } from '../../shared/ipc-contract'
 import { PlacePlaceholder } from './place'
 import { useIpcResult } from './use-ipc-result'
 
@@ -20,6 +20,17 @@ const KIND_LABEL: Readonly<Record<MemoryEntry['kind'], string>> = {
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 
+/** A short, one-line handle for a memory, so each row's actions have a unique name. */
+const snippet = (text: string): string => {
+  const characters = Array.from(text)
+  return characters.length <= 40 ? text : `${characters.slice(0, 39).join('')}…`
+}
+
+const BRIDGE_FAILURE: IpcError = {
+  code: 'INTERNAL',
+  message: 'The main process did not respond.',
+}
+
 /**
  * The Memory place: what the one agent remembers about the owner, read and
  * changed only through the existing memory IPC. Correcting and forgetting are
@@ -28,7 +39,7 @@ const plural = (count: number, one: string, many = `${one}s`): string =>
  */
 export function MemoryView(): JSX.Element {
   const [revision, setRevision] = useState(0)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<IpcError | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -45,13 +56,13 @@ export function MemoryView(): JSX.Element {
     void request()
       .then((result) => {
         if (!result.ok) {
-          setActionError(result.error.message)
+          setActionError(result.error)
           return
         }
         setEditing(null)
         setRevision((value) => value + 1)
       })
-      .catch(() => setActionError('The main process did not respond.'))
+      .catch(() => setActionError(BRIDGE_FAILURE))
       .finally(() => setBusy(null))
   }
 
@@ -87,11 +98,15 @@ export function MemoryView(): JSX.Element {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
-        I remember {plural(memories.data.length, 'thing')} about you.
+        Showing {plural(memories.data.length, 'thing')} I remember about you.
       </p>
       {actionError ? (
-        <p role="alert" className="m-0 max-w-[620px] text-sm text-[var(--bad)]">
-          {actionError}
+        <p
+          role="alert"
+          data-error-code={actionError.code}
+          className="m-0 max-w-[620px] text-sm text-[var(--bad)]"
+        >
+          {actionError.message}
         </p>
       ) : null}
       <ul
@@ -109,6 +124,7 @@ export function MemoryView(): JSX.Element {
                   <button
                     type="button"
                     className={BUTTON}
+                    aria-label={`Correct: ${snippet(entry.content)}`}
                     disabled={busy !== null || editing === entry.id}
                     onClick={() => {
                       setEditing(entry.id)
@@ -120,6 +136,7 @@ export function MemoryView(): JSX.Element {
                   <button
                     type="button"
                     className={BUTTON}
+                    aria-label={`Forget: ${snippet(entry.content)}`}
                     disabled={busy !== null}
                     onClick={() =>
                       change(entry.id, () => window.desk.forgetMemory({ id: entry.id }))
@@ -157,13 +174,20 @@ export function MemoryView(): JSX.Element {
                     >
                       Save
                     </button>
-                    <button type="button" className={BUTTON} onClick={() => setEditing(null)}>
+                    <button
+                      type="button"
+                      className={BUTTON}
+                      aria-label="Cancel correction"
+                      onClick={() => setEditing(null)}
+                    >
                       Cancel
                     </button>
                   </div>
                 </form>
               ) : (
-                <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{entry.content}</p>
+                <p className="m-0 break-words text-sm leading-[1.6] text-[var(--text-2)]">
+                  {entry.content}
+                </p>
               )}
             </article>
           </li>

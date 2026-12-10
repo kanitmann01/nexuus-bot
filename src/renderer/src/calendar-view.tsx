@@ -45,7 +45,7 @@ export function CalendarView(): JSX.Element {
         data-error-code={calendar.error.code}
         className="m-0 text-sm text-[var(--bad)]"
       >
-        {calendar.error.message}
+        {`I could not read the calendar. ${calendar.error.message}`}
       </p>
     )
   }

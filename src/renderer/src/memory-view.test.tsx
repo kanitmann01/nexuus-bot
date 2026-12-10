@@ -48,8 +48,13 @@ describe('MemoryView', () => {
     expect(screen.getByText('Works on Nexuus')).toBeInTheDocument()
     expect(screen.getByText('Preference')).toBeInTheDocument()
     expect(screen.getByText('Fact')).toBeInTheDocument()
-    expect(screen.getByText('I remember 2 things about you.')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 things I remember about you.')).toBeInTheDocument()
     expect(listMemories).toHaveBeenCalledWith({})
+    // Each row's actions are named for the memory they act on, never two identical buttons.
+    const names = within(list)
+      .getAllByRole('button', { name: /^(Correct|Forget): / })
+      .map((button) => button.getAttribute('aria-label'))
+    expect(new Set(names).size).toBe(names.length)
   })
 
   it('falls back to the plain not-available-yet state when nothing is remembered', async () => {
@@ -88,7 +93,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
     const field = within(first).getByRole('textbox', { name: 'Correct this memory' })
     expect(field).toHaveValue('Prefers short answers')
     fireEvent.change(field, { target: { value: 'Prefers one-line answers' } })
@@ -108,9 +113,9 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
     fireEvent.change(within(first).getByRole('textbox'), { target: { value: 'changed' } })
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel correction' }))
 
     expect(within(first).getByText('Prefers short answers')).toBeInTheDocument()
     expect(correctMemory).not.toHaveBeenCalled()
@@ -121,7 +126,7 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const second = within(list).getAllByRole('listitem')[1] as HTMLElement
 
-    fireEvent.click(within(second).getByRole('button', { name: 'Forget' }))
+    fireEvent.click(within(second).getByRole('button', { name: 'Forget: Works on Nexuus' }))
 
     await waitFor(() => expect(forgetMemory).toHaveBeenCalledWith({ id: 'm2' }))
     await waitFor(() => expect(listMemories).toHaveBeenCalledTimes(2))
@@ -136,10 +141,12 @@ describe('MemoryView', () => {
     const list = await screen.findByRole('list', { name: 'What I remember' })
     const first = within(list).getAllByRole('listitem')[0] as HTMLElement
 
-    fireEvent.click(within(first).getByRole('button', { name: 'Correct' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Correct: Prefers short answers' }))
     fireEvent.click(within(first).getByRole('button', { name: 'Save' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('This memory already exists.')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This memory already exists.')
+    expect(alert).toHaveAttribute('data-error-code', 'MEMORY_DUPLICATE')
     expect(within(first).getByRole('textbox')).toBeInTheDocument()
   })
 })

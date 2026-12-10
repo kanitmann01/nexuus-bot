@@ -38,12 +38,17 @@ const duration = (value: number | null): string =>
 
 /** One plain sentence about the calls loaded so far, in the agent's voice. */
 const agentSummary = (entries: LedgerEntry[]): string => {
-  const completed = entries.filter((entry) => entry.outcome === 'complete').length
-  const failed = entries.filter((entry) => entry.outcome === 'error').length
-  const running = entries.length - completed - failed
+  const count = (outcome: string): number =>
+    entries.filter((entry) => entry.outcome === outcome).length
+  const completed = count('complete')
+  const failed = count('error')
+  const running = count('in_progress')
+  // A cancelled, interrupted or unknown stored outcome is neither done nor running.
+  const other = entries.length - completed - failed - running
   const parts = [`${completed} completed`, `${failed} failed`]
   if (running > 0) parts.push(`${running} still running`)
-  return `I made ${entries.length} model ${entries.length === 1 ? 'call' : 'calls'} for you: ${parts.join(', ')}.`
+  if (other > 0) parts.push(`${other} ended another way`)
+  return `I made the ${entries.length} model ${entries.length === 1 ? 'call' : 'calls'} shown here for you: ${parts.join(', ')}.`
 }
 
 /**
@@ -120,16 +125,15 @@ export function LedgerView(): JSX.Element {
   return (
     <div className="flex flex-col gap-4">
       {entries && entries.length > 0 ? (
-        <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
+        <p
+          className="m-0 max-w-[620px] text-sm text-[var(--muted)]"
+          aria-live="polite"
+          data-agent-summary
+        >
           {agentSummary(entries)}
         </p>
       ) : null}
-      <div className="flex max-w-[620px] items-center justify-between gap-3">
-        <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
-          {entries && entries.length > 0
-            ? `${entries.length} ${entries.length === 1 ? 'call' : 'calls'} shown`
-            : null}
-        </p>
+      <div className="flex max-w-[620px] items-center justify-end gap-3">
         <button
           type="button"
           className={BUTTON}

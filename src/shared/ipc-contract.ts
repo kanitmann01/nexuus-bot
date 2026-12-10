@@ -46,7 +46,6 @@ export const ipcErrorCodeSchema = z.enum([
   'MEMORY_NOT_ACTIVE',
   'MEMORY_DUPLICATE',
   'MEMORY_UNAVAILABLE',
-  'CALENDAR_UNAVAILABLE',
   'MAIL_FOLDER_INVALID',
   'MAIL_FOLDER_MISSING',
   'MAIL_FOLDER_UNREADABLE',
@@ -65,6 +64,7 @@ export const ipcErrorCodeSchema = z.enum([
   'MARKETPLACE_UNAVAILABLE',
   'PLUGIN_INSTALL_FAILED',
   'WORKBOOK_READ_FAILED',
+  'CALENDAR_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
