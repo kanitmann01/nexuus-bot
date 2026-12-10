@@ -161,7 +161,7 @@ const enterDesk = async (window: Page): Promise<void> => {
 }
 
 const openUpdatePanel = async (window: Page): Promise<Locator> => {
-  await window.getByRole('button', { name: 'Settings' }).click()
+  await window.getByRole('button', { name: 'Settings', exact: true }).click()
   const panel = window.getByRole('region', { name: 'Updates' })
   await expect(panel).toBeVisible()
   return panel

@@ -149,14 +149,12 @@ function NarrativeSection({
   const needsSettings = narrative.status === 'error' && narrative.action === 'settings'
   return (
     <div data-narrative-state={narrative.status}>
-      <p role={narrative.status === 'error' ? 'alert' : undefined}>
-        {text}
-        {needsSettings && onOpenSettings ? (
-          <button type="button" onClick={onOpenSettings}>
-            Open settings
-          </button>
-        ) : null}
-      </p>
+      <p role={narrative.status === 'error' ? 'alert' : undefined}>{text}</p>
+      {needsSettings && onOpenSettings ? (
+        <button type="button" onClick={onOpenSettings}>
+          Open settings
+        </button>
+      ) : null}
       <details>
         <summary>What I used</summary>
         <ul>
