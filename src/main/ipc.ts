@@ -57,6 +57,8 @@ import {
   memoryEntrySchema,
   memoryForgetRequestSchema,
   memoryListRequestSchema,
+  type ProviderOpenConsoleResult,
+  providerOpenConsoleRequestSchema,
   type SampleDeskClearResult,
   type SampleDeskUseResult,
   type SecretDeleteResult,
@@ -113,6 +115,7 @@ import {
 import type { SampleDeskApi } from './sample-desk'
 import { SecretReadError, SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import { openProviderConsole } from './settings/provider-console'
 import { listSettingEntries, setSettingEntry } from './settings/settings-store'
 import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
@@ -207,6 +210,7 @@ export interface IpcHandlerOptions {
     | undefined
   readonly updater: Updater
   readonly mail?: MailService | undefined
+  readonly openExternal: (url: string) => Promise<void>
   readonly pickMailFolder?: (() => Promise<string | null>) | undefined
   readonly listPlugins?: (() => PluginSummary[]) | undefined
   readonly runPlugin?: ((pluginId: string) => PluginRunResult) | undefined
@@ -1013,6 +1017,34 @@ export const handleMailRequest = async (
   }
 }
 
+export interface ProviderConsoleInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly openExternal: (url: string) => Promise<void>
+}
+
+/**
+ * `provider:open-console`: trust the sender, validate the id, then let main
+ * resolve it against its own allow-listed map. The renderer never sends a URL.
+ */
+export const handleProviderConsoleRequest = async (
+  input: ProviderConsoleInput,
+): Promise<ProviderOpenConsoleResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = providerOpenConsoleRequestSchema.safeParse(input.payload)
+  if (!request.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  return {
+    ok: true,
+    data: await openProviderConsole({
+      providerId: request.data.providerId,
+      openExternal: input.openExternal,
+    }),
+  }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
   const ask = createAskService({
     provider: options.model,
@@ -1263,6 +1295,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       )
     }
   }
+  ipcMain.handle(IPC_CHANNELS.providerOpenConsole, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleProviderConsoleRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        openExternal: options.openExternal,
+      }),
+    ),
+  )
   ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetVersion({

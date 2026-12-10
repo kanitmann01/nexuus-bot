@@ -5,16 +5,18 @@ import { EndpointView } from './endpoint-view'
 const renderView = (overrides: Partial<Parameters<typeof EndpointView>[0]> = {}) => {
   const onSave = vi.fn(async () => null as { field: 'base-url' | 'model'; message: string } | null)
   const onTest = vi.fn(async () => ({ ok: true as const }))
+  const onOpenConsole = vi.fn(async () => true)
   render(
     <EndpointView
       baseUrl="https://api.openai.com/v1"
       model="gpt-4o-mini"
       onSave={onSave}
       onTest={onTest}
+      onOpenConsole={onOpenConsole}
       {...overrides}
     />,
   )
-  return { onSave, onTest }
+  return { onSave, onTest, onOpenConsole }
 }
 
 describe('EndpointView', () => {
@@ -23,7 +25,7 @@ describe('EndpointView', () => {
     const provider = screen.getByRole('combobox', { name: 'Provider' })
     expect(provider).toHaveValue('openai')
     expect(screen.getByText(/OpenAI is selected\./)).toHaveTextContent(
-      'It will need an API key when you connect it.',
+      'It needs an API key from OpenAI Platform → API keys → Create new secret key.',
     )
 
     fireEvent.change(provider, { target: { value: 'ollama' } })
@@ -47,7 +49,7 @@ describe('EndpointView', () => {
 
     expect(screen.getByRole('textbox', { name: 'Base URL' })).toHaveValue('')
     expect(screen.getByText(/Custom is selected\./)).toHaveTextContent(
-      'Enter the base URL it should call.',
+      'Enter the base URL it should call and get its API key from your endpoint dashboard or administrator.',
     )
   })
 
@@ -113,6 +115,7 @@ describe('EndpointView', () => {
         model="first-model"
         onSave={onSave}
         onTest={onTest}
+        onOpenConsole={async () => true}
       />,
     )
 
@@ -125,6 +128,7 @@ describe('EndpointView', () => {
         model="second-model"
         onSave={onSave}
         onTest={onTest}
+        onOpenConsole={async () => true}
       />,
     )
 
@@ -269,6 +273,7 @@ describe('EndpointView', () => {
         model="first-model"
         onSave={onSave}
         onTest={onTest}
+        onOpenConsole={async () => true}
       />,
     )
 
@@ -281,6 +286,7 @@ describe('EndpointView', () => {
         model="first-model"
         onSave={onSave}
         onTest={onTest}
+        onOpenConsole={async () => true}
       />,
     )
     expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
@@ -294,6 +300,7 @@ describe('EndpointView', () => {
         model="first-model"
         onSave={onSave}
         onTest={onTest}
+        onOpenConsole={async () => true}
         testBlocked="Save the AI key before testing."
       />,
     )
@@ -310,5 +317,122 @@ describe('EndpointView', () => {
       target: { value: 'draft-model' },
     })
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+  })
+
+  it.each([
+    {
+      id: 'openai',
+      name: 'OpenAI',
+      keyLocation: 'OpenAI Platform → API keys → Create new secret key',
+    },
+    {
+      id: 'anthropic-compat',
+      name: 'Anthropic (compatibility)',
+      keyLocation: 'Anthropic Console → Settings → API keys',
+    },
+    {
+      id: 'openrouter',
+      name: 'OpenRouter',
+      keyLocation: 'OpenRouter → Settings → Keys',
+    },
+    {
+      id: 'groq',
+      name: 'Groq',
+      keyLocation: 'Groq Console → API Keys',
+    },
+    {
+      id: 'together',
+      name: 'Together',
+      keyLocation: 'Together AI → Settings → API Keys',
+    },
+    {
+      id: 'gemini',
+      name: 'Google Gemini',
+      keyLocation: 'Google AI Studio → Get API key',
+    },
+    {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      keyLocation: 'DeepSeek Platform → API keys',
+    },
+    {
+      id: 'mistral',
+      name: 'Mistral',
+      keyLocation: 'Mistral Console → API keys',
+    },
+    {
+      id: 'opencode',
+      name: 'OpenCode Go',
+      keyLocation: 'OpenCode Console → Go',
+    },
+  ])(
+    'shows key-finding guidance and asks main for the console page of hosted provider $name',
+    ({ id, name, keyLocation }) => {
+      const { onOpenConsole } = renderView()
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+        target: { value: id },
+      })
+
+      const guidance = screen.getByText(
+        new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is selected\\.`),
+      )
+      expect(guidance).toHaveTextContent(`It needs an API key from ${keyLocation}.`)
+      expect(guidance).not.toHaveTextContent(/keychain|OS storage|egress/i)
+
+      fireEvent.click(screen.getByRole('button', { name: `Open ${name} API keys` }))
+      expect(onOpenConsole).toHaveBeenCalledWith(id)
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    },
+  )
+
+  it('clears a refusal when the provider changes', async () => {
+    const onOpenConsole = vi.fn(async () => false)
+    renderView({ onOpenConsole })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open OpenAI API keys' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That provider page is not available, so nothing was opened.',
+    )
+    expect(onOpenConsole).toHaveBeenCalledWith('openai')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'ollama' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { id: 'ollama', name: 'Ollama' },
+    { id: 'lmstudio', name: 'LM Studio' },
+    { id: 'vllm', name: 'vLLM' },
+  ])(
+    'hides the console action and states no key is needed for local provider $name',
+    ({ id, name }) => {
+      renderView()
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+        target: { value: id },
+      })
+
+      const guidance = screen.getByText(new RegExp(`${name} is selected\\.`))
+      expect(guidance).toHaveTextContent('It runs on this machine and needs no key.')
+      expect(guidance).not.toHaveTextContent(/API key/)
+      expect(screen.queryByRole('button', { name: /API keys/ })).not.toBeInTheDocument()
+    },
+  )
+
+  it('shows endpoint dashboard/administrator key guidance without a console action for Custom', () => {
+    renderView()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'custom' },
+    })
+
+    const guidance = screen.getByText(/Custom is selected\./)
+    expect(guidance).toHaveTextContent(
+      'Enter the base URL it should call and get its API key from your endpoint dashboard or administrator.',
+    )
+    expect(screen.queryByRole('button', { name: /API keys/ })).not.toBeInTheDocument()
   })
 })

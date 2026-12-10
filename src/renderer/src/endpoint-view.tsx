@@ -8,6 +8,7 @@ interface ProviderOption {
   readonly id: string
   readonly name: string
   readonly baseUrl: string
+  readonly keyLocation?: string
 }
 
 /**
@@ -24,23 +25,60 @@ const CATALOGUE: ReadonlyArray<{
     label: 'Hosted providers',
     local: false,
     options: [
-      { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+      {
+        id: 'openai',
+        name: 'OpenAI',
+        baseUrl: 'https://api.openai.com/v1',
+        keyLocation: 'OpenAI Platform → API keys → Create new secret key',
+      },
       {
         id: 'anthropic-compat',
         name: 'Anthropic (compatibility)',
         baseUrl: 'https://api.anthropic.com/v1',
+        keyLocation: 'Anthropic Console → Settings → API keys',
       },
-      { id: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
-      { id: 'groq', name: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
-      { id: 'together', name: 'Together', baseUrl: 'https://api.together.xyz/v1' },
+      {
+        id: 'openrouter',
+        name: 'OpenRouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        keyLocation: 'OpenRouter → Settings → Keys',
+      },
+      {
+        id: 'groq',
+        name: 'Groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        keyLocation: 'Groq Console → API Keys',
+      },
+      {
+        id: 'together',
+        name: 'Together',
+        baseUrl: 'https://api.together.xyz/v1',
+        keyLocation: 'Together AI → Settings → API Keys',
+      },
       {
         id: 'gemini',
         name: 'Google Gemini',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        keyLocation: 'Google AI Studio → Get API key',
       },
-      { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
-      { id: 'mistral', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1' },
-      { id: 'opencode', name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/v1' },
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com/v1',
+        keyLocation: 'DeepSeek Platform → API keys',
+      },
+      {
+        id: 'mistral',
+        name: 'Mistral',
+        baseUrl: 'https://api.mistral.ai/v1',
+        keyLocation: 'Mistral Console → API keys',
+      },
+      {
+        id: 'opencode',
+        name: 'OpenCode Go',
+        baseUrl: 'https://opencode.ai/zen/v1',
+        keyLocation: 'OpenCode Console → Go',
+      },
     ],
   },
   {
@@ -113,6 +151,8 @@ export interface EndpointViewProps {
   readonly onTest: () => Promise<EndpointTestResult>
   /** Why testing must wait, for example an unsaved key; null when it may run. */
   readonly testBlocked?: string | null
+  /** Asks main to open the provider's console page; false when it refused. */
+  readonly onOpenConsole: (providerId: string) => Promise<boolean>
 }
 
 /** HH:MM in the user's own time zone; the day is not repeated in a status line. */
@@ -133,6 +173,7 @@ export function EndpointView({
   onSave,
   onTest,
   testBlocked = null,
+  onOpenConsole,
 }: EndpointViewProps): JSX.Element {
   const providerId = useId()
   const baseId = useId()
@@ -155,6 +196,7 @@ export function EndpointView({
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [consoleRefused, setConsoleRefused] = useState(false)
   const [testResult, setTestResult] = useState<
     | { readonly status: 'ok'; readonly at: Date }
     | {
@@ -305,6 +347,8 @@ export function EndpointView({
             setError(null)
             setSaved(false)
             clearTest()
+            // A refusal belongs to the provider it was requested for.
+            setConsoleRefused(false)
             setBaseDraft(next.id === 'custom' ? '' : next.baseUrl)
           }}
         >
@@ -324,8 +368,29 @@ export function EndpointView({
           {current.local
             ? 'It runs on this machine and needs no key.'
             : current.id === 'custom'
-              ? 'Enter the base URL it should call.'
-              : 'It will need an API key when you connect it.'}
+              ? 'Enter the base URL it should call and get its API key from your endpoint dashboard or administrator.'
+              : `It needs an API key${current.keyLocation ? ` from ${current.keyLocation}` : ''}.`}
+          {!current.local && current.keyLocation ? (
+            <span className="mt-1 block">
+              <button
+                type="button"
+                className="cursor-pointer rounded-[var(--r-inner)] border-0 bg-transparent p-0 text-[var(--accent-text)] underline underline-offset-2 transition-colors duration-[var(--dur)] motion-reduce:transition-none hover:text-[var(--text)]"
+                onClick={() => {
+                  setConsoleRefused(false)
+                  void onOpenConsole(current.id)
+                    .then((opened) => setConsoleRefused(!opened))
+                    .catch(() => setConsoleRefused(true))
+                }}
+              >
+                Open {current.name} API keys
+              </button>
+            </span>
+          ) : null}
+          {consoleRefused ? (
+            <span role="alert" className="mt-1 block text-[var(--bad)]">
+              That provider page is not available, so nothing was opened.
+            </span>
+          ) : null}
         </p>
       </div>
 

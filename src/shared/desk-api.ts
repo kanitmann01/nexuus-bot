@@ -42,6 +42,8 @@ import type {
   PluginListIpcResult,
   PluginRunIpcResult,
   PluginSetEnabledIpcResult,
+  ProviderOpenConsoleRequest,
+  ProviderOpenConsoleResult,
   SampleDeskClearResult,
   SampleDeskUseResult,
   SecretDeleteResult,
@@ -131,6 +133,7 @@ export interface DeskApi {
   pollMail(): Promise<MailPollResult>
   markMailHandled(request: MailMarkHandledRequest): Promise<MailMarkHandledResult>
   connectMail(): Promise<MailConnectResult>
+  openProviderConsole(request: ProviderOpenConsoleRequest): Promise<ProviderOpenConsoleResult>
   downloadMailFlow(): Promise<MailDownloadFlowResult>
   onMailChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
