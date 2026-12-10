@@ -19,7 +19,7 @@ const rows: WorkbookRow[] = [
   { id: 'b', text: 'two, 2', amountCents: '-5', updatedAt: TS },
 ]
 
-it('a relaunched process reads back the same workbook values', () => {
+it('a relaunched process reads back the same workbook values', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'nexuus-relaunch-'))
   directories.push(directory)
   const source = join(directory, 'source')
@@ -31,7 +31,7 @@ it('a relaunched process reads back the same workbook values', () => {
       .map((row) => `${row.id},"${row.text}",${row.amountCents},${row.updatedAt}`)
       .join('\n')}\n`,
   )
-  readWorkbookDelta({ db: database, dataSourcePath: source, now: 1 })
+  await readWorkbookDelta({ db: database, dataSourcePath: source, now: 1 })
   database.close()
 
   // A new process opens the same app data folder; it must see the same rows.

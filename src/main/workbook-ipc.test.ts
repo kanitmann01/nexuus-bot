@@ -50,7 +50,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, payload?: unkno
 
 /** Registers the real handlers against a fake ipcMain and returns the `workbook:delta` one. */
 const registerWorkbookHandler = (
-  readDelta: () => WorkbookDeltaResult,
+  readDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {

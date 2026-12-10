@@ -372,7 +372,7 @@ it('an ask does not advance the saved baseline, so a later brief still sees the 
   expect((await gatherAskContext({ database: db, dataSourcePath: dir })).text).toContain('after')
   expect(saved()).toEqual(before)
 
-  const brief = readWorkbookDelta({ db, dataSourcePath: dir, now: Date.now() })
+  const brief = await readWorkbookDelta({ db, dataSourcePath: dir, now: Date.now() })
   expect(brief.delta.changed).toHaveLength(1)
   // The desk brief path is the one that captures.
   expect(saved()).toHaveLength(before.length + 1)

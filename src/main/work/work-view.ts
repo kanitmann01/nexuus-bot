@@ -91,13 +91,13 @@ const isolate = async (
   }
 }
 
-const readWorkbook = (
+const readWorkbook = async (
   database: DatabaseHandle,
   dataSourcePath: string,
   now: number,
-): SourceReading => {
+): Promise<SourceReading> => {
   try {
-    const result = readWorkbookDelta({ db: database, dataSourcePath, now, readOnly: true })
+    const result = await readWorkbookDelta({ db: database, dataSourcePath, now, readOnly: true })
     if (result.status === 'no-baseline') {
       return {
         state: {

@@ -148,11 +148,15 @@ export interface IpcHandlerOptions {
   readonly dataSource: DataSourceApi
   readonly secrets: SecretStore
   readonly model: ModelClient
-  readonly readWorkbookDelta: () => WorkbookDeltaResult
+  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
-  readonly gatherAskContext?: (() => { text: string; sources: { name: string }[] }) | undefined
+  readonly gatherAskContext?:
+    | (() =>
+        | { text: string; sources: { name: string }[] }
+        | Promise<{ text: string; sources: { name: string }[] }>)
+    | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly confirm?:
@@ -460,11 +464,13 @@ export interface WorkbookDeltaInput {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readWorkbookDelta: () => WorkbookDeltaResult
+  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
 }
 
 /** Trust and validate before touching the local workbook. */
-export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpcResult => {
+export const handleWorkbookDelta = async (
+  input: WorkbookDeltaInput,
+): Promise<WorkbookDeltaIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
@@ -472,7 +478,7 @@ export const handleWorkbookDelta = (input: WorkbookDeltaInput): WorkbookDeltaIpc
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: workbookDeltaResultSchema.parse(input.readWorkbookDelta()) }
+    return { ok: true, data: workbookDeltaResultSchema.parse(await input.readWorkbookDelta()) }
   } catch (error) {
     if (!(error instanceof WorkbookDeltaError)) throw error
     const codes = {
@@ -809,7 +815,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
   ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
-    guardIpcHandler(() =>
+    guardIpcHandlerAsync(() =>
       handleWorkbookDelta({
         senderUrl: event.senderFrame?.url ?? null,
         payload,

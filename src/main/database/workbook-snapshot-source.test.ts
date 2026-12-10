@@ -120,7 +120,7 @@ describe('repository: per-source snapshots', () => {
 
 describe('readWorkbookDelta: switching folders', () => {
   /** "<status>@<baseline hours after T0>[+covered|-uncovered] <+added -removed ~changed>". */
-  const summary = (r: ReturnType<typeof readWorkbookDelta>): string => {
+  const summary = (r: Awaited<ReturnType<typeof readWorkbookDelta>>): string => {
     const baseline = r.baselineCapturedAt === null ? null : (r.baselineCapturedAt - T0) / HOUR
     const delta = [
       ...r.delta.added.map((x) => `+${x.id}`),
@@ -157,17 +157,24 @@ describe('readWorkbookDelta: switching folders', () => {
       ['A@0 v1', 'B@1 v1', 'A@30 v2', 'A@60 v3', 'B@61 v1'],
       [NB, NB, 'ok@0+ ~a1', 'ok@30+ ~a1', 'ok@1+'],
     ],
-  ])('%s', (_name, steps, expected) => {
+  ])('%s', async (_name, steps, expected) => {
     const db = freshDb()
     const folders = { A: temp(), B: temp() }
-    const actual = steps.map((step) => {
+    const actual: string[] = []
+    for (const step of steps) {
       const [at = '', version = ''] = step.split(' ')
       const [which, hours] = at.split('@') as ['A' | 'B', string]
       put(folders[which], `${which.toLowerCase()}1`, `${which}-${version}`)
-      return summary(
-        readWorkbookDelta({ db, dataSourcePath: folders[which], now: T0 + Number(hours) * HOUR }),
+      actual.push(
+        summary(
+          await readWorkbookDelta({
+            db,
+            dataSourcePath: folders[which],
+            now: T0 + Number(hours) * HOUR,
+          }),
+        ),
       )
-    })
+    }
     expect(actual).toEqual(expected)
   })
 
@@ -184,11 +191,15 @@ describe('readWorkbookDelta: switching folders', () => {
     ['relative path', (dir) => relative(process.cwd(), dir), 'ok'],
     // Documented choice: a symlink to the same folder is a different source.
     ['symlinked path', link, 'no-baseline'],
-  ])('source identity: %s', (_name, variant, status) => {
+  ])('source identity: %s', async (_name, variant, status) => {
     const db = freshDb()
     const dir = put(temp())
-    readWorkbookDelta({ db, dataSourcePath: dir, now: T0 })
-    const second = readWorkbookDelta({ db, dataSourcePath: variant(dir, temp()), now: T0 + HOUR })
+    await readWorkbookDelta({ db, dataSourcePath: dir, now: T0 })
+    const second = await readWorkbookDelta({
+      db,
+      dataSourcePath: variant(dir, temp()),
+      now: T0 + HOUR,
+    })
     expect(second.status).toBe(status)
     const keys = db.orm
       .select()
@@ -214,14 +225,14 @@ describe('readWorkbookDelta: switching folders', () => {
     ['file_missing', (dir) => dir],
     ['invalid_csv', (dir) => bad(dir)],
     ['file_too_large', tooLarge],
-  ])('error %s leaves every source untouched', (code, prepare) => {
+  ])('error %s leaves every source untouched', async (code, prepare) => {
     const db = freshDb()
     const other = put(temp())
-    readWorkbookDelta({ db, dataSourcePath: other, now: T0 })
+    await readWorkbookDelta({ db, dataSourcePath: other, now: T0 })
     const failing = prepare(temp())
     let caught: WorkbookDeltaError | undefined
     try {
-      readWorkbookDelta({ db, dataSourcePath: failing, now: T0 + 50 * HOUR })
+      await readWorkbookDelta({ db, dataSourcePath: failing, now: T0 + 50 * HOUR })
     } catch (error) {
       caught = error as WorkbookDeltaError
     }
@@ -257,16 +268,20 @@ describe('migration 0004 and upgrade from 0003', () => {
   // (0 rows: a `when` older than 0003's would also make runMigrations skip 0004 silently.)
   it.each([2, 0])(
     'upgrading a 0003 database with %i rows discards them and works',
-    (legacyRows) => {
+    async (legacyRows) => {
       const dir = temp()
       buildLegacyDb(dir, legacyRows)
       const db = freshDb(dir)
       const source = put(temp())
 
       expect(db.sqlite.prepare('SELECT source_path FROM workbook_snapshots').all()).toEqual([])
-      expect(readWorkbookDelta({ db, dataSourcePath: source, now: T0 }).status).toBe('no-baseline')
+      expect((await readWorkbookDelta({ db, dataSourcePath: source, now: T0 })).status).toBe(
+        'no-baseline',
+      )
       put(source, 'a', 'two')
-      expect(readWorkbookDelta({ db, dataSourcePath: source, now: T0 + 25 * HOUR })).toMatchObject({
+      expect(
+        await readWorkbookDelta({ db, dataSourcePath: source, now: T0 + 25 * HOUR }),
+      ).toMatchObject({
         status: 'ok',
         baselineCapturedAt: T0,
         windowCovered: true,
