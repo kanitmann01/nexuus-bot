@@ -179,6 +179,65 @@ export function useStarterQuestions(wanted: boolean): StarterQuestion[] {
 
 const STARTER = `${BUTTON} max-w-full text-left`
 
+/** A rectangle in viewport coordinates; a DOMRect satisfies it. */
+interface Box {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+const SCROLLS = /(auto|scroll|overlay)/
+
+/** The nearest ancestor that scrolls, or the document's own scroller. */
+function scrollingAncestor(from: HTMLElement): HTMLElement | null {
+  for (let node = from.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    if (SCROLLS.test(style.overflowY) || SCROLLS.test(style.overflowX)) return node
+  }
+  const root = document.scrollingElement
+  return root instanceof HTMLElement ? root : null
+}
+
+/** The client area a scroll container shows, in viewport coordinates. */
+function clientBox(view: HTMLElement): Box {
+  if (view === document.scrollingElement) {
+    return { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
+  }
+  const rect = view.getBoundingClientRect()
+  const left = rect.left + view.clientLeft
+  const top = rect.top + view.clientTop
+  return { top, left, right: left + view.clientWidth, bottom: top + view.clientHeight }
+}
+
+/** The smallest scroll that brings `target` inside `box`; zero on an axis already visible. */
+export function minimalScroll(target: Box, box: Box): { top: number; left: number } {
+  const axis = (start: number, end: number, min: number, max: number): number => {
+    if (start < min) return start - min
+    if (end > max) return end - max
+    return 0
+  }
+  return {
+    top: axis(target.top, target.bottom, box.top, box.bottom),
+    left: axis(target.left, target.right, box.left, box.right),
+  }
+}
+
+/**
+ * Brings `target` into its scroll container by the smallest amount. It deliberately
+ * avoids scrollIntoView: that also moves Chromium's sequential focus navigation
+ * starting point, so the next Tab from the top of the window resumes at the target
+ * instead of the first control.
+ */
+export function nudgeIntoView(target: HTMLElement): void {
+  const view = scrollingAncestor(target)
+  if (!view) return
+  const delta = minimalScroll(target.getBoundingClientRect(), clientBox(view))
+  if (delta.top === 0 && delta.left === 0) return
+  view.scrollTop += delta.top
+  view.scrollLeft += delta.left
+}
+
 /** Clickable prompts near the composer; one click sends the question. */
 export function StarterQuestions({
   starters,
@@ -196,10 +255,7 @@ export function StarterQuestions({
     const list = listRef.current
     if (!list) return
     const ensureVisible = (): void => {
-      const rect = list.getBoundingClientRect()
-      if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
-      if (typeof list.scrollIntoView === 'function')
-        list.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      nudgeIntoView(list)
     }
     ensureVisible()
     window.addEventListener('resize', ensureVisible)

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Commitment } from '../../shared/commitment'
 import type { WorkItem, WorkView } from '../../shared/work-view'
 import { AskDrawer } from './ask-drawer'
-import { deriveStarterQuestions, MAX_STARTERS } from './ask-starters'
+import { deriveStarterQuestions, MAX_STARTERS, nudgeIntoView } from './ask-starters'
 import { AskView, createConversationStore } from './ask-view'
 import { resetFaceStore } from './face/store'
 
@@ -73,6 +73,36 @@ const commitment = (overrides: Partial<Commitment> = {}): Commitment => ({
 })
 
 const flush = (): Promise<void> => act(async () => {})
+
+const rect = (top: number, bottom: number, left = 0, right = 100): DOMRect =>
+  ({
+    top,
+    bottom,
+    left,
+    right,
+    width: right - left,
+    height: bottom - top,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  }) as DOMRect
+
+/** Replace scrollIntoView for one test, restoring whatever was there before it. */
+const stubScrollIntoView = (): {
+  scrollIntoView: ReturnType<typeof vi.fn>
+  restore: () => void
+} => {
+  const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+  const previous = proto.scrollIntoView
+  const scrollIntoView = vi.fn()
+  proto.scrollIntoView = scrollIntoView
+  return {
+    scrollIntoView,
+    restore: () => {
+      proto.scrollIntoView = previous
+    },
+  }
+}
 
 describe('deriveStarterQuestions', () => {
   it('takes one starter from each real source, in plain language', () => {
@@ -161,6 +191,65 @@ describe('deriveStarterQuestions', () => {
   })
 })
 
+describe('nudgeIntoView', () => {
+  const setUp = (
+    viewRect: DOMRect,
+    listRect: DOMRect,
+  ): { view: HTMLDivElement; list: HTMLUListElement } => {
+    const view = document.createElement('div')
+    view.style.overflowY = 'auto'
+    const list = document.createElement('ul')
+    view.append(list)
+    document.body.append(view)
+    Object.defineProperties(view, {
+      clientHeight: { configurable: true, value: viewRect.height },
+      clientWidth: { configurable: true, value: viewRect.width },
+      clientTop: { configurable: true, value: 0 },
+      clientLeft: { configurable: true, value: 0 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+    })
+    vi.spyOn(view, 'getBoundingClientRect').mockReturnValue(viewRect)
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(listRect)
+    return { view, list }
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  it('scrolls the container by the smallest delta that shows the whole list', () => {
+    const { view, list } = setUp(rect(0, 300), rect(400, 450))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(150)
+    expect(view.scrollLeft).toBe(0)
+  })
+
+  it('scrolls back to the top edge when the list is above the fold', () => {
+    const { view, list } = setUp(rect(200, 500), rect(100, 150))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(-100)
+  })
+
+  it('leaves an already visible list alone', () => {
+    const { view, list } = setUp(rect(0, 300), rect(50, 120))
+    nudgeIntoView(list)
+    expect(view.scrollTop).toBe(0)
+    expect(view.scrollLeft).toBe(0)
+  })
+
+  it('never calls scrollIntoView', () => {
+    const stub = stubScrollIntoView()
+    try {
+      const { list } = setUp(rect(0, 300), rect(400, 450))
+      nudgeIntoView(list)
+      expect(stub.scrollIntoView).not.toHaveBeenCalled()
+    } finally {
+      stub.restore()
+    }
+  })
+})
+
 describe('starter questions in Ask', () => {
   it('offers them, and one click sends the question through the shared store', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })
@@ -245,34 +334,40 @@ describe('starter questions in Ask', () => {
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
   })
 
-  it('nudges the starter list into view when the window is too short', async () => {
+  it('nudges the starter list into view, and again on resize', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })
-    const scrollIntoView = vi.fn()
-    const proto = HTMLElement.prototype as unknown as Record<string, unknown>
-    proto.scrollIntoView = scrollIntoView
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
-      top: 900,
-      bottom: 1000,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 100,
-      x: 0,
-      y: 900,
-      toJSON: () => ({}),
-    } as DOMRect)
+    const stub = stubScrollIntoView()
+    // A real scroll container around Ask, so the test reads the scroll it causes.
+    const scroller = document.createElement('div')
+    scroller.style.overflowY = 'auto'
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 300 },
+      clientWidth: { configurable: true, value: 500 },
+      clientTop: { configurable: true, value: 0 },
+      clientLeft: { configurable: true, value: 0 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+    })
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 300, 0, 500))
+    document.body.append(scroller)
+    let listRect = rect(400, 450)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => listRect)
     try {
-      render(<AskView />)
+      render(<AskView />, { container: scroller })
       await screen.findByRole('list', { name: 'Starter questions' })
-      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      // Only the overflow below the fold is scrolled, not the whole list to the top.
+      expect(scroller.scrollTop).toBe(150)
+
       // A resize after mount must nudge again; the mount-only nudge missed that path.
+      listRect = rect(500, 550)
       act(() => {
         window.dispatchEvent(new Event('resize'))
       })
-      expect(scrollIntoView).toHaveBeenCalledTimes(2)
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+      expect(scroller.scrollTop).toBe(400)
+      expect(stub.scrollIntoView).not.toHaveBeenCalled()
     } finally {
-      delete proto.scrollIntoView
+      stub.restore()
+      scroller.remove()
     }
   })
 
