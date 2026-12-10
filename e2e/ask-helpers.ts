@@ -67,7 +67,7 @@ export const startModelStub = async (options?: {
   const server = createServer((request, response) => {
     requestCount += 1
     void readBody(request).then((body) => {
-      const parsed = JSON.parse(body) as { messages?: { content?: string }[] }
+      const parsed = JSON.parse(body) as { messages?: { content?: string }[]; stream?: boolean }
       const messages = parsed.messages ?? []
       const asked = messages[0]?.content ?? ''
       // Carried evidence is stripped for question matching; scripted replies see the whole ask,
@@ -80,7 +80,22 @@ export const startModelStub = async (options?: {
         requestBytes: Buffer.byteLength(body, 'utf8'),
       })
       const reply = options?.reply?.(asked)
-      if (reply !== undefined) {
+      if (reply !== undefined && parsed.stream !== true) {
+        // The one-shot client reads a whole OpenAI chat reply, not an SSE stream.
+        // The envelope carries the usual OpenAI fields even though the app reads choices.
+        response.writeHead(200, { 'Content-Type': 'application/json' })
+        response.end(
+          JSON.stringify({
+            id: 'chatcmpl-stub',
+            object: 'chat.completion',
+            model: 'stub-model',
+            choices: [
+              { index: 0, message: { role: 'assistant', content: reply }, finish_reason: 'stop' },
+            ],
+            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          }),
+        )
+      } else if (reply !== undefined) {
         response.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',

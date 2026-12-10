@@ -47,7 +47,11 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
         .click()
       await window.getByLabel('Ask a question').fill('E2E-SETTINGS next action')
       await window.getByRole('button', { name: 'Ask' }).click()
-      await expect(window.getByText('The saved endpoint answered.')).toBeVisible()
+      await expect(
+        window
+          .getByRole('region', { name: 'Conversation' })
+          .getByText('The saved endpoint answered.'),
+      ).toBeVisible()
       expect(stub.requestCount).toBeGreaterThan(0)
     } finally {
       await first.close()
