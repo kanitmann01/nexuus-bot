@@ -11,7 +11,7 @@
 // check computes the order the browser would use (document order over focusable, tabindex >= 0
 // elements) and asserts the first stop; the packaged-app spec (e2e/face-rail.spec.ts) presses the
 // real Tab key.
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AppGetVersionResult,
@@ -22,6 +22,7 @@ import { App } from './App'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { resetFaceStore } from './face/store'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const FOCUSABLE =
   'a[href], button, input, select, textarea, summary, iframe, [contenteditable], [tabindex]'
@@ -48,13 +49,17 @@ const getVersion = vi.fn(
   }),
 )
 
+const getBrief = vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF)
+
 beforeEach(() => {
   resetFaceStore()
+  getBrief.mockReset()
+  getBrief.mockResolvedValue(EMPTY_BRIEF)
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
       getVersion,
-      getBrief: vi.fn(async (): Promise<BriefIpcResult> => EMPTY_BRIEF),
+      getBrief,
       getWorkView: vi.fn(async () => ({
         ok: true as const,
         data: {
@@ -192,6 +197,27 @@ describe('the rest of the rail is unchanged', () => {
   it('still opens on the Desk heading', async () => {
     await renderApp()
     expect(screen.getByRole('heading', { level: 1, name: 'Desk' })).toBeInTheDocument()
+  })
+
+  it('changes the rail face resting mood from blocked to idle on recovery, with no user action', async () => {
+    getBrief.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        generatedAt: 1_772_611_200_000,
+        workbook: { status: 'invalid', expectedPath: 'C:/desk/workbook.csv' },
+        inbox: { unreadCount: 0, items: [] },
+      },
+    })
+    const { container } = await renderApp()
+    const face = railSlot(container).querySelector('.face-box')
+    await waitFor(() => expect(face).toHaveAttribute('data-mood', 'blocked'), {
+      timeout: 3000,
+    })
+
+    // A signal the app already listens to, not a click or a focus change.
+    act(() => notifyInboxChanged())
+
+    await waitFor(() => expect(face).toHaveAttribute('data-mood', 'idle'), { timeout: 3000 })
   })
 })
 

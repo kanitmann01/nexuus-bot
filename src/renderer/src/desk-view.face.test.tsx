@@ -17,6 +17,7 @@ import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { DONE_DURATION_MS } from './face/moods'
 import { getSnapshot, listFaceActivities, resetFaceStore } from './face/store'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const LABEL = 'Reading your desk'
 
@@ -212,6 +213,64 @@ describe('DeskView: a failed brief ends quietly (D34/D43)', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(moodsAcross([0, 100, DONE_DURATION_MS]).filter((m) => m !== 'idle')).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('DeskView: health at rest (#113)', () => {
+  const BROKEN: BriefIpcResult = {
+    ok: true,
+    data: {
+      generatedAt: 1_772_611_200_000,
+      workbook: { status: 'invalid', expectedPath: 'C:/desk/workbook.csv' },
+      inbox: { unreadCount: 0, items: [] },
+    },
+  }
+
+  it('shows blocked at rest for a broken desk and clears it when a later read recovers', async () => {
+    const first = defer<BriefIpcResult>()
+    const second = defer<BriefIpcResult>()
+    getBrief.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    render(
+      <>
+        <FaceSlot slot="rail" />
+        <DeskView />
+      </>,
+    )
+
+    await settle(() => first.resolve(BROKEN))
+    advance(0)
+    advance(DONE_DURATION_MS)
+    expect(screen.getByRole('region', { name: 'Opening brief' })).toHaveAttribute(
+      'data-desk-health',
+      'blocked',
+    )
+    expect(mood()).toBe('blocked')
+    expect(label()).toBe('Workbook unavailable')
+
+    // The desk re-reads itself on a signal; no click, no focus, no user action.
+    await settle(() => notifyInboxChanged())
+    await settle(() => second.resolve(BRIEF))
+
+    expect(mood()).toBe('idle')
+    expect(listFaceActivities()).toEqual([])
+  })
+
+  it('goes from idle to blocked when a later read finds the desk broken', async () => {
+    const first = defer<BriefIpcResult>()
+    const second = defer<BriefIpcResult>()
+    getBrief.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    render(<DeskView />)
+
+    await settle(() => first.resolve(BRIEF))
+    advance(0)
+    advance(DONE_DURATION_MS)
+    expect(mood()).toBe('idle')
+
+    await settle(() => notifyInboxChanged())
+    await settle(() => second.resolve(BROKEN))
+
+    expect(mood()).toBe('blocked')
+    expect(label()).toBe('Workbook unavailable')
   })
 })
 

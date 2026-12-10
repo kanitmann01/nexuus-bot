@@ -24,6 +24,23 @@ export const captureWorkbook = async (
   }
 }
 
+/** The inbox store could not be read; the brief cannot claim it is reachable. */
+export class InboxUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super('The inbox store could not be read.', { cause })
+    this.name = 'InboxUnavailableError'
+  }
+}
+
+/** Read the inbox, naming a store failure so the IPC layer can report it. */
+export const captureInbox = (read: () => readonly InboxItem[]): readonly InboxItem[] => {
+  try {
+    return read()
+  } catch (error) {
+    throw new InboxUnavailableError(error)
+  }
+}
+
 type Highlight = Extract<Brief['workbook'], { status: 'ok' }>['highlights'][number]
 
 const compareId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)

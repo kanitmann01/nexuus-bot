@@ -1,8 +1,10 @@
 import { type JSX, useEffect, useId, useRef, useState } from 'react'
 import type { Brief, BriefNarrativeCause } from '../../shared/brief'
+import { deriveDeskHealth, deskHealthLabel } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
+import { useFaceActivity } from './face/useFaceActivity'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
 
@@ -266,6 +268,17 @@ export function DeskView(): JSX.Element {
     quiet: state.status === 'error',
     mood: 'working',
   })
+  const health = deriveDeskHealth({
+    brief: state.status === 'success' ? state.data : null,
+    error: state.status === 'error' ? state.error : null,
+  })
+  // The desk's own health, held at rest: a broken source keeps the face
+  // blocked until a later read recovers, with no user action needed.
+  useFaceActivity({
+    mood: 'blocked',
+    label: deskHealthLabel(health),
+    active: health.status === 'blocked',
+  })
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.
   useEffect(() => {
@@ -395,6 +408,7 @@ export function DeskView(): JSX.Element {
       data-brief-state={
         state.status === 'success' ? workbookState(state.data.workbook) : state.status
       }
+      data-desk-health={health.status}
       data-error-code={state.status === 'error' ? state.error.code : undefined}
       className="max-w-[620px] text-sm leading-relaxed"
     >

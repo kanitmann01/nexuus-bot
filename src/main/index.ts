@@ -9,7 +9,12 @@ import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
-import { type ComposeBriefInput, captureWorkbook, composeBrief } from './brief/compose-brief'
+import {
+  type ComposeBriefInput,
+  captureInbox,
+  captureWorkbook,
+  composeBrief,
+} from './brief/compose-brief'
 import { composeCalendarView } from './calendar/calendar-view'
 import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
@@ -291,7 +296,7 @@ void app.whenReady().then(() => {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
         ),
-        inbox: listInboxItems(opened),
+        inbox: captureInbox(() => listInboxItems(opened)),
         dataSourcePath,
         sample: sampleDesk.isActive(),
         now,
