@@ -1,6 +1,7 @@
-import { type JSX, useEffect, useState } from 'react'
+import { type JSX, useEffect, useRef, useState } from 'react'
 import type { Commitment } from '../../shared/commitment'
 import type { WorkItem, WorkView } from '../../shared/work-view'
+import { BUTTON } from './control-styles'
 import { subscribeInboxChanged } from './inbox-refresh'
 
 /** How many starters the Ask composer offers at once. */
@@ -15,16 +16,8 @@ export interface StarterQuestion {
   question: string
 }
 
-const ITEM_TEXT_LIMIT = 72
-
-/** One line, short enough to read as a prompt rather than a paragraph. */
-const itemText = (text: string): string => {
-  const collapsed = text.replace(/\s+/g, ' ').trim()
-  const characters = [...collapsed]
-  return characters.length > ITEM_TEXT_LIMIT
-    ? `${characters.slice(0, ITEM_TEXT_LIMIT - 1).join('')}…`
-    : collapsed
-}
+/** One line: whitespace folded, the text itself kept whole for the model and the tooltip. */
+const itemText = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const quoted = (text: string): string => `"${itemText(text)}"`
 
@@ -46,10 +39,9 @@ const fromItems = (
   source: StarterSource,
   question: (item: WorkItem) => string,
 ): StarterQuestion[] =>
-  items.flatMap((item) => {
-    const text = question(item)
-    return item.title.trim() ? [{ id: item.key, source, question: text }] : []
-  })
+  items.flatMap((item) =>
+    item.title.trim() ? [{ id: item.key, source, question: question(item) }] : [],
+  )
 
 const commitmentStarters = (commitments: readonly Commitment[]): StarterQuestion[] =>
   commitments.flatMap((commitment) => {
@@ -60,7 +52,7 @@ const commitmentStarters = (commitments: readonly Commitment[]): StarterQuestion
           {
             id: `commitment:${commitment.id}`,
             source: 'commitment' as const,
-            question: `What's next on ${quoted(text)}?`,
+            question: `${quoted(text)} - what's next?`,
           },
         ]
       : []
@@ -85,7 +77,8 @@ export function deriveStarterQuestions(
     fromItems(
       items.filter((item) => item.source === 'mail'),
       'inbox',
-      (item) => `What does ${quoted(item.title)} need from me?`,
+      // Quote first: a subject may be a phrase or a whole sentence, and both read naturally.
+      (item) => `${quoted(item.title)} - what should I do about it?`,
     ),
     commitmentStarters(commitments),
   ]
@@ -99,6 +92,34 @@ export function deriveStarterQuestions(
     }
   }
   return starters
+}
+
+const briefIsReading = (): boolean =>
+  document.querySelector('[data-brief-state]')?.getAttribute('data-brief-state') === 'loading'
+
+/**
+ * Runs `read` once the opening brief has settled. The brief's read saves a
+ * workbook snapshot, so a starter read that ran beside it could see an empty
+ * delta on the very first look. With no brief on the page there is nothing to
+ * wait for.
+ */
+export function afterBriefReads(read: () => void): () => void {
+  if (!briefIsReading()) {
+    read()
+    return () => {}
+  }
+  const observer = new MutationObserver(() => {
+    if (briefIsReading()) return
+    observer.disconnect()
+    read()
+  })
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['data-brief-state'],
+  })
+  return () => observer.disconnect()
 }
 
 /**
@@ -118,9 +139,9 @@ async function readStarters(): Promise<StarterQuestion[]> {
 }
 
 /**
- * The starters for the current desk, refreshed when the Inbox changes. Reading
- * is skipped while `wanted` is false, so a conversation already under way does
- * no work and shows nothing.
+ * The starters for the current desk, refreshed when the Inbox or Mail changes.
+ * Reading is skipped while `wanted` is false, so a conversation already under
+ * way does no work and shows nothing.
  */
 export function useStarterQuestions(wanted: boolean): StarterQuestion[] {
   const [starters, setStarters] = useState<StarterQuestion[]>([])
@@ -130,23 +151,33 @@ export function useStarterQuestions(wanted: boolean): StarterQuestion[] {
       return
     }
     let live = true
+    let cancelOrder = (): void => {}
     const load = (): void => {
-      void readStarters().then((next) => {
-        if (live) setStarters(next)
+      cancelOrder()
+      cancelOrder = afterBriefReads(() => {
+        void readStarters()
+          .then((next) => {
+            if (live) setStarters(next)
+          })
+          .catch(() => {
+            if (live) setStarters([])
+          })
       })
     }
     load()
-    const unsubscribe = subscribeInboxChanged(load)
+    const offInbox = subscribeInboxChanged(load)
+    const offMail = window.desk?.onMailChanged?.(load) ?? (() => {})
     return () => {
       live = false
-      unsubscribe()
+      cancelOrder()
+      offInbox()
+      offMail()
     }
   }, [wanted])
   return wanted ? starters : []
 }
 
-const STARTER =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-1.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--muted)] hover:text-[var(--text)] focus-visible:border-[var(--focus)]'
+const STARTER = `${BUTTON} max-w-full text-left`
 
 /** Clickable prompts near the composer; one click sends the question. */
 export function StarterQuestions({
@@ -156,19 +187,38 @@ export function StarterQuestions({
   starters: readonly StarterQuestion[]
   onPick: (question: string) => void
 }): JSX.Element | null {
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const nudged = useRef(false)
+  // At the minimum window the desk pushes the composer below the fold; nudge the
+  // list into view once, by the smallest amount, instead of hiding it.
+  useEffect(() => {
+    if (starters.length === 0 || nudged.current) return
+    const list = listRef.current
+    if (!list) return
+    const rect = list.getBoundingClientRect()
+    nudged.current = true
+    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
+    if (typeof list.scrollIntoView === 'function')
+      list.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [starters])
   if (starters.length === 0) return null
   return (
     <div className="mt-4 flex flex-col gap-2">
-      <p className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+      <h2 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
         On your desk now
-      </p>
-      <ul aria-label="Starter questions" className="m-0 flex list-none flex-wrap gap-2 p-0">
+      </h2>
+      <ul
+        ref={listRef}
+        aria-label="Starter questions"
+        className="m-0 flex list-none flex-wrap gap-2 p-0"
+      >
         {starters.map((starter) => (
-          <li key={starter.id}>
+          <li key={starter.id} className="max-w-full">
             <button
               type="button"
               data-starter-source={starter.source}
-              className={STARTER}
+              className={`${STARTER} line-clamp-2 break-words`}
+              title={starter.question}
               onClick={() => onPick(starter.question)}
             >
               {starter.question}

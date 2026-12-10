@@ -236,6 +236,7 @@ export function AskView({
   faceScope?: FaceScope | undefined
 } = {}): JSX.Element {
   const own = useRef<ConversationStore | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
   const inputId = useId()
   if (!own.current) own.current = createConversationStore()
   const conversation = store ?? own.current
@@ -374,8 +375,12 @@ export function AskView({
       <StarterQuestions
         starters={starters}
         onPick={(starter) => {
+          // A double click must not queue the same question twice.
+          if (conversation.snapshot().length > 0) return
           conversation.setDraft('')
           conversation.submit(starter)
+          // The starter disappears once sent; keep the keyboard user in the composer.
+          inputRef.current?.focus()
         }}
       />
       <form onSubmit={submit} className={`mt-4 flex flex-col gap-2 ${MEASURE}`}>
@@ -387,6 +392,7 @@ export function AskView({
         </label>
         <input
           id={inputId}
+          ref={inputRef}
           data-ask-question
           className={FIELD}
           placeholder="What would you like to know?"

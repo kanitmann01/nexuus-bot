@@ -30,6 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 const item = (overrides: Partial<WorkItem> = {}): WorkItem => ({
@@ -81,11 +82,15 @@ describe('deriveStarterQuestions', () => {
         source: 'workbook',
         question: 'What changed with "Invoice one"?',
       },
-      { id: 'mail:mail-1', source: 'inbox', question: 'What does "A request" need from me?' },
+      {
+        id: 'mail:mail-1',
+        source: 'inbox',
+        question: '"A request" - what should I do about it?',
+      },
       {
         id: 'commitment:11111111-1111-4111-8111-111111111111',
         source: 'commitment',
-        question: 'What\'s next on "Send the report"?',
+        question: '"Send the report" - what\'s next?',
       },
     ])
   })
@@ -138,6 +143,22 @@ describe('deriveStarterQuestions', () => {
   it('skips blank titles instead of rendering empty quotes', () => {
     expect(deriveStarterQuestions(view({ items: [item({ title: '   ' })] }), [])).toEqual([])
   })
+
+  it('offers a commitment even when the combined view is empty', () => {
+    expect(deriveStarterQuestions(emptyView, [commitment()])).toEqual([
+      {
+        id: 'commitment:11111111-1111-4111-8111-111111111111',
+        source: 'commitment',
+        question: '"Send the report" - what\'s next?',
+      },
+    ])
+  })
+
+  it('keeps the whole item text in the question, so nothing is unreachable', () => {
+    const longTitle = 'August invoice 4,200.00 USD is unpaid and the vendor is asking again'
+    const [starter] = deriveStarterQuestions(view({ items: [mail({ title: longTitle })] }), [])
+    expect(starter?.question).toBe(`"${longTitle}" - what should I do about it?`)
+  })
 })
 
 describe('starter questions in Ask', () => {
@@ -149,12 +170,26 @@ describe('starter questions in Ask', () => {
     const list = await screen.findByRole('list', { name: 'Starter questions' })
     const starter = screen.getByRole('button', { name: 'What changed with "Invoice one"?' })
     expect(list).toBeVisible()
+    expect(starter).toHaveAttribute('data-starter-source', 'workbook')
+    expect(starter).toHaveAttribute('title', 'What changed with "Invoice one"?')
     fireEvent.click(starter)
 
     expect(startAsk).toHaveBeenCalledTimes(1)
     expect(startAsk.mock.calls[0]?.[0].question).toBe('What changed with "Invoice one"?')
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
     expect(screen.getByText('What changed with "Invoice one"?')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: /ask/i })).toHaveFocus()
+  })
+
+  it('a double click sends only one question', async () => {
+    getWorkView.mockResolvedValue({ ok: true, data: view() })
+    render(<AskView />)
+    const starter = await screen.findByRole('button', {
+      name: 'What changed with "Invoice one"?',
+    })
+    fireEvent.click(starter)
+    fireEvent.click(starter)
+    expect(startAsk).toHaveBeenCalledTimes(1)
   })
 
   it('shows nothing when there is nothing on the desk', async () => {
@@ -171,6 +206,32 @@ describe('starter questions in Ask', () => {
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
   })
 
+  it('survives the desk view rejecting outright', async () => {
+    getWorkView.mockRejectedValue(new Error('no bridge'))
+    render(<AskView />)
+    await flush()
+    expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
+  })
+
+  it('waits for the opening brief to settle, so its snapshot cannot race this read', async () => {
+    const brief = document.createElement('section')
+    brief.setAttribute('data-brief-state', 'loading')
+    document.body.append(brief)
+    getWorkView.mockResolvedValue({ ok: true, data: view() })
+    try {
+      render(<AskView />)
+      await flush()
+      expect(getWorkView).not.toHaveBeenCalled()
+
+      brief.setAttribute('data-brief-state', 'ok-changes-covered')
+      await flush()
+      expect(getWorkView).toHaveBeenCalled()
+      expect(await screen.findByRole('button', { name: /Invoice one/ })).toBeVisible()
+    } finally {
+      brief.remove()
+    }
+  })
+
   it('hides them as soon as the user starts typing', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })
     render(<AskView />)
@@ -179,6 +240,31 @@ describe('starter questions in Ask', () => {
       target: { value: 'my own question' },
     })
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
+  })
+
+  it('nudges the starter list into view when the window is too short', async () => {
+    getWorkView.mockResolvedValue({ ok: true, data: view() })
+    const scrollIntoView = vi.fn()
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>
+    proto.scrollIntoView = scrollIntoView
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 900,
+      bottom: 1000,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: 100,
+      x: 0,
+      y: 900,
+      toJSON: () => ({}),
+    } as DOMRect)
+    try {
+      render(<AskView />)
+      await screen.findByRole('list', { name: 'Starter questions' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    } finally {
+      delete proto.scrollIntoView
+    }
   })
 
   it('the shortcut drawer sees the same conversation the Desk Ask started', async () => {
