@@ -158,6 +158,11 @@ export function SettingsView({
   const [notice, setNotice] = useState<string | null>(null)
   const [focusNotice, setFocusNotice] = useState<string | null>(null)
   const [keyDraft, setKeyDraft] = useState(false)
+  const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const [exportError, setExportError] = useState<IpcError | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportAttempted, setExportAttempted] = useState(false)
+  const exportingRef = useRef(false)
 
   useEffect(() => {
     if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
@@ -297,6 +302,40 @@ export function SettingsView({
     }
   }, [])
 
+  /**
+   * Writes the local onboarding log to a file the user chooses. Main owns the
+   * save dialog and the write, so the message reports only what actually
+   * happened: a cancel says nothing was written, a failure names the failure.
+   */
+  const exportOnboardingLog = useCallback(async (): Promise<void> => {
+    if (exportingRef.current) return
+    exportingRef.current = true
+    setExporting(true)
+    setExportAttempted(true)
+    setExportNotice(null)
+    setExportError(null)
+    try {
+      const result = await window.desk.exportOnboardingLog()
+      if (!result.ok) {
+        setExportError(result.error)
+        return
+      }
+      setExportNotice(
+        result.data.saved
+          ? `Saved ${result.data.count} onboarding event${result.data.count === 1 ? '' : 's'} to ${result.data.path ?? 'the file you chose'}.`
+          : 'Export cancelled. Nothing was written.',
+      )
+    } catch {
+      setExportError({
+        code: 'INTERNAL',
+        message: 'The onboarding log could not be exported. Try again.',
+      })
+    } finally {
+      exportingRef.current = false
+      setExporting(false)
+    }
+  }, [])
+
   if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
   if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
 
@@ -334,6 +373,41 @@ export function SettingsView({
             className="mt-3 mb-0 text-sm text-[var(--bad)]"
           >
             {saveError.message}
+          </p>
+        ) : null}
+      </section>
+
+      <section className={CARD} aria-label="Onboarding log export">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Onboarding log</h3>
+        <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+          The setup steps this app recorded stay in the local database. The JSON holds event names,
+          steps, timestamps and short machine codes only - no prompt text, file paths or secrets.
+          Save it and use it on a clean machine to check that first-run setup records the same
+          steps. You choose where to save it.
+        </p>
+        <button
+          type="button"
+          className={`${BUTTON} mt-3`}
+          aria-busy={exporting || undefined}
+          onClick={() => void exportOnboardingLog()}
+        >
+          {exporting ? 'Exporting…' : 'Export onboarding log'}
+        </button>
+        {exportAttempted ? (
+          <p
+            role="status"
+            className="mt-3 mb-0 min-w-0 text-sm break-words text-[var(--accent-text)] [overflow-wrap:anywhere]"
+          >
+            {exportNotice ?? ''}
+          </p>
+        ) : null}
+        {exportError ? (
+          <p
+            role="alert"
+            data-error-code={exportError.code}
+            className="mt-3 mb-0 text-sm text-[var(--bad)]"
+          >
+            {exportError.message}
           </p>
         ) : null}
       </section>

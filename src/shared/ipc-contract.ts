@@ -3,6 +3,7 @@ import { briefNarrativeSchema, briefSchema } from './brief'
 import { calendarViewSchema } from './calendar'
 import { commitmentErrorCodes, commitmentSchema } from './commitment'
 import { modelErrorFieldSchema, modelReplySchema } from './model'
+import { onboardingRecordRequestSchema } from './onboarding'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema } from './workbook'
@@ -65,6 +66,7 @@ export const ipcErrorCodeSchema = z.enum([
   'PLUGIN_INSTALL_FAILED',
   'WORKBOOK_READ_FAILED',
   'CALENDAR_UNAVAILABLE',
+  'ONBOARDING_UNAVAILABLE',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -499,3 +501,27 @@ export type MarketplaceInstallIpcResult = z.infer<typeof marketplaceInstallIpcRe
 
 const pluginSetEnabledIpcResultSchema = ipcResultSchema(marketplaceEntriesSchema)
 export type PluginSetEnabledIpcResult = z.infer<typeof pluginSetEnabledIpcResultSchema>
+
+/**
+ * The local onboarding funnel. The renderer names an event and may pass a small
+ * closed property set; the session id, clock and step are stamped in main.
+ */
+export { onboardingRecordRequestSchema }
+export type OnboardingRecordRequest = z.infer<typeof onboardingRecordRequestSchema>
+
+export const onboardingRecordResultSchema = ipcResultSchema(
+  z.strictObject({ recorded: z.boolean() }),
+)
+export type OnboardingRecordResult = z.infer<typeof onboardingRecordResultSchema>
+
+/** `onboarding:export` takes no arguments; it writes the whole local log to a chosen file. */
+export const onboardingExportRequestSchema = z.void()
+export const onboardingExportResultSchema = ipcResultSchema(
+  z.strictObject({
+    saved: z.boolean(),
+    path: z.string().optional(),
+    /** How many events the document held, even when nothing was written. */
+    count: z.number().int().nonnegative(),
+  }),
+)
+export type OnboardingExportResult = z.infer<typeof onboardingExportResultSchema>

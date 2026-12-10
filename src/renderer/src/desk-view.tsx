@@ -5,6 +5,7 @@ import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
 import { useFaceWait } from './face/useFaceWait'
 import { subscribeInboxChanged } from './inbox-refresh'
+import { recordOnboardingEvent } from './onboarding-events'
 
 type State =
   | { status: 'loading' }
@@ -35,6 +36,12 @@ const workbookState = (workbook: Brief['workbook']): string => {
 
 const formatTimestamp = (value: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(value)
+
+/** One named thing the brief actually shows: a highlight, an inbox line or a cited source. */
+const hasNamedItem = (brief: Brief): boolean =>
+  (brief.workbook.status === 'ok' && brief.workbook.highlights.length > 0) ||
+  brief.inbox.items.length > 0 ||
+  (brief.narrative?.status === 'ok' && brief.narrative.manifest.length > 0)
 
 /** The agent's own voice, first on the Desk: the source state leads in every state. */
 const agentLead = (state: State): string => {
@@ -281,6 +288,12 @@ export function DeskView(): JSX.Element {
         if (!result.ok) {
           setState({ status: 'error', error: result.error })
           return
+        }
+        recordOnboardingEvent('first_brief_rendered')
+        // Activation is the first real brief that names something, never a sample
+        // desk and never an empty first look. Main keeps only the first row.
+        if (!result.data.sample && hasNamedItem(result.data)) {
+          recordOnboardingEvent('onboarding_activated')
         }
         const needsNarrative =
           !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'

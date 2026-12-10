@@ -57,6 +57,10 @@ import {
   memoryEntrySchema,
   memoryForgetRequestSchema,
   memoryListRequestSchema,
+  type OnboardingExportResult,
+  type OnboardingRecordResult,
+  onboardingExportRequestSchema,
+  onboardingRecordRequestSchema,
   type ProviderOpenConsoleResult,
   providerOpenConsoleRequestSchema,
   type SampleDeskClearResult,
@@ -105,6 +109,7 @@ import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gat
 import { list as listModelCalls } from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
 import { readModelReadiness } from './model/model-settings'
+import type { OnboardingLog } from './onboarding/onboarding-store'
 import {
   handleMarketplaceInstallRequest,
   handleMarketplaceListRequest,
@@ -222,6 +227,8 @@ export interface IpcHandlerOptions {
     | ((pluginId: string, enabled: boolean) => MarketplaceEntry[])
     | undefined
   readonly studio?: StudioStore | undefined
+  readonly onboarding?: OnboardingLog | undefined
+  readonly saveOnboardingExport?: SaveOnboardingExport | undefined
 }
 
 export interface ListInboxInput {
@@ -598,6 +605,71 @@ export const handleClearSampleDesk = (input: SampleDeskInput): SampleDeskClearRe
   }
   if (!input.sampleDesk) return failure('INTERNAL', 'The sample desk is unavailable.')
   return { ok: true, data: input.sampleDesk.clear() }
+}
+
+export interface OnboardingExportOutcome {
+  readonly saved: boolean
+  readonly path?: string
+}
+
+/** Main owns the save dialog and the file write; the renderer only sees the outcome. */
+export type SaveOnboardingExport = (json: string) => Promise<OnboardingExportOutcome>
+
+export interface OnboardingInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly onboarding?: OnboardingLog | undefined
+  readonly saveExport?: SaveOnboardingExport | undefined
+}
+
+const trustedOnboardingSender = (input: OnboardingInput): IpcError | null => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return { code: 'UNTRUSTED_SENDER', message: 'The request did not come from the app renderer.' }
+  }
+  return null
+}
+
+/**
+ * Pure handler for `onboarding:record`: trust, validate the closed event shape,
+ * then let the store sanitize and write it. The renderer never supplies a
+ * session id, a timestamp or a step.
+ */
+export const handleOnboardingRecord = (input: OnboardingInput): OnboardingRecordResult => {
+  const untrusted = trustedOnboardingSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  const request = onboardingRecordRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The onboarding event is not valid.')
+  }
+  if (!input.onboarding)
+    return failure('ONBOARDING_UNAVAILABLE', 'The onboarding log is unavailable.')
+  return { ok: true, data: input.onboarding.record(request.data) }
+}
+
+/**
+ * Handler for `onboarding:export`: trust, validate, serialize the local log,
+ * then let main write it to the file the user chooses. A cancelled dialog is a
+ * successful call that saved nothing; a failed write is a typed error.
+ */
+export const handleOnboardingExport = async (
+  input: OnboardingInput,
+): Promise<OnboardingExportResult> => {
+  const untrusted = trustedOnboardingSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!onboardingExportRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.onboarding)
+    return failure('ONBOARDING_UNAVAILABLE', 'The onboarding log is unavailable.')
+  if (!input.saveExport) return failure('INTERNAL', 'The export destination is unavailable.')
+  const document = input.onboarding.export()
+  try {
+    const outcome = await input.saveExport(document.json)
+    return { ok: true, data: { ...outcome, count: document.count } }
+  } catch {
+    return failure('INTERNAL', 'The onboarding log could not be saved.')
+  }
 }
 
 const MODEL_ERROR_CODES: Record<ModelErrorKind, IpcErrorCode> = {
@@ -1506,6 +1578,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.onboardingRecord, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleOnboardingRecord({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        onboarding: options.onboarding,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.onboardingExport, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleOnboardingExport({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        onboarding: options.onboarding,
+        saveExport: options.saveOnboardingExport,
       }),
     ),
   )

@@ -1,9 +1,12 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DATABASE_FILE_NAME, type DatabaseHandle, openDatabase } from './database'
+import journal from './migrations/meta/_journal.json'
 import { meta } from './schema'
 
 const temporaryDirectories: string[] = []
@@ -77,6 +80,50 @@ describe('openDatabase', () => {
       ])
     } finally {
       second.close()
+    }
+  })
+
+  it('upgrades a 0010 database to the onboarding log without losing data', () => {
+    const directory = freshDirectory()
+    const old = new Database(join(directory, DATABASE_FILE_NAME))
+    old.exec(
+      'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
+    )
+    const head = journal.entries.find((entry) => entry.tag === '0010_closed_starfox')
+    const applied = journal.entries
+      .filter((entry) => head !== undefined && entry.when <= head.when)
+      .toSorted((a, b) => a.when - b.when || a.idx - b.idx)
+    const migrationsDir = join(import.meta.dirname, 'migrations')
+    for (const entry of applied) {
+      const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), 'utf8')
+      for (const statement of sql.split('--> statement-breakpoint')) {
+        if (statement.trim()) old.exec(statement)
+      }
+      old
+        .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+        .run(createHash('sha256').update(sql).digest('hex'), entry.when)
+    }
+    old
+      .prepare("INSERT INTO meta (key, value, updated_at) VALUES ('data_source_path','/x',1)")
+      .run()
+    expect(
+      old.prepare("SELECT name FROM sqlite_master WHERE name='onboarding_events'").get(),
+    ).toBeUndefined()
+    old.close()
+
+    const upgraded = openDatabase(directory)
+    try {
+      expect(
+        upgraded.sqlite
+          .prepare("SELECT name FROM sqlite_master WHERE name='onboarding_events'")
+          .get(),
+      ).toEqual({ name: 'onboarding_events' })
+      expect(
+        upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
+      ).toEqual({ value: '/x' })
+      expect(migrationCount(upgraded)).toBe(12)
+    } finally {
+      upgraded.close()
     }
   })
 })

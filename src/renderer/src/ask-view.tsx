@@ -8,6 +8,7 @@ import { StarterQuestions, useStarterQuestions } from './ask-starters'
 import { BUTTON } from './control-styles'
 import type { FaceScope } from './face/store'
 import { useFaceWait } from './face/useFaceWait'
+import { recordOnboardingEvent } from './onboarding-events'
 import type { SettingsFocusTarget } from './settings-focus'
 import { Tooltip } from './tooltip'
 
@@ -50,6 +51,7 @@ export function createConversationStore() {
   let restoredDraft: string | null = null
   let proposal: Proposal | null = null
   let stopProposal: (() => void) | null = null
+  let streamedOnce = false
   // Terminal card outcomes live here, not in the card, so a consumed proposal
   // still shows its outcome after the view remounts and never re-offers buttons.
   let cardStates: Record<string, CardState> = {}
@@ -107,6 +109,7 @@ export function createConversationStore() {
     const wasEmpty = !answers.some((a) => a.state === 'streaming')
     answers = [...answers, { id, question, text: '', state: 'streaming' }]
     notify()
+    recordOnboardingEvent('first_ask_sent')
     request.off = window.desk.onAskEvent((raw) => {
       if (
         request.terminal ||
@@ -126,6 +129,10 @@ export function createConversationStore() {
       if (request.watchdog) arm(id)
       const event = parsed.data
       if (event.type === 'chunk') {
+        if (!streamedOnce) {
+          streamedOnce = true
+          recordOnboardingEvent('first_ask_streamed')
+        }
         const answer = answers.find((a) => a.id === id)
         if (answer) update(id, { text: answer.text + event.text })
       } else if (event.reason === 'complete') finish(id, 'complete', undefined, event.sources)
@@ -163,6 +170,8 @@ export function createConversationStore() {
     cardState: (proposalId: string): CardState => cardStates[proposalId] ?? 'idle',
     setCardState(proposalId: string, state: CardState): void {
       cardStates = { ...cardStates, [proposalId]: state }
+      if (state === 'executed') recordOnboardingEvent('first_approval')
+      if (state === 'dismissed') recordOnboardingEvent('first_dismissal')
       notify()
     },
     /** Keeps the proposal subscription alive for the store's owner (the app window). */
@@ -174,6 +183,7 @@ export function createConversationStore() {
         const parsed = proposalSchema.safeParse(event)
         if (!parsed.success) return
         proposal = parsed.data
+        recordOnboardingEvent('first_proposal')
         notify()
       })
     },
