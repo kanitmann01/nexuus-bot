@@ -239,7 +239,7 @@ const Group = ({
   onSave: SaveValue
   onSaveSecret: SaveSecret
 }): JSX.Element => (
-  <section className={CARD} aria-label={title}>
+  <section className={CARD} aria-label={inert ? `${title} (stored for parity)` : title}>
     <h3 className="mt-0 mb-3 text-sm font-semibold">{title}</h3>
     <div className="flex flex-col gap-4">
       {entries.map((entry) => {
@@ -250,7 +250,10 @@ const Group = ({
         const parentOff = parent?.value === false
         const rowProps: RowProps = {
           entry,
-          disabled: parentOff,
+          // Nothing in this build reads a parity key, so its control must not
+          // look like it changes behaviour. A live child is disabled only
+          // while its parent master switch is off.
+          disabled: inert || parentOff,
           inert,
           parentOff,
           nested: parentKey !== undefined,
@@ -345,8 +348,8 @@ export function SettingsView(): JSX.Element {
         <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
           Every preference the desk kept in 0.1.2, stored locally. The AI connection and update
-          channel apply at once. The rest are kept for parity under Stored for parity and are not
-          read by this build yet.
+          channel apply at once. Everything else is stored for parity and is not read by this build
+          yet; expand Stored for parity to see it.
         </p>
         {notice ? (
           <p role="status" className="mt-3 mb-0 text-sm text-[var(--accent-text)]">
@@ -383,7 +386,8 @@ export function SettingsView(): JSX.Element {
           </summary>
           <p className="mt-2 mb-0 text-sm leading-[1.6] text-[var(--text-2)]">
             These values are saved with the same defaults as 0.1.2, but nothing in this build reads
-            them yet. They are kept here so the whole 0.1.2 surface stays visible and editable.
+            them yet. They are shown here so the whole 0.1.2 surface stays visible, and their
+            controls are read-only.
           </p>
           <div className="mt-4 flex flex-col gap-4">
             {groupsFor(stored).map((group) => (

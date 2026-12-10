@@ -27,11 +27,11 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       await window.locator('[data-setting-parity] summary').click()
       const workbook = window.getByRole('checkbox', { name: 'Sales workbook watching' })
       await expect(workbook).toBeChecked()
-      await expect(window.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('3')
+      await expect(workbook).toBeDisabled()
+      const dailyCap = window.getByRole('combobox', { name: 'Notifications per day' })
+      await expect(dailyCap).toHaveValue('3')
+      await expect(dailyCap).toBeDisabled()
 
-      // A saved change takes effect on the next ask without a restart.
-      await workbook.uncheck()
-      await window.getByRole('combobox', { name: 'Notifications per day' }).selectOption('1')
       const endpoint = window.getByLabel('AI endpoint')
       await endpoint.fill(stub.url)
       await window
@@ -69,10 +69,8 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await openSettings(window)
       await window.locator('[data-setting-parity] summary').click()
-      await expect(
-        window.getByRole('checkbox', { name: 'Sales workbook watching' }),
-      ).not.toBeChecked()
-      await expect(window.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('1')
+      await expect(window.getByRole('checkbox', { name: 'Sales workbook watching' })).toBeChecked()
+      await expect(window.getByRole('combobox', { name: 'Notifications per day' })).toHaveValue('3')
       await expect(window.getByLabel('AI endpoint')).toHaveValue(stub.url)
       await expect(
         window.locator('[data-setting-key="llm_key"]').getByText('Saved', { exact: true }),

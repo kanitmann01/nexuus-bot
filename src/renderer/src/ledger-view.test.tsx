@@ -42,6 +42,10 @@ describe('LedgerView', () => {
     expect(validTime).toHaveAttribute('datetime', '2026-01-01T12:34:56.789Z')
     expect(validTime).toHaveAttribute('title', '2026-01-01T12:34:56.789Z')
     expect(validTime).not.toBeEmpty()
+    expect(rows[0]?.querySelector('[data-ledger-endpoint]')).toHaveAttribute(
+      'title',
+      'https://example.test',
+    )
     expect(rows[0]?.querySelector('[data-ledger-outcome]')).toHaveTextContent('Complete')
     expect(invalidTime).not.toHaveAttribute('datetime')
     expect(invalidTime).toHaveTextContent('Invalid time')
@@ -51,7 +55,10 @@ describe('LedgerView', () => {
     expect(screen.getByRole('region', { name: 'Ledger detail' })).toHaveTextContent(
       '2026-01-01T12:34:56.789Z',
     )
+    expect(screen.getByRole('region', { name: 'Ledger detail' })).toHaveTextContent('Complete')
     expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region', { name: 'Ledger detail' })).not.toBeInTheDocument()
   })
 
   it('advances the server offset by the rows returned, not the rows kept after dedupe', async () => {

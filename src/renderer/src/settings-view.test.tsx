@@ -62,9 +62,16 @@ describe('SettingsView', () => {
     expect(container.querySelectorAll('[data-setting-inert]')).toHaveLength(42)
     expect(container.querySelector('[data-setting-parity]')).toBeInTheDocument()
     expect(screen.getByText('Stored for parity (42)')).toBeInTheDocument()
+    const parity = container.querySelector('[data-setting-parity]')
+    expect(
+      parity?.querySelectorAll(
+        'input:not([disabled]), select:not([disabled]), button:not([disabled])',
+      ),
+    ).toHaveLength(0)
     // The Updates panel owns that region name; a second region called Updates
     // makes the settings surface ambiguous to a screen reader and to e2e.
     expect(container.querySelector('[aria-label="Updates"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Your AI (stored for parity)"]')).not.toBeNull()
   })
 
   it('saves a toggle at once and shows what the main process stored', async () => {

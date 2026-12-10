@@ -79,7 +79,9 @@ export function LedgerView(): JSX.Element {
     <div className="flex flex-col gap-4">
       <div className="flex max-w-[620px] items-center justify-between gap-3">
         <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
-          {entries ? `${entries.length} ${entries.length === 1 ? 'call' : 'calls'} shown` : null}
+          {entries && entries.length > 0
+            ? `${entries.length} ${entries.length === 1 ? 'call' : 'calls'} shown`
+            : null}
         </p>
         <button
           type="button"
@@ -118,7 +120,11 @@ export function LedgerView(): JSX.Element {
                 onClick={() => setSelected(row)}
               >
                 <span className="flex min-w-0 flex-col gap-1">
-                  <span className="truncate text-sm font-medium" data-ledger-endpoint>
+                  <span
+                    className="truncate text-sm font-medium"
+                    data-ledger-endpoint
+                    title={row.endpoint}
+                  >
                     {row.endpoint}
                   </span>
                   <span className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
@@ -157,7 +163,16 @@ export function LedgerView(): JSX.Element {
       ) : null}
       {selected ? (
         <section aria-label="Ledger detail" data-ledger-detail className={CARD}>
-          <h2>Call details</h2>
+          <div className="flex items-start justify-between gap-3">
+            <h2>Call details</h2>
+            <button
+              type="button"
+              className={`${BUTTON} px-2 py-1 text-xs`}
+              onClick={() => setSelected(null)}
+            >
+              Close
+            </button>
+          </div>
           <dl>
             <dt>Call ID</dt>
             <dd>{selected.id}</dd>
@@ -168,7 +183,7 @@ export function LedgerView(): JSX.Element {
             <dt>Purpose</dt>
             <dd>{selected.purpose}</dd>
             <dt>Outcome</dt>
-            <dd>{selected.outcome}</dd>
+            <dd>{outcomeLabel(selected.outcome)}</dd>
             <dt>Duration (ms)</dt>
             <dd>{selected.durationMs ?? 'Not available'}</dd>
             <dt>Request bytes</dt>
