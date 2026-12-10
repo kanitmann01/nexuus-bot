@@ -95,6 +95,10 @@ describe('desk shell', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Memory' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Memory is not available yet')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+    expect(screen.getByText('Calendar is not available yet')).toBeInTheDocument()
+    expect(screen.queryByText(/yours to shape|desk shell/)).not.toBeInTheDocument()
   })
 
   it('renders the inbox store when the inbox rail item is chosen', async () => {
