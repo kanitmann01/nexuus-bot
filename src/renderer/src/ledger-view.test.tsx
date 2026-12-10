@@ -52,9 +52,9 @@ describe('LedgerView', () => {
     fireEvent.click(rows[1]?.querySelector('button') as HTMLElement)
     expect(screen.getByRole('region', { name: 'Ledger detail' })).toHaveTextContent('Invalid time')
     fireEvent.click(rows[0]?.querySelector('button') as HTMLElement)
-    expect(screen.getByRole('region', { name: 'Ledger detail' })).toHaveTextContent(
-      '2026-01-01T12:34:56.789Z',
-    )
+    expect(
+      screen.getByRole('region', { name: 'Ledger detail' }).querySelector('dd time'),
+    ).toHaveAttribute('title', '2026-01-01T12:34:56.789Z')
     expect(screen.getByRole('region', { name: 'Ledger detail' })).toHaveTextContent('Complete')
     expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))

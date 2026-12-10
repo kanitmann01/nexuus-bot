@@ -83,12 +83,17 @@ export interface EndpointChange {
   readonly model?: string
 }
 
+export interface EndpointRefusal {
+  readonly field: 'base-url' | 'model'
+  readonly message: string
+}
+
 export interface EndpointViewProps {
   readonly baseUrl: string
   readonly model: string
   readonly disabled?: boolean
-  /** Saves the change and resolves to a human refusal, or null on success. */
-  readonly onSave: (change: EndpointChange) => Promise<string | null>
+  /** Saves the change and resolves to a refusal for one field, or null. */
+  readonly onSave: (change: EndpointChange) => Promise<EndpointRefusal | null>
 }
 
 /**
@@ -118,6 +123,7 @@ export function EndpointView({
     message: string
   } | null>(null)
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
   useEffect(() => setBaseDraft(baseUrl), [baseUrl])
   useEffect(() => setModelDraft(model), [model])
   useEffect(() => {
@@ -135,13 +141,15 @@ export function EndpointView({
     if (!dirty || disabled) return
     setSaving(true)
     setError(null)
+    setSaved(false)
     const change: EndpointChange = {
       ...(baseDirty ? { baseUrl: baseDraft } : {}),
       ...(modelDirty ? { model: modelDraft } : {}),
     }
     try {
       const refusal = await onSave(change)
-      if (refusal) setError({ field: baseDirty ? 'base-url' : 'model', message: refusal })
+      if (refusal) setError({ field: refusal.field, message: refusal.message })
+      else setSaved(true)
     } finally {
       setSaving(false)
     }
@@ -162,6 +170,7 @@ export function EndpointView({
             const next = ENTRIES.find((entry) => entry.id === event.target.value)
             if (!next) return
             setError(null)
+            setSaved(false)
             setBaseDraft(next.id === 'custom' ? '' : next.baseUrl)
           }}
         >
@@ -202,6 +211,7 @@ export function EndpointView({
           aria-describedby={error?.field === 'base-url' ? baseErrorId : undefined}
           onChange={(event) => {
             setBaseDraft(event.target.value)
+            setSaved(false)
             if (error?.field === 'base-url') setError(null)
           }}
         />
@@ -232,6 +242,7 @@ export function EndpointView({
           aria-describedby={error?.field === 'model' ? modelErrorId : undefined}
           onChange={(event) => {
             setModelDraft(event.target.value)
+            setSaved(false)
             if (error?.field === 'model') setError(null)
           }}
         />
@@ -256,7 +267,11 @@ export function EndpointView({
         >
           Save endpoint
         </button>
-        {dirty ? (
+        {saved ? (
+          <p className="m-0 text-xs text-[var(--accent-text)]" role="status">
+            AI endpoint saved.
+          </p>
+        ) : dirty ? (
           <p className="m-0 text-xs text-[var(--muted)]" role="status">
             Unsaved changes.
           </p>

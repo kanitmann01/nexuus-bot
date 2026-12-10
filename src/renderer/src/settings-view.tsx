@@ -42,6 +42,7 @@ function ToggleRow({
         <input
           id={id}
           type="checkbox"
+          className="accent-[var(--accent)]"
           disabled={disabled}
           checked={entry.value === true}
           onChange={(event) => void onSave(entry.key, event.target.checked)}
@@ -143,26 +144,37 @@ export function SettingsView(): JSX.Element {
    * field that caused it; EndpointView shows it beside that field.
    */
   const saveEndpoint = useCallback(
-    async (change: { baseUrl?: string; model?: string }): Promise<string | null> => {
-      setNotice(null)
-      const writes: Array<[string, string]> = [
-        ...(change.baseUrl === undefined ? [] : [['llm_base', change.baseUrl] as [string, string]]),
-        ...(change.model === undefined ? [] : [['llm_model', change.model] as [string, string]]),
+    async (change: {
+      baseUrl?: string
+      model?: string
+    }): Promise<{ field: 'base-url' | 'model'; message: string } | null> => {
+      const writes: Array<['base-url' | 'model', string, string]> = [
+        ...(change.baseUrl === undefined
+          ? []
+          : [['base-url', 'llm_base', change.baseUrl] as ['base-url', string, string]]),
+        ...(change.model === undefined
+          ? []
+          : [['model', 'llm_model', change.model] as ['model', string, string]]),
       ]
       try {
-        for (const [key, value] of writes) {
+        for (const [field, key, value] of writes) {
           const result = await window.desk.setSetting({ key, value })
           if (!result.ok) {
-            return result.error.message.includes('http(s) URL')
-              ? 'Enter an http(s) URL, for example https://api.openai.com/v1.'
-              : result.error.message
+            return {
+              field,
+              message: result.error.message.includes('http(s) URL')
+                ? 'Enter an http(s) URL, for example https://api.openai.com/v1.'
+                : result.error.message,
+            }
           }
           setSaved((previous) => ({ ...previous, [result.data.key]: result.data }))
         }
-        setNotice('AI endpoint saved.')
         return null
       } catch {
-        return 'The main process did not respond.'
+        return {
+          field: writes[0]?.[0] ?? 'base-url',
+          message: 'The main process did not respond. Try again.',
+        }
       }
     },
     [],

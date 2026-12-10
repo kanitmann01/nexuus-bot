@@ -20,7 +20,6 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
   const unconfigured = makeUserDataDir()
   const missingKey = makeUserDataDir()
   const stub = await startModelStub()
-  const blockedStub = await startModelStub()
   try {
     // A fresh profile has a key but no endpoint: prove the UI and ledger state.
     const blockedApp = await launch(unconfigured)
@@ -47,8 +46,9 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     const emptyEndpointRows = ledgerRowCount(unconfigured)
     expect(emptyEndpointRows).toBe(0)
 
-    // Enter the desk first, then remove the key and save the live stub address.
-    // Any unintended fetch has a real destination and increments its counter.
+    // Enter the desk first, then remove the key. A non-loopback endpoint still
+    // refuses without a key; a loopback server is covered by the model-client
+    // test, where it is allowed and sends no Authorization header.
     const noKeyApp = await launch(missingKey)
     try {
       const window = await noKeyApp.firstWindow()
@@ -56,7 +56,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await window.getByRole('button', { name: 'Enter the desk' }).click()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await expect(window.getByRole('heading', { name: 'Opening brief' })).toBeVisible()
-      seedProfile(missingKey, blockedStub.url)
+      seedProfile(missingKey, 'https://blocked.invalid/v1')
       const db = new Database(join(missingKey, 'data', 'nexuus.db'))
       try {
         expect(
@@ -81,9 +81,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await noKeyApp.close()
     }
     const missingKeyRows = ledgerRowCount(missingKey)
-    const missingKeyRequests = blockedStub.requestCount
     expect(missingKeyRows).toBe(0)
-    expect(missingKeyRequests).toBe(0)
 
     // Initialize a separate profile, then set its endpoint exactly as the ask proof does.
     const first = await launch(configured)
@@ -149,7 +147,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await row.getByRole('button').click()
       const detail = window.getByRole('region', { name: 'Ledger detail' })
       const fields: [string, string][] = [
-        ['Call', record.id],
+        ['Call', `${record.id.slice(0, 8)}…`],
         ['Endpoint', record.endpoint],
         ['Purpose', 'Ask'],
         ['Outcome', 'Complete'],
@@ -162,9 +160,12 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
           value,
         )
       }
-      await expect(detail.locator('dt').filter({ hasText: 'Started' }).locator('+ dd')).toHaveText(
-        new Date(record.started_at).toISOString(),
-      )
+      await expect(
+        detail.locator('dt').filter({ hasText: 'Started' }).locator('+ dd time'),
+      ).toHaveAttribute('title', new Date(record.started_at).toISOString())
+      await expect(
+        detail.locator('dt').filter({ hasText: 'Call' }).locator('+ dd'),
+      ).toHaveAttribute('title', record.id)
       await expect(detail).toContainText('Request and response text are not stored by design.')
       await expect(detail.locator('[data-ledger-request-bytes]')).toHaveText(
         `${askCalls[0]?.requestBytes} bytes`,
@@ -178,7 +179,7 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       const evidence = testInfo.outputPath('statement-7-ledger.json')
       writeFileSync(
         evidence,
-        `${JSON.stringify({ recordedAt: new Date().toISOString(), record, stubRequestCount: askCalls.length, stubRequestBytes: askCalls[0]?.requestBytes, stubReceivedQuestion: askCalls[0]?.question.includes(question), emptyEndpointRows, missingKeyRows, missingKeyRequests }, null, 2)}\n`,
+        `${JSON.stringify({ recordedAt: new Date().toISOString(), record, stubRequestCount: askCalls.length, stubRequestBytes: askCalls[0]?.requestBytes, stubReceivedQuestion: askCalls[0]?.question.includes(question), emptyEndpointRows, missingKeyRows }, null, 2)}\n`,
       )
       await testInfo.attach('statement-7-ledger.json', {
         path: evidence,
@@ -189,7 +190,6 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
     }
   } finally {
     await stub.close()
-    await blockedStub.close()
     removeUserDataDir(configured)
     removeUserDataDir(unconfigured)
     removeUserDataDir(missingKey)

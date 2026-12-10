@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { EndpointView } from './endpoint-view'
 
 const renderView = (overrides: Partial<Parameters<typeof EndpointView>[0]> = {}) => {
-  const onSave = vi.fn(async () => null as string | null)
+  const onSave = vi.fn(async () => null as { field: 'base-url' | 'model'; message: string } | null)
   render(
     <EndpointView
       baseUrl="https://api.openai.com/v1"
@@ -65,19 +65,37 @@ describe('EndpointView', () => {
     )
   })
 
-  it('shows a refusal beside the field and keeps the draft', async () => {
-    const onSave = vi.fn(async () => 'Enter an http(s) URL, for example https://api.openai.com/v1.')
+  it('shows a refusal beside the field that caused it and keeps the drafts', async () => {
+    const onSave = vi.fn(async () => ({
+      field: 'model' as const,
+      message: 'Enter a model name.',
+    }))
     renderView({ onSave })
 
-    const field = screen.getByLabelText('Base URL')
-    fireEvent.change(field, { target: { value: 'ftp://example.test/v1' } })
+    const base = screen.getByLabelText('Base URL')
+    const model = screen.getByLabelText('Model')
+    fireEvent.change(base, { target: { value: 'https://next.example/v1' } })
+    fireEvent.change(model, { target: { value: 'next model' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Enter an http(s) URL')
-    expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(field).toHaveAttribute('aria-describedby', alert.id)
-    expect(field).toHaveValue('ftp://example.test/v1')
+    expect(alert).toHaveTextContent('Enter a model name.')
+    expect(base).not.toHaveAttribute('aria-invalid')
+    expect(model).toHaveAttribute('aria-invalid', 'true')
+    expect(model).toHaveAttribute('aria-describedby', alert.id)
+    expect(base).toHaveValue('https://next.example/v1')
+    expect(model).toHaveValue('next model')
+  })
+
+  it('confirms the save beside the control', async () => {
+    renderView()
+
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: 'https://next.example/v1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save endpoint' }))
+
+    expect(await screen.findByText('AI endpoint saved.')).toBeInTheDocument()
   })
 
   it('disables the provider, URL and model while the endpoint master switch is off', () => {

@@ -152,8 +152,9 @@ export function LedgerView(): JSX.Element {
                   id={`ledger-row-${row.id}`}
                   type="button"
                   aria-expanded={open}
+                  aria-controls={open ? `ledger-detail-${row.id}` : undefined}
                   data-selected={open ? 'true' : undefined}
-                  className={`${CARD} flex w-full cursor-pointer items-center justify-between gap-3 text-left ${open ? 'border-[var(--accent)]' : ''}`}
+                  className={`${CARD} flex w-full cursor-pointer items-center justify-between gap-3 text-left ${open ? 'ring-2 ring-[var(--accent)]' : ''}`}
                   onClick={() => setSelectedId(open ? null : row.id)}
                 >
                   <span className="flex min-w-0 flex-col gap-1">
@@ -186,6 +187,7 @@ export function LedgerView(): JSX.Element {
                 </button>
                 {open && selected ? (
                   <section
+                    id={`ledger-detail-${row.id}`}
                     ref={detail}
                     tabIndex={-1}
                     aria-label="Ledger detail"
@@ -212,11 +214,17 @@ export function LedgerView(): JSX.Element {
                     </div>
                     <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
                       <dt className="text-[var(--muted)]">Call</dt>
-                      <dd className="m-0 break-all">{row.id}</dd>
+                      <dd className="m-0" title={row.id}>
+                        {row.id.length > 8 ? `${row.id.slice(0, 8)}…` : row.id}
+                      </dd>
                       <dt className="text-[var(--muted)]">Endpoint</dt>
                       <dd className="m-0 break-all">{row.endpoint}</dd>
                       <dt className="text-[var(--muted)]">Started</dt>
-                      <dd className="m-0">{timestamp(row.startedAt) ?? 'Invalid time'}</dd>
+                      <dd className="m-0">
+                        <time dateTime={timestamp(row.startedAt)} title={timestamp(row.startedAt)}>
+                          {ledgerTime(row.startedAt, now)}
+                        </time>
+                      </dd>
                       <dt className="text-[var(--muted)]">Purpose</dt>
                       <dd className="m-0">{purposeLabel(row.purpose)}</dd>
                       <dt className="text-[var(--muted)]">Outcome</dt>

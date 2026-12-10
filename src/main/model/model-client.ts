@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ModelChatOutcome, ModelChatRequest, ModelError } from '../../shared/model'
+import { isLoopbackUrl } from './loopback'
 import type { ModelCallLedger, ModelCallPurpose } from './model-call-ledger'
 import { createModelStream, type ModelStreamPart } from './model-stream'
 
@@ -152,7 +153,8 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
     }
 
     const apiKey = config.apiKey?.trim() ?? ''
-    if (!apiKey) {
+    const loopback = isLoopbackUrl(config.baseUrl)
+    if (!apiKey && !loopback) {
       return failure('not-configured', 'No AI key is saved; add the key in settings.')
     }
 
@@ -163,7 +165,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+          ...(loopback ? {} : { Authorization: `Bearer ${apiKey}` }),
         },
         body: chatRequestBody(config, request.prompt),
         signal,
@@ -222,7 +224,7 @@ export const createModelClient = (
       return failure('not-configured', 'The AI connection could not be read.')
     }
     const endpoint = chatCompletionsUrl(config.baseUrl)
-    if (!endpoint || !config.apiKey?.trim())
+    if (!endpoint || (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)))
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
     let finish: ReturnType<ModelCallLedger['begin']> | undefined
     try {
