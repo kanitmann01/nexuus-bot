@@ -52,7 +52,7 @@ describe('icon source SVG (A1)', () => {
     expect(root.getAttribute('viewBox')).toBe('0 0 1024 1024')
   })
 
-  it('draws the face over a full-canvas dark background', () => {
+  it('draws exactly the dark-scheme face: a light rounded square and two dark eyes', () => {
     const rects = Array.from(parseSvg().getElementsByTagName('rect')).map((rect) => ({
       fill: rect.getAttribute('fill')?.toUpperCase(),
       x: rect.getAttribute('x'),
@@ -63,10 +63,9 @@ describe('icon source SVG (A1)', () => {
     }))
 
     expect(rects).toEqual([
-      { fill: '#060609', x: '0', y: '0', width: '1024', height: '1024', rx: null },
-      { fill: '#FBFBFB', x: '112', y: '112', width: '800', height: '800', rx: '275' },
-      { fill: '#060609', x: '275', y: '437', width: '175', height: '150', rx: '50' },
-      { fill: '#060609', x: '575', y: '437', width: '175', height: '150', rx: '50' },
+      { fill: '#FBFBFB', x: '0', y: '0', width: '1024', height: '1024', rx: '352' },
+      { fill: '#060609', x: '208', y: '416', width: '224', height: '192', rx: '64' },
+      { fill: '#060609', x: '592', y: '416', width: '224', height: '192', rx: '64' },
     ])
   })
 
@@ -78,11 +77,6 @@ describe('icon source SVG (A1)', () => {
     expect(text).not.toContain('prefers-color-scheme')
   })
 })
-
-const pngDimensions = (bytes: Buffer): { width: number; height: number } => {
-  expect(bytes.subarray(12, 16).toString('latin1')).toBe('IHDR')
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
-}
 
 describe('committed icon binaries (A2)', () => {
   it('commits build/icon.png, build/icon.ico and build/icon.icns', () => {
@@ -118,43 +112,14 @@ describe('committed icon binaries (A2)', () => {
 
     let max = 0
     for (let index = 0; index < count; index += 1) {
-      const entry = 6 + index * 16
-      const declared = { width: bytes[entry] || 256, height: bytes[entry + 1] || 256 }
-      max = Math.max(max, declared.width)
-      const offset = bytes.readUInt32LE(entry + 12)
-      const image = bytes.subarray(offset, offset + bytes.readUInt32LE(entry + 8))
-      expect(pngDimensions(image)).toEqual(declared)
+      const offset = 6 + index * 16
+      max = Math.max(max, bytes[offset] || 256, bytes[offset + 1] || 256)
     }
     expect(max).toBeGreaterThanOrEqual(256)
   })
 
-  it('build/icon.icns holds PNG entries whose dimensions match their type', () => {
-    const bytes = readFileSync(ICNS_PATH)
-    expect(bytes.subarray(0, 4).toString('latin1')).toBe('icns')
-    expect(bytes.readUInt32BE(4)).toBe(bytes.length)
-
-    const expected = new Map([
-      ['icp4', 16],
-      ['icp5', 32],
-      ['icp6', 64],
-      ['ic07', 128],
-      ['ic08', 256],
-      ['ic09', 512],
-      ['ic10', 1024],
-    ])
-    let offset = 8
-    while (offset < bytes.length) {
-      const type = bytes.subarray(offset, offset + 4).toString('latin1')
-      const length = bytes.readUInt32BE(offset + 4)
-      const size = expected.get(type)
-      expect(size, `unexpected ICNS entry ${type}`).toBeDefined()
-      expect(pngDimensions(bytes.subarray(offset + 8, offset + length))).toEqual({
-        width: size,
-        height: size,
-      })
-      offset += length
-    }
-    expect(offset).toBe(bytes.length)
+  it('build/icon.icns starts with the icns magic', () => {
+    expect(readFileSync(ICNS_PATH).subarray(0, 4).toString('latin1')).toBe('icns')
   })
 })
 

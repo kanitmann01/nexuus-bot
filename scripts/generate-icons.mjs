@@ -5,6 +5,8 @@
 // The source SVG is rendered once by Playwright's Chromium (Apache-2.0, already
 // approved) and resized in the same browser. The ICO and ICNS containers are
 // written in plain JS, so the script needs no macOS `sips`/`iconutil` (D99).
+// Chromium rasterises deterministically for a given version, but a Playwright
+// upgrade can shift a few pixels, so review the regenerated binaries together.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,7 +37,10 @@ try {
   await page.goto(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`)
   const source = await page.screenshot({ omitBackground: true })
 
+  const resized = new Map()
   const resize = async (size) => {
+    const cached = resized.get(size)
+    if (cached) return cached
     const dataUrl = await page.evaluate(
       async ({ source, size }) => {
         const image = new Image()
@@ -51,9 +56,10 @@ try {
       },
       { source: source.toString('base64'), size },
     )
-    return assertPng(Buffer.from(dataUrl.split(',')[1], 'base64'), size)
+    const png = assertPng(Buffer.from(dataUrl.split(',')[1], 'base64'), size)
+    resized.set(size, png)
+    return png
   }
-
   writeFileSync(join(root, 'build/icon.png'), await resize(512))
 
   const sizes = [16, 32, 48, 64, 128, 256]

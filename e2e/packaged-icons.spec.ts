@@ -33,6 +33,7 @@ interface PackagedIcons {
     readonly size: { readonly width: number; readonly height: number }
     readonly corner: readonly number[]
     readonly face: readonly number[]
+    readonly eye: readonly number[]
   }
 }
 
@@ -53,10 +54,13 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
           const icon = nativeImage.createFromPath(`${process.resourcesPath}/icon.png`)
           const size = icon.getSize()
           const bitmap = icon.toBitmap()
+          // toBitmap() is platform-dependent: RGBA on macOS, BGRA on Windows/Linux.
+          const red = process.platform === 'darwin' ? 0 : 2
+          const blue = process.platform === 'darwin' ? 2 : 0
           const rgb = (x: number, y: number) => {
             const index = (y * size.width + x) * 4
             const channel = (offset: number) => bitmap[index + offset] ?? 0
-            return [channel(2), channel(1), channel(0)]
+            return [channel(red), channel(1), channel(blue)]
           }
           return {
             packaged: packaged.toPNG().toString('base64'),
@@ -66,6 +70,8 @@ const readPackagedIcons = async (): Promise<PackagedIcons> => {
               size,
               corner: rgb(2, 2),
               face: rgb(Math.floor(size.width / 2), Math.floor(size.height / 4)),
+              // The left eye of the 1024px source is x 275-450, y 437-587.
+              eye: rgb(181, 256),
             },
           }
         },
@@ -100,9 +106,10 @@ test.describe('packaged app icon', () => {
     const { windowIcon } = await readPackagedIcons()
 
     expect(windowIcon.size).toEqual({ width: 512, height: 512 })
-    // The corner sits on the solid dark canvas; the sampled face pixel is near-white.
+    // The corner and the eye sit on the dark canvas and pupil; the face is near-white.
     expect(windowIcon.corner.every((channel) => channel < 40)).toBe(true)
     expect(windowIcon.face.every((channel) => channel > 200)).toBe(true)
+    expect(windowIcon.eye.every((channel) => channel < 40)).toBe(true)
   })
 
   test(
