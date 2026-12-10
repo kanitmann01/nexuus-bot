@@ -2,6 +2,7 @@ import { type JSX, type ReactNode, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type { IpcResult } from '../../shared/ipc-contract'
 import { ArrivalView } from './arrival-view'
+import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
 
 export interface FirstRunGateProps {
@@ -61,11 +62,7 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
           >
             {firstRun.error.message}
           </p>
-          <button
-            type="button"
-            className="cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] hover:border-[var(--rule-strong)] hover:text-[var(--text)]"
-            onClick={() => setAttempt((value) => value + 1)}
-          >
+          <button type="button" className={BUTTON} onClick={() => setAttempt((value) => value + 1)}>
             Try again
           </button>
         </div>

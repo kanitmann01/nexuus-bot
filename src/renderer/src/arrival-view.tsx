@@ -1,11 +1,10 @@
 import { type FormEvent, type JSX, useCallback, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
+import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
 import { useIpcResult } from './use-ipc-result'
 
 const FIELD_LABEL = 'text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase'
-const TEXT_BUTTON =
-  'cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--rule-strong)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const KEY_INPUT =
   'w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]'
 
@@ -124,12 +123,12 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
   }
 
   return (
-    <main className="flex min-h-full items-center justify-center px-6 py-10">
+    <main className="flex h-full items-start justify-center overflow-y-auto px-6 py-10">
       <form
         onSubmit={handleSubmit}
         noValidate
         aria-label="Arrival"
-        className="flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
+        className="my-auto flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
       >
         <header className="flex flex-col gap-2">
           <div className="mb-1">
@@ -180,7 +179,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
               </p>
               <button
                 type="button"
-                className={TEXT_BUTTON}
+                className={BUTTON}
                 onClick={() => setSourceAttempt((value) => value + 1)}
               >
                 Try again
@@ -199,14 +198,14 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                     ? 'Default app data folder'
                     : (currentSource ?? 'Default app data folder')}
                 </p>
-                <button type="button" className={TEXT_BUTTON} onClick={() => void chooseFolder()}>
+                <button type="button" className={BUTTON} onClick={() => void chooseFolder()}>
                   Choose folder
                 </button>
               </div>
               {usingDefault ? null : (
                 <button
                   type="button"
-                  className={`${TEXT_BUTTON} self-start border-0 px-0`}
+                  className={`${BUTTON} self-start`}
                   onClick={() => setSourceChoice({ kind: 'default' })}
                 >
                   Use the default folder

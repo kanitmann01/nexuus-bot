@@ -98,6 +98,16 @@ describe('desk shell', () => {
     expect(getBrief).toHaveBeenCalledTimes(1)
   })
 
+  // Pins: Ask slipping below the setup sections again, away from the top of the desk.
+  it('places Ask directly beneath the opening brief on the desk', async () => {
+    render(<App />)
+
+    const brief = await screen.findByRole('region', { name: 'Opening brief' })
+    const conversation = screen.getByRole('region', { name: 'Conversation' })
+
+    expect(brief.nextElementSibling).toBe(conversation)
+  })
+
   it('does not ask for the brief or show it on the inbox view', async () => {
     render(<App />)
     await screen.findByRole('region', { name: 'Opening brief' })

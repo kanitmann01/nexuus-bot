@@ -1,5 +1,6 @@
 import { type JSX, useCallback, useState } from 'react'
 import type { WorkSourceId, WorkSourceState } from '../../shared/work-view'
+import { BUTTON } from './control-styles'
 import { useIpcResult } from './use-ipc-result'
 
 const SOURCE_LABEL: Record<WorkSourceId, string> = {
@@ -71,7 +72,7 @@ export function WorkView({
         <p role="alert" data-error-code={view.error.code} className="m-0 text-[var(--bad)]">
           The combined view could not be loaded. {view.error.message}
         </p>
-        <button type="button" onClick={retry} className="mt-3">
+        <button type="button" onClick={retry} className={`${BUTTON} mt-3`}>
           Try again
         </button>
       </section>
@@ -105,7 +106,7 @@ export function WorkView({
       </ul>
 
       {partial ? (
-        <button type="button" onClick={retry} className="mt-3">
+        <button type="button" onClick={retry} className={`${BUTTON} mt-3`}>
           Try again
         </button>
       ) : null}
