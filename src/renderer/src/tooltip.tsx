@@ -5,7 +5,7 @@ import {
   type ReactElement,
   useEffect,
   useId,
-  useState,
+  useSyncExternalStore,
 } from 'react'
 
 export type TooltipSide = 'top' | 'bottom' | 'right'
@@ -67,9 +67,36 @@ export function HintMark({ className }: { readonly className?: string }): JSX.El
   )
 }
 
+let activeTooltipId: string | null = null
+const tooltipListeners = new Set<() => void>()
+
+const notifyTooltipListeners = (): void => {
+  for (const listener of tooltipListeners) listener()
+}
+
+const subscribeActiveTooltip = (listener: () => void): (() => void) => {
+  tooltipListeners.add(listener)
+  return () => tooltipListeners.delete(listener)
+}
+
+const getActiveTooltip = (): string | null => activeTooltipId
+
+const activateTooltip = (id: string): void => {
+  if (activeTooltipId === id) return
+  activeTooltipId = id
+  notifyTooltipListeners()
+}
+
+const deactivateTooltip = (id: string): void => {
+  if (activeTooltipId !== id) return
+  activeTooltipId = null
+  notifyTooltipListeners()
+}
+
 /**
  * Token-only tooltip shown on hover and keyboard focus, dismissible with Escape,
- * with native `title` fallback. Keeps the wrapped control's accessible name intact.
+ * with native `title` fallback while closed. Only one tooltip can be open at a
+ * time across the app. Keeps the wrapped control's accessible name intact.
  */
 export function Tooltip({
   content,
@@ -78,18 +105,20 @@ export function Tooltip({
   className,
   children,
 }: TooltipProps): JSX.Element {
-  const [open, setOpen] = useState(false)
   const tooltipId = useId()
-  const visible = open && content.length > 0
+  const activeId = useSyncExternalStore(subscribeActiveTooltip, getActiveTooltip)
+  const visible = activeId === tooltipId && content.length > 0
+
+  useEffect(() => () => deactivateTooltip(tooltipId), [tooltipId])
 
   useEffect(() => {
     if (!visible) return
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') deactivateTooltip(tooltipId)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible])
+  }, [visible, tooltipId])
 
   const trigger = isValidElement(children)
     ? (() => {
@@ -99,9 +128,11 @@ export function Tooltip({
             ? `${existingDescribedBy} ${tooltipId}`
             : tooltipId
           : existingDescribedBy
-        const resolvedTitle = children.props.title ?? (content || undefined)
+        // Omit native `title` while the custom bubble is visible so Chromium
+        // never draws an OS tooltip on top of it, keeping `title` as fallback when closed.
+        const resolvedTitle = visible ? undefined : (children.props.title ?? (content || undefined))
         return cloneElement(children, {
-          ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
+          ...(resolvedTitle !== undefined ? { title: resolvedTitle } : { title: undefined }),
           ...(describedBy ? { 'aria-describedby': describedBy } : {}),
         })
       })()
@@ -112,15 +143,15 @@ export function Tooltip({
     <span
       className={className ? `relative ${className}` : 'relative inline-flex'}
       onMouseEnter={() => {
-        if (content) setOpen(true)
+        if (content) activateTooltip(tooltipId)
       }}
-      onMouseLeave={() => setOpen(false)}
+      onMouseLeave={() => deactivateTooltip(tooltipId)}
       onFocus={() => {
-        if (content) setOpen(true)
+        if (content) activateTooltip(tooltipId)
       }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setOpen(false)
+          deactivateTooltip(tooltipId)
         }
       }}
     >

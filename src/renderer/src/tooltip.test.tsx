@@ -124,6 +124,75 @@ describe('Tooltip', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(button).not.toHaveAttribute('title')
   })
+
+  it('shows only one tooltip at a time when focus and hover target different controls', () => {
+    render(
+      <>
+        <Tooltip content="First hint">
+          <button type="button">First</button>
+        </Tooltip>
+        <Tooltip content="Second hint">
+          <button type="button">Second</button>
+        </Tooltip>
+      </>,
+    )
+
+    const first = screen.getByRole('button', { name: 'First' })
+    const second = screen.getByRole('button', { name: 'Second' })
+
+    fireEvent.focus(first)
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('First hint')
+
+    // Hovering a second control while the first stays focused replaces the open tooltip.
+    fireEvent.mouseEnter(second)
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Second hint')
+    expect(first).not.toHaveAttribute('aria-describedby')
+    expect(second).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id)
+
+    // Focusing the first again replaces the hovered tooltip cleanly.
+    fireEvent.focus(first)
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('First hint')
+  })
+
+  it('suppresses native title while the custom tooltip is open and restores it on close', () => {
+    render(
+      <Tooltip content="Messages and requests">
+        <button type="button">Inbox</button>
+      </Tooltip>,
+    )
+
+    const button = screen.getByRole('button', { name: 'Inbox' })
+    expect(button).toHaveAttribute('title', 'Messages and requests')
+
+    fireEvent.mouseEnter(button)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Messages and requests')
+    expect(button).not.toHaveAttribute('title')
+
+    fireEvent.mouseLeave(button)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(button).toHaveAttribute('title', 'Messages and requests')
+  })
+
+  it('clears the active tooltip when the active trigger unmounts', () => {
+    const { rerender } = render(
+      <Tooltip key="a" content="Temporary hint">
+        <button type="button">Temp</button>
+      </Tooltip>,
+    )
+
+    fireEvent.focus(screen.getByRole('button', { name: 'Temp' }))
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Temporary hint')
+
+    rerender(
+      <Tooltip key="b" content="Remaining hint">
+        <button type="button">Remaining</button>
+      </Tooltip>,
+    )
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
 })
 
 describe('HintTooltip', () => {
@@ -145,7 +214,7 @@ describe('HintTooltip', () => {
 })
 
 describe('Tooltip wiring across surfaces', () => {
-  it('wires rail nav tooltips and the Ready readiness pill tooltip in App', async () => {
+  it('wires rail nav tooltips in App with only one open at a time', async () => {
     Object.defineProperty(window, 'desk', {
       configurable: true,
       value: {
@@ -171,6 +240,7 @@ describe('Tooltip wiring across surfaces', () => {
           ok: true,
           data: { generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] },
         })),
+        getAiReadiness: vi.fn(async () => ({ ok: true, data: { status: 'ready' } })),
         listInbox: vi.fn(async () => ({ ok: true, data: [] })),
         listPlugins: vi.fn(async () => ({ ok: true, data: [] })),
         onAskEvent: vi.fn(() => () => {}),
@@ -181,16 +251,16 @@ describe('Tooltip wiring across surfaces', () => {
     await screen.findByRole('region', { name: 'Opening brief' })
 
     const inboxButton = screen.getByRole('button', { name: 'Inbox' })
-    fireEvent.mouseEnter(inboxButton)
+    const settingsButton = screen.getByRole('button', { name: 'Settings' })
+    fireEvent.focus(inboxButton)
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
     expect(screen.getByRole('tooltip')).toHaveTextContent('Messages and requests')
-    fireEvent.mouseLeave(inboxButton)
 
-    const readyPill = screen.getByText('Ready')
-    fireEvent.focus(readyPill)
-    expect(screen.getByRole('tooltip')).toHaveTextContent(
-      'Shows whether your data source and AI connection are ready',
-    )
-    fireEvent.keyDown(readyPill, { key: 'Escape' })
+    fireEvent.mouseEnter(settingsButton)
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1)
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Endpoints, local data and models')
+
+    fireEvent.keyDown(settingsButton, { key: 'Escape' })
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
@@ -251,7 +321,14 @@ describe('Tooltip wiring across surfaces', () => {
   })
 
   it('wires HintMark tooltips in standalone EndpointView', () => {
-    render(<EndpointView baseUrl="" model="" onSave={vi.fn(async () => null)} />)
+    render(
+      <EndpointView
+        baseUrl=""
+        model=""
+        onSave={vi.fn(async () => null)}
+        onTest={vi.fn(async () => ({ ok: true as const }))}
+      />,
+    )
 
     const providerHint = document.querySelector('[data-hint-for="Provider"]') as HTMLElement
     fireEvent.focus(providerHint)
