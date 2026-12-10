@@ -145,15 +145,13 @@ export function SettingsView({
   useEffect(() => {
     if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
     const key = keyField.current
-    if (key && !key.disabled) {
-      key.focus()
-      setFocusNotice(null)
-    } else {
-      // The key input cannot take focus while AI calls are off, so land on the
-      // switch that must be turned on first and say why.
-      masterToggle.current?.focus()
-      setFocusNotice('AI calls are off. Turn them on to add a key.')
-    }
+    const target = key && !key.disabled ? key : masterToggle.current
+    // The handoff is deliberate, so draw the ring even when it came from a mouse
+    // click, and centre the target: the shell's main area keeps the Desk scroll
+    // offset, which can otherwise leave the field flush against the top edge.
+    target?.focus({ focusVisible: true })
+    target?.scrollIntoView?.({ block: 'center' })
+    setFocusNotice(target === key ? null : 'AI calls are off. Turn them on to add a key.')
     onFocusTargetHandled?.()
   }, [loaded.status, focusTarget, onFocusTargetHandled])
 

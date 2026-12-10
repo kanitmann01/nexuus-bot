@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingEntry } from '../../shared/ipc-contract'
 import { SETTING_DEFINITIONS } from '../../shared/settings'
 import { SettingsView } from './settings-view'
@@ -26,6 +26,13 @@ const install = (overrides: Record<string, unknown> = {}) => {
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk
 }
+
+const scrollIntoView = vi.fn()
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = scrollIntoView
+  scrollIntoView.mockClear()
+})
 
 const rowOf = (element: HTMLElement) => {
   const row = element.closest('[data-setting-key]')
@@ -175,6 +182,7 @@ describe('SettingsView', () => {
 
     const field = await screen.findByLabelText(/^AI key/)
     await waitFor(() => expect(field).toHaveFocus())
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('custom')
     expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
     expect(handled).toHaveBeenCalledTimes(1)
