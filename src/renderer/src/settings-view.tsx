@@ -5,6 +5,7 @@ import { type EndpointTestResult, EndpointView } from './endpoint-view'
 import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
+import { ThemePicker } from './theme-picker'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -356,6 +357,14 @@ export function SettingsView({
             ) : null}
           </div>
         </div>
+      </section>
+
+      <section className={CARD} aria-label="Appearance">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Appearance</h3>
+        <ThemePicker />
+        <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--muted)]">
+          The theme is kept on this device and applies to every page of the desk.
+        </p>
       </section>
     </section>
   )
