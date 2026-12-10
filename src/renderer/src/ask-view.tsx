@@ -33,6 +33,8 @@ const transportError: IpcError = { code: 'INTERNAL', message: 'The main process 
 const FIELD =
   'w-full rounded-[var(--r-field)] border border-[var(--muted)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--muted)] focus:border-[var(--focus)]'
 const MEASURE = 'max-w-[620px]'
+const QUESTION_TEXT = 'm-0 break-words text-sm font-semibold text-[var(--text)]'
+const ANSWER_TEXT = 'm-0 break-words text-sm text-[var(--text-2)]'
 
 /** A control's accessible name stays useful without carrying a 32 KB question. */
 const shortQuestion = (question: string): string =>
@@ -284,17 +286,13 @@ export function AskView({
             key={answer.id}
             className="flex flex-col gap-2 border-b border-[var(--rule)] py-4 last:border-b-0"
           >
-            <p className="m-0 text-sm font-semibold text-[var(--text)]">{answer.question}</p>
+            <p className={QUESTION_TEXT}>{answer.question}</p>
             <div
               data-answer-state={answer.state}
               data-error-code={answer.error?.code}
               className="flex flex-col items-start gap-2"
             >
-              {answer.text ? (
-                <p className="m-0 whitespace-pre-wrap text-sm text-[var(--text-2)]">
-                  {answer.text}
-                </p>
-              ) : null}
+              {answer.text ? <p className={ANSWER_TEXT}>{answer.text}</p> : null}
               {answer.state === 'complete' ? (
                 <section className="flex flex-col gap-1">
                   <h3 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
