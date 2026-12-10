@@ -187,7 +187,9 @@ export interface IpcHandlerOptions {
   readonly sampleDesk?: SampleDeskApi | undefined
   readonly secrets: SecretStore
   readonly model: ModelClient
-  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
+  readonly readWorkbookDelta: (
+    options: WorkbookReadOptions,
+  ) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
   readonly readBrief: () => Brief | Promise<Brief>
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
@@ -645,11 +647,18 @@ export const handleModelChat = async (input: ModelChatInput): Promise<ModelChatR
   return { ok: true, data: outcome.data }
 }
 
+export interface WorkbookReadOptions {
+  /** The channel only inspects: the desk brief is the one reader that captures a baseline. */
+  readonly readOnly: true
+}
+
 export interface WorkbookDeltaInput {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
+  readonly readWorkbookDelta: (
+    options: WorkbookReadOptions,
+  ) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
 }
 
 /** Trust and validate before touching the local workbook. */
@@ -663,7 +672,11 @@ export const handleWorkbookDelta = async (
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: workbookDeltaResultSchema.parse(await input.readWorkbookDelta()) }
+    // An inspection must never advance the baseline the opening brief is meant to show.
+    return {
+      ok: true,
+      data: workbookDeltaResultSchema.parse(await input.readWorkbookDelta({ readOnly: true })),
+    }
   } catch (error) {
     if (!(error instanceof WorkbookDeltaError)) throw error
     const codes = {

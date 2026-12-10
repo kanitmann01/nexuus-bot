@@ -19,8 +19,11 @@ import { readWorkbookDelta, WorkbookDeltaError } from './workbook/workbook-delta
 
 /*
  * Assumptions beyond the interface spec (pinned here):
- *  - `IpcHandlerOptions` gains `readWorkbookDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>`.
- *    It takes no arguments (so the renderer can never supply `now`) and may throw a `WorkbookDeltaError`.
+ *  - `IpcHandlerOptions` gains
+ *    `readWorkbookDelta: (options: { readOnly: true }) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>`.
+ *    It is always called read-only: the renderer can never supply `now`, and an inspection never
+ *    captures a snapshot (the desk brief is the only baseline writer). It may throw a
+ *    `WorkbookDeltaError`.
  *  - The handler maps WorkbookDeltaError codes to IPC error codes:
  *      no_data_source -> WORKBOOK_NO_DATA_SOURCE
  *      file_missing   -> WORKBOOK_FILE_MISSING
@@ -51,7 +54,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, payload?: unkno
 
 /** Registers the real handlers against a fake ipcMain and returns the `workbook:delta` one. */
 const registerWorkbookHandler = (
-  readDelta: () => WorkbookDeltaResult | Promise<WorkbookDeltaResult>,
+  readDelta: (options: { readOnly: true }) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
@@ -142,14 +145,21 @@ describe('workbook:delta through the registered IPC handler', () => {
     const workbookPath = join(folder, 'workbook.csv')
     const dataSource = createDataSourceApi(db, folder, async () => null)
     let now = T0
-    const invoke = registerWorkbookHandler(() =>
-      readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now }),
+    const invoke = registerWorkbookHandler((options) =>
+      readWorkbookDelta({ db, dataSourcePath: dataSource.get().path, now, ...options }),
     )
 
     // Day 1: the folder holds the "before" state; nothing to compare with yet.
     copyFileSync(join(baselineFolder, 'workbook.csv'), workbookPath)
     dataSource.set(folder)
     expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-no-baseline.json'))
+    // The inspection above read the workbook but stored nothing.
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+
+    // The opening brief is the one reader that captures the first snapshot.
+    expect(await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })).toMatchObject({
+      status: 'no-baseline',
+    })
 
     // 25 hours later the same folder holds the "after" state.
     copyFileSync(join(sampleFolder, 'workbook.csv'), workbookPath)
@@ -157,10 +167,8 @@ describe('workbook:delta through the registered IPC handler', () => {
     now = T0 + 25 * HOUR_MS
     expect(await invoke(appFileUrl, {})).toEqual(readJson('expected-delta.json'))
 
-    expect(listSnapshots(db, resolve(folder)).map((snapshot) => snapshot.capturedAt)).toEqual([
-      T0,
-      now,
-    ])
+    // The delta came from the brief's baseline; the inspection added no snapshot.
+    expect(listSnapshots(db, resolve(folder)).map((snapshot) => snapshot.capturedAt)).toEqual([T0])
   })
 
   it('answers the same way for the dev server origin', async () => {
@@ -174,7 +182,7 @@ describe('workbook:delta through the registered IPC handler', () => {
     )
   })
 
-  it('never lets the payload decide now: the dependency is called without arguments', async () => {
+  it('never lets the payload decide now or capture: only readOnly reaches the dependency', async () => {
     const readDelta = vi.fn(
       (): WorkbookDeltaResult => ({
         status: 'no-baseline',
@@ -187,8 +195,10 @@ describe('workbook:delta through the registered IPC handler', () => {
 
     await invoke(appFileUrl, {})
 
+    // Regression: the channel used to capture, so a renderer inspection could
+    // advance the baseline and hide changes from the opening brief.
     expect(readDelta).toHaveBeenCalledTimes(1)
-    expect(readDelta.mock.calls[0]).toEqual([])
+    expect(readDelta.mock.calls[0]).toEqual([{ readOnly: true }])
   })
 
   it('rejects a foreign sender before reading anything', async () => {
