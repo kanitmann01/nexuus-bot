@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
-import { readWorkbookDelta } from '../workbook/workbook-delta-service'
 import { xlsxOf } from '../workbook/__fixtures__/xlsx-builder'
+import { readWorkbookDelta } from '../workbook/workbook-delta-service'
 import { gatherAskContext, MAX_ASK_CONTEXT_ENTRY_BYTES } from './ask-context'
 
 const T0 = Date.UTC(2026, 3, 1, 9)
@@ -67,7 +67,11 @@ it('names the xlsx file when that is the workbook present', async () => {
   const { db, dir } = setup()
   db.orm
     .insert(workbookSnapshots)
-    .values({ sourcePath: resolve(dir), capturedAt: OLD, rows: JSON.stringify([row('x', 'before')]) })
+    .values({
+      sourcePath: resolve(dir),
+      capturedAt: OLD,
+      rows: JSON.stringify([row('x', 'before')]),
+    })
     .run()
   writeFileSync(
     join(dir, 'workbook.xlsx'),
