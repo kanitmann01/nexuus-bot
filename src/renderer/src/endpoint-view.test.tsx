@@ -297,4 +297,113 @@ describe('EndpointView', () => {
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'draft-model' } })
     expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
   })
+
+  it.each([
+    {
+      id: 'openai',
+      name: 'OpenAI',
+      keyLocation: 'OpenAI Platform → API keys → Create new secret key',
+      consoleUrl: 'https://platform.openai.com/api-keys',
+    },
+    {
+      id: 'anthropic-compat',
+      name: 'Anthropic (compatibility)',
+      keyLocation: 'Anthropic Console → Settings → API keys',
+      consoleUrl: 'https://console.anthropic.com/settings/keys',
+    },
+    {
+      id: 'openrouter',
+      name: 'OpenRouter',
+      keyLocation: 'OpenRouter → Settings → Keys',
+      consoleUrl: 'https://openrouter.ai/settings/keys',
+    },
+    {
+      id: 'groq',
+      name: 'Groq',
+      keyLocation: 'Groq Console → API Keys',
+      consoleUrl: 'https://console.groq.com/keys',
+    },
+    {
+      id: 'together',
+      name: 'Together',
+      keyLocation: 'Together AI → Settings → API Keys',
+      consoleUrl: 'https://api.together.ai/settings/api-keys',
+    },
+    {
+      id: 'gemini',
+      name: 'Google Gemini',
+      keyLocation: 'Google AI Studio → Get API key',
+      consoleUrl: 'https://aistudio.google.com/app/apikey',
+    },
+    {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      keyLocation: 'DeepSeek Platform → API keys',
+      consoleUrl: 'https://platform.deepseek.com/api_keys',
+    },
+    {
+      id: 'mistral',
+      name: 'Mistral',
+      keyLocation: 'Mistral Console → API keys',
+      consoleUrl: 'https://console.mistral.ai/api-keys',
+    },
+    {
+      id: 'opencode',
+      name: 'OpenCode Go',
+      keyLocation: 'OpenCode Console → Go',
+      consoleUrl: 'https://opencode.ai/v2/docs/console/go/',
+    },
+  ])(
+    'shows key-finding guidance and console link for hosted provider $name',
+    ({ id, name, keyLocation, consoleUrl }) => {
+      renderView()
+
+      fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+        target: { value: id },
+      })
+
+      const guidance = screen.getByText(
+        new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is selected\\.`),
+      )
+      expect(guidance).toHaveTextContent(`Where to get a key: ${keyLocation}.`)
+      expect(guidance).not.toHaveTextContent(/keychain|OS storage|egress/i)
+
+      const link = screen.getByRole('link', { name: `Open ${name} API keys` })
+      expect(link).toHaveAttribute('href', consoleUrl)
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    },
+  )
+
+  it.each([
+    { id: 'ollama', name: 'Ollama' },
+    { id: 'lmstudio', name: 'LM Studio' },
+    { id: 'vllm', name: 'vLLM' },
+  ])('hides console links and states no key is needed for local provider $name', ({ id, name }) => {
+    renderView()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: id },
+    })
+
+    const guidance = screen.getByText(new RegExp(`${name} is selected\\.`))
+    expect(guidance).toHaveTextContent('It runs on this machine and needs no key.')
+    expect(guidance).not.toHaveTextContent(/Where to get a key:/)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('shows endpoint dashboard/administrator key guidance without a console link for Custom', () => {
+    renderView()
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'custom' },
+    })
+
+    const guidance = screen.getByText(/Custom is selected\./)
+    expect(guidance).toHaveTextContent('Enter the base URL it should call.')
+    expect(guidance).toHaveTextContent(
+      'Get the API key from your endpoint dashboard or administrator.',
+    )
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
 })
