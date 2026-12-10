@@ -5,6 +5,7 @@ import type {
   AppInfo,
   BriefIpcResult,
   InboxListResult,
+  SettingEntry,
 } from '../../shared/ipc-contract'
 import { App } from './App'
 
@@ -27,6 +28,21 @@ const emptyBrief: BriefIpcResult = {
   },
 }
 const getBrief = vi.fn(async (): Promise<BriefIpcResult> => emptyBrief)
+const settingsEntries: SettingEntry[] = [
+  { key: 'endpoint_enabled', kind: 'boolean', value: true },
+  { key: 'llm_base', kind: 'text', value: '' },
+  { key: 'llm_model', kind: 'text', value: '' },
+  { key: 'llm_key', kind: 'secret', value: null, hasValue: false },
+]
+const listSettings = vi.fn(async () => ({ ok: true as const, data: settingsEntries }))
+const startAsk = vi.fn(async () => ({
+  ok: false as const,
+  error: {
+    code: 'MODEL_NOT_CONFIGURED' as const,
+    message: 'No AI key is saved. Add one to start asking.',
+  },
+}))
+const onAskEvent = vi.fn(() => () => {})
 
 beforeEach(() => {
   getVersion.mockReset()
@@ -35,12 +51,18 @@ beforeEach(() => {
   listInbox.mockResolvedValue({ ok: true, data: [] })
   getBrief.mockReset()
   getBrief.mockResolvedValue(emptyBrief)
+  listSettings.mockClear()
+  startAsk.mockClear()
+  onAskEvent.mockClear()
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
       getVersion,
       listInbox,
       getBrief,
+      listSettings,
+      startAsk,
+      onAskEvent,
       getWorkView: vi.fn(async () => ({
         ok: true as const,
         data: { generatedAt: 1, note: 'Nothing is waiting.', sources: [], items: [] },
@@ -121,6 +143,29 @@ describe('desk shell', () => {
       await screen.findByText('Checks updates.example.com when you press Check'),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+  })
+
+  it('opens Settings with focus in the AI key field when Add AI key is clicked', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Ask a question'), {
+      target: { value: 'What is next?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI key' }))
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    const key = await screen.findByLabelText(/^AI key/)
+    await waitFor(() => expect(key).toHaveFocus())
+    expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
+  })
+
+  it('does not move focus when Settings is opened from the rail', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+
+    const key = await screen.findByLabelText(/^AI key/)
+    expect(key).not.toHaveFocus()
   })
 
   it('shows the version reported by the main process in the footer', async () => {

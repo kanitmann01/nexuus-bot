@@ -1,7 +1,8 @@
-import { type JSX, useCallback, useId, useState } from 'react'
+import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { EndpointView } from './endpoint-view'
+import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { useIpcResult } from './use-ipc-result'
 
@@ -58,10 +59,12 @@ function SecretRow({
   entry,
   disabled,
   onSaveSecret,
+  inputRef,
 }: {
   entry: SettingEntry
   disabled: boolean
   onSaveSecret: SaveSecret
+  inputRef?: Ref<HTMLInputElement> | undefined
 }): JSX.Element {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -80,6 +83,7 @@ function SecretRow({
       </label>
       <div className="flex gap-2">
         <input
+          ref={inputRef}
           id={id}
           type="password"
           autoComplete="off"
@@ -115,13 +119,29 @@ function SecretRow({
  * catalogue plus base URL and model) and its fields are disabled while the
  * `endpoint_enabled` master switch is off. The Updates panel owns
  * `update_channel`. Each save replaces the row from the main process's answer.
+ * A caller that arrived here for a reason ("Add AI key") passes `focusTarget`,
+ * and the matching control takes focus once the settings have loaded; ordinary
+ * navigation passes nothing and focus stays where the user left it.
  */
-export function SettingsView(): JSX.Element {
+export function SettingsView({
+  focusTarget = null,
+  onFocusTargetHandled,
+}: {
+  focusTarget?: SettingsFocusTarget | null
+  onFocusTargetHandled?: (() => void) | undefined
+} = {}): JSX.Element {
   const load = useCallback(() => window.desk.listSettings(), [])
   const loaded = useIpcResult(load)
+  const keyField = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<Readonly<Record<string, SettingEntry>>>({})
   const [saveError, setSaveError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (loaded.status !== 'success' || focusTarget !== 'ai-key') return
+    keyField.current?.focus()
+    onFocusTargetHandled?.()
+  }, [loaded.status, focusTarget, onFocusTargetHandled])
 
   const save = useCallback<SaveValue>(async (key, value) => {
     setSaveError(null)
@@ -257,7 +277,12 @@ export function SettingsView(): JSX.Element {
               />
             ) : null}
             {keyEntry ? (
-              <SecretRow entry={keyEntry} disabled={parentOff} onSaveSecret={saveSecret} />
+              <SecretRow
+                entry={keyEntry}
+                disabled={parentOff}
+                onSaveSecret={saveSecret}
+                inputRef={keyField}
+              />
             ) : null}
           </div>
         </div>

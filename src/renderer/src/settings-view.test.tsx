@@ -168,6 +168,30 @@ describe('SettingsView', () => {
     expect(screen.queryByLabelText('Base URL')).not.toBeInTheDocument()
   })
 
+  it('focuses the AI key input when Add AI key asked for it, even with Custom selected', async () => {
+    install()
+    const handled = vi.fn()
+    render(<SettingsView focusTarget="ai-key" onFocusTargetHandled={handled} />)
+
+    const field = await screen.findByLabelText(/^AI key/)
+    await waitFor(() => expect(field).toHaveFocus())
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('custom')
+    expect(screen.getByLabelText('Base URL')).not.toHaveFocus()
+    expect(handled).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hijack focus on ordinary navigation to settings', async () => {
+    install()
+    const handled = vi.fn()
+    render(<SettingsView onFocusTargetHandled={handled} />)
+
+    const base = await screen.findByLabelText('Base URL')
+    base.focus()
+    expect(base).toHaveFocus()
+    expect(screen.getByLabelText(/^AI key/)).not.toHaveFocus()
+    expect(handled).not.toHaveBeenCalled()
+  })
+
   it('sends a secret through the encrypted store and never through settings', async () => {
     const desk = install()
     render(<SettingsView />)
