@@ -6,6 +6,7 @@ import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
+import { MailSettings } from './mail-settings'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
@@ -104,6 +105,7 @@ export function App(): JSX.Element {
               dismissedUpdateVersion={dismissedUpdateVersion}
               onDismiss={setDismissedUpdateVersion}
             />
+            <MailSettings />
           </>
         ) : (
           <section

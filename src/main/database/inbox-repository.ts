@@ -1,4 +1,4 @@
-import { desc } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { DatabaseHandle } from './database'
 import { type InboxItemRow, inboxItems, type NewInboxItemRow } from './schema'
@@ -74,6 +74,54 @@ export const executeMarkRead = (database: InboxSqlite, receipt: ActionReceipt): 
     if (error === refusedExecution) return 'unavailable'
     throw error
   }
+}
+
+/** One inbox line as the mail watch would store it. */
+export interface MailThreadItem {
+  readonly id: string
+  readonly title: string
+  readonly body: string
+  readonly source: string
+  readonly receivedAt: number
+}
+
+/** What an upsert did, so a poll can report honest counts. */
+export type MailItemUpsert = 'created' | 'updated' | 'unchanged'
+
+/**
+ * Files one mail thread as an inbox line without ever reopening a read item.
+ *
+ * The id is stable per thread, so a newer message refreshes the line instead
+ * of stacking a second one. The read flag belongs to the user: an update keeps
+ * it, and an older message never overwrites a newer line.
+ */
+export const upsertMailThreadItem = (
+  database: InboxSqlite,
+  item: MailThreadItem,
+): MailItemUpsert => {
+  const { sqlite } = database
+  const existing = sqlite
+    .prepare('SELECT received_at FROM inbox_items WHERE id = ?')
+    .get(item.id) as { received_at: number } | undefined
+  if (existing === undefined) {
+    sqlite
+      .prepare(
+        'INSERT INTO inbox_items (id, title, body, source, received_at, read) VALUES (?, ?, ?, ?, ?, 0)',
+      )
+      .run(item.id, item.title, item.body, item.source, item.receivedAt)
+    return 'created'
+  }
+  if (item.receivedAt <= existing.received_at) return 'unchanged'
+  sqlite
+    .prepare('UPDATE inbox_items SET title = ?, body = ?, source = ?, received_at = ? WHERE id = ?')
+    .run(item.title, item.body, item.source, item.receivedAt, item.id)
+  return 'updated'
+}
+
+/** One stored inbox line by id, or null when it is gone. */
+export const findInboxItem = (database: InboxDatabase, itemId: string): InboxItem | null => {
+  const row = database.orm.select().from(inboxItems).where(eq(inboxItems.id, itemId)).get()
+  return row === undefined ? null : toInboxItem(row)
 }
 
 const starterItems = (now: Date): NewInboxItemRow[] => [

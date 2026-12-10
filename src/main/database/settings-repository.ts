@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { UpdateChannel } from '../../shared/ipc-contract'
 import type { DatabaseHandle } from './database'
@@ -5,6 +6,37 @@ import { meta } from './schema'
 
 /** The `meta` key that records which folder the agent reads. */
 export const DATA_SOURCE_SETTING_KEY = 'data_source_path'
+
+/**
+ * The folder a Power Automate flow writes exported mail into. Absent means
+ * mail is not connected yet; the app only ever reads this folder.
+ */
+export const MAIL_FOLDER_SETTING_KEY = 'mail_folder'
+
+/** The fixed folder under OneDrive that the bundled flow writes to. */
+export const MAIL_FOLDER_NAME = 'Nexuus Mail'
+
+/**
+ * The OneDrive folder the flow targets by default, from the environment
+ * OneDrive itself sets. Work accounts win over a personal OneDrive. Null when
+ * neither is present, so the UI can say it is waiting instead of inventing a
+ * path.
+ */
+export const defaultMailFolder = (env: NodeJS.ProcessEnv = process.env): string | null => {
+  const root = (env.OneDriveCommercial || env.OneDrive || '').trim()
+  return root.length > 0 ? join(root, MAIL_FOLDER_NAME) : null
+}
+
+/** The chosen mail folder, an explicit override, or the OneDrive default. */
+export const getMailFolder = (
+  database: SettingsDatabase,
+  fallback: string | null = defaultMailFolder(),
+): string | null => {
+  const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
+  if (stored !== null && stored.trim().length > 0) return stored
+  const override = (process.env.NEXUUS_MAIL_FOLDER ?? '').trim()
+  return override.length > 0 ? override : fallback
+}
 
 /** Only the ORM is needed, so tests can pass a handle without a real file. */
 export type SettingsDatabase = Pick<DatabaseHandle, 'orm'>

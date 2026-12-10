@@ -35,6 +35,13 @@ export const IPC_CHANNELS = {
   memoryCorrect: 'memory:correct',
   memoryForget: 'memory:forget',
   workViewGet: 'work-view:get',
+  mailGetState: 'mail:get-state',
+  mailSetFolder: 'mail:set-folder',
+  mailPickFolder: 'mail:pick-folder',
+  mailPoll: 'mail:poll',
+  mailMarkHandled: 'mail:mark-handled',
+  mailConnect: 'mail:connect',
+  mailChanged: 'mail:changed',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

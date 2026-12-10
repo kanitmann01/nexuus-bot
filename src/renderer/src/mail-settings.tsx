@@ -1,0 +1,154 @@
+import { type JSX, useCallback, useEffect, useState } from 'react'
+import type { IpcError, MailStateViewIpc } from '../../shared/ipc-contract'
+
+const CARD =
+  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
+const BUTTON =
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
+const PRIMARY =
+  'cursor-pointer rounded-[var(--r-field)] border border-transparent bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--accent-ink)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
+
+const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
+
+const when = (at: number | null): string =>
+  at === null ? 'not yet' : new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at)
+
+const plural = (count: number, one: string, many = `${one}s`): string =>
+  `${count} ${count === 1 ? one : many}`
+
+/**
+ * The Mail card: one Connect action that hands off to Power Automate, and the
+ * one honest status of the folder watch. There is no how-to list on purpose -
+ * the agent sets itself up, and the folder is already watched by default.
+ */
+export function MailSettings(): JSX.Element {
+  const [mail, setMail] = useState<MailStateViewIpc | null>(null)
+  const [error, setError] = useState<IpcError | null>(null)
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const result = await window.desk.getMailState()
+      if (result.ok) setMail(result.data)
+      else setError(result.error)
+    } catch {
+      setError(bridgeError)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+    const unsubscribe =
+      typeof window.desk.onMailChanged === 'function'
+        ? window.desk.onMailChanged(() => {
+            void load()
+          })
+        : () => {}
+    return unsubscribe
+  }, [load])
+
+  const run = async (
+    operation: () => Promise<{ ok: true; data: unknown } | { ok: false; error: IpcError }>,
+    success: string,
+  ): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    setNotice('')
+    try {
+      const result = await operation()
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setNotice(success)
+      await load()
+    } catch {
+      setError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const status = mail?.status
+  const folder = status?.folder ?? null
+
+  return (
+    <section className={CARD} aria-label="Mail">
+      <h2 className="mt-0 mb-2 text-base font-semibold">Mail</h2>
+      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
+        Nexuus reads the mail your Power Automate flow copies into OneDrive. It never signs in to
+        Outlook, and it never stores a message body.
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={PRIMARY}
+          disabled={busy}
+          onClick={() => {
+            void run(
+              () => window.desk.connectMail(),
+              'Power Automate is open. Import the flow package that was saved to Downloads.',
+            )
+          }}
+        >
+          Connect
+        </button>
+        {folder !== null || status?.state === 'error' ? (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy}
+            onClick={() => {
+              void run(() => window.desk.pickMailFolder(), 'Mail settings updated.')
+            }}
+          >
+            Change folder
+          </button>
+        ) : null}
+      </div>
+
+      <p className="mt-4 mb-0 text-xs leading-relaxed text-[var(--muted)]">
+        The flow keeps a full copy of each message in OneDrive, governed by your organisation&apos;s
+        data-loss rules. Nexuus reads only the headers.
+      </p>
+
+      {status ? (
+        <div className="mt-4 border-t border-[var(--rule)] pt-4 text-sm leading-[1.6]">
+          {status.state === 'unconfigured' ? (
+            <p className="m-0 text-[var(--text-2)]">
+              Waiting for OneDrive. Nexuus will start reading as soon as the folder is there.
+            </p>
+          ) : status.state === 'error' ? (
+            <p role="alert" className="m-0 text-[var(--bad)]">
+              {status.lastError}
+            </p>
+          ) : (
+            <p role="status" className="m-0 text-[var(--text-2)]">
+              Watching <span className="break-all text-[var(--text)]">{status.folder}</span> -{' '}
+              {plural(status.messages, 'message')} read, {plural(status.filed, 'inbox line')} filed,
+              checked at {when(status.checkedAt)}.
+              {status.unparsed > 0 ? ` ${plural(status.unparsed, 'file')} could not be read.` : ''}
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {error ? (
+        <p
+          role="alert"
+          data-error-code={error.code}
+          className="mt-3 mb-0 text-sm text-[var(--bad)]"
+        >
+          {error.message}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="mt-3 mb-0 text-sm text-[var(--text-2)]">
+          {notice}
+        </p>
+      ) : null}
+    </section>
+  )
+}
