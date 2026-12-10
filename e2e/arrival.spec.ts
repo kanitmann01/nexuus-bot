@@ -46,6 +46,8 @@ test('a packaged app arrives with only the two asks and no Python', async ({}, t
     const app = await electron.launch({
       executablePath: packagedExecutablePath(),
       args: [`--user-data-dir=${userDataDir}`],
+      // A developer override must not point a fresh profile at a real workbook.
+      env: { ...(process.env as Record<string, string>), NEXUUS_DATA_DIR: '' },
     })
 
     try {
@@ -66,6 +68,10 @@ test('a packaged app arrives with only the two asks and no Python', async ({}, t
       // Ask two: the data source, defaulting to the app folder on a fresh profile.
       await expect(arrival.getByText('Data source', { exact: true })).toBeVisible()
       await expect(arrival.getByRole('button', { name: 'Choose folder' })).toBeVisible()
+      // The folder is inspected on arrival and the row says, in plain words,
+      // what it found. A fresh profile has no workbook, and that is never a gate.
+      await expect(arrival.getByText('No workbook in this folder yet.')).toBeVisible()
+      await expect(arrival.getByRole('button', { name: 'Enter the desk' })).toBeEnabled()
 
       // Nothing more: one field (the key), the source action, and the way in.
       await expect(arrival.locator('input, textarea, select')).toHaveCount(1)

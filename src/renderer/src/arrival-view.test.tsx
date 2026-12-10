@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import type {
   ArrivalCompleteResult,
+  DataSourceCheckResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
@@ -32,6 +33,9 @@ const completeArrival = vi.fn(
 const pickDataSource = vi.fn(
   async (): Promise<DataSourcePickResult> => ({ ok: true, data: { path: null } }),
 )
+const checkDataSource = vi.fn(
+  async (): Promise<DataSourceCheckResult> => ({ ok: true, data: { status: 'found' } }),
+)
 
 beforeEach(() => {
   localStorage.clear()
@@ -45,9 +49,18 @@ beforeEach(() => {
   completeArrival.mockResolvedValue({ ok: true, data: { completed: true } })
   pickDataSource.mockReset()
   pickDataSource.mockResolvedValue({ ok: true, data: { path: null } })
+  checkDataSource.mockReset()
+  checkDataSource.mockResolvedValue({ ok: true, data: { status: 'found' } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { setSecret, completeArrival, getDataSource, setDataSource, pickDataSource },
+    value: {
+      setSecret,
+      completeArrival,
+      getDataSource,
+      setDataSource,
+      pickDataSource,
+      checkDataSource,
+    },
   })
 })
 
@@ -163,6 +176,84 @@ describe('ArrivalView', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Reading the data source…')
     expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeDisabled()
+  })
+
+  it('shows the workbook state in plain words without blocking the desk', async () => {
+    checkDataSource.mockResolvedValueOnce({
+      ok: true,
+      data: { status: 'invalid', reason: 'oversized' },
+    })
+    renderArrival()
+    await screen.findByText(defaultPath)
+
+    expect(await screen.findByText('The workbook here is too large to read.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Choose folder' })).toBeInTheDocument()
+    expect(screen.queryByText(/workbook\.csv/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/amount_cents/)).not.toBeInTheDocument()
+  })
+
+  it('says in plain words when no workbook is in the folder yet', async () => {
+    checkDataSource.mockResolvedValueOnce({ ok: true, data: { status: 'missing' } })
+    renderArrival()
+    await screen.findByText(defaultPath)
+
+    expect(await screen.findByText('No workbook in this folder yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeEnabled()
+  })
+
+  it('checks a chosen folder as soon as it is picked', async () => {
+    pickDataSource.mockResolvedValueOnce({ ok: true, data: { path: pickedPath } })
+    renderArrival()
+    await screen.findByText(defaultPath)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    await screen.findByText(pickedPath)
+
+    await waitFor(() => expect(checkDataSource).toHaveBeenLastCalledWith(pickedPath))
+  })
+
+  it('clears the old folder state while the newly chosen folder is checked', async () => {
+    checkDataSource.mockResolvedValueOnce({ ok: true, data: { status: 'missing' } })
+    let resolveSecond: (result: DataSourceCheckResult) => void = () => {}
+    checkDataSource.mockImplementationOnce(
+      () =>
+        new Promise<DataSourceCheckResult>((resolve) => {
+          resolveSecond = resolve
+        }),
+    )
+    pickDataSource.mockResolvedValueOnce({ ok: true, data: { path: pickedPath } })
+    renderArrival()
+    expect(await screen.findByText('No workbook in this folder yet.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+    await screen.findByText(pickedPath)
+
+    expect(screen.getByText('Checking the folder…')).toBeInTheDocument()
+    expect(screen.queryByText('No workbook in this folder yet.')).not.toBeInTheDocument()
+
+    resolveSecond({ ok: true, data: { status: 'found' } })
+    expect(await screen.findByText('Workbook found.')).toBeInTheDocument()
+  })
+
+  it('keeps Enter the desk enabled when the check itself fails and retries', async () => {
+    checkDataSource.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    renderArrival()
+    await screen.findByText(defaultPath)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The app could not complete the request.',
+    )
+    expect(screen.getByRole('button', { name: 'Enter the desk' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    const found = await screen.findByText('Workbook found.')
+    // The retry button is gone; focus lands on the settled row, not BODY.
+    expect(found.parentElement).toBe(document.activeElement)
   })
 
   it('shows a failed data source read with a retry and keeps submit disabled', async () => {

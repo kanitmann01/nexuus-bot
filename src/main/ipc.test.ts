@@ -7,6 +7,7 @@ import type { DataSourceApi } from './data-source'
 import {
   guardIpcHandler,
   guardIpcHandlerAsync,
+  handleCheckDataSource,
   handleDeleteSecret,
   handleGetDataSource,
   handleGetSecret,
@@ -414,6 +415,7 @@ const makeDataSource = (overrides: Partial<DataSourceApi> = {}): DataSourceApi =
   get: () => ({ path: defaultDataSourcePath, isDefault: true }),
   set: (path) => ({ path: path ?? defaultDataSourcePath }),
   pick: async () => null,
+  check: async () => ({ status: 'missing' }),
   ...overrides,
 })
 
@@ -507,6 +509,53 @@ describe('data source IPC handlers', () => {
     )
     expect(handleSetDataSource(dataSourceInput({ payload: { path: '' } }))).toEqual(expected)
     expect(handleSetDataSource(dataSourceInput({ payload: { path: 42 } }))).toEqual(expected)
+  })
+
+  it('checks the named folder, or the default when path is null', async () => {
+    const checked: (string | null)[] = []
+    const dataSource = makeDataSource({
+      check: async (path) => {
+        checked.push(path)
+        return path === null ? { status: 'missing' } : { status: 'found' }
+      },
+    })
+
+    expect(
+      await handleCheckDataSource(
+        dataSourceInput({ payload: { path: 'D:/work/notes' }, dataSource }),
+      ),
+    ).toEqual({ ok: true, data: { status: 'found' } })
+    expect(
+      await handleCheckDataSource(dataSourceInput({ payload: { path: null }, dataSource })),
+    ).toEqual({ ok: true, data: { status: 'missing' } })
+    expect(checked).toEqual(['D:/work/notes', null])
+  })
+
+  it('refuses an untrusted check without inspecting a folder', async () => {
+    let calls = 0
+    const dataSource = makeDataSource({
+      check: async () => {
+        calls += 1
+        return { status: 'found' }
+      },
+    })
+
+    expect(
+      await handleCheckDataSource(
+        dataSourceInput({
+          senderUrl: 'https://evil.example/',
+          payload: { path: 'D:/x' },
+          dataSource,
+        }),
+      ),
+    ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
+    expect(
+      await handleCheckDataSource(dataSourceInput({ payload: { path: 42 }, dataSource })),
+    ).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: 'The request payload is not valid.' },
+    })
+    expect(calls).toBe(0)
   })
 
   it('turns a picker failure into an INTERNAL envelope without leaking it', async () => {

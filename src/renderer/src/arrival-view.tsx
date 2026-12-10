@@ -1,4 +1,4 @@
-import { type FormEvent, type JSX, useCallback, useState } from 'react'
+import { type FormEvent, type JSX, useCallback, useRef, useState } from 'react'
 import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
@@ -11,6 +11,15 @@ const KEY_INPUT =
 const AI_KEY_INPUT_ID = 'ai-key'
 const AI_KEY_OPTIONAL_ID = 'ai-key-optional'
 
+/** Plain words for the workbook inspection; a path or header names never lead. */
+const CHECK_COPY = {
+  found: 'Workbook found.',
+  missing: 'No workbook in this folder yet.',
+  oversized: 'The workbook here is too large to read.',
+  malformed: 'The workbook here can’t be read.',
+  unreadable: 'The workbook here can’t be read right now.',
+} as const
+
 /** What the user did with the data source, kept apart from what was read. */
 type SourceChoice =
   | { readonly kind: 'unchosen' }
@@ -20,6 +29,66 @@ type SourceChoice =
 export interface ArrivalViewProps {
   /** Called once the key (if any), the data source and the arrival marker are stored. */
   onComplete: () => void
+}
+
+/**
+ * The workbook inspection shown on the data source row. It is information
+ * only: a missing or broken workbook never disables entering the desk.
+ */
+function SourceCheck({ path }: { readonly path: string | null }): JSX.Element {
+  const [attempt, setAttempt] = useState(0)
+  const region = useRef<HTMLDivElement>(null)
+  const check = useCallback(() => {
+    // `attempt` is read on purpose: a retry must change the callback identity.
+    void attempt
+    return window.desk.checkDataSource(path)
+  }, [path, attempt])
+  const result = useIpcResult(check)
+
+  const retry = (): void => {
+    // The button unmounts when the retry starts; keep focus on the row rather
+    // than letting it fall to the document body while the check is in flight.
+    region.current?.focus()
+    setAttempt((value) => value + 1)
+  }
+
+  const copy =
+    result.status !== 'success'
+      ? null
+      : result.data.status === 'found'
+        ? CHECK_COPY.found
+        : result.data.status === 'missing'
+          ? CHECK_COPY.missing
+          : result.data.reason === 'oversized'
+            ? CHECK_COPY.oversized
+            : result.data.reason === 'malformed'
+              ? CHECK_COPY.malformed
+              : CHECK_COPY.unreadable
+
+  return (
+    <div ref={region} tabIndex={-1} className="flex flex-col gap-2 focus:outline-none">
+      {/* One live region for every state: screen readers announce text swapped
+          inside it, not a newly mounted status node. */}
+      <p role="status" className="m-0 text-xs text-[var(--muted)]">
+        {result.status === 'loading' ? 'Checking the folder…' : (copy ?? '')}
+      </p>
+
+      {result.status === 'error' ? (
+        <>
+          <p
+            role="alert"
+            data-error-code={result.error.code}
+            className="m-0 text-xs text-[var(--bad)]"
+          >
+            {result.error.message}
+          </p>
+          <button type="button" className={`${BUTTON} self-start`} onClick={retry}>
+            Try again
+          </button>
+        </>
+      ) : null}
+    </div>
+  )
 }
 
 /**
@@ -128,7 +197,7 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
         onSubmit={handleSubmit}
         noValidate
         aria-label="Arrival"
-        className="my-auto flex w-full max-w-[520px] flex-col gap-7 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-9"
+        className="my-auto flex w-full max-w-[520px] flex-col gap-5 rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface-2)] px-8 py-6"
       >
         <header className="flex flex-col gap-2">
           <div className="mb-1">
@@ -202,6 +271,15 @@ export function ArrivalView({ onComplete }: ArrivalViewProps): JSX.Element {
                   Choose folder
                 </button>
               </div>
+              <SourceCheck
+                path={
+                  sourceChoice.kind === 'folder'
+                    ? sourceChoice.path
+                    : sourceChoice.kind === 'default'
+                      ? null
+                      : dataSource.data.path
+                }
+              />
               {usingDefault ? null : (
                 <button
                   type="button"

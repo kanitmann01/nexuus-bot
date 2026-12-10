@@ -66,6 +66,28 @@ describe('preload desk API: arrival', () => {
   })
 })
 
+describe('preload desk API: data source check', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('sends the folder to inspect over the check channel', async () => {
+    interface CheckDesk {
+      checkDataSource(path: string | null): Promise<unknown>
+    }
+
+    await (electron.exposed.desk as CheckDesk).checkDataSource('D:/work/notes')
+    await (electron.exposed.desk as CheckDesk).checkDataSource(null)
+
+    expect(electron.invoke.mock.calls).toEqual([
+      ['data-source:check', { path: 'D:/work/notes' }],
+      ['data-source:check', { path: null }],
+    ])
+  })
+})
+
 describe('preload desk API: opening brief', () => {
   beforeEach(async () => {
     vi.resetModules()

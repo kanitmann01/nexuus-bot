@@ -39,6 +39,7 @@ const deskApi: DeskApi = {
   getDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourceGet),
   setDataSource: (path) => ipcRenderer.invoke(IPC_CHANNELS.dataSourceSet, { path }),
   pickDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourcePick),
+  checkDataSource: (path) => ipcRenderer.invoke(IPC_CHANNELS.dataSourceCheck, { path }),
   setSecret: (name, value) => ipcRenderer.invoke(IPC_CHANNELS.secretSet, { name, value }),
   getSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretGet, { name }),
   hasSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretHas, { name }),
