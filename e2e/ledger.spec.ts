@@ -35,6 +35,9 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await expect(answer).toHaveAttribute('data-error-code', 'MODEL_NOT_CONFIGURED')
       await expect(answer.locator('[data-blocked]')).toContainText('nothing was sent')
       await expect(answer.getByRole('button', { name: 'Add AI key' })).toBeVisible()
+      await answer.getByRole('button', { name: 'Add AI key' }).click()
+      await expect(window.getByRole('heading', { level: 1 })).toHaveText('Settings')
+      await expect(window.getByLabel(/^AI key/)).toBeFocused()
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
         .getByRole('button', { name: 'Ledger' })

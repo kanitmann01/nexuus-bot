@@ -7,6 +7,7 @@ import { InboxView } from './inbox-view'
 import { LedgerView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
+import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
@@ -31,6 +32,12 @@ const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
+  const openSettingsAt = useCallback((focus: SettingsFocusTarget) => {
+    setSettingsFocus(focus)
+    setActive('settings')
+  }, [])
+  const clearSettingsFocus = useCallback(() => setSettingsFocus(null), [])
   const [conversation] = useState(createConversationStore)
   useEffect(() => {
     conversation.start()
@@ -56,7 +63,11 @@ export function App(): JSX.Element {
               type="button"
               className={id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM}
               aria-current={id === active ? 'page' : undefined}
-              onClick={() => setActive(id)}
+              onClick={() => {
+                // A focus request belongs to the opening action; a rail move abandons it.
+                setSettingsFocus(null)
+                setActive(id)
+              }}
             >
               {VIEWS[id].label}
             </button>
@@ -92,7 +103,7 @@ export function App(): JSX.Element {
             <DeskView />
             <PluginDesk />
             <MarketplaceView />
-            <AskView store={conversation} onOpenSettings={() => setActive('settings')} />
+            <AskView store={conversation} onOpenSettings={openSettingsAt} />
             <WorkView omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
@@ -103,7 +114,7 @@ export function App(): JSX.Element {
           <LedgerView />
         ) : active === 'settings' ? (
           <>
-            <SettingsView />
+            <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <MailSettings />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}

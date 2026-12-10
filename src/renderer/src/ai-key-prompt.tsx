@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { IpcErrorCode } from '../../shared/ipc-contract'
+import type { SettingsFocusTarget } from './settings-focus'
 
 const TEXT_BUTTON =
   'cursor-pointer rounded-md border border-[var(--rule)] bg-transparent px-2.5 py-1 text-xs text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--rule-strong)] hover:text-[var(--text)]'
@@ -8,8 +9,8 @@ export interface AiKeyPromptProps {
   /** The typed error the model call returned. */
   readonly message: string
   readonly code?: IpcErrorCode | undefined
-  /** Routes to the Settings view; without it the prompt is only the message. */
-  readonly onOpenSettings?: (() => void) | undefined
+  /** Routes to the Settings view, asking it to focus the AI key field; without it the prompt is only the message. */
+  readonly onOpenSettings?: ((focus: SettingsFocusTarget) => void) | undefined
 }
 
 /**
@@ -27,7 +28,7 @@ export function AiKeyPrompt({ message, code, onOpenSettings }: AiKeyPromptProps)
         {message}
       </p>
       {onOpenSettings ? (
-        <button type="button" className={TEXT_BUTTON} onClick={onOpenSettings}>
+        <button type="button" className={TEXT_BUTTON} onClick={() => onOpenSettings('ai-key')}>
           Add AI key
         </button>
       ) : null}

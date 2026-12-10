@@ -330,6 +330,7 @@ describe('ask answer state from an event sequence', () => {
       expect(prompt).toHaveTextContent(NOT_CONFIGURED.error.message)
       fireEvent.click(within(prompt as HTMLElement).getByRole('button', { name: 'Add AI key' }))
       expect(onOpenSettings).toHaveBeenCalledTimes(1)
+      expect(onOpenSettings).toHaveBeenCalledWith('ai-key')
     })
 
     it('does not claim a block for an ordinary failure', async () => {
