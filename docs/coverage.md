@@ -4,6 +4,11 @@
 `vitest run --coverage` with `@vitest/coverage-v8`. The gate fails the build when
 coverage drops below the thresholds in `vitest.config.mts`.
 
+`test:coverage` also raises the per-test timeout to 30 s. The byte-ceiling
+workbook tests parse a ceiling-sized CSV, and v8 coverage processing makes that
+several times slower on CI, past the 5 s default. This is a timeout only: no
+assertion changes, and plain `pnpm test` keeps the 5 s default.
+
 ## What is measured
 
 Coverage is of product source, not of "files a test happened to import":

@@ -27,7 +27,7 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --testTimeout=30000",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "real-install-check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON e2e/real-install-check.mts",
