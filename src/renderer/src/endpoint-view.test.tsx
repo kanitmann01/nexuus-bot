@@ -98,6 +98,18 @@ describe('EndpointView', () => {
     expect(await screen.findByText('AI endpoint saved.')).toBeInTheDocument()
   })
 
+  it('adopts endpoint values the parent changes after mount', () => {
+    const onSave = vi.fn(async () => null)
+    const { rerender } = render(
+      <EndpointView baseUrl="https://a.example/v1" model="first-model" onSave={onSave} />,
+    )
+
+    rerender(<EndpointView baseUrl="https://b.example/v1" model="second-model" onSave={onSave} />)
+
+    expect(screen.getByLabelText('Base URL')).toHaveValue('https://b.example/v1')
+    expect(screen.getByLabelText('Model')).toHaveValue('second-model')
+  })
+
   it('disables the provider, URL and model while the endpoint master switch is off', () => {
     renderView({ disabled: true })
 

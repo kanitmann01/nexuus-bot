@@ -116,6 +116,8 @@ export function EndpointView({
   const modelErrorId = useId()
   const baseField = useRef<HTMLInputElement>(null)
   const modelField = useRef<HTMLInputElement>(null)
+  const syncedBase = useRef(baseUrl)
+  const syncedModel = useRef(model)
   const [baseDraft, setBaseDraft] = useState(baseUrl)
   const [modelDraft, setModelDraft] = useState(model)
   const [error, setError] = useState<{
@@ -124,8 +126,19 @@ export function EndpointView({
   } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  useEffect(() => setBaseDraft(baseUrl), [baseUrl])
-  useEffect(() => setModelDraft(model), [model])
+  // Only adopt a value the parent actually changed. A mount effect can run
+  // after the user has typed (React defers passive effects), and an
+  // unconditional set would then wipe the draft and disable Save.
+  useEffect(() => {
+    if (syncedBase.current === baseUrl) return
+    syncedBase.current = baseUrl
+    setBaseDraft(baseUrl)
+  }, [baseUrl])
+  useEffect(() => {
+    if (syncedModel.current === model) return
+    syncedModel.current = model
+    setModelDraft(model)
+  }, [model])
   useEffect(() => {
     if (!error) return
     const field = error.field === 'base-url' ? baseField.current : modelField.current
