@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
+import { commitmentErrorCodes, commitmentSchema } from './commitment'
 import { modelReplySchema } from './model'
 import { pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
@@ -58,6 +59,7 @@ export const ipcErrorCodeSchema = z.enum([
   'STUDIO_REVISION_CONFLICT',
   'STUDIO_VALIDATION_FAILED',
   'STUDIO_UNAVAILABLE',
+  ...commitmentErrorCodes,
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -327,6 +329,9 @@ export const workViewGetRequestSchema = z.strictObject({})
 export const workViewIpcResultSchema = ipcResultSchema(workViewSchema)
 export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
 
+/** The commitments on this desk, read-only: the agent proposes any change. */
+export const commitmentListResultSchema = ipcResultSchema(z.array(commitmentSchema))
+export type CommitmentListResult = z.infer<typeof commitmentListResultSchema>
 /** One mail check's outcome, as the Mail card and Inbox render it. */
 export const mailStatusSchema = z.object({
   state: z.enum(['unconfigured', 'watching', 'error']),

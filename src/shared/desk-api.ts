@@ -6,10 +6,12 @@ import type {
   Proposal,
 } from './action'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
+
 import type {
   AppGetVersionResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
+  CommitmentListResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
@@ -119,4 +121,5 @@ export interface DeskApi {
   listStudioPublications(): Promise<StudioPublicationListResult>
   getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
   decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
+  listCommitments(): Promise<CommitmentListResult>
 }
