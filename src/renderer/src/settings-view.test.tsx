@@ -21,6 +21,7 @@ const install = (overrides: Record<string, unknown> = {}) => {
       data: { ...(entries.find((entry) => entry.key === key) as SettingEntry), value },
     })),
     setSecret: vi.fn(async () => ({ ok: true, data: { name: 'ai-provider-key' } })),
+    chatWithModel: vi.fn(async () => ({ ok: true, data: { text: 'OK', model: 'gpt-4o-mini' } })),
     ...overrides,
   }
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
@@ -250,5 +251,80 @@ describe('SettingsView', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The key could not be saved.')
     expect(field).toHaveValue('sk-retry')
     expect(screen.getByText('Not saved')).toBeInTheDocument()
+  })
+
+  it('tests the saved connection through the model client and reports the time', async () => {
+    const desk = install()
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+
+    expect(await screen.findByText(/^Connected, checked \d{2}:\d{2}\.$/)).toBeInTheDocument()
+    expect(desk.chatWithModel).toHaveBeenCalledWith({ prompt: 'Reply with OK.' })
+  })
+
+  it('shows the specific failure class instead of a success', async () => {
+    install({
+      chatWithModel: vi.fn(async () => ({
+        ok: false,
+        error: {
+          code: 'MODEL_UNAUTHORIZED',
+          message: 'The AI provider rejected the API key (HTTP 401); check the key.',
+        },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('rejected the API key (HTTP 401)')
+    expect(alert).toHaveAttribute('data-error-code', 'MODEL_UNAUTHORIZED')
+    expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeEnabled()
+  })
+
+  it('does not test while a key draft is unsaved', async () => {
+    install()
+    render(<SettingsView />)
+
+    fireEvent.change(await screen.findByLabelText(/^AI key/), { target: { value: 'sk-draft' } })
+
+    expect(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled()
+    expect(screen.getByText('Save the AI key before testing.')).toBeInTheDocument()
+  })
+
+  it('reports a bridge failure from the connection test', async () => {
+    install({
+      chatWithModel: vi.fn(async () => {
+        throw new Error('bridge gone')
+      }),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The main process did not respond. Try again.',
+    )
+  })
+
+  it('passes the attributed field through to the endpoint control', async () => {
+    install({
+      chatWithModel: vi.fn(async () => ({
+        ok: false,
+        error: {
+          code: 'MODEL_INVALID_RESPONSE',
+          message: 'The base URL is likely not the API base.',
+          field: 'base-url',
+        },
+      })),
+    })
+    render(<SettingsView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Test connection' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(screen.getByLabelText('Base URL')).toHaveAttribute('aria-describedby', alert.id)
   })
 })

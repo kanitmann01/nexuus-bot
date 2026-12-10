@@ -65,7 +65,9 @@ test('mail: Connect sets up the flow, then the first sample mail is filed and ha
     const settingsShot = testInfo.outputPath('mail-settings.png')
     await window.screenshot({ path: settingsShot })
     await testInfo.attach('mail-settings.png', { path: settingsShot, contentType: 'image/png' })
-    await window.getByRole('button', { name: 'Connect' }).click()
+    // Exact: the endpoint editor's "Test connection" button also matches the
+    // substring "Connect", and a strict-mode violation would fail the spec.
+    await window.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(
       window.getByText(/The flow package was written to Downloads and its folder was opened/),
     ).toBeVisible()
