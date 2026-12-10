@@ -36,6 +36,7 @@ const workbook = (text: string, amount: string): WorkbookDeltaResult => ({
 const brief = async (change: string, amount: string, item: string, known: string) => {
   const dir = mkdtempSync(join(tmpdir(), 'brief-eval-'))
   const db = openDatabase(dir)
+  let sent = ''
   try {
     const gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
     gate.request({ op: 'remember', actor: 'agent', kind: 'fact', content: known, reason: 'eval' })
@@ -48,6 +49,7 @@ const brief = async (change: string, amount: string, item: string, known: string
         readConfig: () => config,
         fetch: (url, init) => {
           const body = JSON.parse(String(init?.body))
+          sent = JSON.stringify(body.messages)
           body.temperature = Number(process.env.NEXUUS_EVAL_TEMPERATURE ?? 0)
           return fetch(url, { ...init, body: JSON.stringify(body) })
         },
@@ -59,6 +61,8 @@ const brief = async (change: string, amount: string, item: string, known: string
     expect(db.sqlite.prepare('SELECT purpose, outcome FROM model_calls').all()).toEqual([
       { purpose: 'brief', outcome: 'complete' },
     ])
+    // An empty recall would still pass without this: the seeded fact must reach the prompt.
+    expect(sent).toContain(known)
     if (result.narrative?.status !== 'ok') throw new Error(result.narrative?.message ?? 'no brief')
     return result.narrative.text.toLowerCase()
   } finally {
@@ -84,5 +88,7 @@ test.skipIf(config.baseUrl === '' || config.apiKey === '')(
     expect(travel).not.toContain('90000')
     // The focus follows the data instead of staying on one template.
     expect(travel).not.toMatch(/\brent\b|lease|priya/i)
+    expect(travel).not.toBe(rent)
+    expect(rent).not.toContain('opening brief:')
   },
 )

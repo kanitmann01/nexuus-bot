@@ -57,6 +57,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(window.getByRole('button', { name: 'Open settings' })).toBeVisible()
       await window.getByRole('button', { name: 'Open settings' }).click()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Settings')
+      await expect(window.getByRole('heading', { level: 2, name: 'Endpoint' })).toBeVisible()
     } finally {
       await first.close()
     }

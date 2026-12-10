@@ -83,10 +83,11 @@ const narrative = async (
   callId: string,
 ): Promise<Brief['narrative']> => {
   const allEntries = briefManifest(brief, knowledge)
-  const manifest = allEntries.slice(0, MAX_MANIFEST)
   // Never under-report what was sent: the capped list names how many entries it hides.
-  if (allEntries.length > MAX_MANIFEST)
-    manifest.push(`brief:more:${allEntries.length - MAX_MANIFEST}`)
+  const manifest =
+    allEntries.length > MAX_MANIFEST
+      ? [...allEntries.slice(0, MAX_MANIFEST), `brief:more:${allEntries.length - MAX_MANIFEST}`]
+      : allEntries
   const linkedCall = { id: callId, purpose: 'brief' as const }
   try {
     const outcome = await input.model.chat({

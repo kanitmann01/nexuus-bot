@@ -256,7 +256,7 @@ export function DeskView({ onOpenSettings }: { onOpenSettings?: () => void } = {
         state.data.workbook.status === 'invalid' ||
         (state.data.narrative?.status === 'error' &&
           state.data.narrative.retryable &&
-          state.data.narrative.action !== 'settings')))
+          (state.data.narrative.action !== 'settings' || !onOpenSettings))))
 
   return (
     <section
