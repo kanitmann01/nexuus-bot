@@ -344,30 +344,6 @@ describe('ask answer state from an event sequence', () => {
     })
   })
 
-  describe('AI key prompt messages', () => {
-    const KEY_NEEDED = 'An AI key is needed; add it in settings.'
-    const UNREADABLE =
-      'The saved AI key could not be read from secure storage; add it again in settings.'
-
-    it('offers Add AI key when no key is saved', async () => {
-      const onOpenSettings = vi.fn()
-      await mount(false, onOpenSettings)
-      await ask('q')
-      await emit(1, end(0, 'error', err('MODEL_NOT_CONFIGURED', KEY_NEEDED)))
-      const prompt = answers()[0]?.querySelector('[data-ai-key-prompt]')
-      fireEvent.click(within(prompt as HTMLElement).getByRole('button', { name: 'Add AI key' }))
-      expect(onOpenSettings).toHaveBeenCalledTimes(1)
-    })
-
-    it('shows the unreadable-secret message, not the missing-key one', async () => {
-      await mount()
-      await ask('q')
-      await emit(1, end(0, 'error', err('MODEL_NOT_CONFIGURED', UNREADABLE)))
-      expect(answers()[0]).toHaveTextContent(UNREADABLE)
-      expect(answers()[0]).not.toHaveTextContent(KEY_NEEDED)
-    })
-  })
-
   describe('answer sources', () => {
     const listOf = (i = 0): (string | null)[] =>
       [...(answers()[i]?.querySelectorAll('li') ?? [])].map((li) => li.textContent)

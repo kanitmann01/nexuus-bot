@@ -93,10 +93,12 @@ export const getSecret = (
   if (!row) {
     return null
   }
-  if (!cipher.isEncryptionAvailable()) {
-    throw new SecretReadError()
-  }
   try {
+    // A backend that throws instead of answering must still read as an
+    // unreadable secret, not as an unknown connection error.
+    if (!cipher.isEncryptionAvailable()) {
+      throw new SecretReadError()
+    }
     return decrypt(cipher, row.encryptedValue)
   } catch {
     throw new SecretReadError()

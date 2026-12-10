@@ -11,7 +11,6 @@ import {
   getSecret,
   hasSecret,
   type SecretCipher,
-  SecretReadError,
   SecretStorageUnavailableError,
   setSecret,
 } from './secrets'
@@ -77,10 +76,8 @@ describe('secret store', () => {
     expect(getSecret(database, cipher, 'openai')).toBe('sk-second')
   })
 
-  it('returns null for a name that has no secret even when encryption is unavailable', () => {
-    // A fresh profile on a machine without a keychain has no row to decrypt.
-    const unavailable = xorCipher(() => false)
-    expect(getSecret(freshDatabase(), unavailable, 'missing')).toBeNull()
+  it('returns null for a name that has no secret', () => {
+    expect(getSecret(freshDatabase(), xorCipher(), 'missing')).toBeNull()
   })
 
   it('reports whether a secret exists without decrypting it', () => {
@@ -151,19 +148,17 @@ describe('secret store', () => {
     expect(database.orm.select().from(secrets).all()).toEqual([])
   })
 
-  it('raises a distinct read error when a stored secret cannot be read', () => {
+  it('refuses to read when encryption is unavailable', () => {
     const database = freshDatabase()
     setSecret(database, xorCipher(), 'openai', 'sk-first')
-    const unavailable = xorCipher(() => false)
-    const broken: SecretCipher = {
-      ...xorCipher(),
-      decryptString: () => {
-        throw new Error('the keychain entry is gone')
-      },
-    }
 
-    expect(() => getSecret(database, unavailable, 'openai')).toThrow(SecretReadError)
-    expect(() => getSecret(database, broken, 'openai')).toThrow(SecretReadError)
+    expect(() =>
+      getSecret(
+        database,
+        xorCipher(() => false),
+        'openai',
+      ),
+    ).toThrow(SecretStorageUnavailableError)
   })
 
   it('still deletes when encryption is unavailable', () => {

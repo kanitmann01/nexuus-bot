@@ -7,7 +7,7 @@ import { AI_KEY_SECRET_NAME } from '../../shared/first-run'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
 import { type SecretCipher, setSecret } from '../secrets/secrets'
-import { UNREADABLE_KEY_MESSAGE } from './model-client'
+import { MISSING_KEY_MESSAGE, UNREADABLE_KEY_MESSAGE } from './model-client'
 import {
   createSettingsModelClient,
   DEFAULT_MODEL_NAME,
@@ -201,6 +201,40 @@ describe('createSettingsModelClient', () => {
       ok: false,
       error: { kind: 'not-configured', message: UNREADABLE_KEY_MESSAGE },
     })
+  })
+
+  it('treats a keychain backend that throws as an unreadable secret', async () => {
+    const database = freshDatabase()
+    setSecret(database, xorCipher, AI_KEY_SECRET_NAME, 'sk-corp')
+    const cipher = {
+      ...xorCipher,
+      isEncryptionAvailable: () => {
+        throw new Error('keychain exploded')
+      },
+    }
+    const outcome = await createSettingsModelClient(database, cipher, {
+      fetch: vi.fn<typeof fetch>(),
+      timeoutMs: 1000,
+    }).chat({ prompt: 'Hello' })
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: UNREADABLE_KEY_MESSAGE },
+    })
+  })
+
+  it('asks for the key when a base URL is saved but no key is', async () => {
+    const database = freshDatabase()
+    setSetting(database, MODEL_BASE_URL_SETTING_KEY, 'https://corp.example/v1')
+    const fetchMock = vi.fn<typeof fetch>()
+    const outcome = await createSettingsModelClient(database, xorCipher, {
+      fetch: fetchMock,
+      timeoutMs: 1000,
+    }).chat({ prompt: 'Hello' })
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: MISSING_KEY_MESSAGE },
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

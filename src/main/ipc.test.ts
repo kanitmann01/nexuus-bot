@@ -19,7 +19,7 @@ import {
   handleSetSecret,
 } from './ipc'
 import type { ModelClient } from './model/model-client'
-import { SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
+import { SecretReadError, SecretStorageUnavailableError, type SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
 
 const appFileUrl = pathToFileURL('C:/app/out/renderer/index.html').toString()
@@ -367,6 +367,22 @@ describe('secret IPC handlers', () => {
       handleSetSecret(secretInput({ payload: { name: 'openai', value: 'sk-first' }, secrets })),
     ).toEqual(expected)
     expect(handleGetSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual(expected)
+  })
+
+  it('maps an unreadable stored secret to its own INTERNAL message', () => {
+    const secrets = makeSecretStore({
+      get: () => {
+        throw new SecretReadError()
+      },
+    })
+
+    expect(handleGetSecret(secretInput({ payload: { name: 'openai' }, secrets }))).toEqual({
+      ok: false,
+      error: {
+        code: 'INTERNAL',
+        message: 'The saved secret could not be read from secure storage.',
+      },
+    })
   })
 
   it('turns an unexpected secret store failure into an INTERNAL envelope without leaking it', () => {
