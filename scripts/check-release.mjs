@@ -104,32 +104,41 @@ async function fetchText(url) {
   return response.text()
 }
 
+/**
+ * Problems with the deployed feed: every channel file and the versioned
+ * rollback copy must be reachable and valid against the release assets.
+ * `fetchContent` is injectable so the network stays out of the tests.
+ */
+export async function deployedFeedProblems(base, assets, fetchContent = fetchText) {
+  const problems = []
+  const read = async (path) => {
+    try {
+      return await fetchContent(feedUrl(base, path))
+    } catch (error) {
+      problems.push(`${path} could not be fetched: ${error.message}`)
+      return null
+    }
+  }
+  for (const path of [...channelFiles, `${version}/alpha.yml`]) {
+    const source = await read(path)
+    if (source === null) continue
+    const found = channelProblems(source, {
+      assets,
+      expectedVersion: version,
+      downloadBase: releaseDownloadBase,
+    })
+    for (const problem of found) problems.push(`${path}: ${problem}`)
+  }
+  return problems
+}
+
 async function checkDeployedFeed(assets) {
   const base = load(readFileSync('electron-builder.yml', 'utf8'))?.publish?.url
   if (typeof base !== 'string' || !base.startsWith('https://')) {
     return fail('electron-builder.yml needs an absolute HTTPS publish.url')
   }
   console.log(`Deployed feed: ${base}`)
-  for (const channel of channelFiles) {
-    try {
-      const source = await fetchText(feedUrl(base, channel))
-      const problems = channelProblems(source, {
-        assets,
-        expectedVersion: version,
-        downloadBase: releaseDownloadBase,
-      })
-      for (const problem of problems) fail(`${channel}: ${problem}`)
-    } catch (error) {
-      fail(`${channel} could not be fetched: ${error.message}`)
-    }
-  }
-  try {
-    const source = await fetchText(feedUrl(base, `${version}/alpha.yml`))
-    if (load(source)?.version !== version)
-      fail(`${version}/alpha.yml is not the rollback metadata for ${version}`)
-  } catch (error) {
-    fail(`${version}/alpha.yml (rollback) could not be fetched: ${error.message}`)
-  }
+  for (const problem of await deployedFeedProblems(base, assets)) fail(problem)
 }
 
 async function main() {

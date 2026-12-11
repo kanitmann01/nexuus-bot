@@ -181,6 +181,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
@@ -202,8 +203,27 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-      # deploy-pages retries while the artifact metadata becomes visible
-      # (timeout and error_count inputs, 10 minutes and 10 errors by default).
+      # deploy-pages looks the artifact metadata up once and fails if the
+      # github-pages artifact is not visible yet; its timeout/error_count
+      # inputs only drive the deployment status poll. Poll the run's artifacts
+      # instead of sleeping blindly, and fail with a clear message after the cap.
+      - name: Wait for the Pages artifact to be visible
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          for attempt in $(seq 1 30); do
+            if gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name' | grep -qx 'github-pages'; then
+              echo "The github-pages artifact is visible (attempt $attempt)"
+              exit 0
+            fi
+            echo "Attempt $attempt: the github-pages artifact is not visible yet"
+            sleep 5
+          done
+          echo "The github-pages artifact did not become visible; deploy-pages would fail" >&2
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

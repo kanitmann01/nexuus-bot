@@ -18,7 +18,7 @@
     "dist:win": "pnpm build && electron-builder --win --publish never",
     "dist:mac": "pnpm build && electron-builder --mac --publish never",
     "dist:linux": "pnpm build && electron-builder --linux --publish never",
-    "dist:dir": "pnpm build && electron-builder --dir --publish never",
+    "dist:dir": "pnpm build && electron-builder --dir --publish never && node scripts/reset-dir-app-update.mjs",
     "portable-launch": "node scripts/portable-launch.mjs",
     "check": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && biome check . && pnpm test:coverage",
     "check:licenses": "node scripts/check-licenses.mjs",

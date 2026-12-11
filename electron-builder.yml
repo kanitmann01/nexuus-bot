@@ -4,8 +4,8 @@ copyright: Copyright © 2026 Nexuus Bot
 
 # Required for metadata generation. Installer targets bake this base URL into
 # resources/app-update.yml; a runtime NEXUUS_UPDATE_FEED_URL still wins (tests
-# and the real-install check rely on it). `--dir` builds keep the unconfigured
-# fallback from build/app-update.yml on Windows and macOS, while Linux gets the
+# and the real-install check rely on it). Unpacked `--dir` builds are reset to
+# the unconfigured build/app-update.yml afterwards, because Linux gets the
 # generated file for every target. The release workflow deploys the channel
 # files to the GitHub Pages site under this path.
 publish:

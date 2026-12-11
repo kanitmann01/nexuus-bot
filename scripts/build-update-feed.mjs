@@ -23,13 +23,29 @@ export const releaseDownloadBase = (tag) =>
   `https://github.com/${REPO}/releases/download/${tag}`
 
 /**
- * Points every relative `- url:` entry at the release asset and returns the
- * rewritten metadata. Absolute URLs are kept. Throws when there is nothing to
- * rewrite, because a channel file without artifacts is a broken feed.
+ * Applies visit to the lines of the top-level files: mapping only, so a bullet
+ * in a releaseNotes block is never mistaken for an artifact entry. Formatting of
+ * every line is preserved.
+ */
+const inFilesSection = (source, visit) => {
+  let inFiles = false
+  return source.split(/\r?\n/).map((line) => {
+    if (/^files:\s*$/.test(line)) inFiles = true
+    // The next top-level key ends the section; a column-0 comment does not.
+    else if (inFiles && /^\S/.test(line) && !line.startsWith('#')) inFiles = false
+    return inFiles ? visit(line) : line
+  })
+}
+
+/**
+ * Points every relative `- url:` entry of the files section at the release
+ * asset and returns the rewritten metadata. Absolute URLs are kept. Throws when
+ * there is nothing to rewrite, because a channel file without artifacts is a
+ * broken feed.
  */
 export const rewriteChannelMetadata = (source, tag) => {
   let entries = 0
-  const lines = source.split(/\r?\n/).map((line) => {
+  const lines = inFilesSection(source, (line) => {
     // The name is captured whole, spaces included: a name that does not exist
     // as an asset must reach the asset check and fail there, not be mangled.
     const match = /^(\s*-\s*url:\s*)(.+?)(\s*)$/.exec(line)
@@ -43,13 +59,16 @@ export const rewriteChannelMetadata = (source, tag) => {
   return lines.join('\n')
 }
 
-/** The artifact file names a channel file references, in order. */
-export const artifactNames = (source) =>
-  source.split(/\r?\n/).flatMap((line) => {
+/** The artifact file names the files section references, in order. */
+export const artifactNames = (source) => {
+  const names = []
+  inFilesSection(source, (line) => {
     const match = /^\s*-\s*url:\s*(.+?)\s*$/.exec(line)
-    if (!match?.[1]) return []
-    return [match[1].slice(match[1].lastIndexOf('/') + 1)]
+    if (match?.[1]) names.push(match[1].slice(match[1].lastIndexOf('/') + 1))
+    return line
   })
+  return names
+}
 
 /**
  * Fails when a channel file names an artifact the release does not publish.
@@ -65,13 +84,18 @@ export const assertPublishedArtifacts = (source, assetNames, label) => {
 /**
  * The directory inside the Pages artifact that serves the base URL. The artifact
  * is served at https://<owner>.github.io/<repo>/, so the URL path below that root
- * is the feed path. A different host or path fails loudly instead of deploying
- * the feed somewhere the app never looks.
+ * is the feed path. A different host, port or path fails loudly instead of
+ * deploying the feed somewhere the app never looks.
  */
 export const feedDirectory = (baseUrl, siteDir = SITE_DIR) => {
   const url = new URL(baseUrl)
   const siteRoot = `/${REPO.split('/')[1]}/`
-  if (url.hostname !== 'kanitmann01.github.io' || !url.pathname.startsWith(siteRoot)) {
+  if (
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.hostname !== 'kanitmann01.github.io' ||
+    !url.pathname.startsWith(siteRoot)
+  ) {
     throw new Error(
       `publish.url ${baseUrl} is not under https://kanitmann01.github.io${siteRoot}; update feedDirectory for the new Pages layout`,
     )
@@ -90,6 +114,45 @@ export const channelVersion = (source, tag) => {
     throw new Error(`No version in the channel metadata for ${tag}`)
   }
   return version
+}
+
+/**
+ * Writes one release's channel files below feedDir (and at its root for the
+ * current release). A failure for an older release is a warning, because a
+ * rollback entry is optional; the current release must succeed.
+ */
+export const deployRelease = (
+  releaseTag,
+  { current, feedDir, workDir, downloadChannel, listAssets, warn = console.warn },
+) => {
+  try {
+    const files = CHANNEL_FILES.map((name) => ({
+      name,
+      source: downloadChannel(releaseTag, name, join(workDir, releaseTag)),
+    }))
+    const versions = new Set(files.map(({ source }) => channelVersion(source, releaseTag)))
+    if (versions.size !== 1) {
+      throw new Error(`Channel files for ${releaseTag} disagree on the version`)
+    }
+    const assets = listAssets(releaseTag)
+    const rewritten = files.map(({ name, source }) => {
+      const metadata = rewriteChannelMetadata(source, releaseTag)
+      assertPublishedArtifacts(metadata, assets, `${name} for ${releaseTag}`)
+      return { name, metadata }
+    })
+    const [version] = versions
+    mkdirSync(join(feedDir, version), { recursive: true })
+    for (const { name, metadata } of rewritten) {
+      writeFileSync(join(feedDir, version, name), metadata)
+      if (current) writeFileSync(join(feedDir, name), metadata)
+    }
+    console.log(`Wrote ${releaseTag} (${version})`)
+    return true
+  } catch (error) {
+    if (current) throw error
+    warn(`Skipping ${releaseTag}: ${error.message}`)
+    return false
+  }
 }
 
 const run = (command, args) =>
@@ -143,37 +206,13 @@ async function main() {
   const work = mkdtempSync(join(tmpdir(), 'nexuus-update-feed-'))
   try {
     for (const releaseTag of tags) {
-      const files = []
-      let missing = null
-      for (const name of CHANNEL_FILES) {
-        try {
-          files.push({ name, source: download(releaseTag, name, join(work, releaseTag)) })
-        } catch (error) {
-          missing = error
-          break
-        }
-      }
-      if (missing) {
-        // The current release must be complete; an older prerelease published
-        // before the metadata fix simply has no rollback entry.
-        if (releaseTag === tag) throw missing
-        console.warn(`Skipping ${releaseTag}: ${missing.message}`)
-        continue
-      }
-      const versions = new Set(files.map(({ source }) => channelVersion(source, releaseTag)))
-      if (versions.size !== 1) {
-        throw new Error(`Channel files for ${releaseTag} disagree on the version`)
-      }
-      const [version] = versions
-      const assets = releaseAssets(releaseTag)
-      mkdirSync(join(feedDir, version), { recursive: true })
-      for (const { name, source } of files) {
-        const rewritten = rewriteChannelMetadata(source, releaseTag)
-        assertPublishedArtifacts(rewritten, assets, `${name} for ${releaseTag}`)
-        writeFileSync(join(feedDir, version, name), rewritten)
-        if (releaseTag === tag) writeFileSync(join(feedDir, name), rewritten)
-      }
-      console.log(`Wrote ${releaseTag} (${version})`)
+      deployRelease(releaseTag, {
+        current: releaseTag === tag,
+        feedDir,
+        workDir: work,
+        downloadChannel: download,
+        listAssets: releaseAssets,
+      })
     }
     console.log(`Feed written to ${feedDir}`)
   } finally {
