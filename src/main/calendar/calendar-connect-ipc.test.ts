@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CalendarView } from '../../shared/calendar'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
-import type { CalendarPickFileData } from '../../shared/ipc-contract'
+import { type CalendarPickFileData, calendarPickFileDataSchema } from '../../shared/ipc-contract'
 import {
   guardIpcHandlerAsync,
   handleCalendarDisconnect,
@@ -71,6 +71,13 @@ describe('handleCalendarPickFile', () => {
         pickFile: async () => picked,
       }),
     ).toEqual({ ok: true, data: picked })
+  })
+
+  // Pins the strict union: a cancelled pick cannot smuggle a view through.
+  it('rejects a cancelled pick that carries a view', () => {
+    expect(calendarPickFileDataSchema.safeParse({ changed: false, view: sample }).success).toBe(
+      false,
+    )
   })
 
   it('maps a refused file to CALENDAR_FILE_INVALID with the reader message', async () => {

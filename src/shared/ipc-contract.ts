@@ -417,8 +417,8 @@ export type CalendarViewResult = z.infer<typeof calendarViewResultSchema>
  */
 export const calendarPickFileRequestSchema = z.void()
 export const calendarPickFileDataSchema = z.discriminatedUnion('changed', [
-  z.object({ changed: z.literal(false) }),
-  z.object({ changed: z.literal(true), view: calendarViewSchema }),
+  z.strictObject({ changed: z.literal(false) }),
+  z.strictObject({ changed: z.literal(true), view: calendarViewSchema }),
 ])
 export type CalendarPickFileData = z.infer<typeof calendarPickFileDataSchema>
 export const calendarPickFileResultSchema = ipcResultSchema(calendarPickFileDataSchema)

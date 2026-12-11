@@ -72,7 +72,7 @@ describe('createCalendarConnectApi', () => {
   })
 
   // Pins that a cancel is reported as no change, so no renderer can show it as a connection.
-  it('writes nothing on a cancelled dialog and reports no change with the prior view', async () => {
+  it('writes nothing on a cancelled dialog and reports only changed: false', async () => {
     const database = fresh()
     const path = validCalendar()
     setCalendarPath(database, path)
