@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarView as CalendarData } from '../../shared/calendar'
 import type {
   CalendarDisconnectResult,
@@ -7,6 +7,7 @@ import type {
   CalendarViewResult,
 } from '../../shared/ipc-contract'
 import { CalendarView } from './calendar-view'
+import { subscribeReadinessChanged } from './readiness-refresh'
 
 const START = Date.UTC(2026, 3, 1, 9, 15)
 const connected: CalendarData = {
@@ -32,12 +33,30 @@ const connected: CalendarData = {
   ],
 }
 const notConnected: CalendarData = { connected: false, path: null, events: [] }
+const replaced: CalendarData = {
+  connected: true,
+  path: 'C:/Users/owner/calendar/team.ics',
+  events: [
+    {
+      uid: 'review',
+      summary: 'Design review',
+      startsAt: START,
+      endsAt: null,
+      location: null,
+      allDay: false,
+    },
+  ],
+}
 
 const getCalendar = vi.fn<() => Promise<CalendarViewResult>>()
 const pickCalendarFile = vi.fn<() => Promise<CalendarPickFileResult>>()
 const disconnectCalendar = vi.fn<() => Promise<CalendarDisconnectResult>>()
+const readiness = vi.fn()
+let unsubscribeReadiness = (): void => {}
 
 beforeEach(() => {
+  readiness.mockClear()
+  unsubscribeReadiness = subscribeReadinessChanged(readiness)
   getCalendar.mockReset()
   getCalendar.mockResolvedValue({ ok: true, data: connected })
   pickCalendarFile.mockReset()
@@ -46,6 +65,10 @@ beforeEach(() => {
     configurable: true,
     value: { getCalendar, pickCalendarFile, disconnectCalendar },
   })
+})
+
+afterEach(() => {
+  unsubscribeReadiness()
 })
 
 describe('CalendarView', () => {
@@ -93,12 +116,55 @@ describe('CalendarView', () => {
     expect(screen.queryByText(/Showing .* upcoming event/)).not.toBeInTheDocument()
   })
 
+  // Pins P1: a cancelled dialog is never presented as a connection.
+  it('says nothing changed on a cancelled pick while disconnected', async () => {
+    getCalendar.mockResolvedValue({ ok: true, data: notConnected })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false, view: notConnected } })
+
+    render(<CalendarView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))
+
+    expect(await screen.findByText('Nothing changed.')).toBeInTheDocument()
+    expect(screen.getByText('No calendar connected')).toBeInTheDocument()
+    expect(getCalendar).toHaveBeenCalledTimes(1)
+    expect(readiness).not.toHaveBeenCalled()
+  })
+
+  it('keeps the connected calendar and says nothing changed on a cancelled pick', async () => {
+    getCalendar.mockResolvedValue({ ok: true, data: connected })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false, view: connected } })
+
+    render(<CalendarView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace file' }))
+
+    expect(await screen.findByText('Nothing changed.')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 upcoming events from work.ics.')).toBeInTheDocument()
+    expect(getCalendar).toHaveBeenCalledTimes(1)
+    expect(readiness).not.toHaveBeenCalled()
+  })
+
+  // Pins the Replace flow end to end, including the re-read and the readiness signal.
+  it('replaces the connected file and shows the new events', async () => {
+    getCalendar
+      .mockResolvedValueOnce({ ok: true, data: connected })
+      .mockResolvedValue({ ok: true, data: replaced })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: true, view: replaced } })
+
+    render(<CalendarView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace file' }))
+
+    expect(await screen.findByText('Showing 1 upcoming event from team.ics.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Design review' })).toBeInTheDocument()
+    await waitFor(() => expect(getCalendar).toHaveBeenCalledTimes(2))
+    expect(readiness).toHaveBeenCalledTimes(1)
+  })
+
   // Pins the refetch: the place re-reads after a pick instead of trusting its old copy.
   it('re-reads after a successful pick and shows the new events', async () => {
     getCalendar
       .mockResolvedValueOnce({ ok: true, data: notConnected })
       .mockResolvedValue({ ok: true, data: connected })
-    pickCalendarFile.mockResolvedValue({ ok: true, data: connected })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: true, view: connected } })
 
     render(<CalendarView />)
     fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))

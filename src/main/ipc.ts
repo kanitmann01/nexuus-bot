@@ -17,10 +17,12 @@ import {
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
   type CalendarDisconnectResult,
+  type CalendarPickFileData,
   type CalendarPickFileResult,
   type CalendarViewResult,
   type CommitmentListResult,
   calendarDisconnectRequestSchema,
+  calendarPickFileDataSchema,
   calendarPickFileRequestSchema,
   calendarViewRequestSchema,
   type DataSourceCheckResult,
@@ -915,7 +917,7 @@ export const handleCalendarPickFile = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly pickFile: () => Promise<CalendarView>
+  readonly pickFile: () => Promise<CalendarPickFileData>
 }): Promise<CalendarPickFileResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -924,7 +926,7 @@ export const handleCalendarPickFile = async (input: {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: calendarViewSchema.parse(await input.pickFile()) }
+    return { ok: true, data: calendarPickFileDataSchema.parse(await input.pickFile()) }
   } catch (error) {
     if (!(error instanceof CalendarFileError)) throw error
     return failure('CALENDAR_FILE_INVALID', error.message)

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarView } from '../../shared/calendar'
 import type {
   CalendarDisconnectResult,
@@ -19,8 +19,12 @@ const notConnected: CalendarView = { connected: false, path: null, events: [] }
 const getCalendar = vi.fn<() => Promise<CalendarViewResult>>()
 const pickCalendarFile = vi.fn<() => Promise<CalendarPickFileResult>>()
 const disconnectCalendar = vi.fn<() => Promise<CalendarDisconnectResult>>()
+const readiness = vi.fn()
+let unsubscribeReadiness = (): void => {}
 
 beforeEach(() => {
+  readiness.mockClear()
+  unsubscribeReadiness = subscribeReadinessChanged(readiness)
   getCalendar.mockReset()
   getCalendar.mockResolvedValue({ ok: true, data: notConnected })
   pickCalendarFile.mockReset()
@@ -29,6 +33,10 @@ beforeEach(() => {
     configurable: true,
     value: { getCalendar, pickCalendarFile, disconnectCalendar },
   })
+})
+
+afterEach(() => {
+  unsubscribeReadiness()
 })
 
 describe('CalendarSettings', () => {
@@ -68,26 +76,74 @@ describe('CalendarSettings', () => {
     expect(alert).toHaveTextContent('This file is not an iCalendar file with any events.')
   })
 
+  // Pins P1: a cancelled dialog changes nothing, in the card or in the header pill.
+  it('says nothing changed on a cancelled pick and does not signal readiness', async () => {
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false, view: notConnected } })
+
+    render(<CalendarSettings />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))
+
+    expect(await screen.findByText('Nothing changed.')).toBeInTheDocument()
+    expect(screen.queryByText('Calendar file connected.')).not.toBeInTheDocument()
+    expect(getCalendar).toHaveBeenCalledTimes(1)
+    expect(readiness).not.toHaveBeenCalled()
+  })
+
+  // Pins P2: a refused replacement keeps the connected calendar readable and replaceable.
+  it('keeps the connected state when a replacement is refused', async () => {
+    getCalendar.mockResolvedValue({ ok: true, data: connected })
+    pickCalendarFile.mockResolvedValue({
+      ok: false,
+      error: {
+        code: 'CALENDAR_FILE_INVALID',
+        message: 'This file is not an iCalendar file with any events.',
+      },
+    })
+
+    render(<CalendarSettings />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace file' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveAttribute('data-error-code', 'CALENDAR_FILE_INVALID')
+    expect(screen.getByText('Connected to work.ics.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace file' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Choose calendar file' })).not.toBeInTheDocument()
+    expect(readiness).not.toHaveBeenCalled()
+  })
+
+  // Pins that the card never claims a connection state before the first read resolves.
+  it('shows no connection claim while the first read is pending', async () => {
+    let answer: (value: CalendarViewResult) => void = () => {}
+    getCalendar.mockReturnValue(
+      new Promise<CalendarViewResult>((resolve) => {
+        answer = resolve
+      }),
+    )
+
+    render(<CalendarSettings />)
+
+    expect(screen.getByText('Reading the calendar…')).toBeInTheDocument()
+    expect(screen.queryByText('No calendar file is connected.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Choose calendar file' })).not.toBeInTheDocument()
+
+    answer({ ok: true, data: notConnected })
+    expect(await screen.findByText('No calendar file is connected.')).toBeInTheDocument()
+  })
+
   // Pins the live header pill: a connect or disconnect in Settings must signal a re-read.
   it('signals a readiness re-read on connect and on disconnect', async () => {
-    const seen = vi.fn()
-    const unsubscribe = subscribeReadinessChanged(seen)
-    try {
-      getCalendar
-        .mockResolvedValueOnce({ ok: true, data: notConnected })
-        .mockResolvedValueOnce({ ok: true, data: connected })
-        .mockResolvedValue({ ok: true, data: notConnected })
-      pickCalendarFile.mockResolvedValue({ ok: true, data: connected })
-      disconnectCalendar.mockResolvedValue({ ok: true, data: notConnected })
+    getCalendar
+      .mockResolvedValueOnce({ ok: true, data: notConnected })
+      .mockResolvedValueOnce({ ok: true, data: connected })
+      .mockResolvedValue({ ok: true, data: notConnected })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: true, view: connected } })
+    disconnectCalendar.mockResolvedValue({ ok: true, data: notConnected })
 
-      render(<CalendarSettings />)
-      fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))
-      await waitFor(() => expect(seen).toHaveBeenCalledTimes(1))
+    render(<CalendarSettings />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))
+    await waitFor(() => expect(readiness).toHaveBeenCalledTimes(1))
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
-      await waitFor(() => expect(seen).toHaveBeenCalledTimes(2))
-    } finally {
-      unsubscribe()
-    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(readiness).toHaveBeenCalledTimes(2))
   })
 })

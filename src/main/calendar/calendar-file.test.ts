@@ -196,6 +196,16 @@ describe('readCalendarEvents', () => {
       code: 'file_too_large',
     })
   })
+
+  // Pins that a UTF-8 BOM does not hide the first component from the reader.
+  it('reads the first component when the file starts with a UTF-8 BOM', async () => {
+    const path = calendarFile(
+      `\uFEFF${event(['UID:bom', 'SUMMARY:With BOM', 'DTSTART:20260401T120000Z'])}`,
+    )
+    expect((await readCalendarEvents({ path, now: NOW })).map((entry) => entry.uid)).toEqual([
+      'bom',
+    ])
+  })
 })
 
 describe('validateCalendarFile', () => {
@@ -228,6 +238,14 @@ describe('validateCalendarFile', () => {
   it('refuses a calendar with no VEVENT even when VCALENDAR is present', async () => {
     const path = calendarFile(['BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR'].join('\r\n'))
     await expect(validateCalendarFile(path)).rejects.toMatchObject({ code: 'no_events' })
+  })
+
+  // Pins the BOM guard: the reader accepts this file, so validation must too.
+  it('accepts a file with a UTF-8 BOM', async () => {
+    const path = calendarFile(
+      `\uFEFF${ics(event(['UID:bom', 'SUMMARY:With BOM', 'DTSTART:20260401T120000Z']))}`,
+    )
+    await expect(validateCalendarFile(path)).resolves.toBeUndefined()
   })
 
   it('matches component names case-insensitively like the parser', async () => {

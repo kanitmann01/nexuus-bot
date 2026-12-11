@@ -113,8 +113,10 @@ const parseCalendarEvents = (
   content: string,
   { now, horizonMs, limit }: CalendarBounds,
 ): CalendarEvent[] => {
+  // A UTF-8 BOM is not part of the first property name; drop it before unfolding.
+  const text = content.replace(/^\uFEFF/, '')
   // Unfold: a newline followed by a space or tab continues the previous line.
-  const lines = content
+  const lines = text
     .replace(/\r\n?/g, '\n')
     .replace(/\n[ \t]/g, '')
     .split('\n')
@@ -292,6 +294,7 @@ export const validateCalendarFile = async (path: string): Promise<void> => {
     calendarReadError(error)
   }
   const lines = content
+    .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
     .replace(/\n[ \t]/g, '')
     .split('\n')

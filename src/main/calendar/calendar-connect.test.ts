@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createCalendarConnectApi } from './calendar-connect'
 import { getCalendarPath, setCalendarPath } from './calendar-store'
+import { composeCalendarView } from './calendar-view'
 
 const NOW = Date.UTC(2026, 3, 1, 9) // 2026-04-01T09:00Z
 
@@ -57,17 +58,21 @@ describe('createCalendarConnectApi', () => {
       now: () => NOW,
     })
 
-    const view = await api.pickFile()
+    const result = await api.pickFile()
 
     expect(getCalendarPath(database)).toBe(path)
-    expect(view).toMatchObject({
-      connected: true,
-      path,
-      events: [{ uid: 'connect-one', summary: 'Planning' }],
+    expect(result).toMatchObject({
+      changed: true,
+      view: {
+        connected: true,
+        path,
+        events: [{ uid: 'connect-one', summary: 'Planning' }],
+      },
     })
   })
 
-  it('writes nothing on a cancelled dialog and returns the prior view', async () => {
+  // Pins that a cancel is reported as no change, so no renderer can show it as a connection.
+  it('writes nothing on a cancelled dialog and reports no change with the prior view', async () => {
     const database = fresh()
     const path = validCalendar()
     setCalendarPath(database, path)
@@ -77,10 +82,10 @@ describe('createCalendarConnectApi', () => {
       now: () => NOW,
     })
 
-    const view = await api.pickFile()
+    const result = await api.pickFile()
 
     expect(getCalendarPath(database)).toBe(path)
-    expect(view).toMatchObject({ connected: true, path })
+    expect(result).toMatchObject({ changed: false, view: { connected: true, path } })
   })
 
   it('leaves the connection unset when the chosen file is refused', async () => {
@@ -94,6 +99,24 @@ describe('createCalendarConnectApi', () => {
 
     await expect(api.pickFile()).rejects.toMatchObject({ code: 'no_events' })
     expect(getCalendarPath(database)).toBeNull()
+  })
+
+  // Pins the invariant: a refused replacement never loses the working connection.
+  it('keeps the first connection and view when a replacement is refused', async () => {
+    const database = fresh()
+    const first = validCalendar()
+    const junk = calendarFile('this is not a calendar')
+    const api = createCalendarConnectApi({
+      database,
+      pickFile: vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(junk),
+      now: () => NOW,
+    })
+
+    const connected = await api.pickFile()
+    await expect(api.pickFile()).rejects.toMatchObject({ code: 'no_events' })
+
+    expect(getCalendarPath(database)).toBe(first)
+    await expect(composeCalendarView({ database, now: NOW })).resolves.toEqual(connected.view)
   })
 
   it('clears the connection on disconnect and returns the not-connected view', async () => {
@@ -116,7 +139,9 @@ describe('createCalendarConnectApi', () => {
   it('stores the resolved absolute path, never the raw dialog string', async () => {
     const database = fresh()
     const path = validCalendar()
-    const raw = join(path, '..', 'calendar.ics')
+    // A raw, un-normalised path: join() would hide the resolve() under test.
+    const raw = `${path}/../calendar.ics`
+    expect(raw).not.toBe(resolve(raw))
     const api = createCalendarConnectApi({
       database,
       pickFile: vi.fn(async () => raw),
@@ -129,5 +154,36 @@ describe('createCalendarConnectApi', () => {
     expect(stored).toBe(resolve(raw))
     expect(isAbsolute(stored ?? '')).toBe(true)
     expect(stored).not.toContain('..')
+  })
+
+  // Pins the race guard: a read failure after the write restores the old choice.
+  it('restores the previous file when the post-write read fails', async () => {
+    const database = fresh()
+    const first = validCalendar()
+    setCalendarPath(database, first)
+    const api = createCalendarConnectApi({
+      database,
+      pickFile: vi.fn(async () => validCalendar()),
+      now: () => {
+        throw new Error('clock failed')
+      },
+    })
+
+    await expect(api.pickFile()).rejects.toThrow('clock failed')
+    expect(getCalendarPath(database)).toBe(first)
+  })
+
+  it('clears the new file when the post-write read fails with no previous connection', async () => {
+    const database = fresh()
+    const api = createCalendarConnectApi({
+      database,
+      pickFile: vi.fn(async () => validCalendar()),
+      now: () => {
+        throw new Error('clock failed')
+      },
+    })
+
+    await expect(api.pickFile()).rejects.toThrow('clock failed')
+    expect(getCalendarPath(database)).toBeNull()
   })
 })

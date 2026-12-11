@@ -1,6 +1,6 @@
 import { type JSX, useCallback, useState } from 'react'
 import type { CalendarEventView } from '../../shared/calendar'
-import type { CalendarViewResult, IpcError } from '../../shared/ipc-contract'
+import type { IpcError } from '../../shared/ipc-contract'
 import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
 import { PlacePlaceholder } from './place'
 import { notifyReadinessChanged } from './readiness-refresh'
@@ -36,6 +36,7 @@ export function CalendarView(): JSX.Element {
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<IpcError | null>(null)
+  const [notice, setNotice] = useState('')
 
   const getCalendar = useCallback(() => {
     // `attempt` is read on purpose: a change must change the callback identity.
@@ -44,18 +45,46 @@ export function CalendarView(): JSX.Element {
   }, [attempt])
   const calendar = useIpcResult(getCalendar, { label: 'Reading the calendar' })
 
-  const run = async (operation: () => Promise<CalendarViewResult>): Promise<void> => {
+  const changed = (): void => {
+    // Both the place and the header pill re-read from the new connection.
+    setAttempt((value) => value + 1)
+    notifyReadinessChanged()
+  }
+
+  const runPick = async (): Promise<void> => {
     setBusy(true)
     setActionError(null)
+    setNotice('')
     try {
-      const result = await operation()
+      const result = await window.desk.pickCalendarFile()
       if (!result.ok) {
         setActionError(result.error)
         return
       }
-      // Both the place and the header pill re-read from the new connection.
-      setAttempt((value) => value + 1)
-      notifyReadinessChanged()
+      // A cancelled dialog is not a connection: nothing re-reads and nothing says so.
+      if (!result.data.changed) {
+        setNotice('Nothing changed.')
+        return
+      }
+      changed()
+    } catch {
+      setActionError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runDisconnect = async (): Promise<void> => {
+    setBusy(true)
+    setActionError(null)
+    setNotice('')
+    try {
+      const result = await window.desk.disconnectCalendar()
+      if (!result.ok) {
+        setActionError(result.error)
+        return
+      }
+      changed()
     } catch {
       setActionError(bridgeError)
     } finally {
@@ -68,10 +97,10 @@ export function CalendarView(): JSX.Element {
       state={state}
       busy={busy}
       onPick={() => {
-        void run(() => window.desk.pickCalendarFile())
+        void runPick()
       }}
       onDisconnect={() => {
-        void run(() => window.desk.disconnectCalendar())
+        void runDisconnect()
       }}
     />
   )
@@ -79,6 +108,12 @@ export function CalendarView(): JSX.Element {
   const actionAlert = actionError ? (
     <p role="alert" data-error-code={actionError.code} className="m-0 text-sm text-[var(--bad)]">
       {actionError.message}
+    </p>
+  ) : null
+
+  const actionNotice = notice ? (
+    <p role="status" className="m-0 text-sm text-[var(--text-2)]">
+      {notice}
     </p>
   ) : null
 
@@ -102,6 +137,7 @@ export function CalendarView(): JSX.Element {
         </p>
         {controls('unreadable')}
         {actionAlert}
+        {actionNotice}
       </div>
     )
   }
@@ -114,6 +150,7 @@ export function CalendarView(): JSX.Element {
         </PlacePlaceholder>
         {controls('disconnected')}
         {actionAlert}
+        {actionNotice}
       </div>
     )
   }
@@ -128,6 +165,7 @@ export function CalendarView(): JSX.Element {
         </PlacePlaceholder>
         {controls('connected')}
         {actionAlert}
+        {actionNotice}
       </div>
     )
   }
@@ -136,6 +174,7 @@ export function CalendarView(): JSX.Element {
     <div className="flex flex-col gap-3">
       {controls('connected')}
       {actionAlert}
+      {actionNotice}
       <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
         Showing {plural(events.length, 'upcoming event')} from {name}.
       </p>

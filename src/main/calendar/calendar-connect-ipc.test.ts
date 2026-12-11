@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CalendarView } from '../../shared/calendar'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
+import type { CalendarPickFileData } from '../../shared/ipc-contract'
 import {
   guardIpcHandlerAsync,
   handleCalendarDisconnect,
@@ -29,9 +30,11 @@ const sample: CalendarView = {
   ],
 }
 
+const picked: CalendarPickFileData = { changed: true, view: sample }
+
 describe('handleCalendarPickFile', () => {
   it('refuses an untrusted sender before the dialog seam runs', async () => {
-    const pickFile = vi.fn(async () => sample)
+    const pickFile = vi.fn(async () => picked)
     const expected = { ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } }
     for (const senderUrl of ['https://evil.example/', null]) {
       expect(
@@ -47,7 +50,7 @@ describe('handleCalendarPickFile', () => {
   })
 
   it('refuses a non-void payload, so the renderer can never name a path', async () => {
-    const pickFile = vi.fn(async () => sample)
+    const pickFile = vi.fn(async () => picked)
     expect(
       await handleCalendarPickFile({
         senderUrl: APP_URL,
@@ -65,9 +68,9 @@ describe('handleCalendarPickFile', () => {
         senderUrl: APP_URL,
         payload: undefined,
         navigationTargets,
-        pickFile: async () => sample,
+        pickFile: async () => picked,
       }),
-    ).toEqual({ ok: true, data: sample })
+    ).toEqual({ ok: true, data: picked })
   })
 
   it('maps a refused file to CALENDAR_FILE_INVALID with the reader message', async () => {
@@ -93,7 +96,7 @@ describe('handleCalendarPickFile', () => {
   })
 
   it('lets an unexpected failure surface instead of hiding it as a bad file', async () => {
-    const pickFile = async (): Promise<CalendarView> => {
+    const pickFile = async (): Promise<CalendarPickFileData> => {
       throw new Error('database closed')
     }
     await expect(
@@ -166,7 +169,7 @@ describe('calendar connect wiring', () => {
     const ipcMain = {
       handle: (channel: string, listener: Listener) => listeners.set(channel, listener),
     }
-    const pickFile = vi.fn(async () => sample)
+    const pickFile = vi.fn(async () => picked)
     const disconnect = vi.fn(
       async (): Promise<CalendarView> => ({
         connected: false,
@@ -189,7 +192,7 @@ describe('calendar connect wiring', () => {
       throw new Error('calendar connect channels were not registered')
     }
     const event = { senderFrame: { url: APP_URL } }
-    await expect(pick(event)).resolves.toEqual({ ok: true, data: sample })
+    await expect(pick(event)).resolves.toEqual({ ok: true, data: picked })
     await expect(disconnectListener(event)).resolves.toEqual({
       ok: true,
       data: { connected: false, path: null, events: [] },

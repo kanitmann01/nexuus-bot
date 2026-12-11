@@ -411,10 +411,17 @@ export type CalendarViewResult = z.infer<typeof calendarViewResultSchema>
 
 /**
  * Choosing, replacing or disconnecting the calendar file takes no arguments:
- * main owns the native dialog and the renderer never names a path.
+ * main owns the native dialog and the renderer never names a path. A pick
+ * reports `changed: false` for a cancelled dialog, so a cancel is never shown
+ * as a completed connection.
  */
 export const calendarPickFileRequestSchema = z.void()
-export const calendarPickFileResultSchema = ipcResultSchema(calendarViewSchema)
+export const calendarPickFileDataSchema = z.object({
+  changed: z.boolean(),
+  view: calendarViewSchema,
+})
+export type CalendarPickFileData = z.infer<typeof calendarPickFileDataSchema>
+export const calendarPickFileResultSchema = ipcResultSchema(calendarPickFileDataSchema)
 export type CalendarPickFileResult = z.infer<typeof calendarPickFileResultSchema>
 export const calendarDisconnectRequestSchema = z.void()
 export const calendarDisconnectResultSchema = ipcResultSchema(calendarViewSchema)

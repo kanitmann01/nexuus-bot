@@ -1,6 +1,6 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { CalendarView } from '../../shared/calendar'
-import type { IpcError, IpcResult } from '../../shared/ipc-contract'
+import type { IpcError } from '../../shared/ipc-contract'
 import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
 import { calendarFileName } from './calendar-view'
 import { notifyReadinessChanged } from './readiness-refresh'
@@ -13,11 +13,15 @@ const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did
 /**
  * The Calendar card in Settings: the connected file by name, the same connect
  * controls as the Calendar place, and the typed refusal when a chosen file is
- * not a calendar. A change here also tells the header pill to re-read.
+ * not a calendar. A load failure and an action failure are kept apart, so a
+ * refused replacement never makes the still-connected calendar look unreadable.
+ * A real change also tells the header pill to re-read.
  */
 export function CalendarSettings(): JSX.Element {
   const [calendar, setCalendar] = useState<CalendarView | null>(null)
-  const [error, setError] = useState<IpcError | null>(null)
+  const [loadError, setLoadError] = useState<IpcError | null>(null)
+  const [actionError, setActionError] = useState<IpcError | null>(null)
+  const [loaded, setLoaded] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -26,12 +30,14 @@ export function CalendarSettings(): JSX.Element {
       const result = await window.desk.getCalendar()
       if (result.ok) {
         setCalendar(result.data)
-        setError(null)
+        setLoadError(null)
       } else {
-        setError(result.error)
+        setLoadError(result.error)
       }
     } catch {
-      setError(bridgeError)
+      setLoadError(bridgeError)
+    } finally {
+      setLoaded(true)
     }
   }, [])
 
@@ -39,24 +45,46 @@ export function CalendarSettings(): JSX.Element {
     void load()
   }, [load])
 
-  const run = async (
-    operation: () => Promise<IpcResult<CalendarView>>,
-    success: string,
-  ): Promise<void> => {
+  const pick = async (): Promise<void> => {
     setBusy(true)
-    setError(null)
+    setActionError(null)
     setNotice('')
     try {
-      const result = await operation()
+      const result = await window.desk.pickCalendarFile()
       if (!result.ok) {
-        setError(result.error)
+        setActionError(result.error)
         return
       }
-      setNotice(success)
+      // A cancelled dialog changed nothing: no success notice, no readiness re-read.
+      if (!result.data.changed) {
+        setNotice('Nothing changed.')
+        return
+      }
+      setNotice('Calendar file connected.')
       notifyReadinessChanged()
       await load()
     } catch {
-      setError(bridgeError)
+      setActionError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const disconnect = async (): Promise<void> => {
+    setBusy(true)
+    setActionError(null)
+    setNotice('')
+    try {
+      const result = await window.desk.disconnectCalendar()
+      if (!result.ok) {
+        setActionError(result.error)
+        return
+      }
+      setNotice('Calendar disconnected.')
+      notifyReadinessChanged()
+      await load()
+    } catch {
+      setActionError(bridgeError)
     } finally {
       setBusy(false)
     }
@@ -65,40 +93,48 @@ export function CalendarSettings(): JSX.Element {
   const name =
     calendar?.connected && calendar.path !== null ? calendarFileName(calendar.path) : null
   const state: CalendarConnectionState =
-    error !== null ? 'unreadable' : name !== null ? 'connected' : 'disconnected'
+    calendar?.connected && calendar.path !== null
+      ? 'connected'
+      : loadError !== null
+        ? 'unreadable'
+        : 'disconnected'
 
   return (
     <section className={CARD} aria-label="Calendar">
       <h2 className="mt-0 mb-2 text-base font-semibold">Calendar</h2>
 
       <p className="mt-0 mb-0 text-sm leading-[1.6] text-[var(--text-2)]" role="status">
-        {error !== null
-          ? 'The calendar could not be read.'
-          : name !== null
-            ? `Connected to ${name}.`
-            : 'No calendar file is connected.'}
+        {!loaded
+          ? 'Reading the calendar…'
+          : loadError !== null
+            ? 'The calendar could not be read.'
+            : name !== null
+              ? `Connected to ${name}.`
+              : 'No calendar file is connected.'}
       </p>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        <CalendarConnectControls
-          state={state}
-          busy={busy}
-          onPick={() => {
-            void run(() => window.desk.pickCalendarFile(), 'Calendar file connected.')
-          }}
-          onDisconnect={() => {
-            void run(() => window.desk.disconnectCalendar(), 'Calendar disconnected.')
-          }}
-        />
-      </div>
+      {loaded ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <CalendarConnectControls
+            state={state}
+            busy={busy}
+            onPick={() => {
+              void pick()
+            }}
+            onDisconnect={() => {
+              void disconnect()
+            }}
+          />
+        </div>
+      ) : null}
 
-      {error ? (
+      {actionError ? (
         <p
           role="alert"
-          data-error-code={error.code}
+          data-error-code={actionError.code}
           className="mt-3 mb-0 text-sm text-[var(--bad)]"
         >
-          {error.message}
+          {actionError.message}
         </p>
       ) : null}
       {notice ? (
