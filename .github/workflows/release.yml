@@ -170,3 +170,36 @@ jobs:
             gh release create "$tag" --verify-tag --prerelease --title "Nexuus Bot $version" --notes-file "docs/release-notes/$version.md" release-assets/*
           fi
           [[ "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" == true ]] || { echo "Release $tag is not a prerelease" >&2; exit 1; }
+
+  deploy-feed:
+    name: deploy the update feed
+    needs: [publish]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The channel files of the current and the two previous prereleases,
+      # with artifact URLs pointing at the release download paths.
+      - name: Build the update feed site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/build-update-feed.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      # deploy-pages reads the artifact metadata right after upload.
+      - name: Wait for artifact metadata visibility
+        run: sleep 10
+      - uses: actions/deploy-pages@v4

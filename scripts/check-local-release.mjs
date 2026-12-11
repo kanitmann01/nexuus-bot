@@ -9,9 +9,36 @@ const { load } = require('js-yaml')
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 const platform = process.argv[2]
 const platforms = {
-  windows: { suffix: '', artifacts: ['.exe'], blockmaps: ['.exe'] },
-  macos: { suffix: '-mac', artifacts: ['.zip', '.dmg'], blockmaps: ['.zip', '.dmg'] },
-  linux: { suffix: '-linux', artifacts: ['.AppImage'], blockmaps: [] },
+  windows: { suffix: '', artifacts: ['.exe'], blockmaps: ['.exe'], macos: false },
+  macos: { suffix: '-mac', artifacts: ['.zip', '.dmg'], blockmaps: ['.zip', '.dmg'], macos: true },
+  linux: { suffix: '-linux', artifacts: ['.AppImage'], blockmaps: [], macos: false },
+}
+
+// The app-update.yml inside the built app: installer targets overwrite the
+// manual --dir copy with one generated from the publish config, and the app
+// reads this file for its feed when no environment override is set.
+function appUpdatePath(macos) {
+  const entries = readdirSync('dist')
+  if (macos) {
+    const bundle = entries.find((name) => name.startsWith('mac'))
+    if (!bundle) throw new Error('Missing macOS build in dist')
+    const app = readdirSync(join('dist', bundle)).find((name) => name.endsWith('.app'))
+    if (!app) throw new Error(`Missing app bundle in dist/${bundle}`)
+    return join('dist', bundle, app, 'Contents', 'Resources', 'app-update.yml')
+  }
+  const unpacked = entries.find((name) => name.endsWith('-unpacked'))
+  if (!unpacked) throw new Error('Missing unpacked build in dist')
+  return join('dist', unpacked, 'resources', 'app-update.yml')
+}
+
+function checkAppUpdate(configuredUrl, macos) {
+  const path = appUpdatePath(macos)
+  const info = load(readFileSync(path, 'utf8'))
+  if (info?.provider !== 'generic') throw new Error(`${path} must declare provider: generic`)
+  if (info?.url !== configuredUrl) {
+    throw new Error(`${path} url ${info?.url} does not match the configured ${configuredUrl}`)
+  }
+  console.log(`Verified ${path} points at ${configuredUrl}`)
 }
 
 async function main() {
@@ -51,6 +78,11 @@ async function main() {
     console.log(`Verified ${file.url}`)
   }
   console.log(`Verified ${metadata}`)
+  const configuredUrl = load(readFileSync('electron-builder.yml', 'utf8'))?.publish?.url
+  if (typeof configuredUrl !== 'string' || !configuredUrl.startsWith('https://')) {
+    throw new Error('electron-builder.yml needs an absolute HTTPS publish.url')
+  }
+  checkAppUpdate(configuredUrl, config.macos)
 }
 
 main().catch((error) => {

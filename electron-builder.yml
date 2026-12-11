@@ -2,11 +2,14 @@ appId: com.nexuus.bot
 productName: Nexuus Bot
 copyright: Copyright © 2026 Nexuus Bot
 
-# Required for metadata generation; the app refuses to check without a runtime
-# NEXUUS_UPDATE_FEED_URL and calls setFeedURL before every update check.
+# Required for metadata generation. Installer targets bake this base URL into
+# resources/app-update.yml; a runtime NEXUUS_UPDATE_FEED_URL still wins (tests
+# and the real-install check rely on it), and `--dir` builds keep the
+# unconfigured fallback from build/app-update.yml. The release workflow deploys
+# the channel files to the GitHub Pages site under this path.
 publish:
   provider: generic
-  url: https://example.invalid/
+  url: https://kanitmann01.github.io/nexuus-bot/updates/
 
 directories:
   output: dist
