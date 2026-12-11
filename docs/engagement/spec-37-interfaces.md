@@ -1,7 +1,7 @@
 # Spec 37 - visible failure and retry for the opening brief
 
 **Reconciled contract (2026-12-08).** Stream: [spec-39](spec-39-interfaces.md) is canonical.
-A1: Main logs every model call in SQLite migration 0005; no key, prompt or answer.
+A1: Main logs every model call; the key, any header value and any URL credential are never stored; request and response text are stored locally, bounded.
 A2: `composeBrief` is deterministic, with no model call or narrative; narrative follows #55.
 A3: `inbox.mark_read` is the single local, once-executed approval action.
 A4: Conversation is window-lifetime memory only, with no history migration.

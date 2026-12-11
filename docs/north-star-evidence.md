@@ -41,9 +41,10 @@ does not upload its results. A green job is therefore not a retained proof.
    Real-model and real-profile behaviour remain unproven.
 7. **Nothing leaves:** `e2e/ledger.spec.ts` runs on all three packaged jobs and
    writes `statement-7-ledger.png` and `statement-7-ledger.json`. It exercises
-   a stub endpoint, blocked unconfigured calls and the visible metadata ledger.
-   The ledger does not show request or response text, so visibility of what was
-   sent and the full no-egress statement remain unproven.
+   a stub endpoint, blocked unconfigured calls and the visible ledger, which
+   shows the request and response text, bounded at 256 KiB per field with a
+   truncated flag. Visibility of what was sent is shown; a dogfood run of the
+   full no-egress statement is still missing.
 8. **Self-healing:** `e2e/update-statement-8.spec.ts` runs only on Windows in
    `smoke`, writing `statement-8*.png` and `statement-8*.json`; it skips on
    macOS and Linux and also skips without OpenSSL. Its final install launch is

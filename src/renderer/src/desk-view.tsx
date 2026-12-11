@@ -267,7 +267,7 @@ function NarrativeSection({
               <li key={entry}>{sourceName(entry, brief)}</li>
             ))}
           </ul>
-          <p>Prompt and answer text are not stored.</p>
+          <p>Prompt and answer text are kept in the local ledger on this machine.</p>
         </details>
       ) : null}
     </div>

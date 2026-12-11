@@ -312,8 +312,8 @@ describe('migration 0004 and upgrade from 0003', () => {
     expect(readdirSync(join(MIGRATIONS_DIR, 'meta'))).toContain('0004_snapshot.json')
     // #39 added 0005 (model_calls), #41 added 0007 (action_receipts), #43 added
     // 0006 (memories), #50 added 0008 (calendar), #51 added 0009 (mail) and
-    // #47 added 0010 (feedback and belief evidence) and #220 added 0011
-    // (the local onboarding log).
-    expect(journal.entries).toHaveLength(12)
+    // #47 added 0010 (feedback and belief evidence), #220 added 0011
+    // (the local onboarding log) and #256 added 0012 (ledger text and flags).
+    expect(journal.entries).toHaveLength(13)
   })
 })

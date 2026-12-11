@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
-import { createModelCallLedger } from './model-call-ledger'
+import { createModelCallLedger, MAX_TEXT_BYTES } from './model-call-ledger'
 import { createModelClient } from './model-client'
 
 let dir: string
@@ -57,10 +57,89 @@ describe('model-call byte accounting', () => {
         request_bytes: Buffer.byteLength(sentBody),
         response_bytes: Buffer.byteLength(answer),
       })
-      expect(JSON.stringify(row())).not.toContain('secret')
-      expect(JSON.stringify(row())).not.toContain(answer)
+      // Text is kept now, so the guard is about credentials, not words in the prompt.
+      const stored = JSON.stringify(row())
+      expect(stored).not.toContain('private-key')
+      expect(stored).not.toContain('user:pw')
+      expect(stored).not.toContain('secret-path')
+      expect(stored).not.toContain('key=secret')
+      expect(stored).not.toContain('#fragment')
+      // What the ledger keeps is exactly what crossed the wire and what came back.
+      expect(row().request_text).toBe(sentBody)
+      expect(row().response_text).toBe(answer)
     },
   )
+
+  // pins: streamed answer text stops at the cap while the byte count keeps counting
+  it('keeps streamed answer text to the cap and still counts every byte', async () => {
+    const huge = '🙂'.repeat(MAX_TEXT_BYTES / 2)
+    const model = createModelClient({
+      readConfig: () => config,
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async () =>
+        new Response(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: huge } }] })}\n\n${ending}`,
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+    })
+    for await (const part of model.stream(question, new AbortController().signal)) void part
+
+    expect(row()).toMatchObject({
+      outcome: 'complete',
+      response_bytes: Buffer.byteLength(huge),
+      response_truncated: 1,
+    })
+    expect(Buffer.byteLength(String(row().response_text))).toBe(MAX_TEXT_BYTES)
+  })
+
+  // pins: the OpenCode session header travels in headers only, never in the row
+  it('never stores the OpenCode session header value', async () => {
+    let session = ''
+    const model = createModelClient({
+      readConfig: () => ({
+        baseUrl: 'https://opencode.ai/zen/go/v1',
+        model: 'm',
+        apiKey: 'sk-key',
+      }),
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async (_url, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>
+        session = headers['x-opencode-session'] ?? ''
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+      },
+    })
+
+    await model.chat({ prompt: question })
+
+    expect(session).not.toBe('')
+    expect(JSON.stringify(row())).not.toContain(session)
+    expect(String(row().request_text)).not.toContain(session)
+    expect(row()).toMatchObject({
+      purpose: 'model_chat',
+      outcome: 'complete',
+      response_text: 'ok',
+    })
+  })
+
+  // pins: a disabled connection records no row for a call that was never sent
+  it('creates no ledger row when AI calls are disabled', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const model = createModelClient({
+      readConfig: () => ({ ...config, disabled: true }),
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch,
+    })
+
+    await expect(model.chat({ prompt: question })).resolves.toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM model_calls').get()).toEqual({ n: 0 })
+  })
 
   it('returns a failure without egress when a one-shot ledger insert fails', async () => {
     const ledger = createModelCallLedger(db)

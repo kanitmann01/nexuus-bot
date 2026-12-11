@@ -110,7 +110,7 @@ beforeEach(() => {
     navigationTargets,
     database: db,
     confirm: async () => true,
-    memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+    memory: createMemoryGate({ database: db }),
   })
 })
 afterEach(() => {
@@ -222,7 +222,7 @@ describe('accept/dismiss changes the next run', () => {
       navigationTargets,
       database: db,
       confirm: async () => true,
-      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+      memory: createMemoryGate({ database: db }),
     })
     await ask()
     expect(calls).toBe(4)
@@ -271,7 +271,7 @@ describe('accept/dismiss changes the next run', () => {
       navigationTargets,
       database: db,
       confirm: async () => true,
-      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+      memory: createMemoryGate({ database: db }),
     })
     const seen: string[] = []
     reply = (question) => {

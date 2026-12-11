@@ -10,7 +10,6 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createMemoryGate, type MemoryGate, type MemoryRequest } from '../memory/memory-gate'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import type { ModelClient } from '../model/model-client'
 import type { ModelStreamPart } from '../model/model-stream'
 import {
@@ -75,14 +74,13 @@ const keep = (content: string): string =>
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexuus-ask-memory-'))
   db = openDatabase(dir)
-  gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+  gate = createMemoryGate({ database: db })
   requests = []
   memory = {
     request: (input) => {
       requests.push(input)
       return gate.request(input)
     },
-    modelCall: gate.modelCall,
   }
   prompts = []
   sent = []

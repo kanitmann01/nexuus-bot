@@ -113,7 +113,7 @@ export const createRuntime = async ({
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
-    memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
+    memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database })
     learning = memory ? createLearning({ database, memory }) : undefined
     const provider = makeProvider(ledger)
     const stream = provider.stream?.bind(provider)
