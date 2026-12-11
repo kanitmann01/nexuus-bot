@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { guardIpcHandlerAsync, handleUpdaterRequest } from '../ipc'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater'
@@ -117,6 +119,14 @@ describe('updater IPC', () => {
       data: { channel: 'stable' },
     })
     expect(updater.install).toHaveBeenCalledOnce()
+  })
+  // The entry point is excluded from coverage, so its wiring is pinned as source text.
+  it('wires the resolved feed into the updater instead of reading the env var inline', () => {
+    const source = readFileSync(resolve('src/main/index.ts'), 'utf8')
+    expect(source).toMatch(/feedUrl:\s*resolveUpdateFeedUrl\(\{/)
+    expect(source).toContain('env: process.env')
+    expect(source).toContain('isPackaged: app.isPackaged')
+    expect(source).not.toContain('feedUrl: process.env.NEXUUS_UPDATE_FEED_URL')
   })
   it('maps rollback failures and returns the state after a successful rollback', async () => {
     const updater = createFake()
