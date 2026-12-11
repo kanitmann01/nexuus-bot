@@ -74,6 +74,8 @@ export interface EvalRuntime {
   seedInboxItem(item: { readonly id: string; readonly title: string; readonly body: string }): void
   /** Writes one .eml and points the mail setting at its folder; a control seeds nothing. */
   seedMailThread(input: { readonly subject: string; readonly sender: string }): void
+  /** One memory row's status (`active`, `corrected`, `forgotten`), or null when absent. */
+  memoryStatus(id: string): string | null
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -280,6 +282,16 @@ export const createRuntime = async ({
     },
     usedTool: (name) => prompts.some((prompt) => prompt.includes(`Tool ${name} result`)),
     readStores: () => storeReads,
+    memoryStatus(id) {
+      const result = memory?.request({
+        op: 'explain',
+        actor: 'agent',
+        reason: 'read a stored row for the eval',
+        id,
+      })
+      if (!result?.ok) return null
+      return Array.isArray(result.data) ? null : (result.data as { status: string }).status
+    },
     seedInboxItem(item) {
       if (mode !== 'recorded') return
       database.orm
