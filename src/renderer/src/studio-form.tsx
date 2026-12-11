@@ -6,7 +6,18 @@ import {
   studioPluginDraftSchema,
 } from '../../shared/studio'
 import { BUTTON } from './control-styles'
-import { bridgeFailure, CARD, INNER, MUTED } from './studio-shared'
+import {
+  bridgeFailure,
+  CARD,
+  type DraftFields,
+  deleteStudioDraft,
+  getStudioDraft,
+  INNER,
+  initialFields,
+  MUTED,
+  sameFields,
+  setStudioDraft,
+} from './studio-shared'
 
 /**
  * Authoring form for one Studio plugin: the eleven draft fields, the three JSON
@@ -112,52 +123,6 @@ const parseDocument = (
 const describedBy = (id: string, error: string | null): string | undefined =>
   error === null ? undefined : `${id}-error`
 
-interface DraftFields {
-  readonly id: string
-  readonly name: string
-  readonly version: string
-  readonly summary: string
-  readonly category: string
-  readonly tagsText: string
-  readonly icon: string
-  readonly license: string
-  readonly manifestText: string
-  readonly widgetUiText: string
-  readonly sampleText: string
-}
-
-const initialFields = (plugin: StudioPlugin | null): DraftFields => ({
-  id: plugin?.id ?? '',
-  name: plugin?.name ?? '',
-  version: plugin?.version ?? '0.1.0',
-  summary: plugin?.summary ?? '',
-  category: plugin?.category ?? '',
-  tagsText: plugin?.tags.join(', ') ?? '',
-  icon: plugin?.icon ?? '',
-  license: plugin?.license ?? 'MIT',
-  manifestText: JSON.stringify(plugin?.manifest ?? {}, null, 2),
-  widgetUiText: JSON.stringify(plugin?.widgetUi ?? {}, null, 2),
-  sampleText: JSON.stringify(plugin?.sample ?? {}, null, 2),
-})
-
-const sameFields = (left: DraftFields, right: DraftFields): boolean =>
-  (Object.keys(left) as (keyof DraftFields)[]).every((key) => left[key] === right[key])
-
-interface StudioDraftSnapshot {
-  readonly fields: DraftFields
-  readonly revision: number | null
-}
-
-// Session-only drafts, keyed by plugin id ('new' for an unsaved one). Module
-// state survives the editor unmounting, which is what a rail switch does.
-const drafts = new Map<string, StudioDraftSnapshot>()
-
-/** Whether this session holds unsaved edits for a plugin (or the new-plugin slot). */
-export const hasStudioDraft = (key: string): boolean => drafts.has(key)
-
-/** Test seam: the draft store outlives one render, so each test starts empty. */
-export const resetStudioDrafts = (): void => drafts.clear()
-
 function Field(props: {
   readonly id: string
   readonly label: string
@@ -196,7 +161,7 @@ function Field(props: {
 export function StudioEditor(props: StudioEditorProps): JSX.Element {
   const { plugin, originId } = props
   const [draftKey, setDraftKey] = useState(plugin?.id ?? 'new')
-  const stored = drafts.get(draftKey)
+  const stored = getStudioDraft(draftKey)
   const [fields, setFields] = useState<DraftFields>(stored?.fields ?? initialFields(plugin))
   const [revision, setRevision] = useState<number | null>(
     stored?.revision ?? plugin?.revision ?? null,
@@ -233,12 +198,12 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   useEffect(
     () => () => {
       const snapshot = latest.current
-      if (snapshot.dirty) drafts.set(draftKey, snapshot)
+      if (snapshot.dirty) setStudioDraft(draftKey, snapshot)
     },
     [draftKey],
   )
   useEffect(() => {
-    if (!dirty) drafts.delete(draftKey)
+    if (!dirty) deleteStudioDraft(draftKey)
   }, [dirty, draftKey])
   useEffect(() => {
     if (!dirty) return undefined
@@ -361,7 +326,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         return
       }
       const saved = result.data.plugin
-      drafts.delete(draftKey)
+      deleteStudioDraft(draftKey)
       setDraftKey(saved.id)
       setFields(initialFields(saved))
       baseline.current = initialFields(saved)
@@ -386,7 +351,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         return
       }
       const fresh = result.data.plugin
-      drafts.delete(draftKey)
+      deleteStudioDraft(draftKey)
       setDraftKey(fresh.id)
       setFields(initialFields(fresh))
       baseline.current = initialFields(fresh)
@@ -404,7 +369,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   }
 
   const discardDraft = (): void => {
-    drafts.delete(draftKey)
+    deleteStudioDraft(draftKey)
     setFields(baseline.current)
     setRevision(savedRevision.current)
     setTouched(new Set())

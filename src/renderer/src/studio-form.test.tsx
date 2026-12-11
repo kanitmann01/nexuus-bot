@@ -4,7 +4,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudioPlugin, StudioPublication } from '../../shared/studio'
-import { resetStudioDrafts, StudioEditor } from './studio-form'
+import { StudioEditor } from './studio-form'
+import { resetStudioDrafts } from './studio-shared'
 
 const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
   id: 'my-plugin',

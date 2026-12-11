@@ -5,8 +5,8 @@ import type { StudioPlugin, StudioPublication, StudioPublicationStatus } from '.
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { elementText } from './plugin-card-text'
-import { hasStudioDraft, StudioEditor } from './studio-form'
-import { bridgeFailure, CARD, INNER, MUTED } from './studio-shared'
+import { StudioEditor } from './studio-form'
+import { bridgeFailure, CARD, hasStudioDraft, INNER, MUTED } from './studio-shared'
 
 /**
  * The Studio screen: what is authored on this desk and what is waiting for a

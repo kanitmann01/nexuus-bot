@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginRunResult } from '../../shared/plugins'
 import type { StudioPlugin, StudioPublication } from '../../shared/studio'
-import { resetStudioDrafts } from './studio-form'
+import { resetStudioDrafts } from './studio-shared'
 import { StudioView } from './studio-view'
 
 const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
