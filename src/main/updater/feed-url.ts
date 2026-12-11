@@ -30,7 +30,10 @@ export const parseAppUpdateUrl = (source: string): string | undefined => {
  * Precedence for the update feed: the environment override wins in any build
  * (tests and the real-install check rely on it), a packaged build otherwise
  * uses the URL baked into its own app-update.yml, and everything else is
- * unconfigured. Validation (HTTPS, no credentials) stays in the updater.
+ * unconfigured. electron-builder writes that file for installer targets
+ * everywhere and for every Linux target, so a Linux `--dir` build is
+ * configured while a Windows or macOS one is not. Validation (HTTPS, no
+ * credentials) stays in the updater.
  */
 export const resolveUpdateFeedUrl = (sources: UpdateFeedSources): string | undefined => {
   const override = sources.env.NEXUUS_UPDATE_FEED_URL?.trim()

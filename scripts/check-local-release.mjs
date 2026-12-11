@@ -15,8 +15,9 @@ const platforms = {
 }
 
 // The app-update.yml inside the built app: installer targets overwrite the
-// manual --dir copy with one generated from the publish config, and the app
-// reads this file for its feed when no environment override is set.
+// manual --dir copy with one generated from the publish config (on Linux every
+// target, --dir included, gets the generated file), and the app reads this file
+// for its feed when no environment override is set.
 function appUpdatePath(macos) {
   const entries = readdirSync('dist')
   if (macos) {
