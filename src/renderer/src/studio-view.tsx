@@ -5,7 +5,8 @@ import type { StudioPlugin, StudioPublication, StudioPublicationStatus } from '.
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { elementText } from './plugin-card-text'
-import { StudioEditor } from './studio-form'
+import { hasStudioDraft, StudioEditor } from './studio-form'
+import { bridgeFailure, CARD, INNER, MUTED } from './studio-shared'
 
 /**
  * The Studio screen: what is authored on this desk and what is waiting for a
@@ -15,18 +16,13 @@ import { StudioEditor } from './studio-form'
 
 type RunState = PluginRunResult | { readonly error: IpcError }
 
-const bridgeFailure: IpcError = {
-  code: 'INTERNAL',
-  message: 'The main process did not respond.',
-}
-
-const CARD = 'rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-5 py-4'
-const INNER = 'rounded-[var(--r-card)] border border-[var(--rule)] bg-[var(--surface)] px-4 py-3'
-const MUTED = 'm-0 text-xs text-[var(--muted)]'
-const BODY = 'm-0 text-sm text-[var(--text-2)]'
-const ERROR = 'm-0 text-sm text-[var(--bad)]'
+const BODY = 'm-0 break-words text-sm text-[var(--text-2)]'
+const ERROR = 'm-0 break-words text-sm text-[var(--bad)]'
 const TEXTAREA =
   'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]'
+
+// Mirrors the refusal reason bound in the Studio contract.
+const REASON_MAX = 2000
 
 const STATUS_LABEL: Readonly<Record<StudioPublicationStatus, string>> = {
   'pending-review': 'Pending review',
@@ -34,18 +30,22 @@ const STATUS_LABEL: Readonly<Record<StudioPublicationStatus, string>> = {
   rejected: 'Rejected',
 }
 
+const focus = (id: string): void => document.getElementById(id)?.focus()
+
 const time = (value: number): { readonly label: string; readonly iso: string | undefined } => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return { label: 'unknown time', iso: undefined }
   return { label: date.toLocaleString(), iso: date.toISOString() }
 }
 
-const checksLine = (publication: StudioPublication): string =>
-  publication.validation.ok
-    ? 'Checks passed.'
-    : `Checks: ${publication.validation.failures
-        .map((failure) => `${failure.code}: ${failure.message}`)
-        .join('; ')}`
+/** The stored verdict as one line: failures whenever present, then the bare verdict. */
+const checksLine = (publication: StudioPublication): string => {
+  const { failures, ok } = publication.validation
+  if (failures.length > 0) {
+    return `Checks: ${failures.map((failure) => `${failure.code}: ${failure.message}`).join('; ')}`
+  }
+  return ok ? 'Checks passed.' : 'Checks did not pass.'
+}
 
 export function StudioView(): JSX.Element {
   const [plugins, setPlugins] = useState<StudioPlugin[] | null>(null)
@@ -53,11 +53,15 @@ export function StudioView(): JSX.Element {
   const [publications, setPublications] = useState<StudioPublication[] | null>(null)
   const [queueError, setQueueError] = useState<IpcError | null>(null)
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState<{ readonly plugin: StudioPlugin | null } | null>(null)
+  const [editing, setEditing] = useState<{
+    readonly plugin: StudioPlugin | null
+    readonly originId: string
+  } | null>(null)
   const [returnFocus, setReturnFocus] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [deleteBusy, setDeleteBusy] = useState<string | null>(null)
   const [deleteErrors, setDeleteErrors] = useState<Readonly<Record<string, IpcError>>>({})
+  const [listNotice, setListNotice] = useState<string | null>(null)
   const [runStates, setRunStates] = useState<Readonly<Record<string, RunState>>>({})
   const [runBusy, setRunBusy] = useState<string | null>(null)
   const [refusing, setRefusing] = useState<string | null>(null)
@@ -76,6 +80,7 @@ export function StudioView(): JSX.Element {
 
   const loadPlugins = useCallback(async (): Promise<void> => {
     setPluginError(null)
+    setDeleteErrors({})
     try {
       const result = await window.desk.listStudioPlugins()
       if (result.ok) setPlugins(result.data.plugins)
@@ -91,6 +96,7 @@ export function StudioView(): JSX.Element {
 
   const loadQueue = useCallback(async (): Promise<void> => {
     setQueueError(null)
+    setDecideErrors({})
     try {
       const result = await window.desk.listStudioPublications()
       if (result.ok) setPublications(result.data.publications)
@@ -122,12 +128,14 @@ export function StudioView(): JSX.Element {
 
   const openEditor = (plugin: StudioPlugin | null, focusId: string): void => {
     setReturnFocus(focusId)
-    setEditing({ plugin })
+    setEditing({ plugin, originId: focusId })
   }
 
   const closeEditor = (focusId: string): void => {
     setReturnFocus(focusId)
     setEditing(null)
+    // A saved or reloaded record may have a new revision; the list is the truth.
+    void loadPlugins()
   }
 
   const remove = async (plugin: StudioPlugin): Promise<void> => {
@@ -145,6 +153,19 @@ export function StudioView(): JSX.Element {
       if (result.ok) {
         setPlugins((current) => current?.filter((row) => row.id !== plugin.id) ?? current)
         setConfirmDelete(null)
+        setListNotice(`Deleted '${plugin.id}'.`)
+        focus('studio-plugins-heading')
+      } else if (result.error.code === 'STUDIO_NOT_FOUND') {
+        // Already gone: the row's absence is the outcome the person wanted.
+        setPlugins((current) => current?.filter((row) => row.id !== plugin.id) ?? current)
+        setConfirmDelete(null)
+        setListNotice(`'${plugin.id}' was already removed.`)
+        focus('studio-plugins-heading')
+      } else if (result.error.code === 'STUDIO_REVISION_CONFLICT') {
+        // The row moved; reload it so the next attempt carries the new revision.
+        setConfirmDelete(null)
+        await loadPlugins()
+        setDeleteErrors((current) => ({ ...current, [plugin.id]: result.error }))
       } else {
         setDeleteErrors((current) => ({ ...current, [plugin.id]: result.error }))
       }
@@ -175,6 +196,11 @@ export function StudioView(): JSX.Element {
     }
   }
 
+  const reasonLength = reason.trim().length
+  const reasonMessage =
+    reasonError ??
+    (reasonLength > REASON_MAX ? `Keep the reason to ${REASON_MAX} characters.` : null)
+
   const decide = async (
     publication: StudioPublication,
     decision: 'approve' | 'refuse',
@@ -182,6 +208,10 @@ export function StudioView(): JSX.Element {
     const trimmed = reason.trim()
     if (decision === 'refuse' && trimmed === '') {
       setReasonError('Say why this publication is refused.')
+      return
+    }
+    if (decision === 'refuse' && trimmed.length > REASON_MAX) {
+      setReasonError(`Keep the reason to ${REASON_MAX} characters.`)
       return
     }
     setDecideBusy(publication.pendingId)
@@ -210,6 +240,7 @@ export function StudioView(): JSX.Element {
         setRefusing(null)
         setReason('')
         setReasonError(null)
+        focus('studio-queue-heading')
       } else if (result.error.code === 'STUDIO_REVISION_CONFLICT') {
         setDecideErrors((current) => ({
           ...current,
@@ -260,8 +291,8 @@ export function StudioView(): JSX.Element {
       if (output.error.code === 'PLUGIN_NOT_INSTALLED') {
         return (
           <p role="alert" data-error-code="PLUGIN_NOT_INSTALLED" className={MUTED}>
-            This artifact is not installed on the desk yet. Install it from the marketplace list on
-            the Desk tab.
+            This artifact is not installed on the desk. This build cannot install a Studio draft
+            yet.
           </p>
         )
       }
@@ -273,9 +304,10 @@ export function StudioView(): JSX.Element {
     }
     return (
       <div
+        role="status"
         data-plugin-output={plugin.id}
         data-plugin-state={output.state}
-        className="flex flex-col gap-1"
+        className="flex min-w-0 flex-col gap-1"
       >
         {output.elements.map((element) => (
           <p key={JSON.stringify(element)} data-element-kind={element.kind} className={BODY}>
@@ -290,8 +322,32 @@ export function StudioView(): JSX.Element {
     <div className="flex max-w-[720px] flex-col gap-8">
       {editing === null ? (
         <>
-          <section aria-label="Your plugins" className="flex flex-col gap-3">
-            <h2 className="m-0 text-base font-semibold">Your plugins</h2>
+          <section aria-label="Your plugins" className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="studio-plugins-heading" tabIndex={-1} className="m-0 text-base font-semibold">
+                Your plugins
+              </h2>
+              {plugins !== null && plugins.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    id="studio-new"
+                    type="button"
+                    className={BUTTON}
+                    onClick={() => openEditor(null, 'studio-new')}
+                  >
+                    New plugin
+                  </button>
+                  <button type="button" className={BUTTON} onClick={() => void loadPlugins()}>
+                    Refresh plugins
+                  </button>
+                </div>
+              ) : null}
+            </div>
+            {listNotice === null ? null : (
+              <p role="status" className={MUTED}>
+                {listNotice}
+              </p>
+            )}
             {pluginError === null ? (
               plugins === null ? (
                 <p role="status" className={MUTED}>
@@ -316,15 +372,16 @@ export function StudioView(): JSX.Element {
                 <ul aria-label="Authored plugins" className="m-0 flex list-none flex-col gap-3 p-0">
                   {plugins.map((plugin) => {
                     const updated = time(plugin.updatedAt)
+                    const confirming = confirmDelete === plugin.id
                     return (
                       <li
                         key={plugin.id}
                         data-plugin-id={plugin.id}
-                        className={`${CARD} flex flex-col gap-2`}
+                        className={`${CARD} flex min-w-0 flex-col gap-2`}
                         onKeyDown={(event) => rowKeyDown(event, plugin)}
                       >
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <strong>{plugin.name}</strong>
+                        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+                          <strong className="min-w-0 break-words">{plugin.name}</strong>
                           <span className={MUTED}>
                             version {plugin.version} · revision {plugin.revision}
                           </span>
@@ -334,6 +391,9 @@ export function StudioView(): JSX.Element {
                           <time dateTime={updated.iso} title={updated.iso}>
                             {updated.label}
                           </time>
+                          {hasStudioDraft(plugin.id) ? (
+                            <span className="text-[var(--accent-text)]"> · Unsaved edits</span>
+                          ) : null}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -348,7 +408,11 @@ export function StudioView(): JSX.Element {
                             id={`studio-delete-${plugin.id}`}
                             type="button"
                             className={BUTTON}
-                            onClick={() => setConfirmDelete(plugin.id)}
+                            aria-expanded={confirming}
+                            aria-controls={
+                              confirming ? `studio-delete-confirm-${plugin.id}` : undefined
+                            }
+                            onClick={() => setConfirmDelete(confirming ? null : plugin.id)}
                           >
                             Delete
                           </button>
@@ -362,8 +426,12 @@ export function StudioView(): JSX.Element {
                             Run in desk
                           </button>
                         </div>
-                        {confirmDelete === plugin.id ? (
-                          <div className={`${INNER} flex flex-col gap-2`}>
+                        {confirming ? (
+                          <fieldset
+                            id={`studio-delete-confirm-${plugin.id}`}
+                            aria-label={`Delete ${plugin.name}`}
+                            className={`${INNER} m-0 flex min-w-0 flex-col gap-2`}
+                          >
                             <p className={BODY}>
                               Delete '{plugin.id}'? This removes the authored copy from this desk.
                               Copies already installed keep running.
@@ -388,7 +456,7 @@ export function StudioView(): JSX.Element {
                                 Keep plugin
                               </button>
                             </div>
-                          </div>
+                          </fieldset>
                         ) : null}
                         {deleteErrors[plugin.id] === undefined ? null : (
                           <p
@@ -421,8 +489,17 @@ export function StudioView(): JSX.Element {
             )}
           </section>
 
-          <section aria-label="Publication queue" className="flex flex-col gap-3">
-            <h2 className="m-0 text-base font-semibold">Publication queue</h2>
+          <section aria-label="Publication queue" className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="studio-queue-heading" tabIndex={-1} className="m-0 text-base font-semibold">
+                Publication queue
+              </h2>
+              {publications !== null ? (
+                <button type="button" className={BUTTON} onClick={() => void loadQueue()}>
+                  Refresh queue
+                </button>
+              ) : null}
+            </div>
             {queueNotice === null ? null : (
               <p role="status" className={MUTED}>
                 {queueNotice}
@@ -447,10 +524,12 @@ export function StudioView(): JSX.Element {
                       key={publication.pendingId}
                       data-pending-id={publication.pendingId}
                       data-status={publication.status}
-                      className={`${CARD} flex flex-col gap-2`}
+                      className={`${CARD} flex min-w-0 flex-col gap-2`}
                     >
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <strong>{publication.submission.name}</strong>
+                      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+                        <strong className="min-w-0 break-words">
+                          {publication.submission.name}
+                        </strong>
                         <span data-status={publication.status} className={MUTED}>
                           {STATUS_LABEL[publication.status]}
                         </span>
@@ -480,6 +559,11 @@ export function StudioView(): JSX.Element {
                               type="button"
                               className={BUTTON}
                               aria-expanded={refusing === publication.pendingId}
+                              aria-controls={
+                                refusing === publication.pendingId
+                                  ? `studio-refuse-form-${publication.pendingId}`
+                                  : undefined
+                              }
                               onClick={() => {
                                 if (refusing === publication.pendingId) {
                                   setRefusing(null)
@@ -497,6 +581,7 @@ export function StudioView(): JSX.Element {
                           </div>
                           {refusing === publication.pendingId ? (
                             <fieldset
+                              id={`studio-refuse-form-${publication.pendingId}`}
                               aria-label="Refuse publication"
                               className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
                               onKeyDown={(event) => {
@@ -520,22 +605,25 @@ export function StudioView(): JSX.Element {
                                 id={`studio-reason-${publication.pendingId}`}
                                 value={reason}
                                 onChange={(event) => setReason(event.target.value)}
-                                aria-invalid={reasonError !== null}
+                                aria-invalid={reasonMessage !== null}
                                 aria-describedby={
-                                  reasonError === null
+                                  reasonMessage === null
                                     ? undefined
                                     : `studio-reason-error-${publication.pendingId}`
                                 }
                                 className={TEXTAREA}
                                 rows={3}
                               />
-                              {reasonError === null ? null : (
+                              <p className={MUTED}>
+                                {reasonLength}/{REASON_MAX}
+                              </p>
+                              {reasonMessage === null ? null : (
                                 <p
                                   id={`studio-reason-error-${publication.pendingId}`}
                                   role="alert"
                                   className={ERROR}
                                 >
-                                  {reasonError}
+                                  {reasonMessage}
                                 </p>
                               )}
                               <div className="flex flex-wrap gap-2">
@@ -567,7 +655,7 @@ export function StudioView(): JSX.Element {
                         </>
                       )}
                       {decideErrors[publication.pendingId] === undefined ? null : (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex min-w-0 flex-col gap-2">
                           <p
                             role="alert"
                             data-error-code={decideErrors[publication.pendingId]?.code}
@@ -576,12 +664,12 @@ export function StudioView(): JSX.Element {
                             {decideErrors[publication.pendingId]?.message}
                           </p>
                           {decideErrors[publication.pendingId]?.code ===
-                          'STUDIO_REVISION_CONFLICT' ? (
+                            'STUDIO_REVISION_CONFLICT' ||
+                          decideErrors[publication.pendingId]?.code === 'STUDIO_NOT_FOUND' ? (
                             <button
                               type="button"
                               className={`${BUTTON} self-start`}
                               onClick={() => {
-                                setDecideErrors({})
                                 setRefusing(null)
                                 setQueueNotice(null)
                                 void loadQueue()
@@ -615,6 +703,7 @@ export function StudioView(): JSX.Element {
       ) : (
         <StudioEditor
           plugin={editing.plugin}
+          originId={editing.originId}
           onClose={closeEditor}
           onSaved={() => void loadPlugins()}
           onPublished={() => void loadQueue()}
