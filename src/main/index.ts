@@ -15,6 +15,7 @@ import {
   captureWorkbook,
   composeBrief,
 } from './brief/compose-brief'
+import { createCalendarConnectApi } from './calendar/calendar-connect'
 import { composeCalendarView } from './calendar/calendar-view'
 import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
@@ -74,6 +75,23 @@ const pickMailFolder = async (): Promise<string | null> => {
     title: 'Choose the folder your mail flow writes to',
     properties: ['openDirectory', 'createDirectory'],
   })
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+}
+
+/**
+ * Opens the native file dialog for an iCalendar file. Main owns it, so the
+ * renderer can never name the path it would read.
+ */
+const pickCalendarFile = async (): Promise<string | null> => {
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose your calendar file',
+    properties: ['openFile'],
+    filters: [{ name: 'iCalendar', extensions: ['ics'] }],
+  }
+  const result =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options)
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
@@ -347,6 +365,7 @@ void app.whenReady().then(() => {
     },
     readWorkView: () => readWorkView(),
     readCalendarView: () => composeCalendarView({ database: opened, now: Date.now() }),
+    calendar: createCalendarConnectApi({ database: opened, pickFile: pickCalendarFile }),
     listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,

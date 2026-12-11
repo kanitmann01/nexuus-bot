@@ -131,4 +131,17 @@ describe('preload desk API: calendar', () => {
     expect(electron.invoke).toHaveBeenCalledTimes(1)
     expect(electron.invoke.mock.calls[0]).toEqual(['calendar:get', {}])
   })
+
+  // Pins that the renderer cannot name the file: both connect calls carry no payload.
+  it('invokes the connect channels with no renderer payload', async () => {
+    interface ConnectDesk {
+      pickCalendarFile(): Promise<unknown>
+      disconnectCalendar(): Promise<unknown>
+    }
+    const desk = electron.exposed.desk as ConnectDesk
+    await desk.pickCalendarFile()
+    await desk.disconnectCalendar()
+
+    expect(electron.invoke.mock.calls).toEqual([['calendar:pick-file'], ['calendar:disconnect']])
+  })
 })
