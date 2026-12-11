@@ -562,8 +562,11 @@ describe('model call ledger (D66, migration 0005)', () => {
     expect(snapshots[0]).toHaveLength(1)
     expect(snapshots[0]?.[0]).toMatchObject({ outcome: 'in_progress', duration_ms: null })
     const dump = JSON.stringify(rows)
-    for (const secret of [KEY, 'secret question', 'ANSWER-TEXT-42'])
-      expect(dump).not.toContain(secret)
+    // The prompt and answer are kept now (D66 superseded for text only); the key never is.
+    expect(dump).not.toContain(KEY)
+    expect(String(rows[0]?.request_text)).toContain(QUESTION)
+    if (outcome === 'error') expect(rows[0]?.response_text).toBeNull()
+    else expect(rows[0]?.response_text).toEqual(expect.any(String))
   })
 
   // config failure is not egress: no row, no fetch

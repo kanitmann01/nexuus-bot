@@ -68,6 +68,7 @@ export const ipcErrorCodeSchema = z.enum([
   'CALENDAR_UNAVAILABLE',
   'ONBOARDING_UNAVAILABLE',
   'INBOX_UNAVAILABLE',
+  'LEDGER_NOT_FOUND',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -128,7 +129,7 @@ export const inboxListResultSchema = ipcResultSchema(z.array(inboxItemSchema))
 
 export type InboxListResult = z.infer<typeof inboxListResultSchema>
 
-/** Metadata only: request and response text are never stored. */
+/** Metadata only: the stored text is fetched lazily through `ledger:get-detail`. */
 export const ledgerEntrySchema = z.object({
   id: z.string(),
   endpoint: z.string(),
@@ -150,6 +151,29 @@ export const ledgerListRequestSchema = z
 export type LedgerListRequest = z.infer<typeof ledgerListRequestSchema>
 export const ledgerListResultSchema = ipcResultSchema(z.array(ledgerEntrySchema))
 export type LedgerListResult = z.infer<typeof ledgerListResultSchema>
+
+/** One call's stored text, read on demand so list pages stay bounded. */
+export const ledgerDetailRequestSchema = z.strictObject({
+  id: z.string().trim().min(1).max(200),
+})
+export type LedgerDetailRequest = z.infer<typeof ledgerDetailRequestSchema>
+export const ledgerDetailSchema = z.object({
+  id: z.string(),
+  requestText: z.string().nullable(),
+  responseText: z.string().nullable(),
+  requestTruncated: z.boolean(),
+  responseTruncated: z.boolean(),
+})
+export type LedgerDetail = z.infer<typeof ledgerDetailSchema>
+export const ledgerDetailResultSchema = ipcResultSchema(ledgerDetailSchema)
+export type LedgerDetailResult = z.infer<typeof ledgerDetailResultSchema>
+
+/** `ledger:clear` takes no arguments; it empties the table and reports the count. */
+export const ledgerClearRequestSchema = z.void()
+export const ledgerClearResultSchema = ipcResultSchema(
+  z.object({ cleared: z.number().int().nonnegative() }),
+)
+export type LedgerClearResult = z.infer<typeof ledgerClearResultSchema>
 
 /** One v0.1.2 setting with its effective value; secret values never cross. */
 export const settingEntrySchema = z.object({

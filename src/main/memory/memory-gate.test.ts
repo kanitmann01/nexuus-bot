@@ -280,17 +280,26 @@ describe('memory gate limits', () => {
     expect(rows()).toBe(4)
   })
 
-  it('puts the ledger row first and stores metadata and byte counts only', async () => {
-    // pins: unlogged calls and content leakage
-    const prompt = 'PROMPT-SENTINEL do not store me'
-    const answer = 'ANSWER-SENTINEL do not store me either'
-    const seen = await gate.modelCall('https://model.example/v1/chat', async () => {
-      const row = db.sqlite
-        .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'")
-        .get() as { n: number }
-      expect(row.n).toBe(1)
-      return { value: `${answer} (${prompt})`, requestBytes: 321, responseBytes: 123 }
-    })
+  it('puts the ledger row first and forwards the request and answer text', async () => {
+    // pins: unlogged calls, and text that never reaches the row
+    const prompt = 'PROMPT-SENTINEL keep me'
+    const answer = 'ANSWER-SENTINEL keep me too'
+    const seen = await gate.modelCall(
+      'https://model.example/v1/chat',
+      async () => {
+        const row = db.sqlite
+          .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'")
+          .get() as { n: number }
+        expect(row.n).toBe(1)
+        return {
+          value: answer,
+          requestBytes: 321,
+          responseBytes: 123,
+          responseText: answer,
+        }
+      },
+      prompt,
+    )
     expect(seen).toContain('ANSWER-SENTINEL')
     const row = db.sqlite.prepare('SELECT * FROM model_calls').get() as Record<string, unknown>
     expect(row).toMatchObject({
@@ -299,8 +308,9 @@ describe('memory gate limits', () => {
       outcome: 'complete',
       request_bytes: 321,
       response_bytes: 123,
+      request_text: prompt,
+      response_text: answer,
     })
-    expect(JSON.stringify(row)).not.toContain('SENTINEL')
   })
 
   it('closes the ledger row as an error when the memory call fails', async () => {

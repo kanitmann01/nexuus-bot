@@ -40,7 +40,7 @@ const frames = (text: string): string =>
   'data: [DONE]\n\n'
 
 describe('day-2 evidence is carried in memory and persisted nowhere', () => {
-  it('reaches the second prompt, leaves no trace in any table or log, and the ledger holds counts only', async () => {
+  it('reaches the second prompt, leaves no trace outside the ledger, and the ledger keeps the bounded text', async () => {
     const bodies: string[] = []
     const logs: unknown[][] = []
     for (const method of ['log', 'error', 'warn', 'info', 'debug'] as const)
@@ -83,23 +83,27 @@ describe('day-2 evidence is carried in memory and persisted nowhere', () => {
     const secondFirst = bodies[firstRound] ?? ''
     expect(secondFirst).toContain('ZEBRA-QUOKKA-7731')
     expect(secondFirst).toContain('feedback-list')
-    // persisted nowhere: no table holds the question text, and nothing was logged
+    // persisted nowhere but the ledger: the ledger is the one place that keeps the text
     const tables = db.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
       .all() as { name: string }[]
     for (const { name } of tables) {
+      if (name === 'model_calls') continue
       const dump = JSON.stringify(db.sqlite.prepare(`SELECT * FROM "${name}"`).all())
       expect(dump, name).not.toContain('ZEBRA')
     }
     expect(JSON.stringify(logs)).not.toContain('ZEBRA')
-    // ledger: every call is purpose + counts, and there is one row per model call
+    // ledger: one row per model call, purpose + true counts, and the bounded text
     const rows = db.sqlite.prepare('SELECT * FROM model_calls').all() as Record<string, unknown>[]
     expect(rows).toHaveLength(bodies.length)
+    expect(JSON.stringify(rows)).toContain('ZEBRA-QUOKKA-7731')
     for (const row of rows) {
       expect(row.purpose).toBe('ask')
       expect(row.outcome).toBe('complete')
       expect(row.request_bytes).toBeGreaterThan(0)
       expect(row.response_bytes).toBeGreaterThan(0)
+      expect(Buffer.byteLength(String(row.request_text))).toBeLessThanOrEqual(262_144)
+      expect(Buffer.byteLength(String(row.response_text))).toBeLessThanOrEqual(262_144)
     }
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
       [
@@ -109,7 +113,11 @@ describe('day-2 evidence is carried in memory and persisted nowhere', () => {
         'outcome',
         'purpose',
         'request_bytes',
+        'request_text',
+        'request_truncated',
         'response_bytes',
+        'response_text',
+        'response_truncated',
         'started_at',
       ].sort(),
     )

@@ -207,17 +207,28 @@ export const createMemoryGate = ({
     }
     return failure('INVALID_REQUEST', 'Unknown memory operation.')
   }
-  /** Ledger row first; only metadata and byte counts, never prompt or answer. */
+  /**
+   * Ledger row first; the key, headers and URL credentials never reach it.
+   * The caller passes the request text up front and the answer text with the
+   * counts, so the row carries both when the call settles.
+   */
   const modelCall = async <T>(
     endpoint: string,
-    call: () => Promise<{ value: T; requestBytes: number; responseBytes: number }>,
+    call: () => Promise<{
+      value: T
+      requestBytes: number
+      responseBytes: number
+      responseText?: string
+    }>,
+    requestText?: string,
   ): Promise<T> => {
-    const finish = ledger.begin(endpoint, 'memory')
+    const finish = ledger.begin(endpoint, 'memory', undefined, { requestText })
     try {
       const result = await call()
       finish('complete', {
         requestBytes: result.requestBytes,
         responseBytes: result.responseBytes,
+        responseText: result.responseText,
       })
       return result.value
     } catch (error) {

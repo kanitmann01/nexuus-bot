@@ -15,6 +15,8 @@ interface StubCall {
   /** Every message the app sent, so context assertions see the workbook delta. */
   readonly prompt: string
   readonly requestBytes: number
+  /** The unmodified body the stub received, for byte-for-byte ledger comparisons. */
+  readonly raw: string
 }
 
 /** The app now appends the previous question as data; a stub must pick on this ask alone. */
@@ -78,6 +80,7 @@ export const startModelStub = async (options?: {
         question,
         prompt: messages.map((message) => message.content ?? '').join('\n'),
         requestBytes: Buffer.byteLength(body, 'utf8'),
+        raw: body,
       })
       const reply = options?.reply?.(asked)
       if (reply !== undefined && parsed.stream !== true) {

@@ -271,13 +271,20 @@ const transportError = (error: unknown, signal: AbortSignal, timeoutMs: number):
   return { kind: 'network', message }
 }
 
+/** A chat request that may carry the already-built body, so the wire and the ledger share one string. */
+type RawChatRequest = ModelCallRequest & { readonly body?: string }
+
 /**
  * One-shot model client: no retries, no streaming, a hard timeout on every
  * call. Endpoint, model and key are read from settings on each call, and every
  * expected failure resolves as a typed `ModelError` instead of throwing.
  */
-const createRawModelClient = (dependencies: ModelClientDependencies): ModelClient => ({
-  chat: async (request) => {
+const createRawModelClient = (
+  dependencies: ModelClientDependencies,
+): {
+  chat(request: RawChatRequest): Promise<ModelChatOutcome>
+} => ({
+  chat: async (request: RawChatRequest) => {
     let config: ModelConfig
     try {
       config = dependencies.readConfig()
@@ -304,6 +311,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
     }
 
     const signal = AbortSignal.timeout(dependencies.timeoutMs)
+    const requestBody = request.body ?? chatRequestBody(config, request.prompt)
     let response: Response
     try {
       response = await dependencies.fetch(endpoint, {
@@ -313,7 +321,7 @@ const createRawModelClient = (dependencies: ModelClientDependencies): ModelClien
           ...(loopback ? {} : { Authorization: `Bearer ${apiKey}` }),
           ...gatewayHeaders(config.baseUrl),
         },
-        body: chatRequestBody(config, request.prompt),
+        body: requestBody,
         signal,
         // A 3xx is an answer to report, not a login page to chase.
         redirect: 'manual',
@@ -372,20 +380,30 @@ export const createModelClient = (
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)))
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)
+    // One body string is recorded and sent, so the ledger cannot drift from the wire.
+    const body = chatRequestBody(config, request.prompt)
     let finish: ReturnType<ModelCallLedger['begin']> | undefined
     try {
-      finish = dependencies.ledger?.begin(endpoint, request.purpose ?? 'model_chat', request.callId)
+      finish = dependencies.ledger?.begin(
+        endpoint,
+        request.purpose ?? 'model_chat',
+        request.callId,
+        {
+          requestText: body,
+        },
+      )
     } catch {
       return failure('provider-error', 'The AI call could not be recorded; no request was sent.')
     }
-    const requestBytes = Buffer.byteLength(chatRequestBody(config, request.prompt))
+    const requestBytes = Buffer.byteLength(body)
     try {
       const result = await createRawModelClient({ ...dependencies, readConfig: () => config }).chat(
-        request,
+        { ...request, body },
       )
       finish?.(result.ok ? 'complete' : 'error', {
         requestBytes,
         responseBytes: result.ok ? Buffer.byteLength(result.data.text) : 0,
+        responseText: result.ok ? result.data.text : undefined,
       })
       return result
     } catch (error) {

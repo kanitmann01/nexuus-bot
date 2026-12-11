@@ -2,6 +2,7 @@ import { isLoopbackUrl } from '../../shared/loopback'
 import type { ModelError } from '../../shared/model'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import { gatewayHeaders } from './gateway-session'
+import { appendBounded } from './model-call-ledger'
 import {
   chatCompletionsUrl,
   chatRequestBody,
@@ -78,7 +79,8 @@ export async function* createModelStream(
   const body = chatRequestBody(config, question, true)
   let finish: ReturnType<NonNullable<typeof deps.ledger>['begin']> | undefined
   try {
-    finish = deps.ledger?.begin(endpoint, 'ask')
+    // The body is recorded in the same insert that precedes egress.
+    finish = deps.ledger?.begin(endpoint, 'ask', undefined, { requestText: body })
   } catch {
     yield {
       type: 'error',
@@ -91,10 +93,19 @@ export async function* createModelStream(
   }
   const requestBytes = Buffer.byteLength(body)
   let responseBytes = 0
+  // Text is kept only up to the ledger cap; the byte count keeps counting.
+  let responseText = ''
+  let responseTextBytes = 0
+  let responseTruncated = false
   let finalized = false
   const finalize = (outcome: 'complete' | 'error' | 'cancelled'): void => {
     if (!finalized) {
-      finish?.(outcome, { requestBytes, responseBytes })
+      finish?.(outcome, {
+        requestBytes,
+        responseBytes,
+        responseText: outcome === 'error' ? undefined : responseText,
+        responseTruncated,
+      })
       finalized = true
     }
   }
@@ -232,6 +243,12 @@ export async function* createModelStream(
             }
             if (typeof content === 'string' && content) {
               responseBytes += Buffer.byteLength(content)
+              if (!responseTruncated) {
+                const kept = appendBounded(responseText, responseTextBytes, content)
+                responseText = kept.text
+                responseTextBytes = kept.bytes
+                responseTruncated = kept.truncated
+              }
               yield { type: 'text', text: content }
             }
             if (choice.finish_reason != null) {

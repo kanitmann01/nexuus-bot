@@ -1,7 +1,7 @@
 // @vitest-environment node
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
-import { handleLedgerList } from './ipc'
+import { handleLedgerClear, handleLedgerDetail, handleLedgerList } from './ipc'
 
 const appFileUrl = 'file:///C:/app/out/renderer/index.html'
 const navigationTargets = { appFileUrl, devServerUrl: undefined }
@@ -102,6 +102,159 @@ describe('handleLedgerList', () => {
       expect(page.ok).toBe(true)
       if (!page.ok) throw new Error('ledger request failed')
       expect(page.data.map((row) => row.startedAt)).toEqual([2, 1])
+    } finally {
+      sqlite.close()
+    }
+  })
+})
+
+/** The migrated table shape, so detail and clear read the real columns. */
+const ledgerTable = (sqlite: Database.Database): void => {
+  sqlite.exec(`CREATE TABLE model_calls (id TEXT PRIMARY KEY, endpoint TEXT, started_at INTEGER,
+    purpose TEXT, outcome TEXT, duration_ms INTEGER, request_bytes INTEGER, response_bytes INTEGER,
+    request_text TEXT, response_text TEXT,
+    request_truncated INTEGER NOT NULL DEFAULT 0, response_truncated INTEGER NOT NULL DEFAULT 0)`)
+  sqlite
+    .prepare(
+      `INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome, request_text, response_text,
+        request_truncated, response_truncated) VALUES (?, 'https://example.test', 1, 'ask', 'complete', ?, ?, ?, ?)`,
+    )
+    .run('known', 'what I sent', 'what came back', 0, 1)
+}
+
+describe('handleLedgerDetail', () => {
+  // pins: a foreign frame never reads stored text
+  it('rejects an untrusted sender before validating or reading', () => {
+    expect(
+      handleLedgerDetail({
+        senderUrl: 'https://evil.example',
+        payload: { id: 'x' },
+        navigationTargets,
+      }),
+    ).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+  })
+
+  // pins: the id is validated and bounded before it reaches SQL
+  it('rejects a payload without a bounded id', () => {
+    for (const payload of [
+      undefined,
+      {},
+      { id: '' },
+      { id: 'x'.repeat(201) },
+      { id: 7 },
+      { id: 'x', extra: true },
+    ]) {
+      expect(handleLedgerDetail({ senderUrl: appFileUrl, payload, navigationTargets })).toEqual({
+        ok: false,
+        error: { code: 'INVALID_PAYLOAD', message: expect.any(String) },
+      })
+    }
+  })
+
+  // pins: the detail carries the stored text and both flags for the open row
+  it('answers a known id with its stored text and flags', () => {
+    const sqlite = new Database(':memory:')
+    try {
+      ledgerTable(sqlite)
+      expect(
+        handleLedgerDetail({
+          senderUrl: appFileUrl,
+          payload: { id: 'known' },
+          navigationTargets,
+          database: { sqlite },
+        }),
+      ).toEqual({
+        ok: true,
+        data: {
+          id: 'known',
+          requestText: 'what I sent',
+          responseText: 'what came back',
+          requestTruncated: false,
+          responseTruncated: true,
+        },
+      })
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  // pins: a cleared or stale id is reported as gone, not as an empty call
+  it('says an unknown id is no longer recorded', () => {
+    const sqlite = new Database(':memory:')
+    try {
+      ledgerTable(sqlite)
+      expect(
+        handleLedgerDetail({
+          senderUrl: appFileUrl,
+          payload: { id: 'never' },
+          navigationTargets,
+          database: { sqlite },
+        }),
+      ).toEqual({
+        ok: false,
+        error: { code: 'LEDGER_NOT_FOUND', message: expect.any(String) },
+      })
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('reports the ledger unavailable when there is no database', () => {
+    expect(
+      handleLedgerDetail({ senderUrl: appFileUrl, payload: { id: 'x' }, navigationTargets }),
+    ).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL', message: expect.any(String) },
+    })
+  })
+})
+
+describe('handleLedgerClear', () => {
+  // pins: clearing stored text needs the app's own renderer
+  it('rejects an untrusted sender', () => {
+    expect(
+      handleLedgerClear({
+        senderUrl: 'https://evil.example',
+        payload: undefined,
+        navigationTargets,
+      }),
+    ).toEqual({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) },
+    })
+  })
+
+  // pins: the channel takes no arguments
+  it('rejects arguments it does not take', () => {
+    expect(
+      handleLedgerClear({
+        senderUrl: appFileUrl,
+        payload: { id: 'x' },
+        navigationTargets,
+      }),
+    ).toEqual({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD', message: expect.any(String) },
+    })
+  })
+
+  // pins: one call empties the table, reports the count, and a second finds none
+  it('deletes every row and reports the count', () => {
+    const sqlite = new Database(':memory:')
+    try {
+      ledgerTable(sqlite)
+      const clear = () =>
+        handleLedgerClear({
+          senderUrl: appFileUrl,
+          payload: undefined,
+          navigationTargets,
+          database: { sqlite },
+        })
+      expect(clear()).toEqual({ ok: true, data: { cleared: 1 } })
+      expect(clear()).toEqual({ ok: true, data: { cleared: 0 } })
     } finally {
       sqlite.close()
     }
