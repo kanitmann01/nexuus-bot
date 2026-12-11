@@ -55,7 +55,10 @@ test('packaged ask: a read-store tool round feeds the item back and the answer n
       const answer = window.locator('[data-answer-state]').first()
       await expect(answer).toHaveAttribute('data-answer-state', 'complete')
       await expect(answer).toContainText(APPROVE_TITLE)
-      await expect(answer.locator('ul li').filter({ hasText: 'inbox:e2e-approve' })).toHaveCount(1)
+      // Display names only (D70): the item title, never its internal id.
+      const sourceNames = answer.locator('ul li')
+      await expect(sourceNames.filter({ hasText: APPROVE_TITLE })).toHaveCount(1)
+      await expect(sourceNames.filter({ hasText: 'inbox:' })).toHaveCount(0)
     } finally {
       await app.close()
     }

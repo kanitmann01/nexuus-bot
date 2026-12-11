@@ -453,7 +453,7 @@ it('points at read-store once when there are highlights, and keeps the context e
   expect((await gatherAskContext({ database: db, dataSourcePath: dir })).text).toBe('')
   seedInbox(db, [item('a', 'Renewal', T0)])
   const context = await gatherAskContext({ database: db, dataSourcePath: dir })
-  const pointer = 'These are highlights; call read-store to read any store in full.'
+  const pointer = 'These are highlights; call read-store to read more from any store.'
   expect(context.text.split('\n').filter((line) => line.includes('read-store'))).toEqual([pointer])
   expect(context.text.split('\n').at(-1)).toBe(pointer)
   expect(context.sources).toEqual([{ name: 'Renewal' }])

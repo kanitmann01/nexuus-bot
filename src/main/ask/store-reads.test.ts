@@ -111,7 +111,12 @@ describe('store reads: bounded and labelled data', () => {
     expect(result.text).toContain('i24 Item 24')
     expect(result.text).not.toContain('i4 Item 4')
     expect(result.sources).toHaveLength(20)
-    expect(result.sources[0]).toEqual({ name: 'inbox:i24' })
+    // Display names only (D70, D78): the title, never an internal identity.
+    expect(result.sources[0]).toEqual({ name: 'Item 24' })
+    for (const source of result.sources) {
+      expect(source.name).not.toMatch(/^inbox:/)
+      expect(source.name).not.toContain('i24')
+    }
   })
 
   it('unreadOnly drops read items and counts only unread ones', async () => {
@@ -121,7 +126,14 @@ describe('store reads: bounded and labelled data', () => {
     expect(result.text).toContain('inbox: 1 unread items total, showing newest 1')
     expect(result.text).toContain('b Unread one')
     expect(result.text).not.toContain('a Read one')
-    expect(result.sources).toEqual([{ name: 'inbox:b' }])
+    expect(result.sources).toEqual([{ name: 'Unread one' }])
+  })
+
+  it('falls back to the one shared source name for an untitled inbox item', async () => {
+    // pins: a blank title becoming an empty or id-based source name
+    seedInbox(item('blank', '  \t ', T0))
+    const result = await readStore({ store: 'inbox' })
+    expect(result.sources).toEqual([{ name: 'Source name unavailable' }])
   })
 
   it('reads mail headers only, newest thread first, capped at 10, and never a body', async () => {
@@ -234,15 +246,32 @@ describe('store reads: the byte ceilings', () => {
     expect(Buffer.byteLength(line ?? '')).toBeLessThanOrEqual(MAX_STORE_ENTRY_BYTES)
   })
 
-  it('caps the whole result at 6 KiB across many large entries', async () => {
-    // pins: per-entry caps without a total cap
+  it('caps the whole result at 6 KiB, and the count line and sources say what survived', async () => {
+    // pins: per-entry caps without a total cap, and a count line that overclaims
     seedInbox(
       ...Array.from({ length: 20 }, (_, i) => item(`i${i}`, `Item ${i}`, T0 + i, 'x'.repeat(4000))),
     )
     const result = await readStore({ store: 'inbox' })
+    const lines = result.text.split('\n')
+    const shown = Number(/showing newest (\d+)/.exec(lines[1] ?? '')?.[1])
     expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(MAX_STORE_TOTAL_BYTES)
-    expect(result.text.split('\n')[0]).toBe(STORE_DATA_LABEL)
-    expect(result.text).toContain('showing newest 20')
+    expect(lines[0]).toBe(STORE_DATA_LABEL)
+    // The true total stays; the shown number is exactly what was appended.
+    expect(lines[1]).toContain('inbox: 20 items total')
+    expect(shown).toBeGreaterThan(0)
+    expect(shown).toBeLessThan(20)
+    expect(lines.slice(2)).toHaveLength(shown)
+    expect(result.sources).toHaveLength(shown)
+  })
+
+  it('an aborted ask refuses the read instead of returning content', async () => {
+    // pins: a read that ignores the ask's cancellation
+    seedInbox(item('a', 'Renewal', T0))
+    const result = await readStore({ store: 'inbox' }, AbortSignal.abort())
+    expect(result.text.startsWith(STORE_REFUSED_PREFIX)).toBe(true)
+    expect(result.text).toContain('cancelled')
+    expect(result.text).not.toContain('Renewal')
+    expect(result.sources).toEqual([])
   })
 })
 
