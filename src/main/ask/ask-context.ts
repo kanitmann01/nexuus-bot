@@ -143,5 +143,10 @@ export const gatherAskContext = async ({
     if (!isAskContextError(error)) throw error
     // An unsuccessful inbox read is not a consumed source.
   }
+  // One pointer at more of the stores, only when there are highlights to point
+  // past: an empty context stays empty, so its existing contract does not
+  // change. Every store read is capped, so the pointer never promises "in full".
+  if (lines.length > 0)
+    lines.push('These are highlights; call read-store to read more from any store.')
   return { text: lines.join('\n'), sources }
 }

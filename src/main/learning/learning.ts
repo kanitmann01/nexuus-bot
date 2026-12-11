@@ -56,6 +56,27 @@ const toolRequestSchema = z.discriminatedUnion('tool', [
       z.strictObject({ action: z.enum(['complete', 'dismiss']), id: z.string().uuid() }),
     ]),
   }),
+  z.strictObject({
+    tool: z.literal('read-store'),
+    read: z.discriminatedUnion('store', [
+      z.strictObject({ store: z.literal('inbox'), unreadOnly: z.boolean().optional() }),
+      z.strictObject({ store: z.literal('mail') }),
+      z.strictObject({ store: z.literal('workbook') }),
+      z.strictObject({ store: z.literal('calendar') }),
+    ]),
+  }),
+  z.strictObject({
+    tool: z.literal('edit-skill'),
+    id: z.string().min(1).max(64),
+    name: z.string().trim().min(1).max(80),
+    steps: z.string().trim().min(1).max(1800),
+    reason: z.string().trim().min(1).max(500),
+  }),
+  z.strictObject({
+    tool: z.literal('forget-skill'),
+    id: z.string().min(1).max(64),
+    reason: z.string().trim().min(1).max(500),
+  }),
 ])
 
 export type ToolRequest = z.infer<typeof toolRequestSchema>
@@ -250,5 +271,42 @@ export const createLearning = ({
     const skill = result.data as MemoryRecord
     return skill.kind === 'skill' && skill.status === 'active' ? skill : null
   }
-  return { feedback, list: feedback.list, keep, explain, reflect, keepSkill, readSkill }
+  const notASkill = (): MemoryResult => ({
+    ok: false,
+    error: { code: 'NOT_A_SKILL', message: 'That id is not an active skill.' },
+  })
+  /** Replaces one skill I wrote: the gate supersedes the old row and keeps its history. */
+  const editSkill = (skill: {
+    readonly id: string
+    readonly name: string
+    readonly steps: string
+    readonly reason: string
+  }): MemoryResult => {
+    const target = readSkill(skill.id)
+    if (!target) return notASkill()
+    return memory.request({
+      op: 'correct',
+      actor: 'agent',
+      id: target.id,
+      content: `${skill.name}\n${skill.steps}`,
+      reason: skill.reason,
+    })
+  }
+  /** Forgets one skill I wrote; its tombstone keeps the stated reason. */
+  const forgetSkill = (skill: { readonly id: string; readonly reason: string }): MemoryResult => {
+    const target = readSkill(skill.id)
+    if (!target) return notASkill()
+    return memory.request({ op: 'forget', actor: 'agent', id: target.id, reason: skill.reason })
+  }
+  return {
+    feedback,
+    list: feedback.list,
+    keep,
+    explain,
+    reflect,
+    keepSkill,
+    readSkill,
+    editSkill,
+    forgetSkill,
+  }
 }

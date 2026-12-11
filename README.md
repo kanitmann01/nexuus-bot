@@ -91,7 +91,7 @@ src/
   main/database/                SQLite, Drizzle schema and migrations
   main/workbook/                CSV and XLSX reader, snapshots and delta
   main/brief/, work/            opening brief and combined work view
-  main/ask/                     context, streaming ask and action handling
+  main/ask/                     context, read-store/edit-skill/forget-skill tools, streaming ask and action handling
   main/model/                   model client, streaming and outbound call ledger
   main/memory/memory-gate.ts    reasoned memory reads and writes
   main/learning/                feedback ledger and bounded learning tools

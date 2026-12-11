@@ -8,6 +8,7 @@ import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
+import { createStoreReader } from './ask/store-reads'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import {
   type ComposeBriefInput,
@@ -283,6 +284,12 @@ void app.whenReady().then(() => {
   // way, and a caller can pin the time it was read at.
   const readWorkView = (now = Date.now()) =>
     composeWorkView({ database: opened, dataSourcePath: dataSource.get().path, now })
+  // The agent's read-store tool: one bounded, labelled read per call, over the
+  // same stores the desk shows and the same read-only workbook path.
+  const readStore = createStoreReader({
+    database: opened,
+    dataSourcePath: () => dataSource.get().path,
+  })
 
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
@@ -303,6 +310,7 @@ void app.whenReady().then(() => {
           ? dialog.showMessageBox(mainWindow, options)
           : dialog.showMessageBox(options),
     }).confirm,
+    readStore,
     readWorkbookDelta: (options) =>
       readWorkbookDelta({
         db: opened,

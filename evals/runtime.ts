@@ -3,11 +3,14 @@
 // main-process path the packaged app uses; only the endpoint is supplied.
 
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAskService } from '../src/main/ask/ask-service'
+import { createStoreReader, type StoreRead } from '../src/main/ask/store-reads'
 import { type DatabaseHandle, openDatabase } from '../src/main/database/database'
+import { inboxItems } from '../src/main/database/schema'
+import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../src/main/database/settings-repository'
 import {
   createLearning,
   type FeedbackEvent,
@@ -65,6 +68,14 @@ export interface EvalRuntime {
   latestSkill(): { readonly id: string; readonly content: string; readonly reason: string } | null
   /** Whether a tool ran since the last restart, as the fed-back result names it. */
   usedTool(name: string): boolean
+  /** The store reads the ask made since the last restart, in order. */
+  readStores(): readonly StoreRead[]
+  /** Seeds one unread inbox item; a control seeds nothing. */
+  seedInboxItem(item: { readonly id: string; readonly title: string; readonly body: string }): void
+  /** Writes one .eml and points the mail setting at its folder; a control seeds nothing. */
+  seedMailThread(input: { readonly subject: string; readonly sender: string }): void
+  /** One memory row's status (`active`, `corrected`, `forgotten`), or null when absent. */
+  memoryStatus(id: string): string | null
   /** Whether a later run would still propose this target. */
   wouldPropose(itemId: string): boolean
   dispose(): void
@@ -110,11 +121,18 @@ export const createRuntime = async ({
   let ask: ReturnType<typeof createAskService>
   let learning: ReturnType<typeof createLearning> | undefined
   let sender = createSender(() => events)
+  let storeReads: StoreRead[] = []
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
     memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
     learning = memory ? createLearning({ database, memory }) : undefined
+    storeReads = []
+    const store = createStoreReader({
+      database,
+      dataSourcePath: () => dataDir,
+      env: {},
+    })
     const provider = makeProvider(ledger)
     const stream = provider.stream?.bind(provider)
     ask = createAskService({
@@ -131,6 +149,10 @@ export const createRuntime = async ({
       database,
       confirm: async () => false,
       memory,
+      readStore: (read) => {
+        storeReads.push(read)
+        return store(read)
+      },
     })
   }
   build()
@@ -259,6 +281,47 @@ export const createRuntime = async ({
       return row ? { id: row.id, content: row.content, reason: row.reason } : null
     },
     usedTool: (name) => prompts.some((prompt) => prompt.includes(`Tool ${name} result`)),
+    readStores: () => storeReads,
+    memoryStatus(id) {
+      const result = memory?.request({
+        op: 'explain',
+        actor: 'agent',
+        reason: 'read a stored row for the eval',
+        id,
+      })
+      if (!result?.ok) return null
+      return Array.isArray(result.data) ? null : (result.data as { status: string }).status
+    },
+    seedInboxItem(item) {
+      if (mode !== 'recorded') return
+      database.orm
+        .insert(inboxItems)
+        .values({
+          ...item,
+          source: 'eval',
+          receivedAt: new Date(),
+          read: false,
+        })
+        .run()
+    },
+    seedMailThread({ subject, sender: from }) {
+      if (mode !== 'recorded') return
+      const folder = join(dataDir, 'mail')
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(
+        join(folder, `${randomUUID()}.eml`),
+        [
+          `From: ${from}`,
+          `Subject: ${subject}`,
+          `Date: ${new Date().toUTCString()}`,
+          `Message-ID: <${randomUUID()}@eval>`,
+          '',
+          'eval mail body',
+          '',
+        ].join('\n'),
+      )
+      setSetting(database, MAIL_FOLDER_SETTING_KEY, folder)
+    },
     dispose() {
       database.close()
       rmSync(dataDir, { recursive: true, force: true })

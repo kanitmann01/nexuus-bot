@@ -95,6 +95,7 @@ import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
+import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
 import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
@@ -211,6 +212,7 @@ export interface IpcHandlerOptions {
   readonly listCommitments: () => IpcResult<Commitment[]>
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
+  readonly readStore?: StoreReader | undefined
   readonly confirm?:
     | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
@@ -1132,6 +1134,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     database: options.database,
     confirm: options.confirm,
     memory: options.memory,
+    readStore: options.readStore,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
