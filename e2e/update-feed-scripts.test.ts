@@ -99,6 +99,7 @@ describe('build-update-feed rewriting', () => {
     expect(dir.replaceAll('\\', '/')).toBe('site/updates')
     // A host or path change must fail loudly instead of deploying elsewhere.
     expect(() => feedDirectory('https://example.invalid/updates/')).toThrow(/not under/)
+    expect(() => feedDirectory('https://example.invalid/nexuus-bot/updates/')).toThrow(/not under/)
     expect(() => feedDirectory('https://kanitmann01.github.io/nexuus-bot/')).toThrow(
       /Pages site root/,
     )
