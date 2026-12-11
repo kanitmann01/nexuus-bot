@@ -2,9 +2,9 @@
 // it pins. The bridge is mocked: what matters is what the form does before and
 // after a call, not the store.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudioPlugin, StudioPublication } from '../../shared/studio'
-import { StudioEditor } from './studio-form'
+import { resetStudioDrafts, StudioEditor } from './studio-form'
 
 const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
   id: 'my-plugin',
@@ -58,10 +58,18 @@ const editor = (desk: ReturnType<typeof bridge>, initial: StudioPlugin | null = 
   const onSaved = vi.fn()
   const onPublished = vi.fn()
   render(
-    <StudioEditor plugin={initial} onClose={onClose} onSaved={onSaved} onPublished={onPublished} />,
+    <StudioEditor
+      plugin={initial}
+      originId="studio-start"
+      onClose={onClose}
+      onSaved={onSaved}
+      onPublished={onPublished}
+    />,
   )
   return { onClose, onSaved, onPublished }
 }
+
+beforeEach(() => resetStudioDrafts())
 
 const fillValid = (): void => {
   for (const [label, value] of [
@@ -208,7 +216,7 @@ describe('StudioEditor', () => {
     const notice = await screen.findByRole('status')
     expect(notice).toHaveTextContent('Submitted as pub-9.')
     expect(notice).toHaveTextContent(
-      'A reviewer decides before it reaches any catalog. This desk keeps its installed copy.',
+      'A reviewer decides before it reaches any catalog. This desk keeps its authored copy.',
     )
     expect(desk.publishStudioPlugin).toHaveBeenCalledWith({
       id: 'my-plugin',
@@ -232,32 +240,38 @@ describe('StudioEditor', () => {
     expect(screen.getAllByText(/Manifest must be a JSON object/).length).toBeGreaterThan(0)
   })
 
-  // Pins: tags kept as raw text, empty tags sent, or the ninth tag passing silently.
-  it('splits, trims and drops empty tags, and caps the list at eight', async () => {
+  // Pins: tags kept as raw text, empty tags sent, or the ninth or over-long tag passing silently.
+  it('splits, trims and drops empty tags, and tells the tag count and tag length limits apart', async () => {
     const desk = bridge()
     editor(desk)
     fillValid()
     const tags = screen.getByLabelText('Tags (comma separated)')
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
 
     fireEvent.change(tags, {
       target: { value: 'one,two,three,four,five,six,seven,eight,nine' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    save()
     expect(screen.getAllByText(/Use at most 8 tags/).length).toBeGreaterThan(0)
     expect(desk.createStudioPlugin).not.toHaveBeenCalled()
 
+    fireEvent.change(tags, { target: { value: 'a'.repeat(25) } })
+    save()
+    expect(screen.getAllByText(/Keep each tag to 24 characters/).length).toBeGreaterThan(0)
+    expect(desk.createStudioPlugin).not.toHaveBeenCalled()
+
     fireEvent.change(tags, { target: { value: ' a, , b ,, c ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    save()
     await waitFor(() => expect(desk.createStudioPlugin).toHaveBeenCalled())
     expect(desk.createStudioPlugin.mock.calls[0]?.[0]).toMatchObject({
       draft: { tags: ['a', 'b', 'c'] },
     })
   })
 
-  // Pins: the summary counter drifting from the 120 character contract.
-  it('counts the summary against its 120 character limit', () => {
+  // Pins: the summary counter drifting from the 120 character contract, or counting untrimmed text.
+  it('counts the trimmed summary against its 120 character limit', () => {
     editor(bridge())
-    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'abc' } })
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'abc   ' } })
     expect(screen.getByText('3/120')).toBeInTheDocument()
   })
 
@@ -411,5 +425,96 @@ describe('StudioEditor', () => {
     const { onClose } = editor(bridge(), initial)
     fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
     expect(onClose).toHaveBeenCalledWith(focusId)
+  })
+
+  // Pins: Publish queuing the last saved content while the form shows newer edits.
+  it('keeps Publish disabled with its hint while the draft has unsaved edits', async () => {
+    editor(bridge(), plugin())
+    const publish = (): HTMLElement => screen.getByRole('button', { name: 'Publish for review' })
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+    expect(publish()).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
+
+    expect(publish()).toBeDisabled()
+    expect(screen.getByText('Save your changes before publishing.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    await waitFor(() => expect(publish()).toBeEnabled())
+    expect(screen.queryByText('Save your changes before publishing.')).toBeNull()
+  })
+
+  // Pins: a dirty editor closing without the browser asking first.
+  it('asks before unload only while the draft is dirty', () => {
+    editor(bridge(), plugin())
+    const unload = (): boolean =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+    expect(unload()).toBe(true)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
+    expect(unload()).toBe(false)
+  })
+
+  // Pins: Discard draft clearing edits without the typed confirm, or not at all.
+  it('discards a draft only through the typed confirm', () => {
+    editor(bridge(), plugin())
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    expect(screen.getByLabelText('Name')).toHaveValue('Edited name')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    fireEvent.change(screen.getByLabelText('Type "discard" to confirm'), {
+      target: { value: 'discard' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
+
+    expect(screen.getByLabelText('Name')).toHaveValue('My plugin')
+    expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
+  })
+
+  // Pins: a stale banner that is silent and unfocused, or cleared by a save that failed.
+  it('announces the stale revision with its code, focuses it, and keeps it after a failed save', async () => {
+    editor(
+      bridge({
+        updateStudioPlugin: vi.fn(async () => ({
+          ok: false as const,
+          error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+        })),
+      }),
+      plugin(),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    const banner = await screen.findByText('The record is stale.')
+    expect(banner).toHaveAttribute('role', 'alert')
+    expect(banner).toHaveAttribute('data-error-code', 'STUDIO_REVISION_CONFLICT')
+    expect(banner).toHaveFocus()
+
+    fireEvent.change(screen.getByLabelText('Version'), { target: { value: 'not-semver' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(screen.getByText('The record is stale.')).toBeInTheDocument()
+  })
+
+  // Pins: an over-long changelog reaching main as a generic INVALID_PAYLOAD.
+  it('blocks a changelog past 4000 characters with a specific message', () => {
+    const desk = bridge()
+    editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'x'.repeat(4001) },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+
+    expect(screen.getByText('Keep the changelog to 4000 characters.')).toBeInTheDocument()
+    expect(screen.getByText('4001/4000')).toBeInTheDocument()
+    expect(screen.getByLabelText('Changelog')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: 'Publish for review' })).toBeDisabled()
+    expect(desk.publishStudioPlugin).not.toHaveBeenCalled()
   })
 })
