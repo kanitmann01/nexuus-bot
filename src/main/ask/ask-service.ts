@@ -50,7 +50,13 @@ import type { ModelClient } from '../model/model-client'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
 import { isAskContextError } from './ask-context'
 import { withMemoryCandidates } from './ask-memory'
-import { STORE_REFUSED_PREFIX, type StoreReader } from './store-reads'
+import {
+  STORE_READ_DEADLINE_MS,
+  STORE_REFUSED_PREFIX,
+  type StoreRead,
+  type StoreReader,
+  type StoreReadResult,
+} from './store-reads'
 
 interface Sender {
   send(channel: string, payload: unknown): void
@@ -246,6 +252,43 @@ export const createAskService = ({
     if (open.length > shown.length) lines.unshift(`... ${open.length - shown.length} older omitted`)
     return lines.join('\n')
   }
+  /**
+   * One store read, bounded by the read deadline and by the job's abort signal.
+   * Both end it with a refusal line instead of a hang; a reader bug rejects and
+   * fails the ask as INTERNAL.
+   */
+  const readStoreOnce = (read: StoreRead, job: Job): Promise<StoreReadResult> => {
+    if (!readStore)
+      return Promise.resolve({
+        text: `${STORE_REFUSED_PREFIX} Store reads are unavailable.`,
+        sources: [],
+      })
+    return new Promise<StoreReadResult>((resolve, reject) => {
+      let settled = false
+      const finish = (result: StoreReadResult): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        job.controller.signal.removeEventListener('abort', onAbort)
+        resolve(result)
+      }
+      const onAbort = (): void =>
+        finish({ text: `${STORE_REFUSED_PREFIX} The question was cancelled.`, sources: [] })
+      const timer = setTimeout(
+        () =>
+          finish({ text: `${STORE_REFUSED_PREFIX} The store read took too long.`, sources: [] }),
+        STORE_READ_DEADLINE_MS,
+      )
+      job.controller.signal.addEventListener('abort', onAbort, { once: true })
+      readStore(read, job.controller.signal).then(finish, (error: unknown) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        job.controller.signal.removeEventListener('abort', onAbort)
+        reject(error)
+      })
+    })
+  }
   /** Executes one model-chosen tool and returns the text the model sees next. */
   const runTool = async (tool: ToolRequest, _doc: DocumentState, job: Job): Promise<string> => {
     // Commitments need the database, not memory: they answer even without a gate.
@@ -267,8 +310,7 @@ export const createAskService = ({
       return `Proposed ${action.action}; Kanit approves or dismisses it in the card once my answer is done.`
     }
     if (tool.tool === 'read-store') {
-      if (!readStore) return `${STORE_REFUSED_PREFIX} Store reads are unavailable.`
-      const read = await readStore(tool.read)
+      const read = await readStoreOnce(tool.read, job)
       // The answer names what it read: the end event carries these sources.
       job.sources = mergeSources(job.sources, read.sources)
       return read.text
@@ -655,7 +697,13 @@ export const createAskService = ({
           return
         }
         const call = job.text
+        // Local tool work is not model work: it must not be charged to the model
+        // idle deadline. The read deadline bounds a store read instead.
+        clearTimeout(job.idleTimer)
+        job.idleTimer = undefined
         const result = await runTool(tool, doc, job)
+        if (job.terminal) return
+        activity()
         job.toolReceipts.push({
           tool: tool.tool,
           outcome: result.startsWith(STORE_REFUSED_PREFIX)
