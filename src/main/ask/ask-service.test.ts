@@ -934,6 +934,10 @@ describe('agent tools: read-store and skill edits', () => {
     expect(
       db.sqlite.prepare('SELECT status, superseded_by FROM memories WHERE id = ?').get(beliefId),
     ).toEqual({ status: 'active', superseded_by: null })
+    // A missing id takes the same refusal path as a belief id.
+    expect(learning.editSkill({ id: 'missing', name: 'n', steps: 's', reason: 'r' })).toMatchObject(
+      { ok: false, error: { code: 'NOT_A_SKILL' } },
+    )
     await ask()
     expect(seen[2]).toContain('"tool":"edit-skill","outcome":"rejected"')
   })
