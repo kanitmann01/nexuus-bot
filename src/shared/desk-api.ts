@@ -14,6 +14,8 @@ import type {
   ArrivalGetResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
+  CalendarDisconnectResult,
+  CalendarPickFileResult,
   CalendarViewResult,
   CommitmentListResult,
   DataSourceCheckResult,
@@ -129,6 +131,8 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getCalendar(): Promise<CalendarViewResult>
+  pickCalendarFile(): Promise<CalendarPickFileResult>
+  disconnectCalendar(): Promise<CalendarDisconnectResult>
   getWorkView(): Promise<WorkViewIpcResult>
   getMailState(): Promise<MailGetStateResult>
   setMailFolder(request: MailSetFolderRequest): Promise<MailSetFolderResult>

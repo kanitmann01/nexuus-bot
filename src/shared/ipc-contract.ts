@@ -68,6 +68,7 @@ export const ipcErrorCodeSchema = z.enum([
   'CALENDAR_UNAVAILABLE',
   'ONBOARDING_UNAVAILABLE',
   'INBOX_UNAVAILABLE',
+  'CALENDAR_FILE_INVALID',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -407,6 +408,17 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>
 export const calendarViewRequestSchema = z.strictObject({})
 export const calendarViewResultSchema = ipcResultSchema(calendarViewSchema)
 export type CalendarViewResult = z.infer<typeof calendarViewResultSchema>
+
+/**
+ * Choosing, replacing or disconnecting the calendar file takes no arguments:
+ * main owns the native dialog and the renderer never names a path.
+ */
+export const calendarPickFileRequestSchema = z.void()
+export const calendarPickFileResultSchema = ipcResultSchema(calendarViewSchema)
+export type CalendarPickFileResult = z.infer<typeof calendarPickFileResultSchema>
+export const calendarDisconnectRequestSchema = z.void()
+export const calendarDisconnectResultSchema = ipcResultSchema(calendarViewSchema)
+export type CalendarDisconnectResult = z.infer<typeof calendarDisconnectResultSchema>
 
 /** The combined workbook, calendar and mail view. It takes no arguments. */
 export const workViewGetRequestSchema = z.strictObject({})

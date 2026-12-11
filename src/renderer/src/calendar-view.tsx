@@ -1,16 +1,21 @@
-import { type JSX, useCallback } from 'react'
+import { type JSX, useCallback, useState } from 'react'
 import type { CalendarEventView } from '../../shared/calendar'
+import type { CalendarViewResult, IpcError } from '../../shared/ipc-contract'
+import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
 import { PlacePlaceholder } from './place'
+import { notifyReadinessChanged } from './readiness-refresh'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
   'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
 
+const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
+
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 
 /** The file's own name; the full local path is not the owner's business here. */
-const fileName = (path: string): string => path.split(/[\\/]/).pop() || path
+export const calendarFileName = (path: string): string => path.split(/[\\/]/).pop() || path
 
 const day = (at: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(at)
@@ -22,13 +27,60 @@ const when = (event: CalendarEventView): string =>
 
 /**
  * The Calendar place: the same store and reader the combined view uses,
- * through one typed IPC. No calendar connected is said plainly instead of
- * shown as an empty success; the events are what the one agent can actually
- * read, never a guess.
+ * through one typed IPC. No calendar connected offers the file picker instead
+ * of a passive placeholder; a failed read keeps the typed reason and offers the
+ * picker as the way back. The events are what the one agent can actually read,
+ * never a guess.
  */
 export function CalendarView(): JSX.Element {
-  const getCalendar = useCallback(() => window.desk.getCalendar(), [])
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [actionError, setActionError] = useState<IpcError | null>(null)
+
+  const getCalendar = useCallback(() => {
+    // `attempt` is read on purpose: a change must change the callback identity.
+    void attempt
+    return window.desk.getCalendar()
+  }, [attempt])
   const calendar = useIpcResult(getCalendar, { label: 'Reading the calendar' })
+
+  const run = async (operation: () => Promise<CalendarViewResult>): Promise<void> => {
+    setBusy(true)
+    setActionError(null)
+    try {
+      const result = await operation()
+      if (!result.ok) {
+        setActionError(result.error)
+        return
+      }
+      // Both the place and the header pill re-read from the new connection.
+      setAttempt((value) => value + 1)
+      notifyReadinessChanged()
+    } catch {
+      setActionError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const controls = (state: CalendarConnectionState): JSX.Element => (
+    <CalendarConnectControls
+      state={state}
+      busy={busy}
+      onPick={() => {
+        void run(() => window.desk.pickCalendarFile())
+      }}
+      onDisconnect={() => {
+        void run(() => window.desk.disconnectCalendar())
+      }}
+    />
+  )
+
+  const actionAlert = actionError ? (
+    <p role="alert" data-error-code={actionError.code} className="m-0 text-sm text-[var(--bad)]">
+      {actionError.message}
+    </p>
+  ) : null
 
   if (calendar.status === 'loading') {
     return (
@@ -40,37 +92,50 @@ export function CalendarView(): JSX.Element {
 
   if (calendar.status === 'error') {
     return (
-      <p
-        role="alert"
-        data-error-code={calendar.error.code}
-        className="m-0 text-sm text-[var(--bad)]"
-      >
-        {`I could not read the calendar. ${calendar.error.message}`}
-      </p>
+      <div className="flex max-w-[620px] flex-col items-start gap-3">
+        <p
+          role="alert"
+          data-error-code={calendar.error.code}
+          className="m-0 text-sm text-[var(--bad)]"
+        >
+          {`I could not read the calendar. ${calendar.error.message}`}
+        </p>
+        {controls('unreadable')}
+        {actionAlert}
+      </div>
     )
   }
 
   if (!calendar.data.connected || calendar.data.path === null) {
     return (
-      <PlacePlaceholder title="Calendar is not available yet">
-        No calendar is connected. Once a calendar file is connected, the upcoming events I can read
-        will show here.
-      </PlacePlaceholder>
+      <div className="flex max-w-[620px] flex-col items-start gap-3">
+        <PlacePlaceholder title="No calendar connected">
+          Choose an iCalendar (.ics) file and the upcoming events I can read will show here.
+        </PlacePlaceholder>
+        {controls('disconnected')}
+        {actionAlert}
+      </div>
     )
   }
 
-  const name = fileName(calendar.data.path)
+  const name = calendarFileName(calendar.data.path)
   const events = calendar.data.events
   if (events.length === 0) {
     return (
-      <PlacePlaceholder title={`Nothing on ${name} in the next 7 days`}>
-        I read the calendar and found no upcoming events, so there is nothing to remind you of.
-      </PlacePlaceholder>
+      <div className="flex max-w-[620px] flex-col items-start gap-3">
+        <PlacePlaceholder title={`Nothing on ${name} in the next 7 days`}>
+          I read the calendar and found no upcoming events, so there is nothing to remind you of.
+        </PlacePlaceholder>
+        {controls('connected')}
+        {actionAlert}
+      </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-3">
+      {controls('connected')}
+      {actionAlert}
       <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
         Showing {plural(events.length, 'upcoming event')} from {name}.
       </p>
