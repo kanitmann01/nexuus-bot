@@ -103,7 +103,7 @@ beforeEach(() => {
       })),
       pickCalendarFile: vi.fn(async () => ({
         ok: true as const,
-        data: { changed: false, view: { connected: false, path: null, events: [] } },
+        data: { changed: false },
       })),
       disconnectCalendar: vi.fn(async () => ({
         ok: true as const,

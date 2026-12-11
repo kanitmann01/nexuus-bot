@@ -119,7 +119,7 @@ describe('CalendarView', () => {
   // Pins P1: a cancelled dialog is never presented as a connection.
   it('says nothing changed on a cancelled pick while disconnected', async () => {
     getCalendar.mockResolvedValue({ ok: true, data: notConnected })
-    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false, view: notConnected } })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false } })
 
     render(<CalendarView />)
     fireEvent.click(await screen.findByRole('button', { name: 'Choose calendar file' }))
@@ -132,7 +132,7 @@ describe('CalendarView', () => {
 
   it('keeps the connected calendar and says nothing changed on a cancelled pick', async () => {
     getCalendar.mockResolvedValue({ ok: true, data: connected })
-    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false, view: connected } })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: false } })
 
     render(<CalendarView />)
     fireEvent.click(await screen.findByRole('button', { name: 'Replace file' }))

@@ -98,6 +98,9 @@ export function CalendarSettings(): JSX.Element {
       : loadError !== null
         ? 'unreadable'
         : 'disconnected'
+  // A refused replacement wins over a stale load error, and a failed load still
+  // shows its reason and code rather than only the generic status line.
+  const shownError = actionError ?? loadError
 
   return (
     <section className={CARD} aria-label="Calendar">
@@ -128,13 +131,13 @@ export function CalendarSettings(): JSX.Element {
         </div>
       ) : null}
 
-      {actionError ? (
+      {shownError ? (
         <p
           role="alert"
-          data-error-code={actionError.code}
+          data-error-code={shownError.code}
           className="mt-3 mb-0 text-sm text-[var(--bad)]"
         >
-          {actionError.message}
+          {shownError.message}
         </p>
       ) : null}
       {notice ? (

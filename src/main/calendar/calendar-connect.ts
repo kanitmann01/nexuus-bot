@@ -42,7 +42,8 @@ export const createCalendarConnectApi = ({
   return {
     pickFile: async () => {
       const picked = await pickFile()
-      if (picked === null) return { changed: false, view: await view() }
+      // A cancel changes nothing and reads nothing: the old file may be gone.
+      if (picked === null) return { changed: false }
       // The renderer never names a path; main resolves what the dialog returned.
       const path = resolve(picked)
       await validateCalendarFile(path)
