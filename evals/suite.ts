@@ -1,6 +1,6 @@
 // Binds the generic runner to the Nexuus scenarios and control modes.
 import type { ModelClient } from '../src/main/model/model-client'
-import { runSuite, type SuiteReport } from './runner.ts'
+import { type EvalCase, runSuite, type SuiteReport } from './runner.ts'
 import { createRuntime, type EvalMode, type EvalRuntime } from './runtime.ts'
 import { evalCases, evalControls } from './scenarios.ts'
 
@@ -18,9 +18,11 @@ export const runLearningSuite = (options: {
   ) => ModelClient
   readonly recordedAt?: string
   readonly configuration?: Readonly<Record<string, unknown>>
+  /** Cases only the real-model eval runs (#257 agent tools); the stub runner keeps the rest. */
+  readonly extraCases?: readonly EvalCase<EvalRuntime>[] | undefined
 }): Promise<SuiteReport> =>
   runSuite<EvalRuntime>({
-    cases: evalCases,
+    cases: [...evalCases, ...(options.extraCases ?? [])],
     controls: evalControls,
     createContext: async (controlId) => {
       const lease = await createRuntime({

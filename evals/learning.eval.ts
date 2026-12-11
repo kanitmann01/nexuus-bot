@@ -5,6 +5,7 @@
 import { expect, test } from 'vitest'
 import { createModelClient } from '../src/main/model/model-client'
 import { DEFAULT_MODEL_NAME } from '../src/main/model/model-settings'
+import { agentToolCases } from './scenarios.ts'
 import { runLearningSuite } from './suite.ts'
 
 const evalTemperature = (): number => {
@@ -27,6 +28,7 @@ const outFile = process.env.NEXUUS_EVAL_OUT ?? 'test-results/eval/learning-repor
 test.skipIf(!configured)('real-model learning scenarios', async () => {
   const report = await runLearningSuite({
     outFile,
+    extraCases: agentToolCases,
     configuration: {
       endpoint: config.baseUrl,
       model: config.model,
