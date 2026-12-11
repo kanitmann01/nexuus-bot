@@ -137,6 +137,18 @@ test('calendar connect: choose, refuse, persist across relaunch and recover afte
     await expect(
       combined.getByRole('list', { name: 'Sources' }).locator('li[data-source="calendar"]'),
     ).toHaveAttribute('data-source-status', 'unavailable')
+
+    // --- Recovery: choosing a fresh file from the error branch brings the events back.
+    const recoveredPath = join(userDataDir, 'recovered-calendar.ics')
+    const recoveredSummary = 'Recovered calendar event'
+    writeFileSync(recoveredPath, calendarFile(recoveredSummary, startsAt))
+    await openCalendarPlace(window)
+    await answerCalendarDialog(app, recoveredPath)
+    await window.getByRole('button', { name: 'Choose calendar file' }).click()
+    await expect(
+      window.getByText('Showing 1 upcoming event from recovered-calendar.ics.'),
+    ).toBeVisible()
+    await expect(window.getByRole('heading', { name: recoveredSummary })).toBeVisible()
   } finally {
     try {
       await app?.close()
