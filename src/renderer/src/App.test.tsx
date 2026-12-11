@@ -102,6 +102,11 @@ beforeEach(() => {
         data: { connected: false, path: null, events: [] },
       })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: [] } })),
+      listStudioPublications: vi.fn(async () => ({
+        ok: true as const,
+        data: { publications: [] },
+      })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -279,6 +284,7 @@ describe('desk shell', () => {
       ['Calendar', 'Calendar is not available yet'],
       ['Memory', 'Memory is not available yet'],
       ['Ledger', 'No model calls have been recorded.'],
+      ['Studio', /Nothing is authored here yet/],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: view }))
       await screen.findByText(settled)
@@ -412,7 +418,7 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Settings'] as const
+  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Studio', 'Settings'] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform

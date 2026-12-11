@@ -1,12 +1,8 @@
 import { type JSX, useCallback, useEffect, useId, useState } from 'react'
 import type { IpcError } from '../../shared/ipc-contract'
-import type {
-  MarketplaceEntry,
-  PluginCardElement,
-  PluginRunResult,
-  PluginSummary,
-} from '../../shared/plugins'
+import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../../shared/plugins'
 import { useFaceWait } from './face/useFaceWait'
+import { elementText } from './plugin-card-text'
 import { notifyPluginsChanged, subscribePluginsChanged } from './plugin-refresh'
 
 /**
@@ -30,38 +26,6 @@ const statusText = (entry: MarketplaceEntry): string => {
   if (!entry.enabled) return 'Installed, disabled'
   if (!entry.eligible) return 'Enabled, not eligible'
   return 'Enabled'
-}
-
-const elementText = (element: PluginCardElement): string => {
-  const record = element as Record<string, unknown>
-  const label = String(record.label ?? '')
-  switch (element.kind) {
-    case 'text':
-      return String(record.text ?? '')
-    case 'metric':
-    case 'delta':
-      return `${label}${label ? ': ' : ''}${String(record.value ?? '')}`
-    case 'status':
-      return String(record.text ?? '')
-    case 'progress':
-      return `${label}${label ? ': ' : ''}${String(record.value ?? '')}/${String(record.target ?? '')}`
-    default: {
-      const rows = Array.isArray(record.rows)
-        ? record.rows
-        : Array.isArray(record.items)
-          ? record.items
-          : []
-      return rows
-        .map((row) =>
-          row !== null && typeof row === 'object'
-            ? Object.values(row as Record<string, unknown>)
-                .filter((value) => typeof value === 'string' && value)
-                .join(' · ')
-            : String(row),
-        )
-        .join(' | ')
-    }
-  }
 }
 
 export function MarketplaceView(): JSX.Element {

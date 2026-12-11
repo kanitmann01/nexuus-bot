@@ -16,6 +16,7 @@ import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
+import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
 import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
@@ -28,12 +29,21 @@ const VIEWS = {
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
   ledger: { label: 'Ledger', hint: 'Model call history' },
+  studio: { label: 'Studio', hint: 'Author plugins for this desk' },
   settings: { label: 'Settings', hint: 'Endpoints, local data and models' },
 } as const
 
 type ViewId = keyof typeof VIEWS
 
-const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'ledger', 'settings']
+const VIEW_ORDER: readonly ViewId[] = [
+  'desk',
+  'inbox',
+  'calendar',
+  'memory',
+  'ledger',
+  'studio',
+  'settings',
+]
 
 const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
@@ -191,6 +201,8 @@ export function App(): JSX.Element {
           </div>
         ) : active === 'ledger' ? (
           <LedgerView />
+        ) : active === 'studio' ? (
+          <StudioView />
         ) : active === 'memory' ? (
           <MemoryView />
         ) : active === 'calendar' ? (

@@ -1,0 +1,415 @@
+// The Studio editor's checks and error routing, each test naming the regression
+// it pins. The bridge is mocked: what matters is what the form does before and
+// after a call, not the store.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { StudioPlugin, StudioPublication } from '../../shared/studio'
+import { StudioEditor } from './studio-form'
+
+const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
+  id: 'my-plugin',
+  name: 'My plugin',
+  version: '0.1.0',
+  summary: 'A plugin for the desk.',
+  category: 'reference',
+  tags: ['desk'],
+  icon: 'plugin',
+  license: 'MIT',
+  manifest: { schemaVersion: 2 },
+  widgetUi: { elements: [] },
+  sample: { total: 1 },
+  revision: 2,
+  createdAt: 1,
+  updatedAt: 1_772_611_200_000,
+  ...overrides,
+})
+
+const publication = (overrides: Partial<StudioPublication> = {}): StudioPublication => ({
+  pendingId: 'pub-9',
+  submission: plugin(),
+  status: 'pending-review',
+  changelog: 'First release.',
+  validation: { ok: true, failures: [] },
+  licenseGrant: true,
+  revision: 1,
+  createdAt: 1,
+  decidedAt: null,
+  decisionReason: null,
+  ...overrides,
+})
+
+const bridge = (overrides: Record<string, unknown> = {}) => ({
+  getStudioPlugin: vi.fn(),
+  createStudioPlugin: vi.fn(async (_request: { readonly draft: { readonly tags: string[] } }) => ({
+    ok: true as const,
+    data: { plugin: plugin({ revision: 1 }) },
+  })),
+  updateStudioPlugin: vi.fn(async () => ({
+    ok: true as const,
+    data: { plugin: plugin({ revision: 3 }) },
+  })),
+  publishStudioPlugin: vi.fn(),
+  ...overrides,
+})
+
+const editor = (desk: ReturnType<typeof bridge>, initial: StudioPlugin | null = null) => {
+  Object.defineProperty(window, 'desk', { configurable: true, value: desk })
+  const onClose = vi.fn()
+  const onSaved = vi.fn()
+  const onPublished = vi.fn()
+  render(
+    <StudioEditor plugin={initial} onClose={onClose} onSaved={onSaved} onPublished={onPublished} />,
+  )
+  return { onClose, onSaved, onPublished }
+}
+
+const fillValid = (): void => {
+  for (const [label, value] of [
+    ['Id', 'my-plugin'],
+    ['Name', 'My plugin'],
+    ['Version', '0.1.0'],
+    ['Summary', 'A plugin.'],
+    ['Category', 'reference'],
+    ['Tags (comma separated)', 'desk'],
+    ['Icon', 'plugin'],
+    ['License', 'MIT'],
+  ] as const) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  }
+}
+
+describe('StudioEditor', () => {
+  // Pins: invalid fields being sent, or the error being shown away from its field.
+  it('shows each field error beside its field with aria-invalid and sends nothing while invalid', () => {
+    const desk = bridge()
+    editor(desk)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    const id = screen.getByLabelText('Id')
+    expect(id).toHaveAttribute('aria-invalid', 'true')
+    expect(id).toHaveAttribute('aria-describedby', 'studio-id-error')
+    expect(document.getElementById('studio-id-error')).toHaveAttribute('role', 'alert')
+    expect(desk.createStudioPlugin).not.toHaveBeenCalled()
+    expect(desk.updateStudioPlugin).not.toHaveBeenCalled()
+  })
+
+  // Pins: a duplicate id shown only as a generic save-row error.
+  it('lands a duplicate id under the id field', async () => {
+    const desk = bridge({
+      createStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_DUPLICATE_ID',
+          message: 'A Studio plugin with that id already exists.',
+        },
+      })),
+    })
+    editor(desk)
+    fillValid()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    const error = await screen.findByText('A Studio plugin with that id already exists.')
+    expect(error).toHaveAttribute('data-error-code', 'STUDIO_DUPLICATE_ID')
+    expect(screen.getByLabelText('Id').closest('div')).toContainElement(error)
+    expect(screen.getByLabelText('Id')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  // Pins: a stale revision silently overwriting, or discard refetching nothing.
+  it('offers discard and keep on a stale revision, and discard refetches the plugin', async () => {
+    const desk = bridge({
+      updateStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_REVISION_CONFLICT',
+          message: 'The record "my-plugin" is at revision 5, not 2; reload it before writing.',
+        },
+      })),
+      getStudioPlugin: vi.fn(async () => ({
+        ok: true as const,
+        data: { plugin: plugin({ name: 'Fresh name', revision: 5 }) },
+      })),
+    })
+    editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(await screen.findByText(/at revision 5, not 2/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.queryByText(/at revision 5, not 2/)).toBeNull()
+    expect(screen.getByLabelText('Name')).toHaveValue('Edited name')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard edits and reload' }))
+    fireEvent.change(screen.getByLabelText('Type "discard" to confirm'), {
+      target: { value: 'discard' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reload plugin' }))
+
+    await waitFor(() => expect(desk.getStudioPlugin).toHaveBeenCalledWith({ id: 'my-plugin' }))
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Fresh name'))
+    expect(screen.getByText('Revision 5')).toBeInTheDocument()
+  })
+
+  // Pins: Escape leaving the typed confirm open or dropping the keyboard's place.
+  it('Escape closes the discard confirm and returns focus to its button', async () => {
+    const desk = bridge({
+      updateStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+      })),
+    })
+    editor(desk, plugin())
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard edits and reload' }))
+    const confirm = screen.getByLabelText('Type "discard" to confirm')
+
+    fireEvent.keyDown(confirm, { key: 'Escape' })
+
+    expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Discard edits and reload' })).toHaveFocus()
+  })
+
+  // Pins: publish reachable with a failing check, no changelog or no license grant.
+  it('keeps Publish for review disabled until the checks pass, a changelog exists and the grant is ticked', () => {
+    editor(bridge(), plugin())
+    const publish = (): HTMLElement => screen.getByRole('button', { name: 'Publish for review' })
+
+    expect(publish()).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+    expect(publish()).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('Version'), { target: { value: 'not-semver' } })
+    expect(publish()).toBeDisabled()
+    expect(screen.getByText(/semver version/)).toBeInTheDocument()
+  })
+
+  // Pins: a publish success that says nothing, or one that claims a catalog already changed.
+  it('names the pending submission and what happens next after publishing', async () => {
+    const desk = bridge({
+      publishStudioPlugin: vi.fn(async () => ({
+        ok: true as const,
+        data: { publication: publication() },
+      })),
+    })
+    const { onPublished } = editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
+
+    const notice = await screen.findByRole('status')
+    expect(notice).toHaveTextContent('Submitted as pub-9.')
+    expect(notice).toHaveTextContent(
+      'A reviewer decides before it reaches any catalog. This desk keeps its installed copy.',
+    )
+    expect(desk.publishStudioPlugin).toHaveBeenCalledWith({
+      id: 'my-plugin',
+      revision: 2,
+      changelog: 'First release.',
+      licenseGrant: true,
+      validation: { ok: true, failures: [] },
+    })
+    expect(onPublished).toHaveBeenCalledTimes(1)
+  })
+
+  // Pins: a malformed JSON document reaching the draft, or an array passing as an object.
+  it('pre-checks a JSON textarea for a parse error and for being an object', () => {
+    editor(bridge(), plugin())
+    const manifest = screen.getByLabelText('Manifest (JSON)')
+
+    fireEvent.change(manifest, { target: { value: '{ nope' } })
+    expect(screen.getAllByText(/Manifest is not valid JSON/).length).toBeGreaterThan(0)
+
+    fireEvent.change(manifest, { target: { value: '[1, 2]' } })
+    expect(screen.getAllByText(/Manifest must be a JSON object/).length).toBeGreaterThan(0)
+  })
+
+  // Pins: tags kept as raw text, empty tags sent, or the ninth tag passing silently.
+  it('splits, trims and drops empty tags, and caps the list at eight', async () => {
+    const desk = bridge()
+    editor(desk)
+    fillValid()
+    const tags = screen.getByLabelText('Tags (comma separated)')
+
+    fireEvent.change(tags, {
+      target: { value: 'one,two,three,four,five,six,seven,eight,nine' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(screen.getAllByText(/Use at most 8 tags/).length).toBeGreaterThan(0)
+    expect(desk.createStudioPlugin).not.toHaveBeenCalled()
+
+    fireEvent.change(tags, { target: { value: ' a, , b ,, c ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    await waitFor(() => expect(desk.createStudioPlugin).toHaveBeenCalled())
+    expect(desk.createStudioPlugin.mock.calls[0]?.[0]).toMatchObject({
+      draft: { tags: ['a', 'b', 'c'] },
+    })
+  })
+
+  // Pins: the summary counter drifting from the 120 character contract.
+  it('counts the summary against its 120 character limit', () => {
+    editor(bridge())
+    fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'abc' } })
+    expect(screen.getByText('3/120')).toBeInTheDocument()
+  })
+
+  // Pins: an error appearing before the person left the field, or never after leaving it.
+  it('shows a field error only after that field is left', () => {
+    editor(bridge())
+    const textLabels = [
+      'Id',
+      'Name',
+      'Version',
+      'Summary',
+      'Category',
+      'Tags (comma separated)',
+      'Icon',
+      'License',
+    ] as const
+
+    for (const label of textLabels) {
+      const field = screen.getByLabelText(label)
+      if (label === 'Version' || label === 'License') {
+        fireEvent.change(field, { target: { value: '' } })
+      }
+      if (label === 'Summary') fireEvent.change(field, { target: { value: 'x'.repeat(121) } })
+      if (label === 'Tags (comma separated)') {
+        fireEvent.change(field, {
+          target: { value: 'one,two,three,four,five,six,seven,eight,nine' },
+        })
+      }
+      expect(field, label).toHaveAttribute('aria-invalid', 'false')
+      fireEvent.blur(field)
+      expect(field, label).toHaveAttribute('aria-invalid', 'true')
+    }
+
+    for (const label of ['Manifest (JSON)', 'Widget UI (JSON)', 'Sample (JSON)'] as const) {
+      const field = screen.getByLabelText(label)
+      fireEvent.change(field, { target: { value: '{ nope' } })
+      expect(field, label).toHaveAttribute('aria-invalid', 'false')
+      fireEvent.blur(field)
+      expect(field, label).toHaveAttribute('aria-invalid', 'true')
+    }
+  })
+
+  // Pins: an update sending revision 1 (a blind write) or a stale row revision.
+  it('saves an existing plugin as an update with its revision and reports the new one', async () => {
+    const desk = bridge()
+    const { onSaved } = editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    await waitFor(() =>
+      expect(desk.updateStudioPlugin).toHaveBeenCalledWith(
+        expect.objectContaining({
+          revision: 2,
+          draft: expect.objectContaining({ name: 'Renamed' }),
+        }),
+      ),
+    )
+    expect(await screen.findByText('Saved as revision 3.')).toBeInTheDocument()
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(desk.createStudioPlugin).not.toHaveBeenCalled()
+  })
+
+  // Pins: a rejected save leaking an exception or leaving the save row silent.
+  it('shows a rejected save as the typed bridge error', async () => {
+    const desk = bridge({
+      createStudioPlugin: vi.fn().mockRejectedValue(new Error('ipc gone')),
+    })
+    editor(desk)
+    fillValid()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    const error = await screen.findByText('The main process did not respond.')
+    expect(error).toHaveAttribute('data-error-code', 'INTERNAL')
+  })
+
+  // Pins: a failed reload closing the stale banner, or its rejection going unreported.
+  it('reports a failed reload without closing the stale banner', async () => {
+    const desk = bridge({
+      updateStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+      })),
+      getStudioPlugin: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false as const,
+          error: { code: 'STUDIO_NOT_FOUND', message: 'No Studio plugin has that id.' },
+        })
+        .mockRejectedValueOnce(new Error('ipc gone')),
+    })
+    editor(desk, plugin())
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard edits and reload' }))
+    fireEvent.change(screen.getByLabelText('Type "discard" to confirm'), {
+      target: { value: 'discard' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload plugin' }))
+    expect(await screen.findByText('No Studio plugin has that id.')).toHaveAttribute(
+      'data-error-code',
+      'STUDIO_NOT_FOUND',
+    )
+    expect(screen.getByText('The record is stale.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload plugin' }))
+    expect(await screen.findByText('The main process did not respond.')).toBeInTheDocument()
+  })
+
+  // Pins: a publish conflict shown as a plain error, or another publish failure losing its code.
+  it('routes a publish conflict to the stale banner and another failure to its own code', async () => {
+    const publish = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_REVISION_CONFLICT',
+          message: 'The record is at revision 4.',
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_VALIDATION_FAILED',
+          message: 'The plugin did not pass validation.',
+        },
+      })
+    editor(bridge({ publishStudioPlugin: publish }), plugin())
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
+    expect(await screen.findByText('The record is at revision 4.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
+    expect(await screen.findByText('The plugin did not pass validation.')).toHaveAttribute(
+      'data-error-code',
+      'STUDIO_VALIDATION_FAILED',
+    )
+  })
+
+  // Pins: Back to plugins returning focus nowhere, or the wrong row after a create.
+  it.each([
+    ['an existing plugin', plugin(), 'studio-edit-my-plugin'],
+    ['a new plugin', null, 'studio-start'],
+  ] as const)('leaves %s with the focus id of its list action', (_name, initial, focusId) => {
+    const { onClose } = editor(bridge(), initial)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
+    expect(onClose).toHaveBeenCalledWith(focusId)
+  })
+})
