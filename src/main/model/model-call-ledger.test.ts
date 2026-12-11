@@ -173,6 +173,45 @@ describe('the model-call ledger', () => {
     expect(detail(database, 'newest')).toMatchObject({ requestText: 'fresh' })
   })
 
+  // pins: a running call does not count against the 500 kept finished calls
+  it('keeps 500 finished calls when a running call is among the newest', () => {
+    const ledger = createModelCallLedger(database)
+    const insert = database.sqlite.prepare(
+      `INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome)
+       VALUES (?, 'https://example.test', ?, 'ask', 1, 'complete')`,
+    )
+    for (let index = 0; index < LEDGER_RETENTION_ROWS; index += 1) {
+      insert.run(`done-${index}`, index + 1)
+    }
+    database.sqlite
+      .prepare(
+        `INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome)
+         VALUES ('running', 'https://example.test', 250, 'ask', 'in_progress')`,
+      )
+      .run()
+
+    // One more finished call prunes; the running row must not displace a finished one.
+    ledger.begin(
+      'https://example.test',
+      'ask',
+      'newest',
+    )('complete', {
+      requestBytes: 1,
+      responseBytes: 1,
+    })
+
+    expect(
+      database.sqlite
+        .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome <> 'in_progress'")
+        .get(),
+    ).toEqual({ n: LEDGER_RETENTION_ROWS })
+    expect(
+      database.sqlite.prepare("SELECT outcome FROM model_calls WHERE id = 'running'").get(),
+    ).toEqual({ outcome: 'in_progress' })
+    expect(detail(database, 'done-0')).toBeUndefined()
+    expect(detail(database, 'done-1')).toBeDefined()
+  })
+
   // pins: the startup sweep changes the outcome but never the stored text
   it('marks a stale call interrupted and preserves its stored text', () => {
     database.sqlite

@@ -329,4 +329,35 @@ describe('LedgerView', () => {
     fireEvent.keyDown(clear, { key: 'Escape' })
     expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument()
   })
+
+  // pins: a refused clipboard write says so instead of claiming it copied
+  it('says when a copy fails instead of claiming it worked', async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error('denied')
+    })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what I sent' }))
+
+    expect(await screen.findByText(/I could not copy it to the clipboard/)).toBeInTheDocument()
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+  })
+
+  // pins: the legacy fallback rejects when the copy command reports failure
+  it('says when the fallback copy command is refused', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const execCommand = vi.fn(() => false)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what came back' }))
+
+    expect(await screen.findByText(/I could not copy it to the clipboard/)).toBeInTheDocument()
+    expect(execCommand).toHaveBeenCalledWith('copy')
+  })
 })

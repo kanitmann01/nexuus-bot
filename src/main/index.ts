@@ -32,7 +32,6 @@ import { hasSnapshots } from './database/workbook-snapshot-repository'
 import { registerIpcHandlers } from './ipc'
 import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
-import { createModelCallLedger } from './model/model-call-ledger'
 import { createSettingsModelClient } from './model/model-settings'
 import { createOnboardingLog } from './onboarding/onboarding-store'
 import { createMarketplaceHost } from './plugins/marketplace'
@@ -266,7 +265,7 @@ void app.whenReady().then(() => {
   })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
-  const memory = createMemoryGate({ database: opened, ledger: createModelCallLedger(opened) })
+  const memory = createMemoryGate({ database: opened })
   const briefSnapshots = new Map<
     number,
     { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }

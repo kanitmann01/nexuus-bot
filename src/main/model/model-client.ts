@@ -377,6 +377,8 @@ export const createModelClient = (
     } catch (error) {
       return failure('not-configured', configErrorMessage(error))
     }
+    // Nothing may be sent, so nothing is recorded: the stream path checks this first too.
+    if (config.disabled) return failure('not-configured', DISABLED_MESSAGE)
     const endpoint = chatCompletionsUrl(config.baseUrl)
     if (!endpoint || (!config.apiKey?.trim() && !isLoopbackUrl(config.baseUrl)))
       return createRawModelClient({ ...dependencies, readConfig: () => config }).chat(request)

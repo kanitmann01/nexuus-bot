@@ -54,17 +54,20 @@ const agentSummary = (entries: LedgerEntry[]): string => {
   return `I made the ${entries.length} model ${entries.length === 1 ? 'call' : 'calls'} shown here for you: ${parts.join(', ')}.`
 }
 
-const writeClipboard = (text: string): Promise<void> => {
+/** Writes text to the clipboard; rejects when neither path could copy it. */
+const writeClipboard = async (text: string): Promise<void> => {
   if (navigator.clipboard) return navigator.clipboard.writeText(text)
   // Older Electron surfaces have no async clipboard on a file: page.
   const area = document.createElement('textarea')
   area.value = text
   area.setAttribute('readonly', '')
   document.body.append(area)
-  area.select()
-  document.execCommand('copy')
-  area.remove()
-  return Promise.resolve()
+  try {
+    area.select()
+    if (!document.execCommand('copy')) throw new Error('The copy command was refused.')
+  } finally {
+    area.remove()
+  }
 }
 
 /**
@@ -78,7 +81,7 @@ const TextBlock = ({
   truncated,
   empty,
   attribute,
-  copied,
+  copyOutcome,
   onCopy,
 }: {
   readonly label: string
@@ -87,7 +90,7 @@ const TextBlock = ({
   readonly truncated: boolean
   readonly empty: string
   readonly attribute: string
-  readonly copied: boolean
+  readonly copyOutcome: 'idle' | 'copied' | 'failed'
   readonly onCopy: (copyLabel: string, text: string) => void
 }): JSX.Element => (
   <section className="flex flex-col gap-2" aria-label={label}>
@@ -100,7 +103,7 @@ const TextBlock = ({
           aria-label={copyLabel}
           onClick={() => onCopy(copyLabel, text)}
         >
-          {copied ? 'Copied' : 'Copy'}
+          {copyOutcome === 'copied' ? 'Copied' : copyOutcome === 'failed' ? 'Copy failed' : 'Copy'}
         </button>
       )}
     </div>
@@ -114,6 +117,11 @@ const TextBlock = ({
         {text}
       </pre>
     )}
+    {copyOutcome === 'failed' ? (
+      <p role="alert" className="m-0 text-xs text-[var(--bad)]">
+        I could not copy it to the clipboard; select the text and copy it yourself.
+      </p>
+    ) : null}
     {text !== null && truncated ? (
       <p className="m-0 text-xs text-[var(--muted)]">
         I keep the first {KEPT_TEXT}; the full size is shown above.
@@ -145,7 +153,7 @@ export function LedgerView(): JSX.Element {
   const [detail, setDetail] = useState<LedgerDetail | null>(null)
   const [detailError, setDetailError] = useState<IpcError | null>(null)
   const [clearArmed, setClearArmed] = useState(false)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copyStatus, setCopyStatus] = useState<{ label: string; ok: boolean } | null>(null)
   const detailRef = useRef<HTMLElement>(null)
   const now = Date.now()
   useFaceWait(useId(), {
@@ -203,7 +211,7 @@ export function LedgerView(): JSX.Element {
     const ticket = ++detailRequest.current
     setDetail(null)
     setDetailError(null)
-    setCopied(null)
+    setCopyStatus(null)
     try {
       const result = await window.desk.getLedgerDetail({ id })
       if (ticket !== detailRequest.current) return
@@ -220,8 +228,14 @@ export function LedgerView(): JSX.Element {
   }, [selectedId, fetchDetail])
 
   const copy = (label: string, text: string): void => {
-    void writeClipboard(text).then(() => setCopied(label))
+    setCopyStatus(null)
+    writeClipboard(text).then(
+      () => setCopyStatus({ label, ok: true }),
+      () => setCopyStatus({ label, ok: false }),
+    )
   }
+  const copyOutcome = (label: string): 'idle' | 'copied' | 'failed' =>
+    copyStatus?.label === label ? (copyStatus.ok ? 'copied' : 'failed') : 'idle'
 
   const clear = async (): Promise<void> => {
     setClearArmed(false)
@@ -422,7 +436,7 @@ export function LedgerView(): JSX.Element {
                           text={legacy ? null : detail.requestText}
                           truncated={detail.requestTruncated}
                           empty={legacy ? LEGACY_TEXT : 'No request text was kept for this call.'}
-                          copied={copied === 'Copy what I sent'}
+                          copyOutcome={copyOutcome('Copy what I sent')}
                           onCopy={copy}
                         />
                         <TextBlock
@@ -438,7 +452,7 @@ export function LedgerView(): JSX.Element {
                                 ? 'This call is still running; the answer appears after it finishes.'
                                 : 'No answer text was kept for this call.'
                           }
-                          copied={copied === 'Copy what came back'}
+                          copyOutcome={copyOutcome('Copy what came back')}
                           onCopy={copy}
                         />
                       </>

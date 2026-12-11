@@ -67,7 +67,7 @@ describe('day-2 evidence is carried in memory and persisted nowhere', () => {
       navigationTargets: { appFileUrl: APP_URL, devServerUrl: undefined },
       database: db,
       confirm: async () => true,
-      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+      memory: createMemoryGate({ database: db }),
     })
     const sender = new Sender()
     const ask = (n: number, question: string) =>
@@ -127,7 +127,7 @@ describe('day-2 evidence is carried in memory and persisted nowhere', () => {
       navigationTargets: { appFileUrl: APP_URL, devServerUrl: undefined },
       database: db,
       confirm: async () => true,
-      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+      memory: createMemoryGate({ database: db }),
     })
     const before = bodies.length
     await restarted.start({

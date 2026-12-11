@@ -93,6 +93,54 @@ describe('model-call byte accounting', () => {
     expect(Buffer.byteLength(String(row().response_text))).toBe(MAX_TEXT_BYTES)
   })
 
+  // pins: the OpenCode session header travels in headers only, never in the row
+  it('never stores the OpenCode session header value', async () => {
+    let session = ''
+    const model = createModelClient({
+      readConfig: () => ({
+        baseUrl: 'https://opencode.ai/zen/go/v1',
+        model: 'm',
+        apiKey: 'sk-key',
+      }),
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async (_url, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>
+        session = headers['x-opencode-session'] ?? ''
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }))
+      },
+    })
+
+    await model.chat({ prompt: question })
+
+    expect(session).not.toBe('')
+    expect(JSON.stringify(row())).not.toContain(session)
+    expect(String(row().request_text)).not.toContain(session)
+    expect(row()).toMatchObject({
+      purpose: 'model_chat',
+      outcome: 'complete',
+      response_text: 'ok',
+    })
+  })
+
+  // pins: a disabled connection records no row for a call that was never sent
+  it('creates no ledger row when AI calls are disabled', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const model = createModelClient({
+      readConfig: () => ({ ...config, disabled: true }),
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch,
+    })
+
+    await expect(model.chat({ prompt: question })).resolves.toEqual({
+      ok: false,
+      error: { kind: 'not-configured', message: expect.any(String) },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(db.sqlite.prepare('SELECT count(*) AS n FROM model_calls').get()).toEqual({ n: 0 })
+  })
+
   it('returns a failure without egress when a one-shot ledger insert fails', async () => {
     const ledger = createModelCallLedger(db)
     db.sqlite.exec('DROP TABLE model_calls')

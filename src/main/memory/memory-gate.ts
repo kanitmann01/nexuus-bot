@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import type { DatabaseHandle } from '../database/database'
 import { feedbackEvents, type MemoryRow, memories } from '../database/schema'
-import type { ModelCallLedger } from '../model/model-call-ledger'
 
 export type MemoryKind = 'belief' | 'fact' | 'preference' | 'skill'
 /**
@@ -56,13 +55,7 @@ const storedEvidence = (value: string | null): readonly string[] => {
 }
 
 /** The sole memory reader and writer: stated reasons, origin-scoped writes, settled tombstones. */
-export const createMemoryGate = ({
-  database,
-  ledger,
-}: {
-  readonly database: DatabaseHandle
-  readonly ledger: ModelCallLedger
-}) => {
+export const createMemoryGate = ({ database }: { readonly database: DatabaseHandle }) => {
   const { orm, sqlite } = database
   const find = (id: string): MemoryRecord | undefined =>
     orm.select().from(memories).where(eq(memories.id, id)).get()
@@ -207,36 +200,7 @@ export const createMemoryGate = ({
     }
     return failure('INVALID_REQUEST', 'Unknown memory operation.')
   }
-  /**
-   * Ledger row first; the key, headers and URL credentials never reach it.
-   * The caller passes the request text up front and the answer text with the
-   * counts, so the row carries both when the call settles.
-   */
-  const modelCall = async <T>(
-    endpoint: string,
-    call: () => Promise<{
-      value: T
-      requestBytes: number
-      responseBytes: number
-      responseText?: string
-    }>,
-    requestText?: string,
-  ): Promise<T> => {
-    const finish = ledger.begin(endpoint, 'memory', undefined, { requestText })
-    try {
-      const result = await call()
-      finish('complete', {
-        requestBytes: result.requestBytes,
-        responseBytes: result.responseBytes,
-        responseText: result.responseText,
-      })
-      return result.value
-    } catch (error) {
-      finish('error')
-      throw error
-    }
-  }
-  return { request, modelCall }
+  return { request }
 }
 
 export type MemoryGate = ReturnType<typeof createMemoryGate>

@@ -137,12 +137,16 @@ export interface ModelCallLedger {
   ): (outcome: 'complete' | 'error' | 'cancelled', bytes?: ModelCallBytes) => void
 }
 
-/** Keep the newest LEDGER_RETENTION_ROWS rows; a call still in progress is never pruned. */
+/**
+ * Keep the newest LEDGER_RETENTION_ROWS finished calls. A call still in
+ * progress is never pruned and does not count against the kept rows.
+ */
 const prune = (sqlite: DatabaseHandle['sqlite']): void => {
   sqlite
     .prepare(
       `DELETE FROM model_calls WHERE outcome <> 'in_progress' AND id NOT IN (
-        SELECT id FROM model_calls ORDER BY started_at DESC, id DESC LIMIT ?
+        SELECT id FROM model_calls WHERE outcome <> 'in_progress'
+        ORDER BY started_at DESC, id DESC LIMIT ?
       )`,
     )
     .run(LEDGER_RETENTION_ROWS)

@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createMemoryGate, type MemoryRecord, type MemoryResult } from '../memory/memory-gate'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import {
   createLearning,
   MAX_REFLECTION_CHARS,
@@ -36,7 +35,7 @@ const target = (proposalId: string) => ({
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexuus-learning-'))
   db = openDatabase(directory)
-  memory = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+  memory = createMemoryGate({ database: db })
   learning = createLearning({ database: db, memory })
 })
 afterEach(() => {
@@ -224,7 +223,7 @@ describe('reusable skills and reflection', () => {
     )
     const later = createLearning({
       database: db,
-      memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+      memory: createMemoryGate({ database: db }),
     })
     expect(later.reflect()).toContain(`belief ${belief.id}`)
     expect(later.reflect()).toContain(`skill ${skill.id}`)
