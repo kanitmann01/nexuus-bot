@@ -14,10 +14,7 @@ import { pathToFileURL } from 'node:url'
 const REPO = 'kanitmann01/nexuus-bot'
 const CHANNEL_FILES = ['alpha.yml', 'alpha-mac.yml', 'alpha-linux.yml']
 const PREVIOUS_RELEASES = 2
-// The feed lives at the /updates/ path of the project Pages site, so the
-// uploaded artifact (site/) must contain that directory.
 const SITE_DIR = 'site'
-const FEED_DIR = join(SITE_DIR, 'updates')
 
 const require = createRequire(import.meta.resolve('electron-updater'))
 const { load } = require('js-yaml')
@@ -33,7 +30,9 @@ export const releaseDownloadBase = (tag) =>
 export const rewriteChannelMetadata = (source, tag) => {
   let entries = 0
   const lines = source.split(/\r?\n/).map((line) => {
-    const match = /^(\s*-\s*url:\s*)(\S+)(\s*)$/.exec(line)
+    // The name is captured whole, spaces included: a name that does not exist
+    // as an asset must reach the asset check and fail there, not be mangled.
+    const match = /^(\s*-\s*url:\s*)(.+?)(\s*)$/.exec(line)
     if (!match) return line
     entries += 1
     const [, prefix, url, suffix] = match
@@ -42,6 +41,46 @@ export const rewriteChannelMetadata = (source, tag) => {
   })
   if (entries === 0) throw new Error(`No "- url:" entries in the channel metadata for ${tag}`)
   return lines.join('\n')
+}
+
+/** The artifact file names a channel file references, in order. */
+export const artifactNames = (source) =>
+  source.split(/\r?\n/).flatMap((line) => {
+    const match = /^\s*-\s*url:\s*(.+?)\s*$/.exec(line)
+    if (!match?.[1]) return []
+    return [match[1].slice(match[1].lastIndexOf('/') + 1)]
+  })
+
+/**
+ * Fails when a channel file names an artifact the release does not publish.
+ * No name mangling is guessed: the real asset list is the authority.
+ */
+export const assertPublishedArtifacts = (source, assetNames, label) => {
+  const missing = artifactNames(source).filter((name) => !assetNames.includes(name))
+  if (missing.length) {
+    throw new Error(`${label} references ${missing.join(', ')}, which the release does not publish`)
+  }
+}
+
+/**
+ * The directory inside the Pages artifact that serves the base URL. The artifact
+ * is served at https://<owner>.github.io/<repo>/, so the URL path below that root
+ * is the feed path. A different host or path fails loudly instead of deploying
+ * the feed somewhere the app never looks.
+ */
+export const feedDirectory = (baseUrl, siteDir = SITE_DIR) => {
+  const url = new URL(baseUrl)
+  const siteRoot = `/${REPO.split('/')[1]}/`
+  if (url.hostname !== 'kanitmann01.github.io' || !url.pathname.startsWith(siteRoot)) {
+    throw new Error(
+      `publish.url ${baseUrl} is not under https://kanitmann01.github.io${siteRoot}; update feedDirectory for the new Pages layout`,
+    )
+  }
+  const segments = url.pathname.slice(siteRoot.length).split('/').filter(Boolean)
+  if (segments.length === 0) {
+    throw new Error(`publish.url ${baseUrl} is the Pages site root; the feed needs its own path`)
+  }
+  return join(siteDir, ...segments)
 }
 
 /** The version a channel file describes, used as its rollback directory name. */
@@ -69,6 +108,11 @@ const previousTags = (tag) => {
   return older.slice(0, PREVIOUS_RELEASES)
 }
 
+const releaseAssets = (tag) =>
+  JSON.parse(run('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'assets'])).assets.map(
+    (asset) => asset.name,
+  )
+
 const download = (tag, name, directory) => {
   mkdirSync(directory, { recursive: true })
   const target = join(directory, name)
@@ -89,8 +133,9 @@ async function main() {
   if (typeof baseUrl !== 'string' || !baseUrl.endsWith('/')) {
     throw new Error('electron-builder.yml needs an absolute publish.url ending in /')
   }
+  const feedDir = feedDirectory(baseUrl)
   const tags = [tag, ...previousTags(tag)]
-  console.log(`Feed base URL: ${baseUrl}`)
+  console.log(`Feed base URL: ${baseUrl} (site directory ${feedDir})`)
   console.log(`Deploying the feed for ${tags.join(', ')}`)
 
   // A whole-directory deploy replaces the site, so stale files must not survive.
@@ -120,15 +165,17 @@ async function main() {
         throw new Error(`Channel files for ${releaseTag} disagree on the version`)
       }
       const [version] = versions
-      mkdirSync(join(FEED_DIR, version), { recursive: true })
+      const assets = releaseAssets(releaseTag)
+      mkdirSync(join(feedDir, version), { recursive: true })
       for (const { name, source } of files) {
         const rewritten = rewriteChannelMetadata(source, releaseTag)
-        writeFileSync(join(FEED_DIR, version, name), rewritten)
-        if (releaseTag === tag) writeFileSync(join(FEED_DIR, name), rewritten)
+        assertPublishedArtifacts(rewritten, assets, `${name} for ${releaseTag}`)
+        writeFileSync(join(feedDir, version, name), rewritten)
+        if (releaseTag === tag) writeFileSync(join(feedDir, name), rewritten)
       }
       console.log(`Wrote ${releaseTag} (${version})`)
     }
-    console.log(`Feed written to ${FEED_DIR}`)
+    console.log(`Feed written to ${feedDir}`)
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

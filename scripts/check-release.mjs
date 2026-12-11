@@ -89,7 +89,9 @@ export function channelProblems(source, { assets, expectedVersion, downloadBase 
     const asset = assets.find((entry) => entry.name === name)
     if (!asset) {
       problems.push(`artifact ${name} is not a release asset`)
-    } else if (file.size != null && file.size !== asset.size) {
+    } else if (typeof file.size !== 'number') {
+      problems.push(`artifact ${name} has no size to compare with the release asset`)
+    } else if (file.size !== asset.size) {
       problems.push(`artifact ${name} size ${file.size} does not match the release asset ${asset.size}`)
     }
   }

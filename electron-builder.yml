@@ -4,9 +4,10 @@ copyright: Copyright © 2026 Nexuus Bot
 
 # Required for metadata generation. Installer targets bake this base URL into
 # resources/app-update.yml; a runtime NEXUUS_UPDATE_FEED_URL still wins (tests
-# and the real-install check rely on it), and `--dir` builds keep the
-# unconfigured fallback from build/app-update.yml. The release workflow deploys
-# the channel files to the GitHub Pages site under this path.
+# and the real-install check rely on it). `--dir` builds keep the unconfigured
+# fallback from build/app-update.yml on Windows and macOS, while Linux gets the
+# generated file for every target. The release workflow deploys the channel
+# files to the GitHub Pages site under this path.
 publish:
   provider: generic
   url: https://kanitmann01.github.io/nexuus-bot/updates/
@@ -47,10 +48,15 @@ win:
   target:
     - nsis
 
+# Artifact names are explicit because the update feed references release assets
+# by name and GitHub replaces spaces in uploaded names with dots. These are the
+# names the v0.2.0-alpha.1 release already published, so the rewritten feed URLs
+# resolve to real assets. ${arch} keeps the names honest on other architectures.
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  artifactName: Nexuus.Bot.Setup.${version}.exe
 
 mac:
   icon: build/icon.icns
@@ -60,6 +66,10 @@ mac:
     - zip
   # Unsigned alpha: never look for a Developer ID identity.
   identity: null
+  artifactName: Nexuus.Bot-${version}-${arch}-mac.zip
+
+dmg:
+  artifactName: Nexuus.Bot-${version}-${arch}.dmg
 
 linux:
   icon: build/icon.png
@@ -67,3 +77,9 @@ linux:
   target:
     - AppImage
     - deb
+
+appImage:
+  artifactName: Nexuus.Bot-${version}.AppImage
+
+deb:
+  artifactName: nexuus-bot_${version}_${arch}.deb

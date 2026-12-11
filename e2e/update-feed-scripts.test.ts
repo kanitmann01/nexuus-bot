@@ -9,7 +9,13 @@ import * as buildUpdateFeed from '../scripts/build-update-feed.mjs'
 // @ts-expect-error - untyped .mjs script
 import * as checkRelease from '../scripts/check-release.mjs'
 
-const { channelVersion, releaseDownloadBase, rewriteChannelMetadata } = buildUpdateFeed
+const {
+  assertPublishedArtifacts,
+  channelVersion,
+  feedDirectory,
+  releaseDownloadBase,
+  rewriteChannelMetadata,
+} = buildUpdateFeed
 const { channelProblems, feedUrl } = checkRelease
 
 const TAG = 'v0.2.0-alpha.2'
@@ -26,6 +32,21 @@ const CHANNEL = [
 ].join('\n')
 const ASSETS = [{ name: 'Nexuus-Setup-0.2.0-alpha.2.exe', size: 10 }]
 const CHECK = { assets: ASSETS, expectedVersion: '0.2.0-alpha.2', downloadBase: BASE }
+// The shape electron-builder now writes: explicit artifact names without
+// spaces, matching what GitHub publishes.
+const REAL_CHANNEL = [
+  'version: 0.2.0-alpha.2',
+  'files:',
+  '  - url: Nexuus.Bot.Setup.0.2.0-alpha.2.exe',
+  '    sha512: abc',
+  '    size: 10',
+  '  - url: Nexuus.Bot-0.2.0-alpha.2-x64-mac.zip',
+  '    sha512: def',
+  '    size: 20',
+  'path: Nexuus.Bot.Setup.0.2.0-alpha.2.exe',
+  'sha512: abc',
+  '',
+].join('\n')
 
 describe('build-update-feed rewriting', () => {
   it('rewrites a relative artifact url to the release download url and keeps hashes', () => {
@@ -51,6 +72,36 @@ describe('build-update-feed rewriting', () => {
   it('reads the version from the channel file and refuses one without it', () => {
     expect(channelVersion(CHANNEL, TAG)).toBe('0.2.0-alpha.2')
     expect(() => channelVersion('files: []\n', TAG)).toThrow(/No version/)
+  })
+
+  it('rewrites the real channel-file shape to its exact release asset URLs', () => {
+    const rewritten = rewriteChannelMetadata(REAL_CHANNEL, TAG)
+    expect(rewritten).toContain(`  - url: ${BASE}/Nexuus.Bot.Setup.0.2.0-alpha.2.exe`)
+    expect(rewritten).toContain(`  - url: ${BASE}/Nexuus.Bot-0.2.0-alpha.2-x64-mac.zip`)
+    expect(rewritten).not.toContain('%20')
+  })
+
+  it('fails when a rewritten URL names an asset the release does not publish', () => {
+    const assets = ['Nexuus.Bot.Setup.0.2.0-alpha.2.exe']
+    expect(() =>
+      assertPublishedArtifacts(
+        rewriteChannelMetadata(REAL_CHANNEL, TAG),
+        assets,
+        'alpha-mac.yml for v0.2.0-alpha.2',
+      ),
+    ).toThrow(
+      /alpha-mac\.yml for v0\.2\.0-alpha\.2 references Nexuus\.Bot-0\.2\.0-alpha\.2-x64-mac\.zip/,
+    )
+  })
+
+  it('keeps the feed directory in step with the configured base URL', () => {
+    const dir = feedDirectory('https://kanitmann01.github.io/nexuus-bot/updates/')
+    expect(dir.replaceAll('\\', '/')).toBe('site/updates')
+    // A host or path change must fail loudly instead of deploying elsewhere.
+    expect(() => feedDirectory('https://example.invalid/updates/')).toThrow(/not under/)
+    expect(() => feedDirectory('https://kanitmann01.github.io/nexuus-bot/')).toThrow(
+      /Pages site root/,
+    )
   })
 })
 
@@ -97,6 +148,13 @@ describe('check-release feed validation', () => {
     const source = rewriteChannelMetadata(CHANNEL, TAG).replace('size: 10', 'size: 11')
     expect(channelProblems(source, CHECK)).toContain(
       'artifact Nexuus-Setup-0.2.0-alpha.2.exe size 11 does not match the release asset 10',
+    )
+  })
+
+  it('rejects a missing size instead of letting it pass', () => {
+    const source = rewriteChannelMetadata(CHANNEL, TAG).replace('    size: 10\n', '')
+    expect(channelProblems(source, CHECK)).toContain(
+      'artifact Nexuus-Setup-0.2.0-alpha.2.exe has no size to compare with the release asset',
     )
   })
 
