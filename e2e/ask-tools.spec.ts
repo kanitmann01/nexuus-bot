@@ -60,19 +60,29 @@ test('packaged ask: a read-store tool round feeds the item back and the answer n
       await app.close()
     }
 
-    // Two stub calls, and the ledger agrees: both ask rounds are recorded.
-    expect(stub.calls).toHaveLength(2)
+    // Two stub calls for this ask (the desk's own model work is separate), and
+    // the ledger agrees: both ask rounds are recorded.
+    const askCalls = stub.calls.filter((call) =>
+      call.question.includes('What is the newest inbox item?'),
+    )
+    expect(askCalls).toHaveLength(2)
     const db = new Database(join(userDataDir, 'data', 'nexuus.db'), { readonly: true })
     try {
       const calls = db
-        .prepare('SELECT purpose, outcome FROM model_calls WHERE endpoint = ? ORDER BY started_at')
+        .prepare(
+          "SELECT purpose, outcome FROM model_calls WHERE endpoint = ? AND purpose = 'ask' ORDER BY started_at",
+        )
         .all(new URL(stub.url).origin) as { purpose: string; outcome: string }[]
       expect(calls).toEqual([
         { purpose: 'ask', outcome: 'complete' },
         { purpose: 'ask', outcome: 'complete' },
       ])
       await testInfo.attach('ask-tools-evidence.json', {
-        body: JSON.stringify({ stubCalls: stub.calls.length, calls }, null, 2),
+        body: JSON.stringify(
+          { stubCalls: stub.calls.length, askCalls: askCalls.length, calls },
+          null,
+          2,
+        ),
         contentType: 'application/json',
       })
     } finally {
