@@ -311,6 +311,14 @@ void app.whenReady().then(() => {
           : dialog.showMessageBox(options),
     }).confirm,
     readStore,
+    // Drafts live under the data folder, never inside the watched mail folder.
+    // The closures call shell at call time so a packaged e2e can patch them.
+    mailDrafts: {
+      directory: join(appDataDir, 'drafts'),
+      openExternal: (url) => shell.openExternal(url),
+      reveal: (path) => shell.showItemInFolder(path),
+      env: process.env,
+    },
     readWorkbookDelta: (options) =>
       readWorkbookDelta({
         db: opened,

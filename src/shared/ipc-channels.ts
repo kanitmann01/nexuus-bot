@@ -28,6 +28,7 @@ export const IPC_CHANNELS = {
   actionProposed: 'action:proposed',
   actionApprove: 'action:approve',
   actionDismiss: 'action:dismiss',
+  draftShow: 'draft:show',
   workbookDelta: 'workbook:delta',
   briefGet: 'brief:get',
   briefNarrative: 'brief:narrative',

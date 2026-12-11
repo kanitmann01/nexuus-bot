@@ -2,7 +2,16 @@ import { type ActionPayload, actionPayloadSchema } from '../../shared/action'
 
 /** The one fenced block a model may append at the very end of an answer. */
 export const ACTION_FENCE = '```nexuus-action'
-const MAX_BLOCK_BYTES = 512
+/**
+ * The block body's UTF-8 byte cap. The field caps count code units, not bytes:
+ * a 1000 code unit body can be 3000 UTF-8 bytes, and more when JSON-escaping
+ * doubles quotes or turns a control character into `\uXXXX` (up to 6000 for a
+ * fully escaped body). The 200 code unit subject adds up to 600 bytes, the 320
+ * code unit recipient up to 960, and the keys and punctuation about 80:
+ * 6000 + 600 + 960 + 80 = 7640, so 8192 holds the largest legal mail.send
+ * payload with room to spare. 512 refused legal payloads outright.
+ */
+const MAX_BLOCK_BYTES = 8192
 const encoder = new TextEncoder()
 
 /**

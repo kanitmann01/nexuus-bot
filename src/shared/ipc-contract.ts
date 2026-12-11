@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { proposalIdSchema } from './action'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { calendarViewSchema } from './calendar'
 import { commitmentErrorCodes, commitmentSchema } from './commitment'
@@ -483,6 +484,12 @@ export const mailDownloadFlowResultSchema = ipcResultSchema(
   z.object({ saved: z.boolean(), path: z.string().nullable() }),
 )
 export type MailDownloadFlowResult = z.infer<typeof mailDownloadFlowResultSchema>
+
+/** Reveals one saved draft by proposal id; the renderer can never name a path. */
+export const draftShowRequestSchema = z.strictObject({ proposalId: proposalIdSchema })
+export type DraftShowRequest = z.infer<typeof draftShowRequestSchema>
+export const draftShowResultSchema = ipcResultSchema(z.object({ shown: z.boolean() }))
+export type DraftShowResult = z.infer<typeof draftShowResultSchema>
 
 /** The installed plugins and their eligibility. It takes no arguments. */
 export const pluginListIpcResultSchema = ipcResultSchema(pluginSummariesSchema)

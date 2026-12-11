@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useState } from 'react'
-import type { Proposal } from '../../shared/action'
+import { MAIL_PREVIEW_MAX, type Proposal } from '../../shared/action'
 import type { Commitment } from '../../shared/commitment'
 import type { InboxItem, IpcResult } from '../../shared/ipc-contract'
 import { notifyInboxChanged } from './inbox-refresh'
@@ -8,6 +8,7 @@ export type CardState =
   | 'idle'
   | 'pending'
   | 'executed'
+  | 'saved'
   | 'cancelled'
   | 'dismissed'
   | 'unavailable'
@@ -15,6 +16,7 @@ export type CardState =
   | 'unknown'
 
 const COPY: Record<Exclude<CardState, 'idle' | 'pending' | 'executed'>, string> = {
+  saved: 'Draft saved, but your mail app did not open',
   cancelled: 'Cancelled; nothing changed',
   dismissed: 'Dismissed; nothing changed',
   unavailable: 'This proposal is no longer available',
@@ -27,6 +29,9 @@ const executedCopy = (action: Proposal['action']): string => {
   if (action === 'commitment.add') return 'Commitment added'
   if (action === 'commitment.complete') return 'Commitment finished'
   if (action === 'commitment.dismiss') return 'Commitment set aside'
+  if (action === 'mail.send') return 'Draft opened in your mail app'
+  if (action === 'mail.reply') return 'Reply draft opened in your mail app'
+  if (action === 'mail.file') return 'Filed as handled'
   return 'Marked as read'
 }
 
@@ -42,12 +47,16 @@ const ACTION_LABELS: Record<Proposal['action'], string> = {
   'commitment.add': 'Add a commitment',
   'commitment.complete': 'Finish a commitment',
   'commitment.dismiss': 'Set a commitment aside',
+  'mail.send': 'Send an email',
+  'mail.reply': 'Prepare a reply',
+  'mail.file': 'File a thread as handled',
 }
 
 type Target =
   | { readonly kind: 'inbox'; readonly id: string }
   | { readonly kind: 'commitment'; readonly id: string }
   | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'mail'; readonly to: string; readonly subject: string; readonly body: string }
 
 const targetOf = (proposal: Proposal): Target => {
   switch (proposal.action) {
@@ -58,7 +67,23 @@ const targetOf = (proposal: Proposal): Target => {
     case 'commitment.complete':
     case 'commitment.dismiss':
       return { kind: 'commitment', id: proposal.params.commitmentId }
+    case 'mail.send':
+      return {
+        kind: 'mail',
+        to: proposal.params.to,
+        subject: proposal.params.subject,
+        body: proposal.params.body,
+      }
+    case 'mail.reply':
+    case 'mail.file':
+      return { kind: 'inbox', id: proposal.params.itemId }
   }
+}
+
+/** The body up to the card's bound, cut by code point and marked with one ellipsis. */
+const previewOf = (body: string): string => {
+  const points = Array.from(body)
+  return points.length <= MAIL_PREVIEW_MAX ? body : `${points.slice(0, MAIL_PREVIEW_MAX).join('')}…`
 }
 
 /** The inbox title lookup: the ids are only a fallback when no lookup exists. */
@@ -105,11 +130,13 @@ export function AskApprovalCard({
   }
   const busy = state === 'pending'
   const target = targetOf(proposal)
-  const targetKey = target.kind === 'text' ? target.text : target.id
+  const targetKey =
+    target.kind === 'text' ? target.text : target.kind === 'mail' ? target.to : target.id
 
   // Prefer the title the user already knows; the opaque ids are only a fallback
   // for a card rendered without the matching list (or a missing entry).
   useEffect(() => {
+    if (target.kind === 'mail') return
     if (target.kind === 'text') {
       setTitleLookup({ status: 'hit', title: targetKey })
       return
@@ -188,7 +215,13 @@ export function AskApprovalCard({
       </p>
       {/* The protocol id and target id stay in the DOM as inert metadata: the #41
           locked contract pins them, while the human label above is what users read. */}
-      {titleLookup.status === 'hit' ? (
+      {target.kind === 'mail' ? (
+        <div className="flex flex-col gap-1 text-sm text-[var(--text-2)]">
+          <p className="m-0 break-words whitespace-pre-wrap">To: {target.to}</p>
+          <p className="m-0 break-words whitespace-pre-wrap">Subject: {target.subject}</p>
+          <p className="m-0 break-words whitespace-pre-wrap">{previewOf(target.body)}</p>
+        </div>
+      ) : titleLookup.status === 'hit' ? (
         <p className="m-0 text-sm text-[var(--text-2)]">{titleLookup.title}</p>
       ) : titleLookup.status === 'loading' ? (
         <p
@@ -214,6 +247,16 @@ export function AskApprovalCard({
           </span>
         </p>
       )}
+      {proposal.action === 'mail.reply' ? (
+        <p className="m-0 break-words whitespace-pre-wrap text-sm text-[var(--text-2)]">
+          {previewOf(proposal.params.body)}
+        </p>
+      ) : null}
+      {proposal.action === 'mail.file' ? (
+        <p className="m-0 text-sm text-[var(--text-2)]">
+          The item leaves your inbox and will not come back.
+        </p>
+      ) : null}
       {busy ? (
         <p role="status" className="m-0 text-sm text-[var(--text-2)]">
           Waiting for confirmation…
@@ -234,9 +277,21 @@ export function AskApprovalCard({
           </button>
         </div>
       ) : (
-        <p role="status" className="m-0 text-sm text-[var(--text-2)]">
-          {copyFor(state, proposal.action)}
-        </p>
+        <>
+          <p role="status" className="m-0 text-sm text-[var(--text-2)]">
+            {copyFor(state, proposal.action)}
+          </p>
+          {(state === 'executed' || state === 'saved') &&
+          (proposal.action === 'mail.send' || proposal.action === 'mail.reply') ? (
+            <button
+              type="button"
+              className={QUIET_BUTTON}
+              onClick={() => void window.desk.showDraft({ proposalId: proposal.proposalId })}
+            >
+              Show draft
+            </button>
+          ) : null}
+        </>
       )}
     </section>
   )

@@ -170,7 +170,9 @@ export function createConversationStore() {
     cardState: (proposalId: string): CardState => cardStates[proposalId] ?? 'idle',
     setCardState(proposalId: string, state: CardState): void {
       cardStates = { ...cardStates, [proposalId]: state }
-      if (state === 'executed') recordOnboardingEvent('first_approval')
+      // A saved draft is an approval too: the local effect happened even when
+      // the mail app did not open.
+      if (state === 'executed' || state === 'saved') recordOnboardingEvent('first_approval')
       if (state === 'dismissed') recordOnboardingEvent('first_dismissal')
       notify()
     },

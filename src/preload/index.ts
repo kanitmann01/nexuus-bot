@@ -31,6 +31,7 @@ const deskApi: DeskApi = {
   },
   approveAction: (request) => ipcRenderer.invoke(IPC_CHANNELS.actionApprove, request),
   dismissAction: (request) => ipcRenderer.invoke(IPC_CHANNELS.actionDismiss, request),
+  showDraft: (request) => ipcRenderer.invoke(IPC_CHANNELS.draftShow, request),
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
   listInbox: () => ipcRenderer.invoke(IPC_CHANNELS.inboxList),
   listLedger: (page) => ipcRenderer.invoke(IPC_CHANNELS.ledgerList, page),
