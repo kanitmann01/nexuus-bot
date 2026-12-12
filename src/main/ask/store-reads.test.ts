@@ -272,6 +272,33 @@ describe('store reads: the byte ceilings', () => {
     expect(result.sources).toHaveLength(shown)
   })
 
+  it('reads added and removed workbook rows too', async () => {
+    // pins: a delta that drops added or removed rows
+    seedWorkbook([row('gone', 'old', '300')], [row('new', 'fresh', '250')])
+    const result = await readStore({ store: 'workbook' })
+    expect(result.text).toContain('new | fresh | $2.50')
+    expect(result.text).toContain('gone | removed | old | $3.00')
+  })
+
+  it('honours the signal while an async read is in flight', async () => {
+    // pins: a cancelled read that still resolves with content
+    seedWorkbook([row('r1', 'before')], [row('r1', 'after')])
+    const controller = new AbortController()
+    const pending = readStore({ store: 'workbook' }, controller.signal)
+    controller.abort()
+    const result = await pending
+    expect(result.text.startsWith(STORE_REFUSED_PREFIX)).toBe(true)
+    expect(result.text).toContain('cancelled')
+    expect(result.sources).toEqual([])
+  })
+
+  it('keeps a read that finishes under a live signal', async () => {
+    // pins: an abort listener that eats a successful result
+    seedWorkbook([row('r1', 'before')], [row('r1', 'after')])
+    const result = await readStore({ store: 'workbook' }, new AbortController().signal)
+    expect(result.text).toContain('r1 | changed | before ($0.01) -> after ($0.01)')
+  })
+
   it('an aborted ask refuses the read instead of returning content', async () => {
     // pins: a read that ignores the ask's cancellation
     seedInbox(item('a', 'Renewal', T0))

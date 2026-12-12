@@ -77,7 +77,9 @@ describe('service-owned deadlines (re-review)', () => {
     await vi.advanceTimersByTimeAsync(121_000)
     const a = idle.sender.ends()[0]?.error?.message
     const b = chatty.sender.ends().at(-1)?.error?.message
-    expect(chatty.sender.ends()[0]?.error?.code).toBe('MODEL_TIMEOUT')
+    // The overall limit has its own code; the idle one stays the model timeout.
+    expect(idle.sender.ends()[0]?.error?.code).toBe('MODEL_TIMEOUT')
+    expect(chatty.sender.ends()[0]?.error?.code).toBe('ASK_OVERALL_TIMEOUT')
     expect(a).toMatch(/15 seconds/)
     expect(b).toMatch(/120-second/)
     expect(a).not.toEqual(b)
