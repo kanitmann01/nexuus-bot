@@ -14,7 +14,6 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { ASK_OVERALL_MS } from '../deadlines'
 import { createLearning } from '../learning/learning'
 import { createMemoryGate } from '../memory/memory-gate'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import { createAskService } from './ask-service'
 import { STORE_READ_DEADLINE_MS, type StoreRead, type StoreReadResult } from './store-reads'
 
@@ -74,7 +73,7 @@ beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), 'ask-tools-'))
   db = openDatabase(tmp)
   sender = new Sender()
-  gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+  gate = createMemoryGate({ database: db })
   learning = createLearning({ database: db, memory: gate })
   scripted = []
   seen = []
