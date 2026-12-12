@@ -89,10 +89,11 @@ Run this on a fresh profile, in one sitting.
 Today most of this cannot be completed through the app alone. Settings has the
 endpoint editor (provider, base URL, model and key) with a `Test connection`
 action, so a fresh install can be configured in the app; a real-model run is
-still needed to exercise statements 2 to 5, and the log must say so. The
-app can choose a calendar file, so statement 6 no longer needs a seeded profile. No
-screen shows the model-call ledger (statement 7), and no update feed is
-configured by default (statement 8). Statement 5 is about improvement over time
+still needed to exercise statements 2 to 5, and the log must say so. The app
+can choose a calendar file, so statement 6 no longer needs a seeded profile.
+No screen shows the model-call ledger (statement 7), and installed builds now
+know their update feed, though the Pages site it points at is deployed only
+once it is enabled (statement 8). Statement 5 is about improvement over time
 and cannot be shown in one sitting. Record each of these as `blocked`, not
 `pass`.
 
