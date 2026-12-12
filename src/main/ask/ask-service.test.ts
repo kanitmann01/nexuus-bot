@@ -287,7 +287,8 @@ describe('ask stream service', () => {
       [['push', delta('A')], ['wait', 14_999], ['noEnd'], ['wait', 1]],
       { text: 'A', end: 'MODEL_TIMEOUT', aborted: true },
     ],
-    // a chatty provider must still hit the 120 s overall ceiling
+    // a chatty provider must still hit the 120 s overall ceiling, with its own code;
+    // the ping at 110 s keeps the idle timer (which would fire at 125 s) out of the way
     [
       'overall ceiling at 120 s despite steady chunks',
       'stream',
@@ -296,10 +297,11 @@ describe('ask stream service', () => {
           ['push', ': ping\n\n'],
           ['wait', 10_000],
         ]),
+        ['push', ': ping\n\n'],
         ['noEnd'],
         ['wait', 10_000],
       ],
-      { text: '', end: 'MODEL_TIMEOUT', aborted: true },
+      { text: '', end: 'ASK_OVERALL_TIMEOUT', aborted: true },
     ],
     // runaway work: cancel aborts the provider, one cancelled end, nothing after it
     [

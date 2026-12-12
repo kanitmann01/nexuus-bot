@@ -136,6 +136,14 @@ describe('store reads: bounded and labelled data', () => {
     expect(result.sources).toEqual([{ name: 'Source name unavailable' }])
   })
 
+  it('two shown items with the same title are one source line, by design', async () => {
+    // pins: a source list counting one display name twice (D70 shows names only)
+    seedInbox(item('a', 'Renewal', T0), item('b', 'Renewal', T0 + 1))
+    const result = await readStore({ store: 'inbox' })
+    expect(result.text.split('\n').slice(2)).toHaveLength(2)
+    expect(result.sources).toEqual([{ name: 'Renewal' }])
+  })
+
   it('reads mail headers only, newest thread first, capped at 10, and never a body', async () => {
     // pins: body leakage, an unbounded thread list and a missing source name
     for (let i = 0; i < 12; i++)

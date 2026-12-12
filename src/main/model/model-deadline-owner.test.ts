@@ -18,8 +18,9 @@ describe('ask deadlines: the service owns the timers', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('a provider that yields a part every 5 s is ended MODEL_TIMEOUT at 120 s', async () => {
-    // pins: the overall ceiling depending on idle firing, or on the stream adapter owning it
+  it('a provider that yields a part every 5 s is ended ASK_OVERALL_TIMEOUT at 120 s', async () => {
+    // pins: the overall ceiling depending on idle firing, or on the stream adapter owning it;
+    // and the overall limit never being reported as a model provider timeout
     const sender = new Sender()
     const service = createAskService({
       provider: {
@@ -48,7 +49,7 @@ describe('ask deadlines: the service owns the timers', () => {
     const ends = sender.sent.filter((event) => event.type === 'end')
     expect(ends).toHaveLength(1)
     expect(ends[0]?.reason).toBe('error')
-    expect(ends[0]?.error?.code).toBe('MODEL_TIMEOUT')
+    expect(ends[0]?.error?.code).toBe('ASK_OVERALL_TIMEOUT')
   })
 
   it('a silent provider is not timed out by the stream itself when activity is supplied', async () => {

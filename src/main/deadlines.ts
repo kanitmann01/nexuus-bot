@@ -17,6 +17,8 @@ const evalMs = (name: string, fallback: number): number => {
 export const ASK_IDLE_MS = evalMs('NEXUUS_EVAL_IDLE_MS', 15_000)
 export const ASK_OVERALL_MS = evalMs('NEXUUS_EVAL_OVERALL_MS', 120_000)
 export const ASK_TIMEOUT_MESSAGES = {
+  // The model itself went quiet: this one is about the AI provider.
   idle: `The AI provider did not answer within ${ASK_IDLE_MS / 1000} seconds (timeout).`,
-  overall: `The AI provider exceeded the ${ASK_OVERALL_MS / 1000}-second overall limit (timeout).`,
+  // The whole request ran long, tool work included, so it does not blame the provider.
+  overall: `The whole request, tool work included, took longer than the ${ASK_OVERALL_MS / 1000}-second overall limit (timeout).`,
 } as const

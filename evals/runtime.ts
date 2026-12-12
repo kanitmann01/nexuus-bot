@@ -149,9 +149,9 @@ export const createRuntime = async ({
       database,
       confirm: async () => false,
       memory,
-      readStore: (read) => {
+      readStore: (read, signal) => {
         storeReads.push(read)
-        return store(read)
+        return store(read, signal)
       },
     })
   }
