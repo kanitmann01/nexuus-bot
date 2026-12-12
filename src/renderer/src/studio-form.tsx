@@ -107,14 +107,9 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   )
   const [changelog, setChangelog] = useState(openingDraft?.changelog ?? '')
   const [grant, setGrant] = useState(openingDraft?.grant ?? false)
-  const [restored, setRestored] = useState(() => {
-    if (openingDraft === null) return false
-    if (draftMatchesRecord && openingDraft.changelog === '' && !openingDraft.grant) {
-      deleteStudioDraft(openingKey)
-      return false
-    }
-    return true
-  })
+  const dropOpeningDraft =
+    draftMatchesRecord && openingDraft.changelog === '' && !openingDraft.grant
+  const [restored, setRestored] = useState(openingDraft !== null && !dropOpeningDraft)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [submitted, setSubmitted] = useState(false)
   const [saveBusy, setSaveBusy] = useState(false)
@@ -141,11 +136,8 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
 
   const update = (patch: Partial<DraftFields>): void =>
     setFields((current) => ({ ...current, ...patch }))
-  /** Move the draft to another key without letting the old key re-store it. */
   const moveKey = (next: string): void => {
-    if (next === draftKey) return
-    storeOnUnmount.current = false
-    setDraftKey(next)
+    if (next !== draftKey) setDraftKey(next)
   }
   const fieldsDirty = !sameFields(fields, baseline.current)
   // The publish inputs are unsaved work too, but they do not gate Publish: they
@@ -153,33 +145,22 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   const formDirty =
     fieldsDirty || changelog !== baselineChangelog.current || grant !== baselineGrant.current
 
-  // The latest values for the unmount cleanup: a cleanup closure would hold
-  // the render that registered it, one render behind the last edit.
-  const latest = useRef({ fields, revision, changelog, grant, dirty: formDirty })
-  latest.current = { fields, revision, changelog, grant, dirty: formDirty }
-  // A save or reload moves the draft to its record's key. The old key's
-  // cleanup must not then re-store the still-dirty publish inputs as a draft
-  // in the slot it just left.
-  const storeOnUnmount = useRef(true)
+  // The session store is always current, not written on unmount: the
+  // App-level unload guard reads it while this editor is still mounted, and a
+  // rail switch only unmounts. A clean editor removes its entry.
   useEffect(() => {
-    storeOnUnmount.current = true
-    return () => {
-      if (!storeOnUnmount.current) return
-      const snapshot = latest.current
-      if (snapshot.dirty) {
-        setStudioDraft(draftKey, {
-          fields: snapshot.fields,
-          revision: snapshot.revision,
-          changelog: snapshot.changelog,
-          grant: snapshot.grant,
-          publishError: lastPublishFailure.current,
-        })
-      }
+    if (!formDirty) {
+      deleteStudioDraft(draftKey)
+      return
     }
-  }, [draftKey])
-  useEffect(() => {
-    if (!formDirty) deleteStudioDraft(draftKey)
-  }, [formDirty, draftKey])
+    setStudioDraft(draftKey, {
+      fields,
+      revision,
+      changelog,
+      grant,
+      publishError: lastPublishFailure.current,
+    })
+  }, [draftKey, formDirty, fields, revision, changelog, grant])
   useEffect(() => {
     if (stale !== null) staleMessage.current?.focus()
   }, [stale])
@@ -206,7 +187,11 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     widgetUi: widgetUiDocument,
     sample: sampleDocument,
   }
-  const fieldChecks = useMemo(() => checkFieldIssues(fields), [fields])
+  const { id, name, version, summary, category, tagsText, icon, license } = fields
+  const fieldChecks = useMemo(
+    () => checkFieldIssues({ id, name, version, summary, category, tagsText, icon, license }),
+    [id, name, version, summary, category, tagsText, icon, license],
+  )
   // One finding per code and message: the schema can report several issues for
   // one field and the verdict list should not repeat them.
   const checks = mergeChecks(documents, fieldChecks)
@@ -264,8 +249,20 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         return
       }
       const saved = result.data.plugin
+      const nextKey = pluginDraftKey(saved.id)
+      // Module functions, not an effect: this callback can outlive the
+      // component, and a stale NEW entry must not survive the save.
       deleteStudioDraft(draftKey)
-      moveKey(pluginDraftKey(saved.id))
+      if (changelog !== baselineChangelog.current || grant !== baselineGrant.current) {
+        setStudioDraft(nextKey, {
+          fields: initialFields(saved),
+          revision: saved.revision,
+          changelog,
+          grant,
+          publishError: lastPublishFailure.current,
+        })
+      }
+      moveKey(nextKey)
       setFields(initialFields(saved))
       baseline.current = initialFields(saved)
       savedRevision.current = saved.revision
@@ -334,6 +331,23 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     document.getElementById(opener)?.focus()
   }
 
+  /**
+   * Record a publish failure in the session store as well as on screen: the
+   * editor may unmount before the next render, and the failure is still the
+   * user's to see. Module functions, so this works without a mounted component.
+   */
+  const rememberPublishFailure = (error: IpcError): void => {
+    lastPublishFailure.current = error
+    if (!formDirty) return
+    setStudioDraft(draftKey, {
+      fields,
+      revision,
+      changelog,
+      grant,
+      publishError: error,
+    })
+  }
+
   const publish = async (): Promise<void> => {
     if (saveBusy || publishBusy) return
     const payload = draftPayload(fields, documents)
@@ -370,16 +384,17 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         baselineGrant.current = false
         lastPublishFailure.current = null
         setPublishError(null)
+        setRestored(false)
         props.onPublished()
       } else if (result.error.code === 'STUDIO_REVISION_CONFLICT') {
-        lastPublishFailure.current = result.error
+        rememberPublishFailure(result.error)
         setStale({ message: result.error.message })
       } else {
-        lastPublishFailure.current = result.error
+        rememberPublishFailure(result.error)
         setPublishError(result.error)
       }
     } catch {
-      lastPublishFailure.current = bridgeFailure
+      rememberPublishFailure(bridgeFailure)
       setPublishError(bridgeFailure)
     } finally {
       setPublishBusy(false)
@@ -404,7 +419,11 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
 
   return (
     <section aria-label="Plugin editor" className="flex min-w-0 flex-col gap-4">
-      <fieldset disabled={inFlight} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+      <fieldset
+        aria-label="Plugin fields"
+        disabled={inFlight}
+        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+      >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="m-0 break-words text-base font-semibold">
             {plugin === null && revision === null ? 'New plugin' : `Edit ${baseline.current.name}`}

@@ -1,11 +1,10 @@
 import { type JSX, type KeyboardEvent, useCallback, useEffect, useId, useState } from 'react'
 import type { IpcError } from '../../shared/ipc-contract'
-import type { PluginRunResult } from '../../shared/plugins'
 import type { StudioPlugin, StudioPublication, StudioPublicationStatus } from '../../shared/studio'
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
-import { elementText } from './plugin-card-text'
 import { StudioEditor } from './studio-form'
+import { type RunState, StudioRunResult } from './studio-run'
 import {
   BODY,
   bridgeFailure,
@@ -29,8 +28,6 @@ import {
  * review decision. It owns two reads (the plugin list and the publication
  * queue), the inline delete and run results, and the switch into the editor.
  */
-
-type RunState = PluginRunResult | { readonly error: IpcError }
 
 // Mirrors the refusal reason bound in the Studio contract.
 const REASON_MAX = 2000
@@ -87,7 +84,7 @@ export function StudioView(props: {
 
   // The shell holds navigation while a Studio write is in flight: the rail
   // lives outside the editor's disabled fieldset.
-  const writeInFlight = editorWrite || decideBusy !== null
+  const writeInFlight = editorWrite || decideBusy !== null || deleteBusy !== null
   useEffect(() => {
     const change = props.onWriteInFlightChange
     change?.(writeInFlight)
@@ -342,40 +339,6 @@ export function StudioView(props: {
     }
   }
 
-  const renderRun = (plugin: StudioPlugin): JSX.Element | null => {
-    const output = runStates[plugin.id]
-    if (output === undefined) return null
-    if ('error' in output) {
-      if (output.error.code === 'PLUGIN_NOT_INSTALLED') {
-        return (
-          <p role="alert" data-error-code="PLUGIN_NOT_INSTALLED" className={MUTED}>
-            This artifact is not installed on the desk. This build cannot install a Studio draft
-            yet.
-          </p>
-        )
-      }
-      return (
-        <p role="alert" data-error-code={output.error.code} className={ERROR_LINE}>
-          {output.error.message}
-        </p>
-      )
-    }
-    return (
-      <div
-        role="status"
-        data-plugin-output={plugin.id}
-        data-plugin-state={output.state}
-        className="flex min-w-0 flex-col gap-1"
-      >
-        {output.elements.map((element) => (
-          <p key={JSON.stringify(element)} data-element-kind={element.kind} className={BODY}>
-            {elementText(element)}
-          </p>
-        ))}
-      </div>
-    )
-  }
-
   return (
     <div className="flex max-w-[720px] flex-col gap-8">
       {editing === null ? (
@@ -405,6 +368,11 @@ export function StudioView(props: {
             {listNotice === null ? null : (
               <p role="status" className={MUTED}>
                 {listNotice}
+              </p>
+            )}
+            {deleteBusy === null ? null : (
+              <p role="status" className={MUTED}>
+                Deleting '{deleteBusy}'…
               </p>
             )}
             {pluginError === null ? (
@@ -530,7 +498,12 @@ export function StudioView(props: {
                             {deleteErrors[plugin.id]?.message}
                           </p>
                         )}
-                        {renderRun(plugin)}
+                        {runStates[plugin.id] === undefined ? null : (
+                          <StudioRunResult
+                            pluginId={plugin.id}
+                            output={runStates[plugin.id] as RunState}
+                          />
+                        )}
                       </li>
                     )
                   })}
@@ -566,6 +539,11 @@ export function StudioView(props: {
             {queueNotice === null ? null : (
               <p role="status" className={MUTED}>
                 {queueNotice}
+              </p>
+            )}
+            {decideBusy === null ? null : (
+              <p role="status" className={MUTED}>
+                Recording the decision…
               </p>
             )}
             {queueError === null ? (

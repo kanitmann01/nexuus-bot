@@ -57,10 +57,27 @@ const isMacPlatform = (): boolean =>
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
-  const openSettingsAt = useCallback((focus: SettingsFocusTarget) => {
-    setSettingsFocus(focus)
-    setActive('settings')
-  }, [])
+  const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
+  // One guard for every path that changes the screen (the rail, the Ask
+  // drawer's route to Settings, any shortcut): a Studio write's outcome lives
+  // in the screen that started it, so leaving during one loses it.
+  const changeView = useCallback(
+    (next: ViewId) => {
+      if (studioWriteInFlight) return
+      setSettingsFocus(null)
+      setActive(next)
+    },
+    [studioWriteInFlight],
+  )
+  const openSettingsAt = useCallback(
+    (focus: SettingsFocusTarget): boolean => {
+      if (studioWriteInFlight) return false
+      setSettingsFocus(focus)
+      setActive('settings')
+      return true
+    },
+    [studioWriteInFlight],
+  )
   const clearSettingsFocus = useCallback(() => setSettingsFocus(null), [])
   const [conversation] = useState(createConversationStore)
   useEffect(() => {
@@ -77,7 +94,6 @@ export function App(): JSX.Element {
   })
   const [askOpen, setAskOpen] = useState(false)
   const [askFocusSignal, setAskFocusSignal] = useState(0)
-  const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
   const askReturnFocus = useRef<HTMLElement | null>(null)
   const openAsk = useCallback(() => {
     if (!askOpen) askReturnFocus.current = document.activeElement as HTMLElement | null
@@ -87,10 +103,10 @@ export function App(): JSX.Element {
   const closeAsk = useCallback(() => setAskOpen(false), [])
   const openSettingsFromAsk = useCallback(
     (focus: SettingsFocusTarget) => {
+      if (!openSettingsAt(focus)) return
       // The settings field is the intended focus target; do not pull it back.
       askReturnFocus.current = null
       setAskOpen(false)
-      openSettingsAt(focus)
     },
     [openSettingsAt],
   )
@@ -159,8 +175,7 @@ export function App(): JSX.Element {
                 disabled={studioWriteInFlight}
                 onClick={() => {
                   // A focus request belongs to the opening action; a rail move abandons it.
-                  setSettingsFocus(null)
-                  setActive(id)
+                  changeView(id)
                 }}
               >
                 {VIEWS[id].label}

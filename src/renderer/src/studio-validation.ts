@@ -109,8 +109,14 @@ export const checkDocument = (key: DocKey, text: string): DocumentCheck => {
   }
 }
 
+/** The non-document fields one check needs. */
+export type FieldValues = Pick<
+  DraftFields,
+  'id' | 'name' | 'version' | 'summary' | 'category' | 'tagsText' | 'icon' | 'license'
+>
+
 /** The issues of the non-document fields, in plain words and de-duplicated. */
-export const checkFieldIssues = (fields: DraftFields): Check[] => {
+export const checkFieldIssues = (fields: FieldValues): Check[] => {
   const result = draftShapeSchema.safeParse({
     id: fields.id,
     name: fields.name,
