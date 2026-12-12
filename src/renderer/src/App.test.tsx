@@ -101,6 +101,14 @@ beforeEach(() => {
         ok: true as const,
         data: { connected: false, path: null, events: [] },
       })),
+      pickCalendarFile: vi.fn(async () => ({
+        ok: true as const,
+        data: { changed: false },
+      })),
+      disconnectCalendar: vi.fn(async () => ({
+        ok: true as const,
+        data: { connected: false, path: null, events: [] },
+      })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
@@ -267,7 +275,7 @@ describe('desk shell', () => {
     expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-current', 'page')
     expect(await screen.findByText('Memory is not available yet')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
-    expect(await screen.findByText('Calendar is not available yet')).toBeInTheDocument()
+    expect(await screen.findByText('No calendar connected')).toBeInTheDocument()
     expect(screen.queryByText(/yours to shape|desk shell/)).not.toBeInTheDocument()
   })
 
@@ -276,7 +284,7 @@ describe('desk shell', () => {
 
     for (const [view, settled] of [
       ['Inbox', /The inbox is empty/],
-      ['Calendar', 'Calendar is not available yet'],
+      ['Calendar', 'No calendar connected'],
       ['Memory', 'Memory is not available yet'],
       ['Ledger', 'No model calls have been recorded.'],
     ] as const) {

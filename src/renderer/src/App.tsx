@@ -2,6 +2,7 @@ import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
+import { CalendarSettings } from './calendar-settings'
 import { CalendarView } from './calendar-view'
 import { DeskHealthStatus } from './desk-health-status'
 import { DeskView } from './desk-view'
@@ -199,6 +200,7 @@ export function App(): JSX.Element {
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <MailSettings />
+            <CalendarSettings />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}
               onDismiss={setDismissedUpdateVersion}

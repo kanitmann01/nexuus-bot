@@ -8,6 +8,7 @@ import {
   MAX_CALENDAR_FILE_BYTES,
   parseCalendarDate,
   readCalendarEvents,
+  validateCalendarFile,
 } from './calendar-file'
 
 const dirs: string[] = []
@@ -194,5 +195,69 @@ describe('readCalendarEvents', () => {
     await expect(readCalendarEvents({ path, now: NOW })).rejects.toMatchObject({
       code: 'file_too_large',
     })
+  })
+
+  // Pins that a UTF-8 BOM does not hide the first component from the reader.
+  it('reads the first component when the file starts with a UTF-8 BOM', async () => {
+    const path = calendarFile(
+      `\uFEFF${event(['UID:bom', 'SUMMARY:With BOM', 'DTSTART:20260401T120000Z'])}`,
+    )
+    expect((await readCalendarEvents({ path, now: NOW })).map((entry) => entry.uid)).toEqual([
+      'bom',
+    ])
+  })
+})
+
+describe('validateCalendarFile', () => {
+  // Pins the guard that keeps a non-calendar out of the store: only a file the
+  // reader understands may be persisted as the connected calendar.
+  it('accepts a real iCalendar file with an event', async () => {
+    const path = calendarFile(ics(event(['UID:ok', 'SUMMARY:Ok', 'DTSTART:20260401T120000Z'])))
+    await expect(validateCalendarFile(path)).resolves.toBeUndefined()
+  })
+
+  it('refuses a directory path as a missing file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-calendar-dir-'))
+    dirs.push(dir)
+    await expect(validateCalendarFile(dir)).rejects.toMatchObject({ code: 'file_missing' })
+  })
+
+  it('refuses a file over the size cap', async () => {
+    const path = calendarFile('x'.repeat(MAX_CALENDAR_FILE_BYTES + 1))
+    await expect(validateCalendarFile(path)).rejects.toMatchObject({ code: 'file_too_large' })
+  })
+
+  it('refuses text with no event block', async () => {
+    const path = calendarFile('this is not a calendar')
+    await expect(validateCalendarFile(path)).rejects.toMatchObject({
+      code: 'no_events',
+      message: expect.stringContaining('not an iCalendar file'),
+    })
+  })
+
+  it('refuses a calendar with no VEVENT even when VCALENDAR is present', async () => {
+    const path = calendarFile(['BEGIN:VCALENDAR', 'VERSION:2.0', 'END:VCALENDAR'].join('\r\n'))
+    await expect(validateCalendarFile(path)).rejects.toMatchObject({ code: 'no_events' })
+  })
+
+  // Pins the BOM guard: the reader accepts this file, so validation must too.
+  it('accepts a file with a UTF-8 BOM', async () => {
+    const path = calendarFile(
+      `\uFEFF${ics(event(['UID:bom', 'SUMMARY:With BOM', 'DTSTART:20260401T120000Z']))}`,
+    )
+    await expect(validateCalendarFile(path)).resolves.toBeUndefined()
+  })
+
+  it('matches component names case-insensitively like the parser', async () => {
+    const path = calendarFile(
+      [
+        'begin:vcalendar',
+        'begin:vevent',
+        'DTSTART:20260401T120000Z',
+        'end:vevent',
+        'end:vcalendar',
+      ].join('\n'),
+    )
+    await expect(validateCalendarFile(path)).resolves.toBeUndefined()
   })
 })
