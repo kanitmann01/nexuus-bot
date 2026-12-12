@@ -241,11 +241,17 @@ describe('handleLedgerClear', () => {
     })
   })
 
-  // pins: one call empties the table, reports the count, and a second finds none
-  it('deletes every row and reports the count', () => {
+  // pins: one call clears finished calls, reports the count, keeps a running one, and a second finds none
+  it('clears finished calls and reports the count', () => {
     const sqlite = new Database(':memory:')
     try {
       ledgerTable(sqlite)
+      sqlite
+        .prepare(
+          `INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome)
+           VALUES ('running', 'https://example.test', 2, 'ask', 'in_progress')`,
+        )
+        .run()
       const clear = () =>
         handleLedgerClear({
           senderUrl: appFileUrl,
@@ -255,6 +261,9 @@ describe('handleLedgerClear', () => {
         })
       expect(clear()).toEqual({ ok: true, data: { cleared: 1 } })
       expect(clear()).toEqual({ ok: true, data: { cleared: 0 } })
+      expect(sqlite.prepare("SELECT outcome FROM model_calls WHERE id = 'running'").get()).toEqual({
+        outcome: 'in_progress',
+      })
     } finally {
       sqlite.close()
     }
