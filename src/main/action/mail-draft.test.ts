@@ -2,7 +2,14 @@
 // Pins #260's draft writer: the mail field schemas, the .eml bytes, the
 // mailto encoding and cap, and the reply target read from the watched folder.
 // Every test name states the regression it guards.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +27,8 @@ import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-reposi
 import {
   buildMailto,
   draftFileName,
-  handOffDraft,
+  type DraftExecutionOptions,
+  executeDraft,
   MAILTO_MAX_CHARS,
   renderEml,
   resolveReplyTarget,
@@ -28,6 +36,7 @@ import {
 } from './mail-draft'
 
 const THREAD_ID = 'mail-thread:North contract'
+const NOW = new Date('2026-12-11T12:00:00.000Z')
 
 const eml = (fields: {
   from: string
@@ -64,6 +73,30 @@ const send = (params: Partial<Record<'to' | 'subject' | 'body', string>> = {}) =
   params: { to: 'priya@example.com', subject: 'Hello', body: 'Body', ...params },
 })
 
+/** The production draft path with every seam stubbed and observable. */
+const runDraft = (
+  input: { to: string; subject: string; body: string; inReplyTo?: string },
+  overrides: Partial<DraftExecutionOptions> = {},
+) => {
+  const registered: string[] = []
+  const receipts: string[] = []
+  const options: DraftExecutionOptions = {
+    draftsDirectory: join(tmp, 'drafts'),
+    input,
+    openExternal: async () => {},
+    receiptExists: () => false,
+    recordReceipt: (itemId) => {
+      receipts.push(itemId)
+      return true
+    },
+    registerPath: (path) => registered.push(path),
+    now: NOW,
+    random: () => 'aaaa',
+    ...overrides,
+  }
+  return { outcome: executeDraft(options), registered, receipts }
+}
+
 describe('mail action schemas', () => {
   it('rejects a multi-line subject, a multi-line to and an over-cap body at the schema', () => {
     // pins: strictness and the three caps, so no header injection or huge payload parses
@@ -72,15 +105,51 @@ describe('mail action schemas', () => {
     expect(actionPayloadSchema.safeParse(send({ body: 'x'.repeat(MAX_MAIL_BODY + 1) })).success).toBe(
       false,
     )
-    expect(actionPayloadSchema.safeParse(send({ subject: 'x'.repeat(MAX_MAIL_SUBJECT + 1) })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: `${'x'.repeat(MAX_MAIL_TO)}@y.co` })).success).toBe(false)
-    // Extra keys are not silently dropped.
     expect(
-      actionPayloadSchema.safeParse({ ...send(), extra: true }).success,
+      actionPayloadSchema.safeParse(send({ subject: 'x'.repeat(MAX_MAIL_SUBJECT + 1) })).success,
     ).toBe(false)
+    expect(
+      actionPayloadSchema.safeParse(send({ to: `${'x'.repeat(MAX_MAIL_TO)}@y.co` })).success,
+    ).toBe(false)
+    // Extra keys are not silently dropped.
+    expect(actionPayloadSchema.safeParse({ ...send(), extra: true }).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send()).success).toBe(true)
     // The card preview is a real bound, not the body cap.
     expect(MAIL_PREVIEW_MAX).toBeLessThan(MAX_MAIL_BODY)
+  })
+
+  it('refuses a control character in a header, a lone surrogate, and controls in a body beyond LF and TAB', () => {
+    // pins: no header control, no unencodable text, and a body keeps only its line breaks
+    expect(actionPayloadSchema.safeParse(send({ subject: 'ok\u0001' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co\u0007' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ subject: 'ok\u007f' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ body: 'a\u0000b' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ body: 'a\u0007b' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ body: 'one\ntwo\tthree' })).success).toBe(true)
+    // A lone surrogate cannot be encoded, so it never becomes a proposal.
+    expect(actionPayloadSchema.safeParse(send({ body: 'a\ud800b' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ subject: 'a\udc00b' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a\ud800@b.co' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ body: 'a😀b' })).success).toBe(true)
+  })
+
+  it('refuses an address list, a non-ASCII address and a reserved character', () => {
+    // pins: exactly one ASCII address, so card, confirm, file and link agree
+    expect(
+      actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co>, Eve <e@evil.co>' })).success,
+    ).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co; c@d.co' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co> trailing' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'ü@example.com' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a%b@example.com' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a?b@example.com' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a@example' })).success).toBe(false)
+    expect(
+      actionPayloadSchema.safeParse(send({ to: '"Doe, Jane" <jane@example.com>' })).success,
+    ).toBe(true)
+    expect(actionPayloadSchema.safeParse(send({ to: 'Priya <priya@example.com>' })).success).toBe(
+      true,
+    )
   })
 
   it('refuses an itemId without the mail-thread: prefix and an empty thread key', () => {
@@ -101,8 +170,7 @@ describe('mail action schemas', () => {
 
 describe('the .eml draft', () => {
   it('writes a CRLF, ASCII-header .eml with an 8bit UTF-8 body', () => {
-    // pins: RFC 5322 shape, the draft marker, and no From/Message-ID the app cannot know
-    const now = new Date('2026-12-11T12:00:00.000Z')
+    // pins: RFC 5322 shape, the bare To address, the draft marker, no From/Message-ID
     const rendered = renderEml(
       {
         to: 'Priya Sharma <priya@example.com>',
@@ -110,11 +178,11 @@ describe('the .eml draft', () => {
         body: 'Line one\nLine two',
         inReplyTo: '<packaged-1@example.com>',
       },
-      now,
+      NOW,
     )
     const expected = [
       'Date: Fri, 11 Dec 2026 12:00:00 GMT',
-      'To: Priya Sharma <priya@example.com>',
+      'To: priya@example.com',
       'Subject: North contract',
       'In-Reply-To: <packaged-1@example.com>',
       'MIME-Version: 1.0',
@@ -132,6 +200,16 @@ describe('the .eml draft', () => {
     expect(rendered).not.toMatch(/^Message-ID:/m)
   })
 
+  it('refuses to write a header value carrying a line break', () => {
+    // pins: renderEml is safe even when called without the schema
+    expect(() =>
+      renderEml({ to: 'a@b.co\r\nBcc: x@y.co', subject: 's', body: 'b' }, NOW),
+    ).toThrow()
+    expect(() =>
+      renderEml({ to: 'a@b.co', subject: 's', body: 'b', inReplyTo: '<id>\nX: y' }, NOW),
+    ).toThrow()
+  })
+
   it('encodes a non-ASCII subject as RFC 2047 UTF-8 words and keeps the body readable', () => {
     // pins: a non-ASCII subject stays a valid header, and the body is not encoded
     const subject = `Grüße ${'ä'.repeat(60)}`
@@ -147,59 +225,124 @@ describe('the .eml draft', () => {
     expect(rendered).toContain('?=\r\n =?UTF-8?B?')
     expect(rendered).toContain('\r\n\r\nGrüße im Text\r\n')
   })
+
+  it('wraps a long body at 998 UTF-8 bytes without splitting a character', () => {
+    // pins: the RFC hard limit is octets, and a split surrogate would write U+FFFD
+    const bodyLines = (body: string): string[] =>
+      renderEml({ to: 'a@b.co', subject: 's', body }, NOW)
+        .split('\r\n\r\n')[1]
+        ?.split('\r\n')
+        .slice(0, -1) ?? []
+    const cjk = bodyLines('漢'.repeat(1000))
+    expect(cjk.length).toBeGreaterThan(1)
+    for (const line of cjk) expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(998)
+    expect(cjk.join('')).toBe('漢'.repeat(1000))
+    const emoji = bodyLines('😀'.repeat(500))
+    for (const line of emoji) expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(998)
+    expect(emoji.join('')).toBe('😀'.repeat(500))
+    expect(renderEml({ to: 'a@b.co', subject: 's', body: '😀'.repeat(500) }, NOW)).not.toContain(
+      '\uFFFD',
+    )
+    // Exactly at the limit: one line, unchanged.
+    expect(bodyLines('a'.repeat(998))).toEqual(['a'.repeat(998)])
+  })
 })
 
 describe('the compose link', () => {
   it('encodes body newlines as CRLF and percent-encodes the characters RFC 6068 reserves', () => {
     // pins: a mailto is pure ASCII and its body keeps its structure
     const url = buildMailto({ to: 'a@b.co', subject: "Hi! (it's)", body: 'one\ntwo' })
-    expect(url).toBe('mailto:a@b.co?subject=Hi%21%20%28it%27s%29&body=one%0D%0Atwo')
+    expect(url).toBe('mailto:a%40b.co?subject=Hi%21%20%28it%27s%29&body=one%0D%0Atwo')
     expect(url).toMatch(/^[\x20-\x7E]+$/)
-  })
-
-  it('refuses a recipient without a valid address and still saves the draft', async () => {
-    // pins: invalid addressing is refused at the schema, and execution is defence in depth
-    expect(actionPayloadSchema.safeParse(send({ to: 'not an address' })).success).toBe(false)
+    // The one bare address is used, encoded like any other value.
+    expect(buildMailto({ to: 'Priya <p+tag@b.co>', subject: 's', body: 'b' })).toContain(
+      'mailto:p%2Btag%40b.co?',
+    )
     expect(buildMailto({ to: 'not an address', subject: 's', body: 'b' })).toBe('')
-    const drafts = join(tmp, 'drafts')
+  })
+})
+
+describe('the production draft path', () => {
+  it('saves the draft and reports saved when the mailto exceeds the cap', async () => {
+    // pins: the cap is checked after the save and before anything is opened
     const openExternal = vi.fn(async () => {})
-    const outcome = await handOffDraft({
-      draftsDirectory: drafts,
-      input: { to: 'not an address', subject: 's', body: 'b' },
-      openExternal,
-    })
-    expect(outcome.handedOff).toBe(false)
-    expect(existsSync(outcome.path)).toBe(true)
+    const { outcome, receipts } = runDraft(
+      { to: 'a@b.co', subject: 'Long', body: 'ä'.repeat(MAX_MAIL_BODY) },
+      { openExternal },
+    )
+    expect(
+      buildMailto({ to: 'a@b.co', subject: 'Long', body: 'ä'.repeat(MAX_MAIL_BODY) }).length,
+    ).toBeGreaterThan(MAILTO_MAX_CHARS)
+    expect(await outcome).toBe('saved')
     expect(openExternal).not.toHaveBeenCalled()
+    expect(receipts).toHaveLength(1)
   })
 
-  it('saves the draft but reports not handed off when the mailto exceeds 2000 characters', async () => {
-    // pins: the cap is checked before anything is opened
-    const drafts = join(tmp, 'drafts')
-    const openExternal = vi.fn(async () => {})
-    const outcome = await handOffDraft({
-      draftsDirectory: drafts,
-      input: { to: 'a@b.co', subject: 'Long', body: 'ä'.repeat(MAX_MAIL_BODY) },
-      openExternal,
-    })
-    expect(buildMailto({ to: 'a@b.co', subject: 'Long', body: 'ä'.repeat(MAX_MAIL_BODY) }).length).toBeGreaterThan(MAILTO_MAX_CHARS)
-    expect(outcome.handedOff).toBe(false)
-    expect(existsSync(outcome.path)).toBe(true)
-    expect(openExternal).not.toHaveBeenCalled()
-  })
-
-  it('saves the draft but reports not handed off when openExternal rejects', async () => {
+  it('saves the draft and reports saved when the mail app rejects the open', async () => {
     // pins: a refused open never becomes an exception and never loses the draft
-    const drafts = join(tmp, 'drafts')
-    const outcome = await handOffDraft({
-      draftsDirectory: drafts,
-      input: { to: 'a@b.co', subject: 'Hi', body: 'Body' },
-      openExternal: async () => {
-        throw new Error('no handler')
+    const { outcome } = runDraft(
+      { to: 'a@b.co', subject: 'Hi', body: 'Body' },
+      {
+        openExternal: async () => {
+          throw new Error('no handler')
+        },
       },
+    )
+    expect(await outcome).toBe('saved')
+  })
+
+  it('reports saved when the open does not settle in time', async () => {
+    // pins: a hung mail client is bounded, not waited on forever
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
     })
-    expect(outcome.handedOff).toBe(false)
-    expect(existsSync(outcome.path)).toBe(true)
+    const { outcome } = runDraft(
+      { to: 'a@b.co', subject: 'Hi', body: 'Body' },
+      { openExternal: () => pending, openTimeoutMs: 20 },
+    )
+    expect(await outcome).toBe('saved')
+    release()
+  })
+
+  it('rejects when the draft cannot be written and records no receipt', async () => {
+    // pins: a failed write is INTERNAL at the caller, never a fake saved
+    writeFileSync(join(tmp, 'blocker'), 'x')
+    const { outcome, receipts } = runDraft(
+      { to: 'a@b.co', subject: 'Hi', body: 'Body' },
+      { draftsDirectory: join(tmp, 'blocker', 'drafts') },
+    )
+    await expect(outcome).rejects.toThrow()
+    expect(receipts).toEqual([])
+  })
+
+  it('never throws after saving when the body cannot be encoded', async () => {
+    // pins: a lone surrogate is caught after the draft exists, and the outcome is saved
+    const { outcome, registered } = runDraft({ to: 'a@b.co', subject: 'Hi', body: 'a\ud800b' })
+    expect(await outcome).toBe('saved')
+    expect(existsSync(registered[0] as string)).toBe(true)
+  })
+
+  it('checks the receipt before writing anything', async () => {
+    // pins: a replay leaves no stray file behind
+    const { outcome, registered } = runDraft(
+      { to: 'a@b.co', subject: 'Hi', body: 'Body' },
+      { receiptExists: () => true },
+    )
+    expect(await outcome).toBe('unavailable')
+    expect(registered).toEqual([])
+    expect(existsSync(join(tmp, 'drafts'))).toBe(false)
+  })
+
+  it('registers the path before the receipt, so Show draft survives a failed insert', async () => {
+    // pins: the draft is reachable even when the receipt insert reports a duplicate
+    const { outcome, registered } = runDraft(
+      { to: 'a@b.co', subject: 'Hi', body: 'Body' },
+      { recordReceipt: () => false },
+    )
+    expect(await outcome).toBe('unavailable')
+    expect(registered).toHaveLength(1)
+    expect(existsSync(registered[0] as string)).toBe(true)
   })
 })
 
@@ -215,8 +358,12 @@ describe('draft names', () => {
     expect(second.name).not.toBe(first.name)
     expect(later.name > first.name).toBe(true)
     expect(readdirSync(drafts)).toHaveLength(3)
-    expect([first.name, second.name, later.name].every((name) => /^[A-Za-z0-9._-]+$/.test(name))).toBe(true)
-    expect(draftFileName('Ünïcode subject!', frozen, () => 'zzzz')).toMatch(/-zzzz-Unicode-subject\.eml$/)
+    expect(
+      [first.name, second.name, later.name].every((name) => /^[A-Za-z0-9._-]+$/.test(name)),
+    ).toBe(true)
+    expect(draftFileName('Ünïcode subject!', frozen, () => 'zzzz')).toMatch(
+      /-zzzz-Unicode-subject\.eml$/,
+    )
   })
 })
 
@@ -278,5 +425,6 @@ describe('draft location', () => {
     const root = resolve(__dirname, '../../..')
     const source = readFileSync(resolve(root, 'src/main/index.ts'), 'utf8')
     expect(source).toMatch(/directory: join\(appDataDir, 'drafts'\)/)
+    expect(source).toMatch(/excludeDirectory: join\(appDataDir, DRAFTS_DIRECTORY_NAME\)/)
   })
 })

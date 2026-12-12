@@ -85,16 +85,20 @@ describe('main-owned native confirmation', () => {
         action: 'mail.send',
         params: { to: 'Priya <priya@example.com>', subject: 'Plan', body: 'Line one\nLine two' },
       },
-      { action: 'mail.reply', params: { itemId: 'mail-thread:North contract', body: 'Thanks.' } },
+      {
+        action: 'mail.reply',
+        params: { itemId: 'mail-thread:North contract', body: 'Thanks.' },
+        reply: { to: 'Dev Merchant <dev@example.com>', subject: 'Re: North contract' },
+      },
       { action: 'mail.file', params: { itemId: 'mail-thread:North contract' } },
     ] as unknown as Proposal[]
     for (const action of cases) expect(await actionConfirm.confirm(action)).toBe(true)
     expect(seen[0]?.message).toBe('Open this email in your mail app?')
-    expect(seen[0]?.detail).toBe(
-      'To: Priya <priya@example.com>\nSubject: Plan\n\nLine one\nLine two',
-    )
+    expect(seen[0]?.detail).toBe('To: priya@example.com\nSubject: Plan\n\nLine one\nLine two')
     expect(seen[1]?.message).toBe('Open this reply in your mail app?')
-    expect(seen[1]?.detail).toBe('Reply to: North contract\n\nThanks.')
+    expect(seen[1]?.detail).toBe(
+      'Reply to: Dev Merchant <dev@example.com>\nSubject: Re: North contract\n\nThanks.',
+    )
     expect(seen[2]?.message).toBe('File this thread as handled?')
     expect(seen[2]?.detail).toBe(
       'Thread: North contract\nThe item leaves your inbox and will not come back.',

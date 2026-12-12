@@ -7,6 +7,8 @@ import {
   approveActionRequestSchema,
   type DismissActionData,
   dismissActionRequestSchema,
+  type MailReplyResolved,
+  mailReplyResolvedSchema,
   type Proposal,
   proposalTarget,
 } from '../../shared/action'
@@ -29,11 +31,9 @@ import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
 import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/action-proposal'
 import {
-  buildMailto,
-  MAILTO_MAX_CHARS,
+  executeDraft,
   type MailDraftInput,
   resolveReplyTarget,
-  saveDraft,
 } from '../action/mail-draft'
 import {
   addCommitment,
@@ -43,7 +43,7 @@ import {
   setCommitmentStatus,
 } from '../commitment/commitments-store'
 import type { DatabaseHandle } from '../database/database'
-import { executeMarkRead } from '../database/inbox-repository'
+import { executeMarkRead, findInboxItem } from '../database/inbox-repository'
 import { ASK_IDLE_MS, ASK_OVERALL_MS, ASK_TIMEOUT_MESSAGES } from '../deadlines'
 import {
   createFeedbackLedger,
@@ -216,6 +216,8 @@ export interface MailDrafts {
   readonly reveal: (path: string) => void
   readonly clock?: (() => number) | undefined
   readonly env?: NodeJS.ProcessEnv | undefined
+  /** Bounds the compose hand-off; defaults to the ten second production value. */
+  readonly openTimeoutMs?: number | undefined
 }
 
 /** Longest suffix of `value` that could still grow into either protocol opener. */
@@ -248,7 +250,11 @@ export const createAskService = ({
     | undefined
   database?: DatabaseHandle | undefined
   confirm?:
-    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
+    | ((action: {
+        action: string
+        params: Readonly<Record<string, string>>
+        reply?: { to: string; subject: string } | undefined
+      }) => Promise<boolean>)
     | undefined
   memory?: MemoryGate | undefined
   readStore?: StoreReader | undefined
@@ -425,22 +431,6 @@ export const createAskService = ({
     else doc.proposalId = undefined
   }
   const unavailable = () => failure('ACTION_UNAVAILABLE', 'This proposal is no longer available.')
-  /** Records a draft's receipt once; false when this proposal already has one. */
-  const recordDraftReceipt = (
-    handle: DatabaseHandle,
-    receipt: { proposalId: string; itemId: string; executedAt: Date },
-  ): boolean => {
-    const { sqlite } = handle
-    const findReceipt = sqlite.prepare('SELECT 1 FROM action_receipts WHERE proposal_id = ?')
-    const insertReceipt = sqlite.prepare(
-      'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
-    )
-    return sqlite.transaction((): boolean => {
-      if (findReceipt.get(receipt.proposalId) !== undefined) return false
-      insertReceipt.run(receipt.proposalId, receipt.itemId, receipt.executedAt.getTime())
-      return true
-    })()
-  }
   /**
    * Saves a send or reply draft and tries the compose hand-off. The draft is on
    * disk before anything can fail; `saved` means the local effect happened but
@@ -455,36 +445,39 @@ export const createAskService = ({
     const now = new Date(mailDrafts.clock ? mailDrafts.clock() : Date.now())
     let input: MailDraftInput
     if (pending.action === 'mail.reply') {
-      const target = resolveReplyTarget(database, pending.params.itemId, mailDrafts.env)
-      if (target === null) return 'unavailable'
+      // The recipient and subject were resolved when the proposal was made and
+      // approved; only the thread's continued existence is re-checked here. The
+      // mail folder is never read during approve: that read is synchronous.
+      if (findInboxItem(database, pending.params.itemId) === null) return 'unavailable'
       input = {
-        to: target.to,
-        subject: target.subject,
+        to: pending.reply.to,
+        subject: pending.reply.subject,
         body: pending.params.body,
-        ...(target.inReplyTo ? { inReplyTo: target.inReplyTo } : {}),
+        ...(pending.reply.inReplyTo ? { inReplyTo: pending.reply.inReplyTo } : {}),
       }
     } else {
       input = { to: pending.params.to, subject: pending.params.subject, body: pending.params.body }
     }
-    const saved = saveDraft(mailDrafts.directory, input, now)
-    if (
-      !recordDraftReceipt(database, {
-        proposalId: pending.proposalId,
-        itemId: saved.name,
-        executedAt: now,
-      })
+    const { sqlite } = database
+    const findReceipt = sqlite.prepare('SELECT 1 FROM action_receipts WHERE proposal_id = ?')
+    const insertReceipt = sqlite.prepare(
+      'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
     )
-      return 'unavailable'
-    // Kept for both terminal states: Show draft works after `saved` too.
-    draftPaths.set(pending.proposalId, saved.path)
-    const url = buildMailto(input)
-    if (url.length === 0 || url.length > MAILTO_MAX_CHARS) return 'saved'
-    try {
-      await mailDrafts.openExternal(url)
-      return 'executed'
-    } catch {
-      return 'saved'
-    }
+    return executeDraft({
+      draftsDirectory: mailDrafts.directory,
+      input,
+      openExternal: mailDrafts.openExternal,
+      receiptExists: () => findReceipt.get(pending.proposalId) !== undefined,
+      recordReceipt: (itemId) =>
+        sqlite.transaction((): boolean => {
+          if (findReceipt.get(pending.proposalId) !== undefined) return false
+          insertReceipt.run(pending.proposalId, itemId, now.getTime())
+          return true
+        })(),
+      registerPath: (path) => draftPaths.set(pending.proposalId, path),
+      now,
+      openTimeoutMs: mailDrafts.openTimeoutMs,
+    })
   }
   /** The one local write an approved proposal performs, by action. */
   const execute = async (
@@ -562,6 +555,8 @@ export const createAskService = ({
     }
     // A send has no stored target. A reply or file needs its inbox line to
     // exist, read or not: an already-read thread can still be answered or filed.
+    // Without the draft seam nothing could be executed, so nothing is proposed.
+    if (!mailDrafts) return false
     if (action.action === 'mail.send') return true
     if (action.action === 'mail.reply' || action.action === 'mail.file') {
       const target = database.sqlite
@@ -595,16 +590,36 @@ export const createAskService = ({
     const target = durableTarget(action)
     return target === null || !feedback?.wasDecided(action.action, target)
   }
+  /** Why a parsed action was not proposed, in one honest sentence; empty when it will be. */
+  const refusalNotice = (action: ActionPayload): string => {
+    if (!actionable(action)) return '\n\nThis action is no longer available, so it was not proposed.'
+    const target = durableTarget(action)
+    if (target !== null && feedback?.wasDecided(action.action, target))
+      return '\n\nYou already decided this action, so it was not proposed again.'
+    return ''
+  }
+  /** The main-resolved reply target, or null when it cannot be resolved or does not fit. */
+  const resolvedReply = (action: ActionPayload): MailReplyResolved | null => {
+    if (action.action !== 'mail.reply' || !database || !mailDrafts) return null
+    const target = resolveReplyTarget(database, action.params.itemId, mailDrafts.env)
+    if (target === null) return null
+    const parsed = mailReplyResolvedSchema.safeParse(target)
+    return parsed.success ? parsed.data : null
+  }
   /** Registers one proposal for this document and tells the renderer; null when refused. */
   const publish = (doc: DocumentState, job: Job, action: ActionPayload): Proposal | null => {
     if (!proposable(action)) return null
+    // A reply carries what main resolved now; execution reuses it, never re-reads.
+    const reply = resolvedReply(action)
+    if (action.action === 'mail.reply' && reply === null) return null
     invalidateProposal(doc)
-    const proposal: Proposal = {
+    const proposal = {
       ...action,
       proposalId: randomUUID(),
       requestId: job.id,
       payloadHash: actionPayloadHash(action),
-    }
+      ...(reply === null ? {} : { reply }),
+    } as Proposal
     const pending: PendingProposal = { ...proposal, doc, inFlight: false, consumed: false }
     proposals.set(proposal.proposalId, pending)
     doc.proposalId = proposal.proposalId
@@ -614,16 +629,6 @@ export const createAskService = ({
     }
     doc.sender.send(IPC_CHANNELS.actionProposed, proposal)
     return proposal
-  }
-  /**
-   * Publishes the answer's proposal once the ask has ended, never during the
-   * stream (D79). A tool-prepared action wins over a fenced one: the tool call
-   * was validated against a real target, while the fence is free text. A
-   * cancelled or failed ask publishes nothing.
-   */
-  const propose = (doc: DocumentState, job: Job): void => {
-    const action = job.pendingAction ?? parseActionProposal(job.text)
-    if (action) publish(doc, job, action)
   }
   const end = (
     doc: DocumentState,
@@ -638,7 +643,12 @@ export const createAskService = ({
     if (reason === 'cancelled') job.controller.abort()
     else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
     try {
+      // A tool-prepared action wins over a fenced one: the tool call was
+      // validated against a real target, while the fence is free text.
+      const action = reason === 'complete' ? (job.pendingAction ?? parseActionProposal(job.text)) : null
+      const notice = action === null ? '' : refusalNotice(action)
       releaseHoldback(doc, job)
+      if (notice) enqueue(doc, job, notice)
       flush(doc, job)
       if (reason === 'complete') {
         doc.previous = {
@@ -647,7 +657,8 @@ export const createAskService = ({
           tools: job.toolReceipts,
         }
         emit(doc, job, { type: 'end', reason, sources: job.sources })
-        propose(doc, job)
+        // Published once the ask has ended, never during the stream (D79).
+        if (action) publish(doc, job, action)
       } else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
       else emit(doc, job, { type: 'end', reason, error: error ?? internal })
     } catch {
@@ -974,7 +985,13 @@ export const createAskService = ({
       let approved: boolean
       try {
         approved = confirm
-          ? await confirm({ action: pending.action, params: pending.params })
+          ? await confirm({
+              action: pending.action,
+              params: pending.params,
+              ...(pending.action === 'mail.reply'
+                ? { reply: { to: pending.reply.to, subject: pending.reply.subject } }
+                : {}),
+            })
           : false
       } catch {
         consume(pending)
@@ -1033,7 +1050,8 @@ export const createAskService = ({
       const parsed = draftShowRequestSchema.safeParse(input.payload)
       if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
       // Only a path this session registered can ever be revealed: the renderer
-      // sends a proposal id, never a path.
+      // sends a proposal id, never a path. The id is a random UUID and the
+      // registry dies with the session, so an old id cannot reach a new file.
       const path = draftPaths.get(parsed.data.proposalId)
       if (!path || !mailDrafts) return { ok: true, data: { shown: false } }
       try {

@@ -3,14 +3,14 @@
 // same proposal lifecycle as the inbox action (parse, gate, card, approve
 // exactly once), and send/reply only ever save a draft and hand it off.
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { parseActionProposal } from '../action/action-proposal'
-import { openDatabase, type DatabaseHandle } from '../database/database'
+import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
 import { createMemoryGate } from '../memory/memory-gate'
@@ -27,12 +27,16 @@ type Proposal = {
   action: string
   params: Record<string, string>
   payloadHash: string
+  /** Main-resolved, only for a reply. */
+  reply?: { to: string; subject: string; inReplyTo: string | null }
 }
 type Result = { ok: boolean; data?: { status: string }; error?: { code: string } }
 
 class Sender extends EventEmitter {
-  sent: { channel: string; payload: Proposal & { type?: string; reason?: string; text?: string } }[] =
-    []
+  sent: {
+    channel: string
+    payload: Proposal & { type?: string; reason?: string; text?: string }
+  }[] = []
   send = vi.fn((channel: string, payload: never) => this.sent.push({ channel, payload }))
   isDestroyed = () => false
 }
@@ -61,7 +65,13 @@ let questions: string[]
 let asks: number
 let service: ReturnType<typeof createAskService>
 
-const create = (options: { readStore?: () => Promise<{ text: string; sources: { name: string }[] }> } = {}) => {
+const create = (
+  options: {
+    readStore?: () => Promise<{ text: string; sources: { name: string }[] }>
+    /** `null` creates the service with no draft seam at all. */
+    mail?: { openExternal?: (url: string) => Promise<void>; openTimeoutMs?: number } | null
+  } = {},
+) => {
   const provider = {
     chat: vi.fn(),
     stream: async function* (question: string) {
@@ -71,6 +81,21 @@ const create = (options: { readStore?: () => Promise<{ text: string; sources: { 
       yield { type: 'complete' }
     },
   }
+  const mail =
+    options.mail === null
+      ? {}
+      : {
+          mailDrafts: {
+            directory: drafts,
+            openExternal: options.mail?.openExternal ?? openExternal,
+            reveal,
+            clock: () => 1_800_000_000_000,
+            env: {},
+            ...(options.mail?.openTimeoutMs === undefined
+              ? {}
+              : { openTimeoutMs: options.mail.openTimeoutMs }),
+          },
+        }
   service = createAskService({
     provider: provider as never,
     navigationTargets,
@@ -78,13 +103,7 @@ const create = (options: { readStore?: () => Promise<{ text: string; sources: { 
     confirm: async () => true,
     memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
     readStore: options.readStore as never,
-    mailDrafts: {
-      directory: drafts,
-      openExternal,
-      reveal,
-      clock: () => 1_800_000_000_000,
-      env: {},
-    },
+    ...mail,
   })
 }
 const ask = async (): Promise<void> => {
@@ -182,7 +201,9 @@ describe('mail proposals', () => {
     // pins: an unterminated fence is no proposal, and a valid one is published once, hidden
     seedThread()
     create()
-    replies.push(`Here is a thought.\n\`\`\`nexuus-action\n${JSON.stringify(replyAction('Thanks.'))}`)
+    replies.push(
+      `Here is a thought.\n\`\`\`nexuus-action\n${JSON.stringify(replyAction('Thanks.'))}`,
+    )
     await ask()
     expect(proposals()).toHaveLength(0)
     expect(answerFor(1)).toContain('The action request could not be read')
@@ -193,6 +214,11 @@ describe('mail proposals', () => {
     expect(list[0]).toMatchObject({
       action: 'mail.reply',
       params: { itemId: THREAD_ID, body: 'Thanks. My team will review it.' },
+    })
+    expect(list[0]?.reply).toEqual({
+      to: 'Priya Sharma <priya@example.com>',
+      subject: 'Re: North contract',
+      inReplyTo: '<packaged-1@example.com>',
     })
     expect(answerFor(2)).not.toContain('nexuus-action')
   })
@@ -206,6 +232,7 @@ describe('mail proposals', () => {
     await ask()
     expect(proposals()).toHaveLength(0)
     expect(ends().map((end) => end.reason)).toEqual(['complete', 'complete'])
+    expect(answerFor(1)).toContain('This action is no longer available')
   })
 
   it('does not propose a dismissed send again, and does propose a changed draft to the same recipient', async () => {
@@ -219,6 +246,7 @@ describe('mail proposals', () => {
     await decide('dismiss', proposals()[0] as Proposal)
     await ask()
     expect(proposals()).toHaveLength(1)
+    expect(answerFor(2)).toContain('You already decided this action')
     await ask()
     expect(proposals()).toHaveLength(2)
     replies.push(fence(replyAction('Reply one')))
@@ -271,19 +299,30 @@ describe('mail proposals', () => {
     const largest = {
       action: 'mail.send',
       params: {
-        // 320 code units, 3-byte characters plus a real address.
-        to: `${'€'.repeat(314)}a@b.co`,
+        // 320 code units: 3-byte characters in a display name plus a real address.
+        to: `${'€'.repeat(310)} <a@b.co>`,
         subject: '€'.repeat(200),
-        // 1000 code units, each escaped by JSON.stringify to six bytes.
-        body: '\u0001'.repeat(1000),
+        // 1000 code units of 3-byte characters.
+        body: 'ä'.repeat(1000),
       },
     }
-    expect(parseActionProposal(`\`\`\`nexuus-action\n${JSON.stringify(largest)}\n\`\`\``)).not.toBeNull()
+    expect(
+      parseActionProposal(`\`\`\`nexuus-action\n${JSON.stringify(largest)}\n\`\`\``),
+    ).not.toBeNull()
     const overBody = {
       ...largest,
-      params: { ...largest.params, body: '\u0001'.repeat(1001) },
+      params: { ...largest.params, body: 'ä'.repeat(1001) },
     }
-    expect(parseActionProposal(`\`\`\`nexuus-action\n${JSON.stringify(overBody)}\n\`\`\``)).toBeNull()
+    expect(
+      parseActionProposal(`\`\`\`nexuus-action\n${JSON.stringify(overBody)}\n\`\`\``),
+    ).toBeNull()
+    const controlSubject = {
+      ...largest,
+      params: { ...largest.params, subject: 'ok\u0001' },
+    }
+    expect(
+      parseActionProposal(`\`\`\`nexuus-action\n${JSON.stringify(controlSubject)}\n\`\`\``),
+    ).toBeNull()
   })
 })
 
@@ -363,5 +402,105 @@ describe('mail approvals', () => {
     })
     expect(shown).toEqual({ ok: true, data: { shown: true } })
     expect(reveal).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses the resolved recipient at approval even after a newer message arrives', async () => {
+    // pins: the approved reply target cannot change between proposal and execution
+    seedThread()
+    create()
+    replies.push(fence(replyAction('See you Tuesday.')))
+    await ask()
+    const proposal = proposals()[0] as Proposal
+    expect(proposal.reply).toEqual({
+      to: 'Priya Sharma <priya@example.com>',
+      subject: 'Re: North contract',
+      inReplyTo: '<packaged-1@example.com>',
+    })
+    // A newer message from a different sender lands before the approval.
+    writeFileSync(
+      join(mailFolder, 'two.eml'),
+      [
+        'From: Eve Intruder <eve@example.com>',
+        'To: kanit@example.com',
+        'Subject: Re: North contract',
+        'Message-ID: <packaged-2@example.com>',
+        'In-Reply-To: <packaged-1@example.com>',
+        'Date: Thu, 12 Nov 2026 12:00:00 GMT',
+        '',
+        'Newer.',
+      ].join('\r\n'),
+    )
+    expect((await decide('approve', proposal)).data?.status).toBe('executed')
+    const draftText = readFileSync(join(drafts, readdirSync(drafts)[0] as string), 'utf8')
+    expect(draftText).toContain('To: priya@example.com\r\n')
+    expect(draftText).toContain('In-Reply-To: <packaged-1@example.com>\r\n')
+    expect(openExternal.mock.calls[0]?.[0]).toContain('mailto:priya%40example.com?')
+  })
+
+  it('refuses a reply whose thread left the inbox before approval, writing no draft', async () => {
+    // pins: execution re-checks the thread's existence without reading the folder
+    seedThread()
+    create()
+    replies.push(fence(replyAction('Thanks.')))
+    await ask()
+    db.sqlite.prepare('DELETE FROM inbox_items WHERE id = ?').run(THREAD_ID)
+    const result = await decide('approve', proposals()[0] as Proposal)
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('ACTION_UNAVAILABLE')
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(() => readdirSync(drafts)).toThrow()
+  })
+
+  it('refuses a second approve while the first execution is in flight', async () => {
+    // pins: the in-flight lock covers the awaited draft hand-off, not only the dialog
+    create()
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    openExternal.mockImplementationOnce(() => pending)
+    replies.push(fence(sendAction('Body')))
+    await ask()
+    const proposal = proposals()[0] as Proposal
+    const first = decide('approve', proposal)
+    const second = await decide('approve', proposal)
+    expect(second.ok).toBe(false)
+    expect(second.error?.code).toBe('ACTION_UNAVAILABLE')
+    release()
+    expect((await first).data?.status).toBe('executed')
+  })
+
+  it('reports saved when the compose open does not settle, through the injected timeout', async () => {
+    // pins: the service passes the timeout seam and a hung mail client is bounded
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    create({ mail: { openExternal: () => pending, openTimeoutMs: 20 } })
+    replies.push(fence(sendAction('Body')))
+    await ask()
+    const result = await decide('approve', proposals()[0] as Proposal)
+    expect(result.data?.status).toBe('saved')
+    release()
+  })
+
+  it('does not propose a mail action when the draft seam is absent', async () => {
+    // pins: nothing is offered that could never be executed
+    create({ mail: null })
+    replies.push(fence(sendAction('Body')))
+    await ask()
+    expect(proposals()).toHaveLength(0)
+  })
+
+  it('shows the decided notice for an identical approved draft too', async () => {
+    // pins: an approved draft is as decided as a dismissed one, and the user is told
+    create()
+    replies.push(fence(sendAction('Same body')))
+    replies.push(fence(sendAction('Same body')))
+    await ask()
+    await decide('approve', proposals()[0] as Proposal)
+    await ask()
+    expect(proposals()).toHaveLength(1)
+    expect(answerFor(2)).toContain('You already decided this action')
   })
 })

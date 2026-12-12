@@ -30,6 +30,11 @@ const replyProposal = (body: string) => ({
   ...proposal,
   action: 'mail.reply' as const,
   params: { itemId: item.id, body },
+  reply: {
+    to: 'Priya Sharma <priya@example.com>',
+    subject: 'Re: North contract',
+    inReplyTo: '<packaged-1@example.com>',
+  },
 })
 const fileProposal = () => ({
   ...proposal,
@@ -62,9 +67,11 @@ describe('AskApprovalCard with a mail proposal', () => {
     // pins: informed consent without raw action JSON, and the preview stays bounded
     const long = 'x'.repeat(MAIL_PREVIEW_MAX + 100)
     const first = render(<AskApprovalCard proposal={sendProposal(long)} />)
-    expect(screen.getByText('Send an email')).toBeInTheDocument()
-    expect(screen.getByText('To: Priya <priya@example.com>')).toBeInTheDocument()
-    expect(screen.getByText('Subject: Plan for Tuesday')).toBeInTheDocument()
+    // Draft language only: this app never sends.
+    expect(screen.getByText('Draft an email')).toBeInTheDocument()
+    expect(screen.queryByText(/^Send/)).not.toBeInTheDocument()
+    expect(screen.getByText(/To: priya@example\.com/)).toBeInTheDocument()
+    expect(screen.getByText(/Subject: Plan for Tuesday/)).toBeInTheDocument()
     expect(screen.getByText(`${'x'.repeat(MAIL_PREVIEW_MAX)}…`)).toBeInTheDocument()
     expect(screen.queryByText(long)).not.toBeInTheDocument()
     expect(first.container.textContent).not.toContain('mail.send')
@@ -74,6 +81,9 @@ describe('AskApprovalCard with a mail proposal', () => {
     const second = render(<AskApprovalCard proposal={replyProposal('Thanks for the update.')} />)
     expect(screen.getByText('Prepare a reply')).toBeInTheDocument()
     expect(await screen.findByText('North contract')).toBeInTheDocument()
+    // The real recipient and subject main resolved, not just the thread id.
+    expect(screen.getByText(/To: Priya Sharma <priya@example\.com>/)).toBeInTheDocument()
+    expect(screen.getByText(/Subject: Re: North contract/)).toBeInTheDocument()
     expect(screen.getByText('Thanks for the update.')).toBeInTheDocument()
     expect(second.container.textContent).not.toContain('mail.reply')
     second.unmount()
@@ -100,6 +110,19 @@ describe('AskApprovalCard with a mail proposal', () => {
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
     expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+  })
+
+  it('says so when the draft file could not be shown', async () => {
+    // pins: a failed reveal is not silent
+    approveAction.mockResolvedValue({
+      ok: true,
+      data: { proposalId: proposal.proposalId, status: 'saved' },
+    })
+    showDraft.mockResolvedValueOnce({ ok: true, data: { shown: false } })
+    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show draft' }))
+    expect(await screen.findByText('The draft file could not be shown')).toBeInTheDocument()
   })
 
   it('says Filed as handled and that the item leaves the inbox and will not come back', async () => {

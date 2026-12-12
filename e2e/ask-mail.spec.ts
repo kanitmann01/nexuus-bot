@@ -106,6 +106,9 @@ test('packaged mail actions: a reply saves a draft and hands it off, and a file 
       const replyCard = window.getByRole('region', { name: 'Proposed action' }).last()
       await expect(replyCard).toContainText('Prepare a reply')
       await expect(replyCard).toContainText('North contract')
+      // The card shows what main resolved: the real recipient and the Re: subject.
+      await expect(replyCard).toContainText('To: Priya Sharma <priya@example.com>')
+      await expect(replyCard).toContainText('Subject: Re: North contract')
       await expect(replyCard).toContainText(REPLY_BODY.slice(0, 60))
 
       // Real render: the long body wraps at the minimum window and at the default size.
@@ -156,7 +159,7 @@ test('packaged mail actions: a reply saves a draft and hands it off, and a file 
     expect(draftText).toContain('X-Unsent: 1\r\n')
     expect(opened).toHaveLength(1)
     const url = opened[0] as string
-    expect(url.startsWith('mailto:priya@example.com?')).toBe(true)
+    expect(url.startsWith('mailto:priya%40example.com?')).toBe(true)
     expect(url.length).toBeLessThanOrEqual(2000)
     expect(decodeURIComponent(url.split('body=')[1] ?? '')).toBe(REPLY_BODY)
 

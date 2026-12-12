@@ -106,6 +106,8 @@ export interface MailWatchOptions {
   readonly folderFallback?: string | null | undefined
   /** The environment the folder default is read from; injectable for tests. */
   readonly env?: NodeJS.ProcessEnv | undefined
+  /** A directory the walk must never ingest (the app's drafts folder), by real path. */
+  readonly excludeDirectory?: string | undefined
 }
 
 /**
@@ -200,7 +202,9 @@ export class MailWatch {
     const explicit = hasMailFolderChoice(this.options.database, this.options.env)
 
     try {
-      const read = readMailFolderReported(folder)
+      const read = readMailFolderReported(folder, {
+        excludeDirectory: this.options.excludeDirectory,
+      })
       const threaded = withThreads(read.messages)
       const latest = latestByThread(threaded)
       const handledThreads = handled(this.options.database)

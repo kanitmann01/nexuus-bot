@@ -18,6 +18,7 @@ import {
 } from './brief/compose-brief'
 import { composeCalendarView } from './calendar/calendar-view'
 import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
+import { DRAFTS_DIRECTORY_NAME } from './action/mail-draft'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -204,6 +205,9 @@ void app.whenReady().then(() => {
     dataDirectory: appDataDir,
     clock: Date.now,
     openExternal: (url) => shell.openExternal(url),
+    // Drafts live under the same data folder: the watch must never ingest them
+    // as mail when the watched folder is the data folder or a parent of it.
+    excludeDirectory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
     prepareFlowPackage,
     onChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {

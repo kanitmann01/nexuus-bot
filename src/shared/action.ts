@@ -21,17 +21,63 @@ const commitmentChangeParamsSchema = z.strictObject({ commitmentId: commitmentId
 /** One header line: no line break and no NUL can be smuggled into a header or a JSON key. */
 const singleLine = (value: string): boolean => !/[\r\n]/.test(value) && !value.includes('\u0000')
 
+const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
+const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
+
 /**
- * The bare address inside a recipient value, or null when there is none. The
- * `<...>` group wins when present (a display name may surround it); the value
- * itself must then look like `local@domain.tld`. Shared with the draft writer,
- * which needs the same answer at execution time.
+ * Whether every surrogate in the string is paired. A lone surrogate cannot be
+ * encoded (encodeURIComponent throws; a UTF-8 write turns it into U+FFFD), so
+ * it is refused where it enters, not discovered after a draft was saved.
+ */
+export const isWellFormed = (value: string): boolean => {
+  const native = (value as { isWellFormed?: () => boolean }).isWellFormed
+  if (typeof native === 'function') return native.call(value)
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index)
+    if (isHighSurrogate(unit)) {
+      if (!isLowSurrogate(value.charCodeAt(index + 1))) return false
+      index += 1
+    } else if (isLowSurrogate(unit)) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Whether a string carries a control character (C0 range or DEL) outside the
+ * allowed set. Headers allow none; a body allows its own line breaks and tabs.
+ */
+export const hasControl = (
+  value: string,
+  allowed: (code: number) => boolean = () => false,
+): boolean => {
+  for (const point of value) {
+    const code = point.codePointAt(0) ?? 0
+    if ((code <= 0x1f || code === 0x7f) && !allowed(code)) return true
+  }
+  return false
+}
+
+/** The one address shape accepted: ASCII only, one @, a dot in the domain. */
+const ADDRESS = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
+
+/**
+ * The bare address inside a recipient value, or null when there is not exactly
+ * one. One `<...>` group is allowed, as the last thing in the value, so a
+ * display name may surround it. A second angle group, or a comma or semicolon
+ * outside a quoted display name (an address list), is refused: the card, the
+ * confirmation, the file and the compose link must all name the same address.
  */
 export const extractAddress = (to: string): string | null => {
   const trimmed = to.trim()
-  const bracketed = /<([^<>]*)>/.exec(trimmed)
-  const address = (bracketed?.[1] ?? trimmed).trim()
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address) ? address : null
+  const withoutQuoted = trimmed.replace(/"(?:[^"\\]|\\.)*"/g, '""')
+  if (withoutQuoted.includes(',') || withoutQuoted.includes(';')) return null
+  const groups = [...trimmed.matchAll(/<([^<>]*)>/g)]
+  if (groups.length > 1) return null
+  if (groups.length === 1 && !trimmed.endsWith('>')) return null
+  const address = (groups[0]?.[1] ?? trimmed).trim()
+  return ADDRESS.test(address) ? address : null
 }
 
 /**
@@ -50,10 +96,24 @@ const mailToSchema = z
   .trim()
   .min(3)
   .max(MAX_MAIL_TO)
-  .refine(singleLine)
+  .refine(isWellFormed)
+  .refine((value) => !hasControl(value))
   .refine((value) => extractAddress(value) !== null)
-const mailSubjectSchema = z.string().trim().min(1).max(MAX_MAIL_SUBJECT).refine(singleLine)
-const mailBodySchema = z.string().trim().min(1).max(MAX_MAIL_BODY)
+const mailSubjectSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_MAIL_SUBJECT)
+  .refine(isWellFormed)
+  .refine((value) => !hasControl(value))
+const mailBodySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_MAIL_BODY)
+  .refine(isWellFormed)
+  // A body may break lines and indent; every other control character is refused.
+  .refine((value) => !hasControl(value, (code) => code === 0x0a || code === 0x09))
 
 /**
  * A mail thread's inbox id, matched verbatim: the mail watch owns the prefix
@@ -77,6 +137,24 @@ const mailReplyParamsSchema = z.strictObject({
   body: mailBodySchema,
 })
 const mailFileParamsSchema = z.strictObject({ itemId: mailThreadItemIdSchema })
+
+/**
+ * What main resolved for a reply when it published the proposal: the recipient,
+ * the Re: subject and the message it answers. Main-owned, never model text, and
+ * reused at execution so the approved target cannot change in between.
+ */
+export const mailReplyResolvedSchema = z.strictObject({
+  to: mailToSchema,
+  subject: z
+    .string()
+    .min(1)
+    .max(MAX_MAIL_SUBJECT + 3)
+    .refine(isWellFormed)
+    .refine((value) => !hasControl(value)),
+  inReplyTo: z.string().max(4096).nullable(),
+})
+
+export type MailReplyResolved = z.infer<typeof mailReplyResolvedSchema>
 
 export const actionPayloadSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('inbox.mark_read'), params: inboxMarkReadParamsSchema }),
@@ -136,6 +214,8 @@ export const proposalSchema = z.discriminatedUnion('action', [
     ...proposalFields,
     action: z.literal('mail.reply'),
     params: mailReplyParamsSchema,
+    // Resolved by main when the proposal was made; the model never supplies it.
+    reply: mailReplyResolvedSchema,
   }),
   z.strictObject({
     ...proposalFields,
@@ -150,7 +230,8 @@ export type Proposal = z.infer<typeof proposalSchema>
  * The identity a proposal is about, recorded with the owner's decision. A
  * decided draft is durable by its whole content: recipient and subject alone
  * would silence every later draft to the same person, and a reply or file by
- * the thread alone would silence later work on it.
+ * the thread alone would silence later work on it. Components are a JSON
+ * array, so no separator inside a value can make two targets look alike.
  */
 export const proposalTarget = (payload: ActionPayload): string => {
   switch (payload.action) {
@@ -159,9 +240,9 @@ export const proposalTarget = (payload: ActionPayload): string => {
     case 'commitment.add':
       return payload.params.text
     case 'mail.send':
-      return [payload.params.to, payload.params.subject, payload.params.body].join('\u001f')
+      return JSON.stringify([payload.params.to, payload.params.subject, payload.params.body])
     case 'mail.reply':
-      return [payload.params.itemId, payload.params.body].join('\u001f')
+      return JSON.stringify([payload.params.itemId, payload.params.body])
     case 'mail.file':
       return payload.params.itemId
     default:

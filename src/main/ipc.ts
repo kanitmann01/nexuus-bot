@@ -215,7 +215,11 @@ export interface IpcHandlerOptions {
   readonly readStore?: StoreReader | undefined
   readonly mailDrafts?: MailDrafts | undefined
   readonly confirm?:
-    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
+    | ((action: {
+        action: string
+        params: Readonly<Record<string, string>>
+        reply?: { to: string; subject: string } | undefined
+      }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
   readonly mail?: MailService | undefined

@@ -18,13 +18,15 @@ import {
  * draft and builds the compose link. The app never sends mail. It saves one
  * `.eml` under the injected drafts directory (never the watched mail folder)
  * and asks the user's own mail client to compose it. Everything here is a
- * plain function: no Electron import, so a test can run it against temp dirs.
+ * plain function with injected seams: no Electron import.
  */
 
 /** The `mailto:` cap in encoded characters (the URL is pure ASCII, so chars equal bytes). */
 export const MAILTO_MAX_CHARS = 2000
 /** The drafts folder's name under the data folder. */
 export const DRAFTS_DIRECTORY_NAME = 'drafts'
+/** How long the compose hand-off may take before the outcome is `saved`. */
+export const OPEN_EXTERNAL_TIMEOUT_MS = 10_000
 
 export interface MailDraftInput {
   to: string
@@ -46,9 +48,26 @@ export interface ReplyTarget {
   readonly inReplyTo: string | null
 }
 
+export type DraftExecutionOutcome = 'executed' | 'saved' | 'unavailable'
+
+export interface DraftExecutionOptions {
+  readonly draftsDirectory: string
+  readonly input: MailDraftInput
+  readonly openExternal: (url: string) => Promise<void>
+  /** Whether this proposal already has a receipt; checked before anything is written. */
+  readonly receiptExists: () => boolean
+  /** Inserts the receipt; false when it already existed. */
+  readonly recordReceipt: (itemId: string) => boolean
+  /** Registers the saved path for Show draft, kept even when the receipt fails. */
+  readonly registerPath: (path: string) => void
+  readonly now: Date
+  readonly random?: (() => string) | undefined
+  readonly openTimeoutMs?: number | undefined
+}
+
 const CRLF = '\r\n'
 const SLUG_MAX = 32
-/** RFC 5322's hard line limit, excluding the CRLF. */
+/** RFC 5322's hard line limit in octets, excluding the CRLF. */
 const HARD_LINE_MAX = 998
 /** Base64 text per encoded word: 45 bytes is 60 chars, and the word stays under 75. */
 const WORD_BYTES = 45
@@ -105,27 +124,47 @@ const encodeWords = (text: string): string[] => {
 const subjectHeader = (subject: string): string =>
   printableAscii(subject) ? subject : encodeWords(subject).join(`${CRLF} `)
 
-/** Hard-wraps one body line at the RFC limit, never splitting a line that fits. */
+/**
+ * Hard-wraps one body line at the RFC limit in UTF-8 bytes, cutting only
+ * between code points: a 998 byte line is left whole, a longer one is split
+ * so no line exceeds 998 bytes and no character is ever split.
+ */
 const wrapLine = (line: string): string[] => {
   const pieces: string[] = []
-  let rest = line
-  while (rest.length > HARD_LINE_MAX) {
-    pieces.push(rest.slice(0, HARD_LINE_MAX))
-    rest = rest.slice(HARD_LINE_MAX)
+  let current = ''
+  let bytes = 0
+  for (const point of line) {
+    const size = Buffer.byteLength(point, 'utf8')
+    if (bytes + size > HARD_LINE_MAX && current) {
+      pieces.push(current)
+      current = ''
+      bytes = 0
+    }
+    current += point
+    bytes += size
   }
-  pieces.push(rest)
+  pieces.push(current)
   return pieces
 }
 
+const hasLineBreak = (value: string | undefined): boolean =>
+  value !== undefined &&
+  (value.includes('\r') || value.includes('\n') || value.includes('\u0000'))
+
 /**
  * The draft as RFC 5322 text: CRLF everywhere, ASCII headers, an 8bit UTF-8
- * body. No `From` and no `Message-ID`: the app has no account identity, and
- * the mail client assigns both. `X-Unsent: 1` marks it as a draft.
+ * body. `To:` carries the one bare address. No `From` and no `Message-ID`:
+ * the app has no account identity, and the mail client assigns both.
+ * `X-Unsent: 1` marks it as a draft. A header value with a line break is
+ * refused rather than written.
  */
 export const renderEml = (input: MailDraftInput, now: Date): string => {
+  if (hasLineBreak(input.to) || hasLineBreak(input.inReplyTo)) {
+    throw new Error('The draft header is not valid.')
+  }
   const headers = [
     `Date: ${now.toUTCString()}`,
-    `To: ${input.to}`,
+    `To: ${extractAddress(input.to) ?? input.to}`,
     `Subject: ${subjectHeader(input.subject)}`,
     ...(input.inReplyTo ? [`In-Reply-To: ${input.inReplyTo}`] : []),
     'MIME-Version: 1.0',
@@ -151,13 +190,14 @@ const encodeValue = (value: string): string =>
 
 /**
  * The compose link, or an empty string when the recipient carries no usable
- * address. Body newlines are CRLF before encoding, as RFC 6068 asks.
+ * address. The one bare address is encoded like any other value, so the URL
+ * stays pure ASCII; body newlines are CRLF before encoding, as RFC 6068 asks.
  */
 export const buildMailto = (input: Pick<MailDraftInput, 'to' | 'subject' | 'body'>): string => {
   const address = extractAddress(input.to)
   if (address === null) return ''
   const body = input.body.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n')
-  return `mailto:${address}?subject=${encodeValue(input.subject)}&body=${encodeValue(body)}`
+  return `mailto:${encodeValue(address)}?subject=${encodeValue(input.subject)}&body=${encodeValue(body)}`
 }
 
 const defaultRandom = (): string => Math.random().toString(36).slice(2)
@@ -187,31 +227,50 @@ export const saveDraft = (
   return { path, name }
 }
 
+/** Settles with `work`, or rejects after `ms` if it has not settled. */
+const withTimeout = (work: Promise<void>, ms: number): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The mail app did not answer.')), ms)
+    work.then(
+      () => {
+        clearTimeout(timer)
+        resolve()
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+
 /**
- * Saves the draft first, then tries to open the compose window. Nothing is
- * opened when the link is empty or over the cap, and a rejected open is a
- * non-hand-off, never an exception: the draft is already on disk either way.
+ * The one production path for a send or reply approval: check the receipt,
+ * save the draft, register its path, record the receipt, then try the compose
+ * hand-off. The draft is on disk before anything can fail. `saved` means the
+ * local effect happened but the mail app was not opened (link over the cap,
+ * open rejected or timed out). A write failure rejects; nothing was written.
  */
-export const handOffDraft = async (options: {
-  draftsDirectory: string
-  input: MailDraftInput
-  openExternal: (url: string) => Promise<void>
-  now?: Date
-  random?: () => string
-}): Promise<DraftOutcome> => {
-  const saved = saveDraft(
-    options.draftsDirectory,
-    options.input,
-    options.now ?? new Date(),
-    options.random,
-  )
-  const url = buildMailto(options.input)
-  if (url.length === 0 || url.length > MAILTO_MAX_CHARS) return { ...saved, handedOff: false }
+export const executeDraft = async (
+  options: DraftExecutionOptions,
+): Promise<DraftExecutionOutcome> => {
+  if (options.receiptExists()) return 'unavailable'
+  const saved = saveDraft(options.draftsDirectory, options.input, options.now, options.random)
+  // Registered before the receipt: Show draft works even when the insert fails.
+  options.registerPath(saved.path)
+  if (!options.recordReceipt(saved.name)) return 'unavailable'
+  let url: string
   try {
-    await options.openExternal(url)
-    return { ...saved, handedOff: true }
+    url = buildMailto(options.input)
   } catch {
-    return { ...saved, handedOff: false }
+    // An unencodable value (a lone surrogate) must never throw after the save.
+    return 'saved'
+  }
+  if (url.length === 0 || url.length > MAILTO_MAX_CHARS) return 'saved'
+  try {
+    await withTimeout(options.openExternal(url), options.openTimeoutMs ?? OPEN_EXTERNAL_TIMEOUT_MS)
+    return 'executed'
+  } catch {
+    return 'saved'
   }
 }
 

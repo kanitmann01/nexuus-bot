@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useState } from 'react'
-import { MAIL_PREVIEW_MAX, type Proposal } from '../../shared/action'
+import { extractAddress, MAIL_PREVIEW_MAX, type Proposal } from '../../shared/action'
 import type { Commitment } from '../../shared/commitment'
 import type { InboxItem, IpcResult } from '../../shared/ipc-contract'
 import { notifyInboxChanged } from './inbox-refresh'
@@ -47,7 +47,7 @@ const ACTION_LABELS: Record<Proposal['action'], string> = {
   'commitment.add': 'Add a commitment',
   'commitment.complete': 'Finish a commitment',
   'commitment.dismiss': 'Set a commitment aside',
-  'mail.send': 'Send an email',
+  'mail.send': 'Draft an email',
   'mail.reply': 'Prepare a reply',
   'mail.file': 'File a thread as handled',
 }
@@ -70,7 +70,8 @@ const targetOf = (proposal: Proposal): Target => {
     case 'mail.send':
       return {
         kind: 'mail',
-        to: proposal.params.to,
+        // The one bare address, exactly what the file and the compose link carry.
+        to: extractAddress(proposal.params.to) ?? proposal.params.to,
         subject: proposal.params.subject,
         body: proposal.params.body,
       }
@@ -118,6 +119,7 @@ export function AskApprovalCard({
   onStateChange?: (state: CardState) => void
 }): JSX.Element {
   const [localState, setLocalState] = useState<CardState>('idle')
+  const [draftMissed, setDraftMissed] = useState(false)
   const [titleLookup, setTitleLookup] = useState<TitleLookup>(() =>
     typeof window.desk?.listInbox === 'function'
       ? { status: 'loading' }
@@ -208,6 +210,15 @@ export function AskApprovalCard({
     }
   }
 
+  const showDraft = async (): Promise<void> => {
+    try {
+      const result = await window.desk.showDraft({ proposalId: proposal.proposalId })
+      setDraftMissed(!(result.ok && result.data.shown))
+    } catch {
+      setDraftMissed(true)
+    }
+  }
+
   return (
     <section aria-label="Proposed action" aria-busy={busy} className={CARD}>
       <p className="m-0 text-sm font-semibold text-[var(--text)]">
@@ -248,9 +259,11 @@ export function AskApprovalCard({
         </p>
       )}
       {proposal.action === 'mail.reply' ? (
-        <p className="m-0 break-words whitespace-pre-wrap text-sm text-[var(--text-2)]">
-          {previewOf(proposal.params.body)}
-        </p>
+        <div className="flex flex-col gap-1 text-sm text-[var(--text-2)]">
+          <p className="m-0 break-words whitespace-pre-wrap">To: {proposal.reply.to}</p>
+          <p className="m-0 break-words whitespace-pre-wrap">Subject: {proposal.reply.subject}</p>
+          <p className="m-0 break-words whitespace-pre-wrap">{previewOf(proposal.params.body)}</p>
+        </div>
       ) : null}
       {proposal.action === 'mail.file' ? (
         <p className="m-0 text-sm text-[var(--text-2)]">
@@ -283,13 +296,14 @@ export function AskApprovalCard({
           </p>
           {(state === 'executed' || state === 'saved') &&
           (proposal.action === 'mail.send' || proposal.action === 'mail.reply') ? (
-            <button
-              type="button"
-              className={QUIET_BUTTON}
-              onClick={() => void window.desk.showDraft({ proposalId: proposal.proposalId })}
-            >
+            <button type="button" className={QUIET_BUTTON} onClick={() => void showDraft()}>
               Show draft
             </button>
+          ) : null}
+          {draftMissed ? (
+            <p role="status" className="m-0 text-sm text-[var(--text-2)]">
+              The draft file could not be shown
+            </p>
           ) : null}
         </>
       )}
