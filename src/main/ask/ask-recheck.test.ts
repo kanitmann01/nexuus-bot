@@ -244,10 +244,12 @@ describe('ledger via real service + client (re-review)', () => {
     expect(r?.request_bytes).toEqual(expect.any(Number))
     expect(r?.response_bytes).toBe(Buffer.byteLength('héllo🙂ANSWERTEXT'))
     expect(Number(r?.request_bytes)).toBeGreaterThan(0)
+    // The answer text is kept now; only the key and URL secrets must never reach the files.
+    expect(r?.response_text).toBe('héllo🙂ANSWERTEXT')
     db.sqlite.pragma('wal_checkpoint(TRUNCATE)')
     for (const f of readdirSync(dir)) {
       const text = readFileSync(join(dir, f)).toString('latin1')
-      for (const s of ['sk-live-SECRETKEY', 'TOKENPATH', 'QSECRET', 'FSECRET', 'ANSWERTEXT'])
+      for (const s of ['sk-live-SECRETKEY', 'TOKENPATH', 'QSECRET', 'FSECRET'])
         expect(text).not.toContain(s)
     }
   })

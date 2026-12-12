@@ -10,7 +10,6 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DATABASE_FILE_NAME, type DatabaseHandle, openDatabase } from '../database/database'
 import journal from '../database/migrations/meta/_journal.json'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import { createMemoryGate, type MemoryRecord, type MemoryResult } from './memory-gate'
 
 let directory: string
@@ -57,7 +56,7 @@ const correct = (id: string, content: string) =>
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'nexuus-memory-'))
   db = openDatabase(directory)
-  gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+  gate = createMemoryGate({ database: db })
 })
 
 afterEach(() => {
@@ -278,39 +277,6 @@ describe('memory gate limits', () => {
       }),
     ).toMatchObject({ ok: false, error: { code: 'DUPLICATE' } })
     expect(rows()).toBe(4)
-  })
-
-  it('puts the ledger row first and stores metadata and byte counts only', async () => {
-    // pins: unlogged calls and content leakage
-    const prompt = 'PROMPT-SENTINEL do not store me'
-    const answer = 'ANSWER-SENTINEL do not store me either'
-    const seen = await gate.modelCall('https://model.example/v1/chat', async () => {
-      const row = db.sqlite
-        .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome = 'in_progress'")
-        .get() as { n: number }
-      expect(row.n).toBe(1)
-      return { value: `${answer} (${prompt})`, requestBytes: 321, responseBytes: 123 }
-    })
-    expect(seen).toContain('ANSWER-SENTINEL')
-    const row = db.sqlite.prepare('SELECT * FROM model_calls').get() as Record<string, unknown>
-    expect(row).toMatchObject({
-      endpoint: 'https://model.example',
-      purpose: 'memory',
-      outcome: 'complete',
-      request_bytes: 321,
-      response_bytes: 123,
-    })
-    expect(JSON.stringify(row)).not.toContain('SENTINEL')
-  })
-
-  it('closes the ledger row as an error when the memory call fails', async () => {
-    // pins: an unlogged failure
-    await expect(
-      gate.modelCall('https://model.example/v1/chat', async () => {
-        throw new Error('provider down')
-      }),
-    ).rejects.toThrow('provider down')
-    expect(db.sqlite.prepare('SELECT outcome FROM model_calls').get()).toEqual({ outcome: 'error' })
   })
 })
 

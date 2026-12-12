@@ -62,6 +62,12 @@ export const modelCalls = sqliteTable('model_calls', {
   outcome: text('outcome').notNull(),
   requestBytes: integer('request_bytes'),
   responseBytes: integer('response_bytes'),
+  /** The request body as sent, cut to the ledger's cap; the flag records the cut. */
+  requestText: text('request_text'),
+  /** The answer text received, cut to the ledger's cap; never set for a failed call. */
+  responseText: text('response_text'),
+  requestTruncated: integer('request_truncated', { mode: 'boolean' }).notNull().default(false),
+  responseTruncated: integer('response_truncated', { mode: 'boolean' }).notNull().default(false),
 })
 
 /** One committed execution per approved proposal; a replay tombstone, not a ledger. */

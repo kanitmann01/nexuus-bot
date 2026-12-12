@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { IpcResult, LedgerListResult } from '../../shared/ipc-contract'
+import type { IpcResult, LedgerDetailResult, LedgerListResult } from '../../shared/ipc-contract'
 import { LedgerView } from './ledger-view'
 
 const common = {
@@ -24,11 +24,53 @@ const failure: LedgerListResult = {
   ok: false,
   error: { code: 'INTERNAL', message: 'The ledger is unavailable.' },
 }
+const detailOk = (
+  id: string,
+  overrides: Partial<{
+    requestText: string | null
+    responseText: string | null
+    requestTruncated: boolean
+    responseTruncated: boolean
+  }> = {},
+): LedgerDetailResult => ({
+  ok: true,
+  data: {
+    id,
+    requestText: 'what I sent',
+    responseText: 'what came back',
+    requestTruncated: false,
+    responseTruncated: false,
+    ...overrides,
+  },
+})
 
-const install = (listLedger: () => Promise<LedgerListResult>) => {
-  const desk = { listLedger: vi.fn(listLedger) }
+const install = (
+  listLedger: (page?: { offset?: number; limit?: number }) => Promise<LedgerListResult>,
+  getLedgerDetail: (request: { id: string }) => Promise<LedgerDetailResult> = async ({ id }) =>
+    detailOk(id),
+  clearLedger: () => Promise<IpcResult<{ cleared: number }>> = async () => ({
+    ok: true,
+    data: { cleared: 1 },
+  }),
+) => {
+  const desk = {
+    listLedger: vi.fn(listLedger),
+    getLedgerDetail: vi.fn(getLedgerDetail),
+    clearLedger: vi.fn(clearLedger),
+  }
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk
+}
+
+const openRow = async (container: HTMLElement): Promise<HTMLElement> => {
+  const row = await waitFor(() => {
+    const button = container.querySelector('[data-ledger-row] button')
+    if (!button) throw new Error('row missing')
+    return button as HTMLElement
+  })
+  fireEvent.click(row)
+  await screen.findByRole('region', { name: 'Ledger detail' })
+  return row
 }
 
 describe('LedgerView', () => {
@@ -202,5 +244,120 @@ describe('LedgerView', () => {
         'I made the 2 model calls shown here for you: 1 completed, 0 failed, 1 ended another way.',
       ),
     ).toBeInTheDocument()
+  })
+
+  // pins: the open row shows both stored texts, each with its own copy action
+  it('shows what I sent and what came back with a copy action each', async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+
+    expect(screen.getByText('what I sent')).toBeInTheDocument()
+    expect(screen.getByText('what came back')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what I sent' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('what I sent'))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what came back' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('what came back'))
+  })
+
+  // pins: a field cut at the cap says so instead of looking complete
+  it('says when a stored text was cut at the cap', async () => {
+    install(
+      async () => ok([entry('one')]),
+      async ({ id }) => detailOk(id, { requestTruncated: true }),
+    )
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+
+    expect(screen.getByText(/I keep the first 256 KiB/)).toBeInTheDocument()
+  })
+
+  // pins: a row from before the migration says so instead of showing an empty box
+  it('says a row was recorded before the ledger kept text', async () => {
+    install(
+      async () => ok([entry('old')]),
+      async ({ id }) => detailOk(id, { requestText: null, responseText: null }),
+    )
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+
+    expect(screen.getAllByText('This call was recorded before the ledger kept text.')).toHaveLength(
+      2,
+    )
+    expect(screen.queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument()
+  })
+
+  // pins: clearing takes two clicks, then the list and summary are reloaded empty
+  it('clears the history only on the second click and refreshes the list', async () => {
+    let calls = 0
+    const desk = install(async () => {
+      calls += 1
+      return calls === 1 ? ok([entry('one')]) : ok([])
+    })
+    const { container } = render(<LedgerView />)
+    await waitFor(() => expect(container.querySelectorAll('[data-ledger-row]')).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history' }))
+    expect(desk.clearLedger).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear history now' }))
+    await waitFor(() => expect(desk.clearLedger).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByText('No model calls have been recorded.')).toBeInTheDocument(),
+    )
+    expect(desk.listLedger).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/I made the/)).not.toBeInTheDocument()
+  })
+
+  // pins: an armed clear disarms on blur or Escape instead of staying live
+  it('disarms clear on blur and Escape', async () => {
+    install(async () => ok([entry('one')]))
+    render(<LedgerView />)
+    const clear = await screen.findByRole('button', { name: 'Clear history' })
+
+    fireEvent.click(clear)
+    expect(screen.getByRole('button', { name: 'Clear history now' })).toBeInTheDocument()
+    fireEvent.blur(clear)
+    expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument()
+
+    fireEvent.click(clear)
+    fireEvent.keyDown(clear, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument()
+  })
+
+  // pins: a refused clipboard write says so instead of claiming it copied
+  it('says when a copy fails instead of claiming it worked', async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error('denied')
+    })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what I sent' }))
+
+    expect(await screen.findByText(/I could not copy it to the clipboard/)).toBeInTheDocument()
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+  })
+
+  // pins: the legacy fallback rejects when the copy command reports failure
+  it('says when the fallback copy command is refused', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const execCommand = vi.fn(() => false)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    install(async () => ok([entry('one')]))
+    const { container } = render(<LedgerView />)
+
+    await openRow(container)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy what came back' }))
+
+    expect(await screen.findByText(/I could not copy it to the clipboard/)).toBeInTheDocument()
+    expect(execCommand).toHaveBeenCalledWith('copy')
   })
 })

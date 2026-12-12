@@ -21,7 +21,6 @@ import Database from 'better-sqlite3'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import * as schema from '../src/main/database/schema'
 import { createMemoryGate, type MemoryRecord } from '../src/main/memory/memory-gate'
-import { createModelCallLedger } from '../src/main/model/model-call-ledger'
 import { withoutCarriedEvidence } from './ask-helpers'
 import { launch, type RendererGlobal } from './brief-fixtures'
 import { enterDesk } from './onboarding'
@@ -127,7 +126,7 @@ const seedProfile = (userDataDir: string, baseUrl: string) => {
       Date.now(),
     )
     const database = { sqlite: db, orm: drizzle(db, { schema }), close: () => db.close() }
-    const gate = createMemoryGate({ database, ledger: createModelCallLedger(database) })
+    const gate = createMemoryGate({ database })
     const rejected = gate.request({
       op: 'remember',
       actor: 'agent',
@@ -432,10 +431,32 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         true,
         ledger.every((row) => row.request_bytes !== null && row.response_bytes !== null),
       )
+      // The ledger keeps the call's text by design (bounded), so the guard is the
+      // exact column set plus the secret boundary: no key, header or URL credential.
       await check(
-        'ledger-has-no-content-named-columns',
+        'ledger-columns-are-the-bounded-text-set',
+        [
+          'id',
+          'endpoint',
+          'started_at',
+          'purpose',
+          'duration_ms',
+          'outcome',
+          'request_bytes',
+          'response_bytes',
+          'request_text',
+          'response_text',
+          'request_truncated',
+          'response_truncated',
+        ],
+        columns,
+      )
+      await check(
+        'ledger-has-no-secret-named-columns',
         [],
-        columns.filter((name) => /prompt|answer|content|message/i.test(name)),
+        columns.filter((name) =>
+          /key|secret|token|auth|header|credential|password|url/i.test(name),
+        ),
       )
 
       const evidence = {

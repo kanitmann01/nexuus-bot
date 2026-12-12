@@ -30,6 +30,29 @@ afterEach(() => {
   }
 })
 
+/** A raw database at `directory` with every migration up to and including `tag` applied. */
+const databaseThrough = (directory: string, tag: string): Database.Database => {
+  const old = new Database(join(directory, DATABASE_FILE_NAME))
+  old.exec(
+    'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
+  )
+  const head = journal.entries.find((entry) => entry.tag === tag)
+  const applied = journal.entries
+    .filter((entry) => head !== undefined && entry.when <= head.when)
+    .toSorted((a, b) => a.when - b.when || a.idx - b.idx)
+  const migrationsDir = join(import.meta.dirname, 'migrations')
+  for (const entry of applied) {
+    const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), 'utf8')
+    for (const statement of sql.split('--> statement-breakpoint')) {
+      if (statement.trim()) old.exec(statement)
+    }
+    old
+      .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
+      .run(createHash('sha256').update(sql).digest('hex'), entry.when)
+  }
+  return old
+}
+
 describe('openDatabase', () => {
   it('creates the database file in a fresh folder and applies the schema', () => {
     const directory = join(freshDirectory(), 'nested', 'data')
@@ -85,24 +108,7 @@ describe('openDatabase', () => {
 
   it('upgrades a 0010 database to the onboarding log without losing data', () => {
     const directory = freshDirectory()
-    const old = new Database(join(directory, DATABASE_FILE_NAME))
-    old.exec(
-      'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, created_at INTEGER NOT NULL)',
-    )
-    const head = journal.entries.find((entry) => entry.tag === '0010_closed_starfox')
-    const applied = journal.entries
-      .filter((entry) => head !== undefined && entry.when <= head.when)
-      .toSorted((a, b) => a.when - b.when || a.idx - b.idx)
-    const migrationsDir = join(import.meta.dirname, 'migrations')
-    for (const entry of applied) {
-      const sql = readFileSync(join(migrationsDir, `${entry.tag}.sql`), 'utf8')
-      for (const statement of sql.split('--> statement-breakpoint')) {
-        if (statement.trim()) old.exec(statement)
-      }
-      old
-        .prepare('INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)')
-        .run(createHash('sha256').update(sql).digest('hex'), entry.when)
-    }
+    const old = databaseThrough(directory, '0010_closed_starfox')
     old
       .prepare("INSERT INTO meta (key, value, updated_at) VALUES ('data_source_path','/x',1)")
       .run()
@@ -121,7 +127,50 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(12)
+      expect(migrationCount(upgraded)).toBe(13)
+    } finally {
+      upgraded.close()
+    }
+  })
+
+  // pins: migration 0012 is additive, so a pre-existing call row survives with null text
+  it('upgrades a 0011 database and keeps model call rows with null text', () => {
+    const directory = freshDirectory()
+    const old = databaseThrough(directory, '0011_onboarding_events')
+    old
+      .prepare(
+        `INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome, request_bytes, response_bytes)
+         VALUES ('old-call', 'https://example.test', 1, 'ask', 2, 'complete', 3, 4)`,
+      )
+      .run()
+    old.close()
+
+    const upgraded = openDatabase(directory)
+    try {
+      const columns = (upgraded.sqlite.pragma('table_info(model_calls)') as { name: string }[]).map(
+        (column) => column.name,
+      )
+      expect(columns).toEqual(
+        expect.arrayContaining([
+          'request_text',
+          'response_text',
+          'request_truncated',
+          'response_truncated',
+        ]),
+      )
+      expect(
+        upgraded.sqlite
+          .prepare(
+            "SELECT request_text, response_text, request_truncated, response_truncated FROM model_calls WHERE id = 'old-call'",
+          )
+          .get(),
+      ).toEqual({
+        request_text: null,
+        response_text: null,
+        request_truncated: 0,
+        response_truncated: 0,
+      })
+      expect(migrationCount(upgraded)).toBe(13)
     } finally {
       upgraded.close()
     }

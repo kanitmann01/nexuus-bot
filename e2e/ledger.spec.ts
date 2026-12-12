@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
-import { launch, seedProfile, startModelStub } from './ask-helpers'
+import { APPROVE_ITEM, actionFence, launch, seedProfile, startModelStub } from './ask-helpers'
 import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
@@ -120,6 +120,10 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
         duration_ms: number
         request_bytes: number
         response_bytes: number
+        request_text: string | null
+        response_text: string | null
+        request_truncated: number
+        response_truncated: number
       }
       try {
         record = db
@@ -169,10 +173,17 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       await expect(
         detail.locator('dt').filter({ hasText: 'Call' }).locator('+ dd'),
       ).toHaveAttribute('title', record.id)
-      await expect(detail).toContainText('Request and response text are not stored by design.')
       await expect(detail.locator('[data-ledger-request-bytes]')).toHaveText(
         `${askCalls[0]?.requestBytes} bytes`,
       )
+      await expect(detail.locator('[data-ledger-request-text]')).toBeVisible()
+      await expect(detail.locator('[data-ledger-response-text]')).toBeVisible()
+      const shownRequest = await detail.locator('[data-ledger-request-text]').textContent()
+      const shownResponse = await detail.locator('[data-ledger-response-text]').textContent()
+      const stubReply = `Looking at your desk now.${actionFence(APPROVE_ITEM)}`
+      // The screen shows byte for byte what crossed the wire, both ways.
+      expect(shownRequest).toBe(askCalls[0]?.raw)
+      expect(shownResponse).toBe(stubReply)
       const screenshot = testInfo.outputPath('statement-7-ledger.png')
       await window.screenshot({ path: screenshot })
       await testInfo.attach('statement-7-ledger.png', {
@@ -182,7 +193,25 @@ test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, 
       const evidence = testInfo.outputPath('statement-7-ledger.json')
       writeFileSync(
         evidence,
-        `${JSON.stringify({ recordedAt: new Date().toISOString(), record, stubRequestCount: askCalls.length, stubRequestBytes: askCalls[0]?.requestBytes, stubReceivedQuestion: askCalls[0]?.question.includes(question), emptyEndpointRows, missingKeyRows }, null, 2)}\n`,
+        `${JSON.stringify(
+          {
+            recordedAt: new Date().toISOString(),
+            record,
+            stubRequestCount: askCalls.length,
+            stubRequestBytes: askCalls[0]?.requestBytes,
+            stubReceivedQuestion: askCalls[0]?.question.includes(question),
+            stubRawBody: askCalls[0]?.raw,
+            stubReply,
+            shownRequestText: shownRequest,
+            shownResponseText: shownResponse,
+            requestTextEqualsWire: shownRequest === askCalls[0]?.raw,
+            responseTextEqualsReply: shownResponse === stubReply,
+            emptyEndpointRows,
+            missingKeyRows,
+          },
+          null,
+          2,
+        )}\n`,
       )
       await testInfo.attach('statement-7-ledger.json', {
         path: evidence,

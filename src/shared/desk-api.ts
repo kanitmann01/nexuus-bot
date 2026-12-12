@@ -22,6 +22,9 @@ import type {
   DataSourceSetResult,
   InboxListResult,
   IpcResult,
+  LedgerClearResult,
+  LedgerDetailRequest,
+  LedgerDetailResult,
   LedgerListRequest,
   LedgerListResult,
   MailConnectResult,
@@ -99,6 +102,8 @@ export interface DeskApi {
   getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
+  getLedgerDetail(request: LedgerDetailRequest): Promise<LedgerDetailResult>
+  clearLedger(): Promise<LedgerClearResult>
   listSettings(): Promise<SettingsListResult>
   setSetting(request: SettingsSetRequest): Promise<SettingsSetResult>
   getDataSource(): Promise<DataSourceGetResult>

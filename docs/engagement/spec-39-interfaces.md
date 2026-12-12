@@ -1,7 +1,7 @@
 # Spec 39 — ask box and streamed answer
 
 **Reconciled contract (2026-12-08).** This spec is canonical for the stream.
-A1: Main logs every model call in SQLite migration 0005; no key, prompt or answer.
+A1: Main logs every model call; the key, any header value and any URL credential are never stored; request and response text are stored locally, bounded.
 A2: `composeBrief` is deterministic, with no model call or narrative; narrative follows #55.
 A3: `inbox.mark_read` is the single local, once-executed approval action.
 A4: Conversation is window-lifetime memory only, with no history migration.
@@ -109,8 +109,9 @@ sequenced after #104's **0004**. One row per actual model call records `id`,
 `endpoint`, `started_at`, `purpose` (`ask` or `model_chat`), nullable
 `duration_ms` while in progress, and `outcome`
 (`in_progress`, `complete`, `error`, `cancelled`, or `interrupted`). Never
-store the key, prompt/question/context, answer text, raw errors or URL secrets;
-redact credentials, query, fragment and secret-bearing path segments from the
+store the key, any header value, any URL credential or raw errors; request and
+response text are stored locally and bounded; redact credentials, query,
+fragment and secret-bearing path segments from the
 endpoint. Insert before egress; fail closed if the insert fails. Finalize duration
 and outcome before reporting terminal success; do not retry a call on a ledger
 failure. On startup mark abandoned `in_progress` rows `interrupted` with elapsed
