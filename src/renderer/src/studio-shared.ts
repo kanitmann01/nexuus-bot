@@ -18,6 +18,28 @@ export const CARD =
 export const INNER =
   'rounded-[var(--r-card)] border border-[var(--rule)] bg-[var(--surface)] px-4 py-3'
 export const MUTED = 'm-0 break-words text-xs text-[var(--muted)]'
+export const BODY = 'm-0 break-words text-sm text-[var(--text-2)]'
+/** A section-level error line. */
+export const ERROR_LINE = 'm-0 break-words text-sm text-[var(--bad)]'
+/** A field-level error, smaller than the section line. */
+export const ERROR = 'm-0 break-words text-xs text-[var(--bad)]'
+export const FIELD =
+  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:opacity-50'
+export const TEXTAREA = `${FIELD} min-h-[120px] resize-y [font-family:var(--font-mono)]`
+export const LABEL = 'text-sm font-medium'
+
+export const describedBy = (id: string, error: string | null): string | undefined =>
+  error === null ? undefined : `${id}-error`
+
+/** The ids a control describes itself by: its counters, then its error. */
+export const describedByAll = (
+  id: string,
+  error: string | null,
+  ...extra: string[]
+): string | undefined => {
+  const ids = error === null ? extra : [...extra, `${id}-error`]
+  return ids.length === 0 ? undefined : ids.join(' ')
+}
 
 /** The editable plugin fields; the publish inputs sit beside them in the snapshot. */
 export interface DraftFields {
@@ -56,6 +78,8 @@ export interface StudioDraftSnapshot {
   readonly revision: number | null
   readonly changelog: string
   readonly grant: boolean
+  /** The last publish failure, kept so a remount can still show it. */
+  readonly publishError: IpcError | null
 }
 
 // Session-only drafts, keyed by kind and id so a plugin literally named "new"
@@ -90,6 +114,16 @@ export const setRefusalReason = (pendingId: string, reason: string): void => {
 export const deleteRefusalReason = (pendingId: string): void => {
   refusalReasons.delete(pendingId)
 }
+
+/** Drop reasons for publications that are no longer pending a decision. */
+export const pruneRefusalReasons = (pending: ReadonlySet<string>): void => {
+  for (const pendingId of [...refusalReasons.keys()]) {
+    if (!pending.has(pendingId)) refusalReasons.delete(pendingId)
+  }
+}
+
+/** Whether any Studio work is unsaved: a draft or a refusal reason. */
+export const hasAnyStudioDraft = (): boolean => drafts.size > 0 || refusalReasons.size > 0
 
 /** Test seam: the session stores outlive one render, so each test starts empty. */
 export const resetStudioDrafts = (): void => {

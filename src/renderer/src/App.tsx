@@ -16,6 +16,7 @@ import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
+import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
 import { Tooltip } from './tooltip'
@@ -46,7 +47,7 @@ const VIEW_ORDER: readonly ViewId[] = [
 ]
 
 const RAIL_ITEM =
-  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
+  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:cursor-default disabled:opacity-50'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
 /** The shortcut's modifier follows the platform: Cmd on macOS, Ctrl elsewhere. */
@@ -76,6 +77,7 @@ export function App(): JSX.Element {
   })
   const [askOpen, setAskOpen] = useState(false)
   const [askFocusSignal, setAskFocusSignal] = useState(0)
+  const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
   const askReturnFocus = useRef<HTMLElement | null>(null)
   const openAsk = useCallback(() => {
     if (!askOpen) askReturnFocus.current = document.activeElement as HTMLElement | null
@@ -97,6 +99,17 @@ export function App(): JSX.Element {
     askReturnFocus.current?.focus()
     askReturnFocus.current = null
   }, [askOpen])
+  // One guard for the whole shell: a Studio draft or refusal reason left in the
+  // session store outlives the screen that wrote it.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!hasAnyStudioDraft()) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && askOpen) {
@@ -143,6 +156,7 @@ export function App(): JSX.Element {
                 type="button"
                 className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
                 aria-current={id === active ? 'page' : undefined}
+                disabled={studioWriteInFlight}
                 onClick={() => {
                   // A focus request belongs to the opening action; a rail move abandons it.
                   setSettingsFocus(null)
@@ -202,7 +216,7 @@ export function App(): JSX.Element {
         ) : active === 'ledger' ? (
           <LedgerView />
         ) : active === 'studio' ? (
-          <StudioView />
+          <StudioView onWriteInFlightChange={setStudioWriteInFlight} />
         ) : active === 'memory' ? (
           <MemoryView />
         ) : active === 'calendar' ? (

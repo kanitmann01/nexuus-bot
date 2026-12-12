@@ -11,6 +11,7 @@ import type {
   WorkViewIpcResult,
 } from '../../shared/ipc-contract'
 import { App } from './App'
+import { resetStudioDrafts } from './studio-shared'
 import { THEME_KEY } from './theme'
 
 const appInfo: AppInfo = {
@@ -360,6 +361,19 @@ describe('desk shell', () => {
 
     expect(await screen.findByText('Version 1.2.3')).toBeInTheDocument()
     expect(getVersion).toHaveBeenCalledTimes(1)
+  })
+
+  // Pins: a Studio draft left after a rail switch no longer guarding the window.
+  it('guards the window for a Studio draft left after a rail switch', async () => {
+    resetStudioDrafts()
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plugin' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Left behind' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+
+    const event = new Event('beforeunload', { cancelable: true })
+    expect(window.dispatchEvent(event)).toBe(false)
   })
 
   it('shows the typed envelope error instead of swallowing it', async () => {

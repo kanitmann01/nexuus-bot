@@ -59,7 +59,7 @@ const editor = (desk: ReturnType<typeof bridge>, initial: StudioPlugin | null = 
   const onClose = vi.fn()
   const onSaved = vi.fn()
   const onPublished = vi.fn()
-  render(
+  const view = render(
     <StudioEditor
       plugin={initial}
       originId="studio-start"
@@ -68,7 +68,7 @@ const editor = (desk: ReturnType<typeof bridge>, initial: StudioPlugin | null = 
       onPublished={onPublished}
     />,
   )
-  return { onClose, onSaved, onPublished }
+  return { onClose, onSaved, onPublished, view }
 }
 
 beforeEach(() => resetStudioDrafts())
@@ -216,6 +216,7 @@ describe('StudioEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
 
     const notice = await screen.findByText(/Submitted as pub-9/)
+    expect(notice).toHaveAttribute('role', 'status')
     expect(notice).toHaveTextContent('Submitted as pub-9.')
     expect(notice).toHaveTextContent(
       'A reviewer decides before it reaches any catalog. This desk keeps its authored copy.',
@@ -275,6 +276,10 @@ describe('StudioEditor', () => {
     editor(bridge())
     fireEvent.change(screen.getByLabelText('Summary'), { target: { value: 'abc   ' } })
     expect(screen.getByText('3/120')).toBeInTheDocument()
+    expect(screen.getByLabelText('Summary')).toHaveAttribute(
+      'aria-describedby',
+      'studio-summary-count',
+    )
   })
 
   // Pins: an error appearing before the person left the field, or never after leaving it.
@@ -450,24 +455,20 @@ describe('StudioEditor', () => {
     expect(screen.queryByText('Save your changes before publishing.')).toBeNull()
   })
 
-  // Pins: a dirty editor closing without the browser asking first.
-  it('asks before unload only while the draft is dirty', () => {
-    editor(bridge(), plugin())
-    const unload = (): boolean =>
-      window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
-
-    expect(unload()).toBe(true)
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
-    expect(unload()).toBe(false)
-  })
-
   // Pins: Discard draft clearing edits without the typed confirm, or not at all.
   it('discards a draft only through the typed confirm', () => {
     editor(bridge(), plugin())
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited name' } })
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'Only a changelog.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    const opener = screen.getByRole('button', { name: 'Discard draft' })
+    fireEvent.click(opener)
     expect(screen.getByLabelText('Name')).toHaveValue('Edited name')
+    expect(opener).toHaveAttribute('aria-expanded', 'true')
+    expect(opener).toHaveAttribute('aria-controls', 'studio-confirm-discard')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
@@ -477,6 +478,9 @@ describe('StudioEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
 
     expect(screen.getByLabelText('Name')).toHaveValue('My plugin')
+    expect(screen.getByLabelText('Changelog')).toHaveValue('')
+    expect(screen.getByLabelText(/I grant this desk/)).not.toBeChecked()
+    expect(screen.getByLabelText('Name')).toHaveFocus()
     expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
   })
 
@@ -522,26 +526,6 @@ describe('StudioEditor', () => {
     )
     expect(screen.getByRole('button', { name: 'Publish for review' })).toBeDisabled()
     expect(desk.publishStudioPlugin).not.toHaveBeenCalled()
-  })
-
-  // Pins: a changelog or grant-only session being lost when the editor closes.
-  it.each([
-    [
-      'the changelog',
-      () =>
-        fireEvent.change(screen.getByLabelText('Changelog'), {
-          target: { value: 'Only a changelog.' },
-        }),
-    ],
-    ['the license grant', () => fireEvent.click(screen.getByLabelText(/I grant this desk/))],
-  ])('guards the window when only %s is unsaved', (_name, edit) => {
-    editor(bridge(), plugin())
-    const unload = (): boolean =>
-      window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
-
-    expect(unload()).toBe(true)
-    edit()
-    expect(unload()).toBe(false)
   })
 
   // Pins: a second click landing while a save is in flight, or inputs staying live and being overwritten.
@@ -652,5 +636,69 @@ describe('StudioEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
 
     expect(await screen.findByRole('heading', { name: 'Edit Renamed' })).toBeInTheDocument()
+  })
+
+  // Pins: the restored notice outliving the draft it announced.
+  it('clears the restored notice after a successful save', async () => {
+    const desk = bridge()
+    const first = editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft name' } })
+    first.view.unmount()
+
+    editor(desk, plugin())
+    expect(screen.getByText('Unsaved draft restored.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    await screen.findByText('Saved as revision 3.')
+    expect(screen.queryByText('Unsaved draft restored.')).toBeNull()
+  })
+
+  // Pins: a publish failure vanishing when the editor unmounts.
+  it('shows the last publish failure again after a remount', async () => {
+    const desk = bridge({
+      publishStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_VALIDATION_FAILED',
+          message: 'The plugin did not pass validation.',
+        },
+      })),
+    })
+    const first = editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+    fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
+    await screen.findByText('The plugin did not pass validation.')
+    first.view.unmount()
+
+    editor(desk, plugin())
+
+    expect(screen.getByText('The plugin did not pass validation.')).toHaveAttribute(
+      'data-error-code',
+      'STUDIO_VALIDATION_FAILED',
+    )
+  })
+
+  // Pins: the stale confirm promising to discard the changelog and grant it keeps.
+  it('says the stale reload keeps the changelog and grant', async () => {
+    editor(
+      bridge({
+        updateStudioPlugin: vi.fn(async () => ({
+          ok: false as const,
+          error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+        })),
+      }),
+      plugin(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard edits and reload' }))
+
+    expect(
+      screen.getByText(
+        'Reload this plugin from the store? Your plugin field edits will be discarded; the changelog and license grant are kept.',
+      ),
+    ).toBeInTheDocument()
   })
 })

@@ -1,10 +1,17 @@
 // The Studio screen's states, each row naming the regression it pins. The
 // backend is mocked at the bridge: these tests own what the screen shows.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginRunResult } from '../../shared/plugins'
 import type { StudioPlugin, StudioPublication } from '../../shared/studio'
-import { hasStudioDraft, pluginDraftKey, resetStudioDrafts } from './studio-shared'
+import {
+  getRefusalReason,
+  hasStudioDraft,
+  NEW_DRAFT_KEY,
+  pluginDraftKey,
+  resetStudioDrafts,
+} from './studio-shared'
 import { StudioView } from './studio-view'
 
 const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
@@ -77,6 +84,19 @@ const install = (desk: ReturnType<typeof bridge>): void => {
 }
 
 beforeEach(() => resetStudioDrafts())
+
+/** The App's rail shape: a destination button held while a Studio write is in flight. */
+function RailHarness() {
+  const [writing, setWriting] = useState(false)
+  return (
+    <div>
+      <button type="button" disabled={writing}>
+        Desk
+      </button>
+      <StudioView onWriteInFlightChange={setWriting} />
+    </div>
+  )
+}
 
 describe('StudioView', () => {
   // Pins: an empty desk rendering as a dead end, or the empty state offering more than one action.
@@ -528,7 +548,7 @@ describe('StudioView', () => {
       render(<StudioView />)
 
       fireEvent.click(await screen.findByRole('button', { name: action }))
-      expect(screen.getByRole('group', { name: 'Plugin editor' })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Plugin editor' })).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
 
@@ -606,7 +626,7 @@ describe('StudioView', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'New plugin' }))
 
-    const editor = screen.getByRole('group', { name: 'Plugin editor' })
+    const editor = screen.getByRole('region', { name: 'Plugin editor' })
     expect(within(editor).getByLabelText('Id')).toHaveValue('')
     expect(within(editor).getByLabelText('Name')).toHaveValue('')
 
@@ -942,7 +962,6 @@ describe('StudioView', () => {
     fireEvent.change(first.getByLabelText('Reason for refusing'), {
       target: { value: 'Not ready.' },
     })
-    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
 
     first.unmount()
     render(<StudioView />)
@@ -973,5 +992,126 @@ describe('StudioView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh plugins' }))
 
     await waitFor(() => expect(screen.queryByText('Run output')).toBeNull())
+  })
+
+  // Pins: a saved new plugin leaving a ghost draft in the new-plugin slot.
+  it('does not leave a ghost new-plugin draft after saving one with publish inputs', async () => {
+    let rows: StudioPlugin[] = []
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: rows } })),
+        createStudioPlugin: vi.fn(async () => {
+          rows = [plugin({ revision: 1 })]
+          return { ok: true as const, data: { plugin: rows[0] } }
+        }),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plugin' }))
+    for (const [label, value] of [
+      ['Id', 'my-plugin'],
+      ['Name', 'My plugin'],
+      ['Category', 'reference'],
+      ['Icon', 'plugin'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByLabelText(/I grant this desk/))
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    await screen.findByText('Saved as revision 1.')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
+    await screen.findByText('My plugin')
+
+    expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(false)
+    expect(screen.queryByText('Unsaved draft')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'New plugin' }))
+    expect(screen.getByLabelText('Id')).toHaveValue('')
+    expect(screen.getByLabelText('Changelog')).toHaveValue('')
+  })
+
+  // Pins: the rail staying live during a Studio write, whose outcome is then lost.
+  it.each([
+    [
+      'a failure',
+      { ok: false as const, error: { code: 'STUDIO_REVISION_CONFLICT', message: 'stale' } },
+    ],
+    ['a success', { ok: true as const, data: { plugin: plugin({ revision: 3 }) } }],
+  ])('holds the rail during a save and releases it on %s', async (_name, outcome) => {
+    let settle: ((value: unknown) => void) | undefined
+    const pending = new Promise<unknown>((resolve) => {
+      settle = resolve
+    })
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({
+          ok: true as const,
+          data: { plugins: [plugin()] },
+        })),
+        updateStudioPlugin: vi.fn(() => pending),
+      }),
+    )
+    render(<RailHarness />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
+    await act(async () => settle?.(outcome))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
+  })
+
+  // Pins: a delete-conflict reload that no longer lists the row leaving its draft orphaned.
+  it('removes the draft when a delete-conflict reload no longer lists the row', async () => {
+    let rows: StudioPlugin[] = [plugin()]
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: rows } })),
+        deleteStudioPlugin: vi.fn(async () => {
+          rows = []
+          return {
+            ok: false as const,
+            error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record moved.' },
+          }
+        }),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
+
+    await waitFor(() => expect(hasStudioDraft(pluginDraftKey('my-plugin'))).toBe(false))
+  })
+
+  // Pins: a refusal reason outliving the publication it belongs to.
+  it('prunes a refusal reason when its publication is no longer pending', async () => {
+    let rows: StudioPublication[] = [publication()]
+    install(
+      bridge({
+        listStudioPublications: vi.fn(async () => ({
+          ok: true as const,
+          data: { publications: rows },
+        })),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
+    fireEvent.change(screen.getByLabelText('Reason for refusing'), {
+      target: { value: 'Not ready.' },
+    })
+    expect(getRefusalReason('pub-1')).toBe('Not ready.')
+
+    rows = [publication({ status: 'approved', revision: 2, decisionReason: 'Done elsewhere.' })]
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh queue' }))
+
+    await waitFor(() => expect(getRefusalReason('pub-1')).toBe(''))
   })
 })

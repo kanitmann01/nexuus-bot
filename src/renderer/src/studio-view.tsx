@@ -7,16 +7,20 @@ import { useFaceWait } from './face/useFaceWait'
 import { elementText } from './plugin-card-text'
 import { StudioEditor } from './studio-form'
 import {
+  BODY,
   bridgeFailure,
   CARD,
   deleteRefusalReason,
   deleteStudioDraft,
+  ERROR_LINE,
+  FIELD,
   getRefusalReason,
   hasStudioDraft,
   INNER,
   MUTED,
   NEW_DRAFT_KEY,
   pluginDraftKey,
+  pruneRefusalReasons,
   setRefusalReason,
 } from './studio-shared'
 
@@ -27,11 +31,6 @@ import {
  */
 
 type RunState = PluginRunResult | { readonly error: IpcError }
-
-const BODY = 'm-0 break-words text-sm text-[var(--text-2)]'
-const ERROR = 'm-0 break-words text-sm text-[var(--bad)]'
-const TEXTAREA =
-  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]'
 
 // Mirrors the refusal reason bound in the Studio contract.
 const REASON_MAX = 2000
@@ -59,7 +58,9 @@ const checksLine = (publication: StudioPublication): string => {
   return ok ? 'Checks passed.' : 'Checks did not pass.'
 }
 
-export function StudioView(): JSX.Element {
+export function StudioView(props: {
+  readonly onWriteInFlightChange?: ((active: boolean) => void) | undefined
+}): JSX.Element {
   const [plugins, setPlugins] = useState<StudioPlugin[] | null>(null)
   const [pluginError, setPluginError] = useState<IpcError | null>(null)
   const [publications, setPublications] = useState<StudioPublication[] | null>(null)
@@ -82,6 +83,16 @@ export function StudioView(): JSX.Element {
   const [decideBusy, setDecideBusy] = useState<string | null>(null)
   const [decideErrors, setDecideErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
+  const [editorWrite, setEditorWrite] = useState(false)
+
+  // The shell holds navigation while a Studio write is in flight: the rail
+  // lives outside the editor's disabled fieldset.
+  const writeInFlight = editorWrite || decideBusy !== null
+  useEffect(() => {
+    const change = props.onWriteInFlightChange
+    change?.(writeInFlight)
+    return () => change?.(false)
+  }, [writeInFlight, props.onWriteInFlightChange])
 
   useFaceWait(useId(), {
     active: busy,
@@ -90,7 +101,7 @@ export function StudioView(): JSX.Element {
     mood: 'working',
   })
 
-  const loadPlugins = useCallback(async (): Promise<void> => {
+  const loadPlugins = useCallback(async (): Promise<StudioPlugin[] | null> => {
     setPluginError(null)
     setDeleteErrors({})
     // A refresh is a fresh view: results and notices describe rows as they were.
@@ -99,15 +110,17 @@ export function StudioView(): JSX.Element {
     setConfirmDelete(null)
     try {
       const result = await window.desk.listStudioPlugins()
-      if (result.ok) setPlugins(result.data.plugins)
-      else {
-        setPlugins(null)
-        setPluginError(result.error)
+      if (result.ok) {
+        setPlugins(result.data.plugins)
+        return result.data.plugins
       }
+      setPlugins(null)
+      setPluginError(result.error)
     } catch {
       setPlugins(null)
       setPluginError(bridgeFailure)
     }
+    return null
   }, [])
 
   const loadQueue = useCallback(async (): Promise<void> => {
@@ -116,8 +129,17 @@ export function StudioView(): JSX.Element {
     setQueueNotice(null)
     try {
       const result = await window.desk.listStudioPublications()
-      if (result.ok) setPublications(result.data.publications)
-      else {
+      if (result.ok) {
+        setPublications(result.data.publications)
+        // A reason belongs to a publication that is still waiting.
+        pruneRefusalReasons(
+          new Set(
+            result.data.publications
+              .filter((publication) => publication.status === 'pending-review')
+              .map((publication) => publication.pendingId),
+          ),
+        )
+      } else {
         setPublications(null)
         setQueueError(result.error)
       }
@@ -152,17 +174,6 @@ export function StudioView(): JSX.Element {
     document.getElementById(returnFocus)?.focus()
     setReturnFocus(null)
   }, [editing, returnFocus])
-
-  // The refusal draft is unsaved work too: guard the window while it is open.
-  useEffect(() => {
-    if (reason.trim() === '') return undefined
-    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [reason])
 
   const openEditor = (plugin: StudioPlugin | null, focusId: string): void => {
     setReturnFocus(focusId)
@@ -204,7 +215,11 @@ export function StudioView(): JSX.Element {
       } else if (result.error.code === 'STUDIO_REVISION_CONFLICT') {
         // The row moved; reload it so the next attempt carries the new revision.
         setConfirmDelete(null)
-        await loadPlugins()
+        const reloaded = await loadPlugins()
+        // If the reload shows the row is gone, its draft has no row to return to.
+        if (reloaded !== null && !reloaded.some((row) => row.id === plugin.id)) {
+          deleteStudioDraft(pluginDraftKey(plugin.id))
+        }
         setDeleteErrors((current) => ({ ...current, [plugin.id]: result.error }))
         focus(`studio-delete-${plugin.id}`)
       } else {
@@ -340,7 +355,7 @@ export function StudioView(): JSX.Element {
         )
       }
       return (
-        <p role="alert" data-error-code={output.error.code} className={ERROR}>
+        <p role="alert" data-error-code={output.error.code} className={ERROR_LINE}>
           {output.error.message}
         </p>
       )
@@ -510,7 +525,7 @@ export function StudioView(): JSX.Element {
                           <p
                             role="alert"
                             data-error-code={deleteErrors[plugin.id]?.code}
-                            className={ERROR}
+                            className={ERROR_LINE}
                           >
                             {deleteErrors[plugin.id]?.message}
                           </p>
@@ -523,7 +538,7 @@ export function StudioView(): JSX.Element {
               )
             ) : (
               <>
-                <p role="alert" data-error-code={pluginError.code} className={ERROR}>
+                <p role="alert" data-error-code={pluginError.code} className={ERROR_LINE}>
                   {pluginError.message}
                 </p>
                 <button
@@ -671,7 +686,7 @@ export function StudioView(): JSX.Element {
                                     ? `studio-reason-count-${publication.pendingId}`
                                     : `studio-reason-count-${publication.pendingId} studio-reason-error-${publication.pendingId}`
                                 }
-                                className={TEXTAREA}
+                                className={FIELD}
                                 rows={3}
                               />
                               <p
@@ -684,7 +699,7 @@ export function StudioView(): JSX.Element {
                                 <p
                                   id={`studio-reason-error-${publication.pendingId}`}
                                   role="alert"
-                                  className={ERROR}
+                                  className={ERROR_LINE}
                                 >
                                   {reasonMessage}
                                 </p>
@@ -723,7 +738,7 @@ export function StudioView(): JSX.Element {
                           <p
                             role="alert"
                             data-error-code={decideErrors[publication.pendingId]?.code}
-                            className={ERROR}
+                            className={ERROR_LINE}
                           >
                             {decideErrors[publication.pendingId]?.message}
                           </p>
@@ -750,7 +765,7 @@ export function StudioView(): JSX.Element {
               )
             ) : (
               <>
-                <p role="alert" data-error-code={queueError.code} className={ERROR}>
+                <p role="alert" data-error-code={queueError.code} className={ERROR_LINE}>
                   {queueError.message}
                 </p>
                 <button
@@ -771,6 +786,7 @@ export function StudioView(): JSX.Element {
           onClose={closeEditor}
           onSaved={() => void loadPlugins()}
           onPublished={() => void loadQueue()}
+          onWriteInFlight={setEditorWrite}
         />
       )}
     </div>
