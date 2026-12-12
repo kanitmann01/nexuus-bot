@@ -501,7 +501,7 @@ describe('StudioEditor', () => {
     const banner = await screen.findByText('The record is stale.')
     expect(banner).toHaveAttribute('role', 'alert')
     expect(banner).toHaveAttribute('data-error-code', 'STUDIO_REVISION_CONFLICT')
-    expect(banner).toHaveFocus()
+    await waitFor(() => expect(banner).toHaveFocus())
 
     fireEvent.change(screen.getByLabelText('Version'), { target: { value: 'not-semver' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))

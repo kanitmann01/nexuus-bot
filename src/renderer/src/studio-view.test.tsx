@@ -350,7 +350,7 @@ describe('StudioView', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
 
-      expect(screen.getByRole('button', { name: action })).toHaveFocus()
+      await waitFor(() => expect(screen.getByRole('button', { name: action })).toHaveFocus())
     },
   )
 
@@ -373,7 +373,7 @@ describe('StudioView', () => {
     expect(within(editor).getByLabelText('Name')).toHaveValue('')
 
     fireEvent.click(within(editor).getByRole('button', { name: 'Back to plugins' }))
-    expect(screen.getByRole('button', { name: 'New plugin' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New plugin' })).toHaveFocus())
   })
 
   // Pins: Back (or a rail move) silently dropping a draft, or the row not marking it.
@@ -420,7 +420,7 @@ describe('StudioView', () => {
 
     expect(await screen.findByText('The record is at revision 4, not 2.')).toBeInTheDocument()
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus())
     fireEvent.click(screen.getByRole('button', { name: 'Refresh plugins' }))
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(3))
   })
@@ -475,7 +475,7 @@ describe('StudioView', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete plugin' }))
 
     await waitFor(() => expect(screen.queryByText('My plugin')).toBeNull())
-    expect(screen.getByRole('heading', { name: 'Your plugins' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your plugins' })).toHaveFocus())
   })
 
   // Pins: a changelog-only draft being dropped when the editor closes.
