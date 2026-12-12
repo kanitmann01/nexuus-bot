@@ -12,7 +12,7 @@ import { readFile, stat } from 'node:fs/promises'
 /** Maximum calendar file size in bytes; a calendar is small, so this is generous. */
 export const MAX_CALENDAR_FILE_BYTES = 5 * 1024 * 1024
 
-export type CalendarFileErrorCode = 'file_missing' | 'file_too_large' | 'unreadable'
+export type CalendarFileErrorCode = 'file_missing' | 'file_too_large' | 'no_events' | 'unreadable'
 
 export class CalendarFileError extends Error {
   constructor(
@@ -113,8 +113,10 @@ const parseCalendarEvents = (
   content: string,
   { now, horizonMs, limit }: CalendarBounds,
 ): CalendarEvent[] => {
+  // A UTF-8 BOM is not part of the first property name; drop it before unfolding.
+  const text = content.replace(/^\uFEFF/, '')
   // Unfold: a newline followed by a space or tab continues the previous line.
-  const lines = content
+  const lines = text
     .replace(/\r\n?/g, '\n')
     .replace(/\n[ \t]/g, '')
     .split('\n')
@@ -270,4 +272,49 @@ export const readCalendarEventsSync = ({
     calendarReadError(error)
   }
   return parseCalendarEvents(content, { now, horizonMs, limit })
+}
+
+/**
+ * Check that a chosen file is an iCalendar before anything is stored.
+ *
+ * Same size cap and typed errors as the reader, plus `no_events` when the text
+ * has no VCALENDAR or no VEVENT component: a calendar whose events are all in
+ * the past is legitimately empty on screen, but a file with no event block at
+ * all is not a calendar. Component names are normalised exactly as the parser
+ * does (the name before any parameters, upper-cased).
+ */
+export const validateCalendarFile = async (path: string): Promise<void> => {
+  let content = ''
+  try {
+    if ((await stat(path)).size > MAX_CALENDAR_FILE_BYTES) {
+      throw new CalendarFileError('file_too_large', 'The calendar file is too large.')
+    }
+    content = await readFile(path, 'utf8')
+  } catch (error) {
+    calendarReadError(error)
+  }
+  const lines = content
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n[ \t]/g, '')
+    .split('\n')
+  const hasComponent = (component: string): boolean =>
+    lines.some((line) => {
+      const colon = line.indexOf(':')
+      if (colon <= 0) return false
+      const name = (line.slice(0, colon).split(';', 1)[0] ?? '').toUpperCase()
+      return (
+        name === 'BEGIN' &&
+        line
+          .slice(colon + 1)
+          .trim()
+          .toUpperCase() === component
+      )
+    })
+  if (!hasComponent('VCALENDAR') || !hasComponent('VEVENT')) {
+    throw new CalendarFileError(
+      'no_events',
+      'This file is not an iCalendar file with any events. Choose a .ics file with at least one event.',
+    )
+  }
 }

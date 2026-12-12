@@ -15,7 +15,6 @@ import {
   MEMORY_VIEW_REASON,
   type MemoryOp,
 } from '../ipc'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import {
   createMemoryGate,
   type MemoryGate,
@@ -68,14 +67,13 @@ const call = (op: MemoryOp, payload: unknown) =>
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'nexuus-memory-ipc-'))
   db = openDatabase(dir)
-  gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+  gate = createMemoryGate({ database: db })
   seen = []
   memory = {
     request: (input) => {
       seen.push(input)
       return gate.request(input)
     },
-    modelCall: gate.modelCall,
   }
 })
 afterEach(() => {

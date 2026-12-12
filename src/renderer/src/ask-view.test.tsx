@@ -275,6 +275,26 @@ describe('ask answer state from an event sequence', () => {
     expect(listeners.size).toBe(0)
   })
 
+  // the overall ask limit has its own code and message, so it never reads as a provider timeout
+  it('shows the overall ask limit as its own message, not a model provider timeout', async () => {
+    await mount()
+    await ask('q')
+    await emit(
+      1,
+      end(
+        0,
+        'error',
+        err(
+          'ASK_OVERALL_TIMEOUT',
+          'The whole request, tool work included, took longer than the 120-second overall limit (timeout).',
+        ),
+      ),
+    )
+    expect(errCode(answers()[0])).toBe('ASK_OVERALL_TIMEOUT')
+    expect(answers()[0]?.textContent).toMatch(/tool work included/)
+    expect(answers()[0]?.textContent).not.toMatch(/AI provider/)
+  })
+
   // cross-talk: another request's events never touch this answer
   it('events for a different requestId are ignored', async () => {
     await mount()

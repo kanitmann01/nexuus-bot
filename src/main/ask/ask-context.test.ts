@@ -223,7 +223,8 @@ it.each<[string, Fixture, (context: { text: string; sources: { name: string }[] 
     },
     (context) => {
       expect(context.text).toContain('changed far down')
-      expect(context.text.split('\n')).toHaveLength(1)
+      // The changed row, then the one read-store pointer line (#257 adds the pointer).
+      expect(context.text.split('\n')).toHaveLength(2)
       expect(context.sources).toEqual([{ name: 'workbook.csv' }])
     },
   ],
@@ -444,6 +445,18 @@ it('flags sample data first only while the source is the sample', async () => {
   setSetting(db, 'sample_source_path', resolve(dir, 'other'))
   const real = await gatherAskContext({ database: db, dataSourcePath: dir })
   expect(real.text).not.toContain('SAMPLE DATA:')
+})
+
+it('points at read-store once when there are highlights, and keeps the context empty otherwise', async () => {
+  // pins: a pointer that changes the empty-context contract, or repeats per source
+  const { db, dir } = setup()
+  expect((await gatherAskContext({ database: db, dataSourcePath: dir })).text).toBe('')
+  seedInbox(db, [item('a', 'Renewal', T0)])
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+  const pointer = 'These are highlights; call read-store to read more from any store.'
+  expect(context.text.split('\n').filter((line) => line.includes('read-store'))).toEqual([pointer])
+  expect(context.text.split('\n').at(-1)).toBe(pointer)
+  expect(context.sources).toEqual([{ name: 'Renewal' }])
 })
 
 it('formats added and removed workbook rows', async () => {

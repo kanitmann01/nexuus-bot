@@ -38,7 +38,7 @@ const brief = async (change: string, amount: string, item: string, known: string
   const db = openDatabase(dir)
   let sent = ''
   try {
-    const gate = createMemoryGate({ database: db, ledger: createModelCallLedger(db) })
+    const gate = createMemoryGate({ database: db })
     gate.request({ op: 'remember', actor: 'agent', kind: 'fact', content: known, reason: 'eval' })
     const result = await generateBrief({
       workbook: { ok: true, result: workbook(change, amount) },

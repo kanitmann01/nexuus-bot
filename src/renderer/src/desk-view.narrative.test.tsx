@@ -46,7 +46,9 @@ describe('DeskView: the agent-authored narrative', () => {
     const used = within(screen.getByText('What I used').closest('details') as HTMLElement)
     expect(used.getByText('Invoice from Acme')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/brief:|u1\b/)
-    expect(screen.getByText(/Prompt and answer text are not stored/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Prompt and answer text are kept in the local ledger/),
+    ).toBeInTheDocument()
   })
 
   it('explains a failed narrative and offers a retry that reloads the brief', async () => {
