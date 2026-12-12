@@ -14,17 +14,21 @@ const MAX_LEDGER_LIMIT = 200
 
 /** Longest request or response text kept for one call; the rest is cut and flagged. */
 export const MAX_TEXT_BYTES = 262_144
-/** Calls kept on disk; older rows are pruned when the ledger opens and after each call. */
+/**
+ * Finished calls kept on disk. The call that just finished and any call still
+ * running are kept on top of this; older rows are pruned when the ledger opens
+ * and after each call.
+ */
 export const LEDGER_RETENTION_ROWS = 500
 
-/** Read one page of model-call metadata, newest first. Never selects the text columns. */
+/** Read one page of model-call metadata, newest first, with the same tie-break as retention. */
 export const list = (db: Pick<DatabaseHandle, 'sqlite'>, page: LedgerPage = {}): unknown[] => {
   const limit = Math.min(MAX_LEDGER_LIMIT, Math.max(1, page.limit ?? DEFAULT_LEDGER_LIMIT))
   const offset = Math.max(0, page.offset ?? 0)
   return db.sqlite
     .prepare(`SELECT id, endpoint, started_at AS startedAt, purpose, outcome,
       duration_ms AS durationMs, request_bytes AS requestBytes, response_bytes AS responseBytes
-      FROM model_calls ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
+      FROM model_calls ORDER BY started_at DESC, rowid DESC LIMIT ? OFFSET ?`)
     .all(limit, offset)
 }
 

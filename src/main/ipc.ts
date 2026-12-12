@@ -315,7 +315,7 @@ export const handleLedgerDetail = (input: {
   return { ok: true, data: ledgerDetailSchema.parse(row) }
 }
 
-/** Trust and validate before emptying the ledger; the count is what went. */
+/** Trust and validate before clearing finished calls; the count is what went. */
 export const handleLedgerClear = (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
