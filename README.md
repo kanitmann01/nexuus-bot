@@ -4,7 +4,7 @@ Nexuus Bot is a personal agent desktop app for the work on your machine. It is a
 
 **Status:** Alpha development, not execution-ready for the full agent workflow. The desk can show an opening brief from a local CSV workbook and inbox, a combined work view, and a streaming ask surface whose agent can read its stores and edit or forget its own skills. The app includes an approval path for marking an inbox item read, a memory gate, early feedback-based learning tools, a Ledger that shows what was sent to the model and what came back, a Studio screen for authoring plugins, and an explicit update panel. These are slices of the product, not proof that the full [North Star path](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) works.
 
-The target is an agent that writes its own brief, chooses its tools, remembers through the gate, and improves its memory, beliefs and skills from interactions and its own runs without changing model weights. That Hermes-style learning and the complete cross-platform alpha proof remain work in progress. The brief's data is deterministic and the narrative is written by the model through the outbound ledger; the Memory rail page is a placeholder.
+The target is an agent that writes its own brief, chooses its tools, remembers through the gate, and improves its memory, beliefs and skills from interactions and its own runs without changing model weights. That Hermes-style learning and the complete cross-platform alpha proof remain work in progress. The brief's data is deterministic and the narrative is written by the model through the outbound ledger.
 
 ## Screenshots
 

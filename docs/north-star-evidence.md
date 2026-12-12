@@ -26,10 +26,14 @@ does not upload its results. A green job is therefore not a retained proof.
    writes `ask-approve.png`, `ask-dismiss.png` and `ask-evidence.json`.
    `e2e/ask-tools.spec.ts` drives a two-round ask against the stub: the first
    reply calls `read-store` for the inbox, the second answer names the item it
-   read, and the run records two `ask` rows in `model_calls`. The new eval
-   scenarios for the agent tools are wired into `pnpm eval` but have not been
-   run against a real model. The endpoint is stubbed; this does not establish
-   real-model tool choices or all the statement's tools and limits.
+   read, and the run records two `ask` rows in `model_calls`.
+   `e2e/ask-mail.spec.ts` drives a reply that saves a draft and hands it off
+   through a patched shell, and a file that retires the thread. The app never
+   sends mail, no real mail client was exercised (the
+   shell is patched), and no real model has proposed these actions. The new
+   eval scenarios for the agent tools are wired into `pnpm eval` but have not
+   been run against a real model. The endpoint is stubbed; this does not
+   establish real-model tool choices or all the statement's tools and limits.
 4. **It remembers:** `e2e/memory-learning.spec.ts` runs on all three packaged
    jobs and writes step screenshots and JSON plus `memory-evidence.json`.
    The endpoint is stubbed and the first memory is seeded, so autonomous capture
