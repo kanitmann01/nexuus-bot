@@ -58,6 +58,8 @@ export interface StoreReaderOptions {
   readonly now?: (() => number) | undefined
   /** The environment the OneDrive mail default is read from; tests pass {} to stay hermetic. */
   readonly env?: NodeJS.ProcessEnv | undefined
+  /** The app's drafts folder, left out of a mail read so drafts never read back as mail. */
+  readonly draftsDirectory?: string | undefined
 }
 
 /** One bounded line: whitespace collapsed, cut by code point at the byte ceiling. */
@@ -177,6 +179,7 @@ export const createStoreReader = ({
   dataSourcePath,
   now = Date.now,
   env = process.env,
+  draftsDirectory,
 }: StoreReaderOptions): StoreReader => {
   const readInbox = (unreadOnly: boolean): StoreReadResult => {
     const all = listInboxItems(database)
@@ -196,7 +199,7 @@ export const createStoreReader = ({
     if (folder === null) return refusal('Mail is not configured.')
     let read: ReturnType<typeof readMailFolderReported>
     try {
-      read = readMailFolderReported(folder)
+      read = readMailFolderReported(folder, { excludeDirectory: draftsDirectory })
     } catch (error) {
       return refusal(asMailFolderError(error).message)
     }

@@ -22,6 +22,8 @@ import type {
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
+  DraftShowRequest,
+  DraftShowResult,
   InboxListResult,
   IpcResult,
   LedgerClearResult,
@@ -100,6 +102,7 @@ export interface DeskApi {
   onActionProposed(listener: (proposal: Proposal) => void): () => void
   approveAction(request: ApproveActionRequest): Promise<IpcResult<ApproveActionData>>
   dismissAction(request: DismissActionRequest): Promise<IpcResult<DismissActionData>>
+  showDraft(request: DraftShowRequest): Promise<DraftShowResult>
   getVersion(): Promise<AppGetVersionResult>
   getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>

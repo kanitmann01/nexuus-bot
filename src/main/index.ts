@@ -7,6 +7,7 @@ import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
+import { DRAFTS_DIRECTORY_NAME } from './action/mail-draft'
 import { gatherAskContext } from './ask/ask-context'
 import { createStoreReader } from './ask/store-reads'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
@@ -222,6 +223,9 @@ void app.whenReady().then(() => {
     dataDirectory: appDataDir,
     clock: Date.now,
     openExternal: (url) => shell.openExternal(url),
+    // Drafts live under the same data folder: the watch must never ingest them
+    // as mail when the watched folder is the data folder or a parent of it.
+    excludeDirectory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
     prepareFlowPackage,
     onChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -307,6 +311,7 @@ void app.whenReady().then(() => {
   const readStore = createStoreReader({
     database: opened,
     dataSourcePath: () => dataSource.get().path,
+    draftsDirectory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
   })
 
   registerIpcHandlers(ipcMain, {
@@ -329,6 +334,14 @@ void app.whenReady().then(() => {
           : dialog.showMessageBox(options),
     }).confirm,
     readStore,
+    // Drafts live under the data folder, never inside the watched mail folder.
+    // The closures call shell at call time so a packaged e2e can patch them.
+    mailDrafts: {
+      directory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
+      openExternal: (url) => shell.openExternal(url),
+      reveal: (path) => shell.showItemInFolder(path),
+      env: process.env,
+    },
     readWorkbookDelta: (options) =>
       readWorkbookDelta({
         db: opened,
