@@ -113,7 +113,7 @@ import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import {
-  clearAll as clearModelCalls,
+  clearFinished as clearModelCalls,
   list as listModelCalls,
   detail as modelCallDetail,
 } from './model/model-call-ledger'

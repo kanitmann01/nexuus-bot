@@ -27,6 +27,8 @@ import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const RECORDED_PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma decimal separator'
+/** The one AI key this run saves; it must stay out of every stored ledger text. */
+const E2E_KEY = 'sk-e2e-memory'
 const CORRECTED_PREFERENCE = 'Prefers monetary amounts in Japanese yen (JPY) with no decimals'
 const RECALL_QUESTION = 'How should I format a monetary total?'
 const CORRECTION_QUESTION = 'How should I format a monetary total now?'
@@ -190,13 +192,15 @@ const ledgerRows = (userDataDir: string) => {
     return {
       rows: db
         .prepare(
-          "SELECT purpose, outcome, request_bytes, response_bytes FROM model_calls WHERE purpose = 'ask' ORDER BY started_at",
+          "SELECT purpose, outcome, request_bytes, response_bytes, request_text, response_text FROM model_calls WHERE purpose = 'ask' ORDER BY started_at",
         )
         .all() as {
         purpose: string
         outcome: string
         request_bytes: number | null
         response_bytes: number | null
+        request_text: string | null
+        response_text: string | null
       }[],
       columns: (db.prepare('PRAGMA table_info(model_calls)').all() as { name: string }[]).map(
         (column) => column.name,
@@ -218,7 +222,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
-      await enterDesk(window, 'sk-e2e-memory')
+      await enterDesk(window, E2E_KEY)
       await window.getByRole('heading', { name: 'Desk', level: 1 }).waitFor()
     } finally {
       await first.close()
@@ -431,8 +435,10 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         true,
         ledger.every((row) => row.request_bytes !== null && row.response_bytes !== null),
       )
-      // The ledger keeps the call's text by design (bounded), so the guard is the
-      // exact column set plus the secret boundary: no key, header or URL credential.
+      // The ledger keeps the call's text by design (bounded). These guard the schema
+      // (the exact columns, no credential-named column) and the values (no saved API
+      // key in any kept text). This spec sends no OpenCode session header; that
+      // header's absence from stored text is pinned in model-accounting.test.ts.
       await check(
         'ledger-columns-are-the-bounded-text-set',
         [
@@ -456,6 +462,14 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         [],
         columns.filter((name) =>
           /key|secret|token|auth|header|credential|password|url/i.test(name),
+        ),
+      )
+      await check(
+        'ledger-text-holds-no-key',
+        true,
+        ledger.every(
+          (row) =>
+            ![row.request_text, row.response_text].some((text) => (text ?? '').includes(E2E_KEY)),
         ),
       )
 

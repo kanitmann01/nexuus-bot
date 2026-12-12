@@ -16,7 +16,7 @@ const ledgerRowCount = (dir: string): number => {
 }
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires destructured fixtures.
-test('packaged ledger shows metadata and blocks unconfigured calls', async ({}, testInfo) => {
+test('packaged ledger shows each call text and blocks unconfigured calls', async ({}, testInfo) => {
   const configured = makeUserDataDir()
   const unconfigured = makeUserDataDir()
   const missingKey = makeUserDataDir()

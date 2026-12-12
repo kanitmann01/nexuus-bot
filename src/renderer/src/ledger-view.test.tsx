@@ -304,8 +304,12 @@ describe('LedgerView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear history' }))
     expect(desk.clearLedger).not.toHaveBeenCalled()
+    // The confirm copy says what a second click does, including what it leaves alone.
+    expect(
+      screen.getByText(/This clears every finished call. A call still running stays/),
+    ).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Clear history now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear finished calls' }))
     await waitFor(() => expect(desk.clearLedger).toHaveBeenCalledTimes(1))
     await waitFor(() =>
       expect(screen.getByText('No model calls have been recorded.')).toBeInTheDocument(),
@@ -321,7 +325,7 @@ describe('LedgerView', () => {
     const clear = await screen.findByRole('button', { name: 'Clear history' })
 
     fireEvent.click(clear)
-    expect(screen.getByRole('button', { name: 'Clear history now' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear finished calls' })).toBeInTheDocument()
     fireEvent.blur(clear)
     expect(screen.getByRole('button', { name: 'Clear history' })).toBeInTheDocument()
 

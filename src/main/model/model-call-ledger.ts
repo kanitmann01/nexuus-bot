@@ -66,9 +66,9 @@ export const detail = (
   )
 }
 
-/** Delete every recorded call and report how many rows went. */
-export const clearAll = (db: Pick<DatabaseHandle, 'sqlite'>): number =>
-  db.sqlite.prepare('DELETE FROM model_calls').run().changes
+/** Delete every finished call and report how many rows went; a call in progress stays. */
+export const clearFinished = (db: Pick<DatabaseHandle, 'sqlite'>): number =>
+  db.sqlite.prepare("DELETE FROM model_calls WHERE outcome <> 'in_progress'").run().changes
 
 interface BoundedText {
   readonly text: string
@@ -138,18 +138,20 @@ export interface ModelCallLedger {
 }
 
 /**
- * Keep the newest LEDGER_RETENTION_ROWS finished calls. A call still in
- * progress is never pruned and does not count against the kept rows.
+ * Keep the newest LEDGER_RETENTION_ROWS finished calls, and always `keepId`
+ * (the call that just finished, which may have started before all of them).
+ * A call still in progress is never pruned and does not count against the
+ * kept rows. A started_at tie breaks by insertion order, newest first.
  */
-const prune = (sqlite: DatabaseHandle['sqlite']): void => {
+const prune = (sqlite: DatabaseHandle['sqlite'], keepId = ''): void => {
   sqlite
     .prepare(
-      `DELETE FROM model_calls WHERE outcome <> 'in_progress' AND id NOT IN (
+      `DELETE FROM model_calls WHERE outcome <> 'in_progress' AND id <> ? AND id NOT IN (
         SELECT id FROM model_calls WHERE outcome <> 'in_progress'
-        ORDER BY started_at DESC, id DESC LIMIT ?
+        ORDER BY started_at DESC, rowid DESC LIMIT ?
       )`,
     )
-    .run(LEDGER_RETENTION_ROWS)
+    .run(keepId, LEDGER_RETENTION_ROWS)
 }
 
 /**
@@ -196,6 +198,9 @@ export const createModelCallLedger = (db: DatabaseHandle): ModelCallLedger => {
           outcome === 'error' || bytes?.responseText === undefined
             ? undefined
             : cutText(bytes.responseText)
+        // A flag describes stored text, so it is 0 when none is stored.
+        const answerTruncated =
+          answer !== undefined && (answer.truncated || (bytes?.responseTruncated ?? false))
         db.sqlite
           .prepare(
             `UPDATE model_calls SET duration_ms = ?, outcome = ?, request_bytes = ?, response_bytes = ?,
@@ -207,11 +212,12 @@ export const createModelCallLedger = (db: DatabaseHandle): ModelCallLedger => {
             bytes?.requestBytes ?? null,
             bytes?.responseBytes ?? null,
             answer?.text ?? null,
-            (answer?.truncated ?? false) || (bytes?.responseTruncated ?? false) ? 1 : 0,
+            answerTruncated ? 1 : 0,
             id,
           )
         finished = true
-        prune(db.sqlite)
+        // The call that just finished is kept even when it started long ago.
+        prune(db.sqlite, id)
       }
     },
   }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import {
   appendBounded,
-  clearAll,
+  clearFinished,
   createModelCallLedger,
   detail,
   LEDGER_RETENTION_ROWS,
@@ -147,7 +147,7 @@ describe('the model-call ledger', () => {
     })
   })
 
-  // pins: retention keeps exactly the newest 500 rows at open and after each finish
+  // pins: retention keeps up to 500 finished rows plus any running row, at open and after each finish
   it('keeps the newest 500 calls and removes the oldest', () => {
     const insert = database.sqlite.prepare(
       `INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome, request_bytes, response_bytes, request_text)
@@ -212,6 +212,51 @@ describe('the model-call ledger', () => {
     expect(detail(database, 'done-1')).toBeDefined()
   })
 
+  // pins: a call that started before 500 newer ones survives its own prune
+  it('never prunes the call that just finished', () => {
+    const ledger = createModelCallLedger(database)
+    const finish = ledger.begin('https://example.test', 'ask', 'long-running', {
+      requestText: 'kept request',
+    })
+    const insert = database.sqlite.prepare(
+      `INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome)
+       VALUES (?, 'https://example.test', ?, 'ask', 1, 'complete')`,
+    )
+    const started = Date.now()
+    for (let index = 0; index < LEDGER_RETENTION_ROWS; index += 1) {
+      insert.run(`newer-${index}`, started + 1 + index)
+    }
+
+    finish('complete', { requestBytes: 1, responseBytes: 1, responseText: 'kept answer' })
+
+    expect(detail(database, 'long-running')).toMatchObject({
+      requestText: 'kept request',
+      responseText: 'kept answer',
+    })
+    expect(
+      database.sqlite
+        .prepare("SELECT count(*) AS n FROM model_calls WHERE outcome <> 'in_progress'")
+        .get(),
+    ).toEqual({ n: LEDGER_RETENTION_ROWS + 1 })
+  })
+
+  // pins: a started_at tie keeps the newest inserted row, not an arbitrary id
+  it('breaks a started_at tie by insertion order', () => {
+    const insert = database.sqlite.prepare(
+      `INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome)
+       VALUES (?, 'https://example.test', 1, 'ask', 'complete')`,
+    )
+    // Ids descend as they are inserted, so an id DESC tie-break would keep the oldest.
+    for (let index = 0; index <= LEDGER_RETENTION_ROWS; index += 1) {
+      insert.run(`id-${String(LEDGER_RETENTION_ROWS - index).padStart(3, '0')}`)
+    }
+
+    createModelCallLedger(database)
+
+    expect(detail(database, `id-${String(LEDGER_RETENTION_ROWS).padStart(3, '0')}`)).toBeUndefined()
+    expect(detail(database, 'id-000')).toBeDefined()
+  })
+
   // pins: the startup sweep changes the outcome but never the stored text
   it('marks a stale call interrupted and preserves its stored text', () => {
     database.sqlite
@@ -256,14 +301,22 @@ describe('the model-call ledger', () => {
     })
   })
 
-  // pins: clearing the history empties the table and reports what went
-  it('clears every call and returns the count', () => {
+  // pins: clearing the history never drops a call that is still running
+  it('clears finished calls only, and a running call finishes afterwards', () => {
     const ledger = createModelCallLedger(database)
     ledger.begin('https://example.test', 'ask', 'a', { requestText: 'one' })('complete')
     ledger.begin('https://example.test', 'brief', 'b')('error')
+    const finish = ledger.begin('https://example.test', 'ask', 'running', {
+      requestText: 'still here',
+    })
 
-    expect(clearAll(database)).toBe(2)
-    expect(list(database)).toEqual([])
-    expect(detail(database, 'a')).toBeUndefined()
+    expect(clearFinished(database)).toBe(2)
+    expect(list(database)).toMatchObject([{ id: 'running', outcome: 'in_progress' }])
+
+    finish('complete', { requestBytes: 1, responseBytes: 1, responseText: 'answer' })
+    expect(detail(database, 'running')).toMatchObject({
+      requestText: 'still here',
+      responseText: 'answer',
+    })
   })
 })
