@@ -25,6 +25,9 @@ const {
 const { channelProblems, deployedFeedProblems, feedUrl } = checkRelease
 const { resetDirAppUpdate } = dirUpdate
 
+// The deployed-feed check derives the expected version from package.json, so a
+// test of it must too: no test result may depend on that field's value.
+const PACKAGE_VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version as string
 const TAG = 'v0.2.0-alpha.2'
 const BASE = releaseDownloadBase(TAG)
 const CHANNEL = [
@@ -320,33 +323,46 @@ describe('check-release feed validation', () => {
 
   it('validates the rollback channel file with the same release assets', async () => {
     const base = 'https://kanitmann01.github.io/nexuus-bot/updates/'
+    // Same version source as the script, with the rehearsal's shape and sizes.
+    const version = PACKAGE_VERSION
+    const tag = `v${version}`
+    const downloadBase = releaseDownloadBase(tag)
+    const assets = REAL_ASSETS.map((asset) => ({
+      ...asset,
+      name: asset.name.replaceAll('0.2.0-alpha.1', version),
+    }))
     const rewritten = Object.fromEntries(
       Object.entries(REAL_CHANNELS).map(([name, source]) => [
         name,
-        rewriteChannelMetadata(source, REAL_TAG),
+        rewriteChannelMetadata(source.replaceAll('0.2.0-alpha.1', version), tag),
       ]),
     )
+    const rollback = `${version}/alpha.yml`
     const pages: Record<string, string> = {
       ...rewritten,
-      '0.2.0-alpha.1/alpha.yml': rewritten['alpha.yml'] as string,
+      [rollback]: rewritten['alpha.yml'] as string,
     }
     const fetchFrom = (content: Record<string, string>) => async (url: string) => {
       const path = new URL(url).pathname.replace(new URL(base).pathname, '')
       if (!(path in content)) throw new Error('HTTP 404')
       return content[path] as string
     }
-    expect(await deployedFeedProblems(base, REAL_ASSETS, fetchFrom(pages))).toEqual([])
+    expect(await deployedFeedProblems(base, assets, fetchFrom(pages))).toEqual([])
 
-    pages['0.2.0-alpha.1/alpha.yml'] = (rewritten['alpha.yml'] as string).replace(
-      REAL_BASE,
+    pages[rollback] = (rewritten['alpha.yml'] as string).replace(
+      downloadBase,
       'https://example.com',
     )
-    const problems = await deployedFeedProblems(base, REAL_ASSETS, fetchFrom(pages))
+    const problems = await deployedFeedProblems(base, assets, fetchFrom(pages))
     expect(problems).toHaveLength(1)
-    expect(problems[0]).toContain('0.2.0-alpha.1/alpha.yml: artifact URL is not under')
+    expect(problems[0]).toContain(`${rollback}: artifact URL is not under`)
 
     expect(
-      await deployedFeedProblems(base, REAL_ASSETS, fetchFrom({ 'alpha.yml': REAL_ALPHA })),
+      await deployedFeedProblems(
+        base,
+        assets,
+        fetchFrom({ 'alpha.yml': REAL_ALPHA.replaceAll('0.2.0-alpha.1', version) }),
+      ),
     ).toContain('alpha-mac.yml could not be fetched: HTTP 404')
   })
 })
