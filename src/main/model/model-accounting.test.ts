@@ -141,6 +141,30 @@ describe('model-call byte accounting', () => {
     expect(db.sqlite.prepare('SELECT count(*) AS n FROM model_calls').get()).toEqual({ n: 0 })
   })
 
+  // pins: a flag never survives without the text it describes
+  it('stores no truncated flag when a failed stream kept no answer', async () => {
+    const huge = '🙂'.repeat(MAX_TEXT_BYTES / 2)
+    const model = createModelClient({
+      readConfig: () => config,
+      ledger: createModelCallLedger(db),
+      timeoutMs: 1000,
+      fetch: async () =>
+        new Response(
+          `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: huge }, finish_reason: 'length' }] })}\n\n`,
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+    })
+    const parts: unknown[] = []
+    for await (const part of model.stream(question, new AbortController().signal)) parts.push(part)
+
+    expect(parts.at(-1)).toMatchObject({ type: 'error' })
+    expect(row()).toMatchObject({
+      outcome: 'error',
+      response_text: null,
+      response_truncated: 0,
+    })
+  })
+
   it('returns a failure without egress when a one-shot ledger insert fails', async () => {
     const ledger = createModelCallLedger(db)
     db.sqlite.exec('DROP TABLE model_calls')

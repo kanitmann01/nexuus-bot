@@ -300,9 +300,14 @@ export function LedgerView(): JSX.Element {
             if (event.key === 'Escape') setClearArmed(false)
           }}
         >
-          {clearArmed ? 'Clear history now' : 'Clear history'}
+          {clearArmed ? 'Clear finished calls' : 'Clear history'}
         </button>
       </div>
+      {clearArmed ? (
+        <p className="m-0 max-w-[620px] text-xs text-[var(--muted)]" data-clear-confirm>
+          This clears every finished call. A call still running stays and can finish afterwards.
+        </p>
+      ) : null}
       {error ? (
         <p
           role="alert"

@@ -16,8 +16,14 @@ import {
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
   briefNarrativeRequestSchema,
+  type CalendarDisconnectResult,
+  type CalendarPickFileData,
+  type CalendarPickFileResult,
   type CalendarViewResult,
   type CommitmentListResult,
+  calendarDisconnectRequestSchema,
+  calendarPickFileDataSchema,
+  calendarPickFileRequestSchema,
   calendarViewRequestSchema,
   type DataSourceCheckResult,
   type DataSourceGetResult,
@@ -102,6 +108,7 @@ import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/w
 import { createAskService } from './ask/ask-service'
 import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
+import type { CalendarConnectApi } from './calendar/calendar-connect'
 import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
@@ -114,7 +121,7 @@ import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
 import {
-  clearAll as clearModelCalls,
+  clearFinished as clearModelCalls,
   list as listModelCalls,
   detail as modelCallDetail,
 } from './model/model-call-ledger'
@@ -213,6 +220,7 @@ export interface IpcHandlerOptions {
   readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
   readonly readCalendarView: () => Promise<CalendarView>
+  readonly calendar?: CalendarConnectApi | undefined
   readonly gatherAskContext?:
     | (() =>
         | { text: string; sources: { name: string }[] }
@@ -952,6 +960,43 @@ export const handleCalendarViewRequest = async (input: {
   }
 }
 
+/** Trust and validate before main opens the calendar file dialog. */
+export const handleCalendarPickFile = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly pickFile: () => Promise<CalendarPickFileData>
+}): Promise<CalendarPickFileResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!calendarPickFileRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: calendarPickFileDataSchema.parse(await input.pickFile()) }
+  } catch (error) {
+    if (!(error instanceof CalendarFileError)) throw error
+    return failure('CALENDAR_FILE_INVALID', error.message)
+  }
+}
+
+/** Trust and validate before forgetting the connected calendar file. */
+export const handleCalendarDisconnect = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly disconnect: () => Promise<CalendarView>
+}): Promise<CalendarDisconnectResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!calendarDisconnectRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return { ok: true, data: calendarViewSchema.parse(await input.disconnect()) }
+}
+
 /** Trust and validate before reading any local source for the combined view. */
 export const handleWorkViewRequest = async (input: {
   readonly senderUrl: string | null
@@ -1290,6 +1335,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const calendar = options.calendar
+  if (calendar) {
+    ipcMain.handle(IPC_CHANNELS.calendarPickFile, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleCalendarPickFile({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          pickFile: () => calendar.pickFile(),
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.calendarDisconnect, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleCalendarDisconnect({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          disconnect: () => calendar.disconnect(),
+        }),
+      ),
+    )
+  }
   ipcMain.handle(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleCommitmentListRequest({

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Pins the hard limits of ticket #43: the gate is the only reader/writer, every
-// request states a reason, a renderer cannot mutate, a settled belief stays
-// settled, and a memory model call is in the ledger before it starts.
+// request states a reason, a renderer cannot mutate, and a settled belief stays
+// settled.
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
