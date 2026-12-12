@@ -159,6 +159,9 @@ const mergeSources = (...groups: readonly { name: string }[][]): { name: string 
   ...new Map(groups.flat().map((source) => [source.name, source])).values(),
 ]
 const ACTION_NOTICE = '\n\nThe action request could not be read, so no action was proposed.'
+/** True whenever a reply cannot be prepared: unreadable, over the cap or unaddressable. */
+const REPLY_NOTICE =
+  '\n\nThis reply could not be prepared from this thread, so nothing was proposed.'
 const MAX_TOOL_ROUNDS = 4
 /** How many open commitments one tool result lists. */
 const COMMITMENT_LIST_LIMIT = 20
@@ -624,20 +627,20 @@ export const createAskService = ({
   /**
    * Everything decided about a parsed action before the end event: why it will
    * not be proposed, or the reply target that will be carried on the proposal.
-   * Resolving here is what lets the notice reach the answer stream.
+   * Resolving here is what lets the notice reach the answer stream. Nothing
+   * here may throw: the end event must always be sent, so an unexpected read
+   * failure is treated exactly like an unresolvable reply.
    */
   const prepare = (action: ActionPayload): { notice: string; reply: MailReplyResolved | null } => {
-    const notice = refusalNotice(action)
-    if (notice) return { notice, reply: null }
-    if (action.action !== 'mail.reply') return { notice: '', reply: null }
-    const reply = resolvedReply(action)
-    return reply === null
-      ? {
-          notice:
-            '\n\nThis reply could not be prepared because the thread could not be read, so nothing was proposed.',
-          reply: null,
-        }
-      : { notice: '', reply }
+    try {
+      const notice = refusalNotice(action)
+      if (notice) return { notice, reply: null }
+      if (action.action !== 'mail.reply') return { notice: '', reply: null }
+      const reply = resolvedReply(action)
+      return reply === null ? { notice: REPLY_NOTICE, reply: null } : { notice: '', reply }
+    } catch {
+      return { notice: REPLY_NOTICE, reply: null }
+    }
   }
   /** Registers one proposal for this document and tells the renderer; null when refused. */
   const publish = (

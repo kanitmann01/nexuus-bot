@@ -107,12 +107,17 @@ const mailBodySchema = z
   .string()
   .trim()
   .min(1)
-  .max(MAX_MAIL_BODY)
   .refine(isWellFormed)
   // A Windows line ending is mail, not a control character: CR before LF becomes
-  // LF. After that a body may break lines and indent; a lone CR stays refused.
+  // LF first, so the cap counts the body as it will be stored. After that a body
+  // may break lines and indent; a lone CR stays refused.
   .transform((value) => value.replace(/\r\n/g, '\n'))
-  .refine((value) => !hasControl(value, (code) => code === 0x0a || code === 0x09))
+  .pipe(
+    z
+      .string()
+      .max(MAX_MAIL_BODY)
+      .refine((value) => !hasControl(value, (code) => code === 0x0a || code === 0x09)),
+  )
 
 /**
  * A mail thread's inbox id, matched verbatim: the mail watch owns the prefix

@@ -138,6 +138,19 @@ describe('AskApprovalCard with a mail proposal', () => {
     expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
   })
 
+  it('offers Show draft when a duplicate receipt reports unavailable', async () => {
+    // pins: the path is registered before the receipt, so unavailable is not final
+    approveAction.mockResolvedValue({
+      ok: false,
+      error: { code: 'ACTION_UNAVAILABLE', message: 'This proposal is no longer available.' },
+    })
+    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+    expect(await screen.findByText('This proposal is no longer available')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
+    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+  })
+
   it('offers Show draft after a failed approval, because the draft may already be saved', async () => {
     // pins: a saved draft stays reachable whatever the reported outcome
     approveAction.mockResolvedValue({

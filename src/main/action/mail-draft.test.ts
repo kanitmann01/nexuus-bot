@@ -173,6 +173,14 @@ describe('mail action schemas', () => {
       expect(parsed.data.params.body).toBe('one\ntwo')
     }
     expect(actionPayloadSchema.safeParse(send({ body: 'one\rtwo' })).success).toBe(false)
+    // The cap counts the normalised body: 998 plus CRLF plus b is 1000 and
+    // accepted, 999 plus CRLF plus b is 1001 and refused.
+    expect(actionPayloadSchema.safeParse(send({ body: `${'a'.repeat(998)}\r\nb` })).success).toBe(
+      true,
+    )
+    expect(actionPayloadSchema.safeParse(send({ body: `${'a'.repeat(999)}\r\nb` })).success).toBe(
+      false,
+    )
   })
 
   it('refuses an itemId without the mail-thread: prefix and an empty thread key', () => {
@@ -302,6 +310,10 @@ describe('the compose link', () => {
     expect(buildMailto({ to: 'Priya <p+tag@b.co>', subject: 's', body: 'b' })).toContain(
       'mailto:p%2Btag%40b.co?',
     )
+    // An apostrophe is legal in the local part but still percent-encoded, ASCII only.
+    const apostrophe = buildMailto({ to: "o'brien@example.com", subject: 's', body: 'b' })
+    expect(apostrophe).toContain('mailto:o%27brien%40example.com?')
+    expect(apostrophe).toMatch(/^[\x20-\x7E]+$/)
     expect(buildMailto({ to: 'not an address', subject: 's', body: 'b' })).toBe('')
   })
 })

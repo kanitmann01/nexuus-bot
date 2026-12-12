@@ -505,7 +505,7 @@ describe('mail approvals', () => {
 })
 
 describe('review round 1', () => {
-  const REPLY_NOTICE = 'This reply could not be prepared because the thread could not be read'
+  const REPLY_NOTICE = 'This reply could not be prepared from this thread'
 
   const writeThreadMessage = (from: string, subject: string): void => {
     mkdirSync(mailFolder, { recursive: true })
@@ -571,6 +571,18 @@ describe('review round 1', () => {
     await ask()
     expect(proposals()).toHaveLength(0)
     expect(answerFor(1)).toContain(REPLY_NOTICE)
+  })
+
+  it('still ends the answer and explains when the resolver throws unexpectedly', async () => {
+    // pins: an unexpected read failure never leaves the answer streaming forever
+    seedThread()
+    create()
+    replies.push(fence(replyAction('Thanks.')))
+    db.sqlite.exec('DROP TABLE meta')
+    await ask()
+    expect(ends().map((end) => end.reason)).toEqual(['complete'])
+    expect(answerFor(1)).toContain(REPLY_NOTICE)
+    expect(proposals()).toHaveLength(0)
   })
 
   it('refuses a dismiss while an approved execution is in flight', async () => {
