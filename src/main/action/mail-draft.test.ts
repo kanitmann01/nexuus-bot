@@ -88,6 +88,8 @@ describe('mail action schemas', () => {
     expect(mailThreadItemIdSchema.safeParse(THREAD_ID).success).toBe(true)
     expect(mailThreadItemIdSchema.safeParse('mail-thread:').success).toBe(false)
     expect(mailThreadItemIdSchema.safeParse('welcome').success).toBe(false)
+    // Long enough to pass a length check: only the prefix itself can refuse it.
+    expect(mailThreadItemIdSchema.safeParse('some-other-long-item-id-value').success).toBe(false)
     expect(
       actionPayloadSchema.safeParse({
         action: 'mail.file',
