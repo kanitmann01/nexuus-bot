@@ -507,7 +507,7 @@ export const createAskService = ({
       return executeMailDraft(pending)
     }
     if (pending.action === 'mail.file') {
-      if (!mailDrafts) return 'unavailable'
+      // Filing needs only the database and the mail store, not the draft seam.
       return executeMailFile(database, {
         proposalId: pending.proposalId,
         itemId: pending.params.itemId,
@@ -558,14 +558,16 @@ export const createAskService = ({
     }
     // A send has no stored target. A reply or file needs its inbox line to
     // exist, read or not: an already-read thread can still be answered or filed.
-    // Without the draft seam nothing could be executed, so nothing is proposed.
-    if (
-      action.action === 'mail.send' ||
-      action.action === 'mail.reply' ||
-      action.action === 'mail.file'
-    ) {
+    // Send and reply also need the draft seam; filing needs only the database.
+    if (action.action === 'mail.send' || action.action === 'mail.reply') {
       if (!mailDrafts) return false
       if (action.action === 'mail.send') return true
+      const target = database.sqlite
+        .prepare('SELECT 1 FROM inbox_items WHERE id = ?')
+        .get(action.params.itemId)
+      return target !== undefined
+    }
+    if (action.action === 'mail.file') {
       const target = database.sqlite
         .prepare('SELECT 1 FROM inbox_items WHERE id = ?')
         .get(action.params.itemId)
@@ -609,16 +611,42 @@ export const createAskService = ({
   /** The main-resolved reply target, or null when it cannot be resolved or does not fit. */
   const resolvedReply = (action: ActionPayload): MailReplyResolved | null => {
     if (action.action !== 'mail.reply' || !database || !mailDrafts) return null
-    const target = resolveReplyTarget(database, action.params.itemId, mailDrafts.env)
+    const target = resolveReplyTarget(
+      database,
+      action.params.itemId,
+      mailDrafts.env,
+      mailDrafts.directory,
+    )
     if (target === null) return null
     const parsed = mailReplyResolvedSchema.safeParse(target)
     return parsed.success ? parsed.data : null
   }
-  /** Registers one proposal for this document and tells the renderer; null when refused. */
-  const publish = (doc: DocumentState, job: Job, action: ActionPayload): Proposal | null => {
-    if (!proposable(action)) return null
-    // A reply carries what main resolved now; execution reuses it, never re-reads.
+  /**
+   * Everything decided about a parsed action before the end event: why it will
+   * not be proposed, or the reply target that will be carried on the proposal.
+   * Resolving here is what lets the notice reach the answer stream.
+   */
+  const prepare = (action: ActionPayload): { notice: string; reply: MailReplyResolved | null } => {
+    const notice = refusalNotice(action)
+    if (notice) return { notice, reply: null }
+    if (action.action !== 'mail.reply') return { notice: '', reply: null }
     const reply = resolvedReply(action)
+    return reply === null
+      ? {
+          notice:
+            '\n\nThis reply could not be prepared because the thread could not be read, so nothing was proposed.',
+          reply: null,
+        }
+      : { notice: '', reply }
+  }
+  /** Registers one proposal for this document and tells the renderer; null when refused. */
+  const publish = (
+    doc: DocumentState,
+    job: Job,
+    action: ActionPayload,
+    reply: MailReplyResolved | null,
+  ): Proposal | null => {
+    if (!proposable(action)) return null
     if (action.action === 'mail.reply' && reply === null) return null
     invalidateProposal(doc)
     const proposal = {
@@ -656,9 +684,9 @@ export const createAskService = ({
       // validated against a real target, while the fence is free text.
       const action =
         reason === 'complete' ? (job.pendingAction ?? parseActionProposal(job.text)) : null
-      const notice = action === null ? '' : refusalNotice(action)
+      const prepared = action === null ? null : prepare(action)
       releaseHoldback(doc, job)
-      if (notice) enqueue(doc, job, notice)
+      if (prepared?.notice) enqueue(doc, job, prepared.notice)
       flush(doc, job)
       if (reason === 'complete') {
         doc.previous = {
@@ -668,7 +696,7 @@ export const createAskService = ({
         }
         emit(doc, job, { type: 'end', reason, sources: job.sources })
         // Published once the ask has ended, never during the stream (D79).
-        if (action) publish(doc, job, action)
+        if (action) publish(doc, job, action, prepared?.reply ?? null)
       } else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
       else emit(doc, job, { type: 'end', reason, error: error ?? internal })
     } catch {
@@ -1056,6 +1084,8 @@ export const createAskService = ({
         !doc ||
         pending.doc !== doc ||
         pending.consumed ||
+        // An execution in flight has already decided this proposal.
+        pending.inFlight ||
         pending.payloadHash !== parsed.data.payloadHash
       )
         return unavailable()

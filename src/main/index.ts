@@ -310,6 +310,7 @@ void app.whenReady().then(() => {
   const readStore = createStoreReader({
     database: opened,
     dataSourcePath: () => dataSource.get().path,
+    draftsDirectory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
   })
 
   registerIpcHandlers(ipcMain, {
@@ -335,7 +336,7 @@ void app.whenReady().then(() => {
     // Drafts live under the data folder, never inside the watched mail folder.
     // The closures call shell at call time so a packaged e2e can patch them.
     mailDrafts: {
-      directory: join(appDataDir, 'drafts'),
+      directory: join(appDataDir, DRAFTS_DIRECTORY_NAME),
       openExternal: (url) => shell.openExternal(url),
       reveal: (path) => shell.showItemInFolder(path),
       env: process.env,

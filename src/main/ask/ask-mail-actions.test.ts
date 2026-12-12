@@ -503,3 +503,166 @@ describe('mail approvals', () => {
     expect(answerFor(2)).toContain('You already decided this action')
   })
 })
+
+describe('review round 1', () => {
+  const REPLY_NOTICE = 'This reply could not be prepared because the thread could not be read'
+
+  const writeThreadMessage = (from: string, subject: string): void => {
+    mkdirSync(mailFolder, { recursive: true })
+    writeFileSync(
+      join(mailFolder, 'one.eml'),
+      [
+        `From: ${from}`,
+        'To: kanit@example.com',
+        `Subject: ${subject}`,
+        'Message-ID: <packaged-1@example.com>',
+        'Date: Wed, 11 Nov 2026 12:00:00 GMT',
+        '',
+        'Body.',
+      ].join('\r\n'),
+    )
+    setSetting(db, MAIL_FOLDER_SETTING_KEY, mailFolder)
+  }
+  const seedItem = (source: string): string => {
+    const id = `mail-thread:${source}`
+    db.orm
+      .insert(inboxItems)
+      .values({
+        id,
+        title: source || '(no subject)',
+        body: 'one message',
+        source,
+        receivedAt: new Date(1_800_000_000_000),
+        read: false,
+      })
+      .run()
+    return id
+  }
+
+  it('says why a reply was not prepared when the mail folder is missing', async () => {
+    // pins: a resolvable item with no readable folder is explained, not silent
+    seedThread()
+    setSetting(db, MAIL_FOLDER_SETTING_KEY, join(tmp, 'missing'))
+    create()
+    replies.push(fence(replyAction('Thanks.')))
+    await ask()
+    expect(proposals()).toHaveLength(0)
+    expect(answerFor(1)).toContain(REPLY_NOTICE)
+  })
+
+  it('says why a reply was not prepared when the thread subject is over the cap', async () => {
+    // pins: a 250 character thread subject cannot become a resolved subject
+    const long = 'x'.repeat(250)
+    writeThreadMessage('Priya <priya@example.com>', long)
+    const longId = seedItem(long)
+    create()
+    replies.push(fence({ action: 'mail.reply', params: { itemId: longId, body: 'Thanks.' } }))
+    await ask()
+    expect(proposals()).toHaveLength(0)
+    expect(answerFor(1)).toContain(REPLY_NOTICE)
+  })
+
+  it('says why a reply was not prepared when the sender is not an address', async () => {
+    // pins: an unaddressable newest sender is explained, not proposed
+    writeThreadMessage('Not An Address', 'North contract')
+    seedItem('North contract')
+    create()
+    replies.push(fence(replyAction('Thanks.')))
+    await ask()
+    expect(proposals()).toHaveLength(0)
+    expect(answerFor(1)).toContain(REPLY_NOTICE)
+  })
+
+  it('refuses a dismiss while an approved execution is in flight', async () => {
+    // pins: no contradictory decision can be recorded mid-execution
+    create()
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    openExternal.mockImplementationOnce(() => pending)
+    replies.push(fence(sendAction('Body')))
+    await ask()
+    const proposal = proposals()[0] as Proposal
+    const approving = decide('approve', proposal)
+    const dismissed = await decide('dismiss', proposal)
+    expect(dismissed.ok).toBe(false)
+    expect(dismissed.error?.code).toBe('ACTION_UNAVAILABLE')
+    release()
+    expect((await approving).data?.status).toBe('executed')
+  })
+
+  it('proposes and files a mail.file without the draft seam', async () => {
+    // pins: filing needs only the database and the mail store
+    seedThread()
+    create({ mail: null })
+    replies.push(fence(fileAction()))
+    await ask()
+    expect(proposals()).toHaveLength(1)
+    const result = await decide('approve', proposals()[0] as Proposal)
+    expect(result.data?.status).toBe('executed')
+    expect(count('mail_handled_threads')).toBe(1)
+  })
+
+  it('keeps the failed outcome when the receipt insert throws, and still shows the draft', async () => {
+    // pins: a saved draft stays reachable after a receipt failure
+    create()
+    db.sqlite.exec(
+      "CREATE TRIGGER refuse_receipt BEFORE INSERT ON action_receipts BEGIN SELECT RAISE(ABORT, 'injected'); END",
+    )
+    replies.push(fence(sendAction('Body')))
+    await ask()
+    const proposal = proposals()[0] as Proposal
+    const result = await decide('approve', proposal)
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('INTERNAL')
+    expect(
+      service.showDraft({
+        sender: sender as never,
+        senderUrl: APP_URL,
+        payload: { proposalId: proposal.proposalId },
+      }),
+    ).toEqual({ ok: true, data: { shown: true } })
+    expect(reveal).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes one receipt per draft with the draft name, and shows only registered drafts', async () => {
+    // pins: receipts link to the files, and Show draft answers for every proposal state
+    seedThread()
+    create()
+    replies.push(fence(sendAction('Body one')))
+    replies.push(fence(replyAction('Body two')))
+    replies.push(fence(sendAction('Dismissed')))
+    await ask()
+    await decide('approve', proposals()[0] as Proposal)
+    await ask()
+    await decide('approve', proposals()[1] as Proposal)
+    await ask()
+    await decide('dismiss', proposals()[2] as Proposal)
+    const rows = db.sqlite
+      .prepare('SELECT item_id FROM action_receipts ORDER BY executed_at')
+      .all() as {
+      item_id: string
+    }[]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.item_id).toMatch(/\.eml$/)
+    const show = (proposalId: string) =>
+      service.showDraft({
+        sender: sender as never,
+        senderUrl: APP_URL,
+        payload: { proposalId },
+      })
+    expect(show((proposals()[0] as Proposal).proposalId)).toEqual({
+      ok: true,
+      data: { shown: true },
+    })
+    expect(show((proposals()[2] as Proposal).proposalId)).toEqual({
+      ok: true,
+      data: { shown: false },
+    })
+    expect(show('00000000-0000-4000-8000-000000000099')).toEqual({
+      ok: true,
+      data: { shown: false },
+    })
+  })
+})

@@ -18,9 +18,6 @@ const inboxMarkReadParamsSchema = z.strictObject({ itemId: actionItemIdSchema })
 const commitmentAddParamsSchema = z.strictObject({ text: commitmentTextSchema })
 const commitmentChangeParamsSchema = z.strictObject({ commitmentId: commitmentIdSchema })
 
-/** One header line: no line break and no NUL can be smuggled into a header or a JSON key. */
-const singleLine = (value: string): boolean => !/[\r\n]/.test(value) && !value.includes('\u0000')
-
 const isHighSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdbff
 const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdfff
 
@@ -60,7 +57,7 @@ export const hasControl = (
 }
 
 /** The one address shape accepted: ASCII only, one @, a dot in the domain. */
-const ADDRESS = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
+const ADDRESS = /^[A-Za-z0-9_+'-]+(?:\.[A-Za-z0-9_+'-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/
 
 /**
  * The bare address inside a recipient value, or null when there is not exactly
@@ -112,7 +109,9 @@ const mailBodySchema = z
   .min(1)
   .max(MAX_MAIL_BODY)
   .refine(isWellFormed)
-  // A body may break lines and indent; every other control character is refused.
+  // A Windows line ending is mail, not a control character: CR before LF becomes
+  // LF. After that a body may break lines and indent; a lone CR stays refused.
+  .transform((value) => value.replace(/\r\n/g, '\n'))
   .refine((value) => !hasControl(value, (code) => code === 0x0a || code === 0x09))
 
 /**
@@ -125,7 +124,8 @@ export const mailThreadItemIdSchema = z
   .max(4096)
   .refine((value) => value.startsWith(MAIL_THREAD_ITEM_PREFIX))
   .refine((value) => value.length > MAIL_THREAD_ITEM_PREFIX.length)
-  .refine(singleLine)
+  .refine(isWellFormed)
+  .refine((value) => !hasControl(value))
 
 const mailSendParamsSchema = z.strictObject({
   to: mailToSchema,
@@ -145,13 +145,18 @@ const mailFileParamsSchema = z.strictObject({ itemId: mailThreadItemIdSchema })
  */
 export const mailReplyResolvedSchema = z.strictObject({
   to: mailToSchema,
+  // 'Re: ' is four characters, so a legal 200 character thread subject is 204.
   subject: z
     .string()
     .min(1)
-    .max(MAX_MAIL_SUBJECT + 3)
+    .max(MAX_MAIL_SUBJECT + 4)
     .refine(isWellFormed)
     .refine((value) => !hasControl(value)),
-  inReplyTo: z.string().max(4096).nullable(),
+  inReplyTo: z
+    .string()
+    .max(4096)
+    .nullable()
+    .refine((value) => value === null || (isWellFormed(value) && !hasControl(value))),
 })
 
 export type MailReplyResolved = z.infer<typeof mailReplyResolvedSchema>

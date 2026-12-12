@@ -125,6 +125,32 @@ describe('AskApprovalCard with a mail proposal', () => {
     expect(await screen.findByText('The draft file could not be shown')).toBeInTheDocument()
   })
 
+  it('offers Show draft after an executed draft and calls the bridge on click', async () => {
+    // pins: the executed state keeps the file reachable
+    approveAction.mockResolvedValue({
+      ok: true,
+      data: { proposalId: proposal.proposalId, status: 'executed' },
+    })
+    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+    expect(await screen.findByText('Draft opened in your mail app')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
+    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+  })
+
+  it('offers Show draft after a failed approval, because the draft may already be saved', async () => {
+    // pins: a saved draft stays reachable whatever the reported outcome
+    approveAction.mockResolvedValue({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
+    })
+    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+    expect(await screen.findByText('The action could not be completed')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
+    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+  })
+
   it('says Filed as handled and that the item leaves the inbox and will not come back', async () => {
     // pins: the file consequence is stated before and after the approval
     approveAction.mockResolvedValue({

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { extractAddress } from '../../shared/action'
 import { isMailThreadItemId } from '../../shared/mail'
@@ -121,8 +121,13 @@ const encodeWords = (text: string): string[] => {
   return words.map((word) => `=?UTF-8?B?${Buffer.from(word, 'utf8').toString('base64')}?=`)
 }
 
+/** A subject that merely looks encoded would be decoded by the mail client, not the card. */
+const LOOKS_ENCODED = /=\?[^?]+\?[bBqQ]\?[^?]*\?=/
+
 const subjectHeader = (subject: string): string =>
-  printableAscii(subject) ? subject : encodeWords(subject).join(`${CRLF} `)
+  printableAscii(subject) && !LOOKS_ENCODED.test(subject)
+    ? subject
+    : encodeWords(subject).join(`${CRLF} `)
 
 /**
  * Hard-wraps one body line at the RFC limit in UTF-8 bytes, cutting only
@@ -158,12 +163,13 @@ const hasLineBreak = (value: string | undefined): boolean =>
  * refused rather than written.
  */
 export const renderEml = (input: MailDraftInput, now: Date): string => {
-  if (hasLineBreak(input.to) || hasLineBreak(input.inReplyTo)) {
+  const address = extractAddress(input.to)
+  if (address === null || hasLineBreak(input.to) || hasLineBreak(input.inReplyTo)) {
     throw new Error('The draft header is not valid.')
   }
   const headers = [
     `Date: ${now.toUTCString()}`,
-    `To: ${extractAddress(input.to) ?? input.to}`,
+    `To: ${address}`,
     `Subject: ${subjectHeader(input.subject)}`,
     ...(input.inReplyTo ? [`In-Reply-To: ${input.inReplyTo}`] : []),
     'MIME-Version: 1.0',
@@ -214,16 +220,23 @@ export const saveDraft = (
   random: () => string = defaultRandom,
 ): { path: string; name: string } => {
   mkdirSync(draftsDirectory, { recursive: true })
+  const content = renderEml(input, now)
   let name = draftFileName(input.subject, now, random)
   let attempt = 1
-  while (existsSync(join(draftsDirectory, name))) {
-    const salt = attempt
-    name = draftFileName(input.subject, now, () => `${salt}${random()}`)
-    attempt += 1
+  for (;;) {
+    const path = join(draftsDirectory, name)
+    try {
+      // 'wx' is the atomic claim: an existing draft is never overwritten, even
+      // when two saves race in the same millisecond.
+      writeFileSync(path, content, { encoding: 'utf8', flag: 'wx' })
+      return { path, name }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      const salt = attempt
+      name = draftFileName(input.subject, now, () => `${salt}${random()}`)
+      attempt += 1
+    }
   }
-  const path = join(draftsDirectory, name)
-  writeFileSync(path, renderEml(input, now), 'utf8')
-  return { path, name }
 }
 
 /** Settles with `work`, or rejects after `ms` if it has not settled. */
@@ -248,6 +261,9 @@ const withTimeout = (work: Promise<void>, ms: number): Promise<void> =>
  * hand-off. The draft is on disk before anything can fail. `saved` means the
  * local effect happened but the mail app was not opened (link over the cap,
  * open rejected or timed out). A write failure rejects; nothing was written.
+ *
+ * Known limit: the timeout settles the outcome but cannot cancel the shell
+ * call, so a very slow mail client can still open a compose window later.
  */
 export const executeDraft = async (
   options: DraftExecutionOptions,
@@ -282,12 +298,18 @@ const threadKey = (thread: string): string => thread.trim() || '(no subject)'
  * again: the newest message of the row's thread supplies the sender and id.
  * Null when the item is gone, not a mail line, has no folder, or the thread
  * left the folder; `threadOf` already stripped any `Re:`, so one prefix is
- * added back.
+ * added back. The drafts folder is left out of the walk, so a draft saved
+ * under the data folder can never be read back as the thread's newest mail.
+ *
+ * Known limit: the mail watch's in-memory newest message is not exposed, so
+ * this reads the folder. It runs when the proposal is published, before the
+ * end event, never during approval.
  */
 export const resolveReplyTarget = (
   database: Pick<DatabaseHandle, 'orm'>,
   itemId: string,
   env: NodeJS.ProcessEnv = process.env,
+  excludeDirectory?: string,
 ): ReplyTarget | null => {
   const item = findInboxItem(database, itemId)
   if (item === null || !isMailThreadItemId(item.id)) return null
@@ -295,7 +317,7 @@ export const resolveReplyTarget = (
   if (folder === null) return null
   let messages: MailMessage[]
   try {
-    messages = withThreads(readMailFolderReported(folder).messages)
+    messages = withThreads(readMailFolderReported(folder, { excludeDirectory }).messages)
   } catch (error) {
     if (error instanceof MailFolderError) return null
     throw error

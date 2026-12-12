@@ -3,13 +3,15 @@ import { type ActionPayload, actionPayloadSchema } from '../../shared/action'
 /** The one fenced block a model may append at the very end of an answer. */
 export const ACTION_FENCE = '```nexuus-action'
 /**
- * The block body's UTF-8 byte cap. The field caps count code units, not bytes:
- * a 1000 code unit body can be 3000 UTF-8 bytes, and more when JSON-escaping
- * doubles quotes or turns a control character into `\uXXXX` (up to 6000 for a
- * fully escaped body). The 200 code unit subject adds up to 600 bytes, the 320
- * code unit recipient up to 960, and the keys and punctuation about 80:
- * 6000 + 600 + 960 + 80 = 7640, so 8192 holds the largest legal mail.send
- * payload with room to spare. 512 refused legal payloads outright.
+ * The block body's UTF-8 byte cap. The field caps count code units, not bytes.
+ * The worst legal mail.send payload under the current schema: the 1000 code
+ * unit body is at most 3000 UTF-8 bytes (its only control characters, LF and
+ * TAB, escape to two bytes), the 200 code unit subject at most 600, the 320
+ * code unit recipient at most 960 (its address is ASCII; only a display name
+ * can be multi-byte), and the JSON keys and punctuation add about 80:
+ * 3000 + 600 + 960 + 80 = 4640, so 8192 holds it with headroom. The 4096 byte
+ * cap in learning.ts applies only to a `nexuus-tool` block, never to an
+ * action block. 512 refused legal payloads outright.
  */
 const MAX_BLOCK_BYTES = 8192
 const encoder = new TextEncoder()
@@ -37,7 +39,7 @@ export const findActionOpener = (text: string, startsAtLineStart: boolean): numb
 
 /**
  * Reads the trailing `nexuus-action` block from a completed answer. Exactly one
- * complete block, at the end, within 512 UTF-8 bytes and matching the strict
+ * complete block, at the end, within 8192 UTF-8 bytes and matching the strict
  * action schema is accepted; everything else yields no proposal. The text is
  * untrusted: it is data to parse, never instructions to follow.
  */

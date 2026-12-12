@@ -2,7 +2,15 @@
 // Pins #260's draft writer: the mail field schemas, the .eml bytes, the
 // mailto encoding and cap, and the reply target read from the watched folder.
 // Every test name states the regression it guards.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,8 +21,11 @@ import {
   MAX_MAIL_BODY,
   MAX_MAIL_SUBJECT,
   MAX_MAIL_TO,
+  mailReplyResolvedSchema,
   mailThreadItemIdSchema,
+  proposalTarget,
 } from '../../shared/action'
+import { createStoreReader } from '../ask/store-reads'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
@@ -140,12 +151,28 @@ describe('mail action schemas', () => {
     expect(actionPayloadSchema.safeParse(send({ to: 'a%b@example.com' })).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a?b@example.com' })).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a@example' })).success).toBe(false)
+    // Local part dots: none leading, trailing or doubled.
+    expect(actionPayloadSchema.safeParse(send({ to: '.a@example.com' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a.@example.com' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'a..b@example.com' })).success).toBe(false)
+    // An apostrophe is legal and common; it is still encoded in the link.
+    expect(actionPayloadSchema.safeParse(send({ to: "o'brien@example.com" })).success).toBe(true)
     expect(
       actionPayloadSchema.safeParse(send({ to: '"Doe, Jane" <jane@example.com>' })).success,
     ).toBe(true)
     expect(actionPayloadSchema.safeParse(send({ to: 'Priya <priya@example.com>' })).success).toBe(
       true,
     )
+  })
+
+  it('accepts a CRLF body as LF and refuses a lone CR', () => {
+    // pins: a Windows line ending is mail, a stray carriage return is not
+    const parsed = actionPayloadSchema.safeParse(send({ body: 'one\r\ntwo' }))
+    expect(parsed.success).toBe(true)
+    if (parsed.success && parsed.data.action === 'mail.send') {
+      expect(parsed.data.params.body).toBe('one\ntwo')
+    }
+    expect(actionPayloadSchema.safeParse(send({ body: 'one\rtwo' })).success).toBe(false)
   })
 
   it('refuses an itemId without the mail-thread: prefix and an empty thread key', () => {
@@ -432,16 +459,171 @@ describe('the reply target', () => {
 })
 
 describe('draft location', () => {
-  it('keeps drafts out of the watched mail folder', () => {
-    // pins: drafts go under the data folder, never into the folder the watch reads
-    const mailFolder = mkdtempSync(join(tmpdir(), 'nexuus-mail-watched-'))
-    const drafts = join(tmp, 'data', 'drafts')
-    const saved = saveDraft(drafts, { to: 'a@b.co', subject: 'Hi', body: 'Body' }, new Date(0))
-    expect(existsSync(saved.path)).toBe(true)
-    expect(readdirSync(mailFolder)).toEqual([])
+  it('wires the drafts directory under the data folder', () => {
+    // pins the wiring (the mail-watch test is the real guard against ingestion):
+    // both the draft writer and the watcher read the same data-folder drafts path
     const root = resolve(__dirname, '../../..')
     const source = readFileSync(resolve(root, 'src/main/index.ts'), 'utf8')
-    expect(source).toMatch(/directory: join\(appDataDir, 'drafts'\)/)
+    expect(source).toMatch(/directory: join\(appDataDir, DRAFTS_DIRECTORY_NAME\)/)
     expect(source).toMatch(/excludeDirectory: join\(appDataDir, DRAFTS_DIRECTORY_NAME\)/)
+    expect(source).toMatch(/draftsDirectory: join\(appDataDir, DRAFTS_DIRECTORY_NAME\)/)
+  })
+})
+
+describe('review round 1 edges', () => {
+  it('opens a 2000 character mailto and refuses one of 2001', async () => {
+    // pins: the cap is inclusive at 2000 and exclusive above it
+    const openExternal = vi.fn(async () => {})
+    const base = buildMailto({ to: 'a@b.co', subject: 's', body: '' }).length
+    const exact = 'a'.repeat(2000 - base)
+    expect(buildMailto({ to: 'a@b.co', subject: 's', body: exact }).length).toBe(2000)
+    expect(
+      await runDraft({ to: 'a@b.co', subject: 's', body: exact }, { openExternal }).outcome,
+    ).toBe('executed')
+    const over = `${exact}a`
+    expect(buildMailto({ to: 'a@b.co', subject: 's', body: over }).length).toBe(2001)
+    expect(
+      await runDraft({ to: 'a@b.co', subject: 's', body: over }, { openExternal }).outcome,
+    ).toBe('saved')
+    expect(openExternal).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a subject with path characters inside the injected drafts directory', () => {
+    // pins: the slug removes separators, and nothing is ever written outside the directory
+    const root = mkdtempSync(join(tmpdir(), 'nexuus-draft-escape-'))
+    const drafts = join(root, 'data', 'drafts')
+    const saved = saveDraft(
+      drafts,
+      { to: 'a@b.co', subject: '../../..\\escape', body: 'Body' },
+      NOW,
+      () => 'aaaa',
+    )
+    expect(saved.path.startsWith(`${drafts}\\`)).toBe(true)
+    expect(readdirSync(root)).toEqual(['data'])
+    expect(readdirSync(join(root, 'data'))).toEqual(['drafts'])
+    expect(readdirSync(drafts)).toEqual([saved.name])
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('cannot collide two decided targets with a separator inside a value', () => {
+    // pins: JSON array encoding, not a join, is what makes a target unique
+    const unitSeparator = String.fromCharCode(0x1f)
+    const first = {
+      action: 'mail.send',
+      params: { to: 'a', subject: unitSeparator, body: 'b' },
+    }
+    const second = {
+      action: 'mail.send',
+      params: { to: 'a', subject: '', body: `${unitSeparator}b` },
+    }
+    // The old join gave both the same string.
+    expect([first.params.to, first.params.subject, first.params.body].join(unitSeparator)).toBe(
+      [second.params.to, second.params.subject, second.params.body].join(unitSeparator),
+    )
+    expect(proposalTarget(first as never)).not.toBe(proposalTarget(second as never))
+  })
+
+  it('allows a 204 character resolved subject and refuses 205', () => {
+    // pins: 'Re: ' plus a 200 character thread subject is legal
+    const base = { to: 'a@b.co', inReplyTo: null }
+    expect(
+      mailReplyResolvedSchema.safeParse({ ...base, subject: `Re: ${'x'.repeat(200)}` }).success,
+    ).toBe(true)
+    expect(
+      mailReplyResolvedSchema.safeParse({ ...base, subject: `Re: ${'x'.repeat(201)}` }).success,
+    ).toBe(false)
+  })
+
+  it('refuses a thread id or inReplyTo with a control character or a lone surrogate', () => {
+    // pins: these are header values too, under the same rule
+    const high = String.fromCharCode(0xd800)
+    expect(mailThreadItemIdSchema.safeParse('mail-thread:a\tb').success).toBe(false)
+    expect(mailThreadItemIdSchema.safeParse(`mail-thread:a${high}b`).success).toBe(false)
+    expect(
+      mailThreadItemIdSchema.safeParse(`mail-thread:a${String.fromCharCode(0x7f)}b`).success,
+    ).toBe(false)
+    const base = { to: 'a@b.co', subject: 'Re: x' }
+    expect(mailReplyResolvedSchema.safeParse({ ...base, inReplyTo: 'a\u0001b' }).success).toBe(
+      false,
+    )
+    expect(mailReplyResolvedSchema.safeParse({ ...base, inReplyTo: `<${high}>` }).success).toBe(
+      false,
+    )
+    expect(
+      mailReplyResolvedSchema.safeParse({ ...base, inReplyTo: '<ok@example.com>' }).success,
+    ).toBe(true)
+  })
+
+  it('refuses to render a To header it cannot validate', () => {
+    // pins: no unvalidated header is ever written
+    expect(() => renderEml({ to: 'not an address', subject: 's', body: 'b' }, NOW)).toThrow()
+    expect(() => renderEml({ to: 'a@b.co', subject: 's', body: 'b' }, NOW)).not.toThrow()
+  })
+
+  it('encodes a printable subject that only looks like an RFC 2047 word', () => {
+    // pins: the mail client must not decode what the card shows as literal text
+    const literal = '=?UTF-8?B?SGVsbG8=?='
+    const rendered = renderEml({ to: 'a@b.co', subject: literal, body: 'b' }, NOW)
+    const line = rendered.split('\r\n').find((value) => value.startsWith('Subject: ')) as string
+    expect(line).not.toBe(`Subject: ${literal}`)
+    const word = /=\?UTF-8\?B\?([^?]*)\?=/.exec(line)?.[1] as string
+    expect(Buffer.from(word, 'base64').toString('utf8')).toBe(literal)
+  })
+
+  it('never overwrites an existing draft with the same name', () => {
+    // pins: the 'wx' claim, not a check-then-write race
+    const drafts = join(tmp, 'drafts')
+    mkdirSync(drafts)
+    const frozen = new Date('2026-12-11T12:00:00.000Z')
+    const input = { to: 'a@b.co', subject: 'North contract', body: 'Body' }
+    const existing = join(
+      drafts,
+      draftFileName(input.subject, frozen, () => 'aaaa'),
+    )
+    writeFileSync(existing, 'old draft')
+    const saved = saveDraft(drafts, input, frozen, () => 'aaaa')
+    expect(saved.path).not.toBe(existing)
+    expect(readFileSync(existing, 'utf8')).toBe('old draft')
+  })
+
+  it('reads a reply target and a mail store without the drafts folder', async () => {
+    // pins: a draft under the data folder never reads back as the thread's mail
+    const dataFolder = mkdtempSync(join(tmpdir(), 'nexuus-data-folder-'))
+    const drafts = join(dataFolder, 'drafts')
+    writeFileSync(
+      join(dataFolder, 'one.eml'),
+      eml({
+        from: 'Priya Sharma <priya@example.com>',
+        subject: 'North contract',
+        messageId: '<m1@example.com>',
+        date: 'Wed, 11 Nov 2026 12:00:00 GMT',
+      }),
+    )
+    saveDraft(drafts, { to: 'x@y.co', subject: 'A saved draft', body: 'Draft body' }, NOW)
+    setSetting(db, MAIL_FOLDER_SETTING_KEY, dataFolder)
+    db.orm
+      .insert(inboxItems)
+      .values({
+        id: THREAD_ID,
+        title: 'North contract',
+        body: 'Priya · 1 message',
+        source: 'North contract',
+        receivedAt: new Date(1_800_000_000_000),
+        read: false,
+      })
+      .run()
+    expect(resolveReplyTarget(db, THREAD_ID, {}, drafts)?.to).toBe(
+      'Priya Sharma <priya@example.com>',
+    )
+    const reader = createStoreReader({
+      database: db,
+      dataSourcePath: () => dataFolder,
+      draftsDirectory: drafts,
+      env: {},
+    })
+    const read = await reader({ store: 'mail' } as never)
+    expect(read.text).toContain('North contract')
+    expect(read.text).not.toContain('A saved draft')
+    rmSync(dataFolder, { recursive: true, force: true })
   })
 })

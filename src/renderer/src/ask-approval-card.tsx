@@ -294,7 +294,13 @@ export function AskApprovalCard({
           <p role="status" className="m-0 text-sm text-[var(--text-2)]">
             {copyFor(state, proposal.action)}
           </p>
-          {(state === 'executed' || state === 'saved') &&
+          {/* A path may be registered whatever the outcome (a failed receipt insert
+              still saved a draft), so the button is offered after any approval
+              attempt; showDraft answers shown:false when nothing is registered. */}
+          {(state === 'executed' ||
+            state === 'saved' ||
+            state === 'failed' ||
+            state === 'unknown') &&
           (proposal.action === 'mail.send' || proposal.action === 'mail.reply') ? (
             <button type="button" className={QUIET_BUTTON} onClick={() => void showDraft()}>
               Show draft
