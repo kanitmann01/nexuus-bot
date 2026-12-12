@@ -25,7 +25,17 @@ test('the packaged desk shell opens and switches views', async () => {
       await enterDesk(window, 'sk-e2e-smoke')
 
       await expect(heading).toHaveText('Desk')
-      await expect(rail.getByRole('button')).toHaveCount(6)
+      // The rail's full set in order: a new destination fails here by name,
+      // not only as a count mismatch.
+      await expect(rail.getByRole('button')).toHaveText([
+        'Desk',
+        'Inbox',
+        'Calendar',
+        'Memory',
+        'Ledger',
+        'Studio',
+        'Settings',
+      ])
 
       // Drive the same preload API from the renderer page context: the envelope
       // must come back from main, and the UI must render that exact response.
