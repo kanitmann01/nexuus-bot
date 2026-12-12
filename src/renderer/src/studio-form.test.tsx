@@ -1,8 +1,9 @@
 // The Studio editor's checks and error routing, each test naming the regression
 // it pins. The bridge is mocked: what matters is what the form does before and
 // after a call, not the store.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IpcError } from '../../shared/ipc-contract'
 import type { StudioPlugin, StudioPublication } from '../../shared/studio'
 import { StudioEditor } from './studio-form'
 import { resetStudioDrafts } from './studio-shared'
@@ -214,7 +215,7 @@ describe('StudioEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
 
-    const notice = await screen.findByRole('status')
+    const notice = await screen.findByText(/Submitted as pub-9/)
     expect(notice).toHaveTextContent('Submitted as pub-9.')
     expect(notice).toHaveTextContent(
       'A reviewer decides before it reaches any catalog. This desk keeps its authored copy.',
@@ -515,7 +516,141 @@ describe('StudioEditor', () => {
     expect(screen.getByText('Keep the changelog to 4000 characters.')).toBeInTheDocument()
     expect(screen.getByText('4001/4000')).toBeInTheDocument()
     expect(screen.getByLabelText('Changelog')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Changelog')).toHaveAttribute(
+      'aria-describedby',
+      'studio-changelog-count studio-changelog-error',
+    )
     expect(screen.getByRole('button', { name: 'Publish for review' })).toBeDisabled()
     expect(desk.publishStudioPlugin).not.toHaveBeenCalled()
+  })
+
+  // Pins: a changelog or grant-only session being lost when the editor closes.
+  it.each([
+    [
+      'the changelog',
+      () =>
+        fireEvent.change(screen.getByLabelText('Changelog'), {
+          target: { value: 'Only a changelog.' },
+        }),
+    ],
+    ['the license grant', () => fireEvent.click(screen.getByLabelText(/I grant this desk/))],
+  ])('guards the window when only %s is unsaved', (_name, edit) => {
+    editor(bridge(), plugin())
+    const unload = (): boolean =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+
+    expect(unload()).toBe(true)
+    edit()
+    expect(unload()).toBe(false)
+  })
+
+  // Pins: a second click landing while a save is in flight, or inputs staying live and being overwritten.
+  it('disables the editor while a save is in flight and restores it on failure', async () => {
+    let settle: ((value: { ok: false; error: IpcError }) => void) | undefined
+    const pending = new Promise<{ ok: false; error: IpcError }>((resolve) => {
+      settle = resolve
+    })
+    const desk = bridge({ updateStudioPlugin: vi.fn(() => pending) })
+    editor(desk, plugin())
+    const name = screen.getByLabelText('Name')
+    fireEvent.change(name, { target: { value: 'Typed during save' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('Saving the plugin…')
+    expect(name).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(desk.updateStudioPlugin).toHaveBeenCalledTimes(1)
+
+    await act(async () =>
+      settle?.({
+        ok: false,
+        error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+      }),
+    )
+
+    expect(name).toBeEnabled()
+    expect(name).toHaveValue('Typed during save')
+    expect(screen.queryByText('Saving the plugin…')).toBeNull()
+  })
+
+  // Pins: a server field error outliving the value it refused.
+  it('clears a field error when that field changes to a valid value', async () => {
+    const desk = bridge({
+      createStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_DUPLICATE_ID',
+          message: 'A Studio plugin with that id already exists.',
+        },
+      })),
+    })
+    editor(desk)
+    fillValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(
+      await screen.findByText('A Studio plugin with that id already exists.'),
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Id'), { target: { value: 'another-id' } })
+
+    expect(screen.queryByText('A Studio plugin with that id already exists.')).toBeNull()
+  })
+
+  // Pins: Cancel unmounting the confirm and dropping focus to the body.
+  it('returns focus to the confirm opener on Cancel', async () => {
+    editor(
+      bridge({
+        updateStudioPlugin: vi.fn(async () => ({
+          ok: false as const,
+          error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+        })),
+      }),
+      plugin(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard edits and reload' }))
+    const opener = screen.getByRole('button', { name: 'Discard edits and reload' })
+    expect(opener).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByLabelText('Type "discard" to confirm')).toBeNull()
+    expect(opener).toHaveFocus()
+  })
+
+  // Pins: Keep editing unmounting the banner with focus on the removed button.
+  it('returns focus to the name field after Keep editing', async () => {
+    editor(
+      bridge({
+        updateStudioPlugin: vi.fn(async () => ({
+          ok: false as const,
+          error: { code: 'STUDIO_REVISION_CONFLICT', message: 'The record is stale.' },
+        })),
+      }),
+      plugin(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    await screen.findByText('The record is stale.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+
+    expect(screen.getByLabelText('Name')).toHaveFocus()
+  })
+
+  // Pins: the editor heading naming the record as it was before a save.
+  it('renames the editor heading after a save', async () => {
+    const desk = bridge({
+      updateStudioPlugin: vi.fn(async () => ({
+        ok: true as const,
+        data: { plugin: plugin({ name: 'Renamed', revision: 3 }) },
+      })),
+    })
+    editor(desk, plugin())
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    expect(await screen.findByRole('heading', { name: 'Edit Renamed' })).toBeInTheDocument()
   })
 })

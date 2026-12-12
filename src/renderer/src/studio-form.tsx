@@ -3,7 +3,10 @@ import type { IpcError } from '../../shared/ipc-contract'
 import {
   type StudioJsonObject,
   type StudioPlugin,
+  type StudioPluginDraft,
+  studioJsonObjectSchema,
   studioPluginDraftSchema,
+  studioPluginIdSchema,
 } from '../../shared/studio'
 import { BUTTON } from './control-styles'
 import {
@@ -15,6 +18,8 @@ import {
   INNER,
   initialFields,
   MUTED,
+  NEW_DRAFT_KEY,
+  pluginDraftKey,
   sameFields,
   setStudioDraft,
 } from './studio-shared'
@@ -58,6 +63,14 @@ const SUMMARY_MAX = 120
 const CHANGELOG_MAX = 4000
 const TAG_MAX = 24
 const TAGS_MAX = 8
+
+// The draft's non-document fields validate on their own, so a keystroke in one
+// of them never re-checks (or re-measures) the three documents.
+const draftShapeSchema = studioPluginDraftSchema.omit({
+  manifest: true,
+  widgetUi: true,
+  sample: true,
+})
 
 const FIELD =
   'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:opacity-50'
@@ -120,8 +133,33 @@ const parseDocument = (
   return { value: parsed as StudioJsonObject, finding: null }
 }
 
+/** Parse one document and hold it to the shared object schema (size included). */
+const checkDocument = (
+  key: DocKey,
+  text: string,
+): { readonly value: StudioJsonObject | null; readonly finding: Check | null } => {
+  const parsed = parseDocument(key, text)
+  if (parsed.finding !== null) return parsed
+  const result = studioJsonObjectSchema.safeParse(parsed.value)
+  if (result.success) return parsed
+  return {
+    value: parsed.value,
+    finding: { code: key, message: FIELD_HINT[key] ?? 'Check this document.' },
+  }
+}
+
 const describedBy = (id: string, error: string | null): string | undefined =>
   error === null ? undefined : `${id}-error`
+
+/** The ids a control describes itself by: its counters, then its error. */
+const describedByAll = (
+  id: string,
+  error: string | null,
+  ...extra: string[]
+): string | undefined => {
+  const ids = error === null ? extra : [...extra, `${id}-error`]
+  return ids.length === 0 ? undefined : ids.join(' ')
+}
 
 function Field(props: {
   readonly id: string
@@ -160,14 +198,29 @@ function Field(props: {
  */
 export function StudioEditor(props: StudioEditorProps): JSX.Element {
   const { plugin, originId } = props
-  const [draftKey, setDraftKey] = useState(plugin?.id ?? 'new')
-  const stored = getStudioDraft(draftKey)
-  const [fields, setFields] = useState<DraftFields>(stored?.fields ?? initialFields(plugin))
+  // Read once for the initial state. A restored draft keeps its text, but when
+  // the saved record already holds the draft's fields the record's revision
+  // wins, so a stale draft cannot cause a false conflict.
+  const openingKey = plugin === null ? NEW_DRAFT_KEY : pluginDraftKey(plugin.id)
+  const openingDraft = getStudioDraft(openingKey)
+  const openingFields = initialFields(plugin)
+  const draftMatchesRecord =
+    openingDraft !== null && plugin !== null && sameFields(openingDraft.fields, openingFields)
+  const [draftKey, setDraftKey] = useState(openingKey)
+  const [fields, setFields] = useState<DraftFields>(openingDraft?.fields ?? openingFields)
   const [revision, setRevision] = useState<number | null>(
-    stored?.revision ?? plugin?.revision ?? null,
+    draftMatchesRecord ? plugin.revision : (openingDraft?.revision ?? plugin?.revision ?? null),
   )
-  const [changelog, setChangelog] = useState('')
-  const [grant, setGrant] = useState(false)
+  const [changelog, setChangelog] = useState(openingDraft?.changelog ?? '')
+  const [grant, setGrant] = useState(openingDraft?.grant ?? false)
+  const [restored] = useState(() => {
+    if (openingDraft === null) return false
+    if (draftMatchesRecord && openingDraft.changelog === '' && !openingDraft.grant) {
+      deleteStudioDraft(openingKey)
+      return false
+    }
+    return true
+  })
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [submitted, setSubmitted] = useState(false)
   const [saveBusy, setSaveBusy] = useState(false)
@@ -183,37 +236,50 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     readonly text: string
   } | null>(null)
   const [reloadError, setReloadError] = useState<IpcError | null>(null)
-  const baseline = useRef(initialFields(plugin))
+  const baseline = useRef(openingFields)
+  const baselineChangelog = useRef('')
+  const baselineGrant = useRef(false)
   const savedRevision = useRef(plugin?.revision ?? null)
   const staleMessage = useRef<HTMLParagraphElement>(null)
 
   const update = (patch: Partial<DraftFields>): void =>
     setFields((current) => ({ ...current, ...patch }))
-  const dirty = !sameFields(fields, baseline.current)
+  const fieldsDirty = !sameFields(fields, baseline.current)
+  // The publish inputs are unsaved work too, but they do not gate Publish: they
+  // are what Publish sends. Only the plugin fields have a saved counterpart.
+  const formDirty =
+    fieldsDirty || changelog !== baselineChangelog.current || grant !== baselineGrant.current
 
   // The latest values for the unmount cleanup: a cleanup closure would hold
   // the render that registered it, one render behind the last edit.
-  const latest = useRef({ fields, revision, dirty })
-  latest.current = { fields, revision, dirty }
+  const latest = useRef({ fields, revision, changelog, grant, dirty: formDirty })
+  latest.current = { fields, revision, changelog, grant, dirty: formDirty }
   useEffect(
     () => () => {
       const snapshot = latest.current
-      if (snapshot.dirty) setStudioDraft(draftKey, snapshot)
+      if (snapshot.dirty) {
+        setStudioDraft(draftKey, {
+          fields: snapshot.fields,
+          revision: snapshot.revision,
+          changelog: snapshot.changelog,
+          grant: snapshot.grant,
+        })
+      }
     },
     [draftKey],
   )
   useEffect(() => {
-    if (!dirty) deleteStudioDraft(draftKey)
-  }, [dirty, draftKey])
+    if (!formDirty) deleteStudioDraft(draftKey)
+  }, [formDirty, draftKey])
   useEffect(() => {
-    if (!dirty) return undefined
+    if (!formDirty) return undefined
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [dirty])
+  }, [formDirty])
   useEffect(() => {
     if (stale !== null) staleMessage.current?.focus()
   }, [stale])
@@ -225,18 +291,18 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     .split(',')
     .map((tag) => tag.trim())
     .filter((tag) => tag.length > 0)
-  // Parsed per text value, not per render: each document can be 256 KiB and
-  // every keystroke elsewhere would otherwise re-parse all three.
+  // Parsed and schema-checked per text value: each document can be 256 KiB, so
+  // a keystroke in another field must not re-parse or re-measure all three.
   const manifestDocument = useMemo(
-    () => parseDocument('manifest', fields.manifestText),
+    () => checkDocument('manifest', fields.manifestText),
     [fields.manifestText],
   )
   const widgetUiDocument = useMemo(
-    () => parseDocument('widgetUi', fields.widgetUiText),
+    () => checkDocument('widgetUi', fields.widgetUiText),
     [fields.widgetUiText],
   )
   const sampleDocument = useMemo(
-    () => parseDocument('sample', fields.sampleText),
+    () => checkDocument('sample', fields.sampleText),
     [fields.sampleText],
   )
   const documents = {
@@ -244,19 +310,36 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     widgetUi: widgetUiDocument,
     sample: sampleDocument,
   }
-  const parsedDraft = studioPluginDraftSchema.safeParse({
-    id: fields.id,
-    name: fields.name,
-    version: fields.version,
-    summary: fields.summary,
-    category: fields.category,
-    tags,
-    icon: fields.icon,
-    license: fields.license,
-    manifest: documents.manifest.value ?? {},
-    widgetUi: documents.widgetUi.value ?? {},
-    sample: documents.sample.value ?? {},
-  })
+  const fieldChecks = useMemo<Check[]>(() => {
+    const result = draftShapeSchema.safeParse({
+      id: fields.id,
+      name: fields.name,
+      version: fields.version,
+      summary: fields.summary,
+      category: fields.category,
+      tags: fields.tagsText
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0),
+      icon: fields.icon,
+      license: fields.license,
+    })
+    return result.success
+      ? []
+      : result.error.issues.map((issue) => {
+          const field = String(issue.path[0] ?? 'draft')
+          return { code: field, message: plainIssue(field, issue) }
+        })
+  }, [
+    fields.id,
+    fields.name,
+    fields.version,
+    fields.summary,
+    fields.category,
+    fields.tagsText,
+    fields.icon,
+    fields.license,
+  ])
   // One finding per code and message: the schema can report several issues for
   // one field and the verdict list should not repeat them.
   const checks: Check[] = [
@@ -265,16 +348,28 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         ...Object.values(documents).flatMap((document) =>
           document.finding === null ? [] : [document.finding],
         ),
-        ...(parsedDraft.success
-          ? []
-          : parsedDraft.error.issues.map((issue) => {
-              const field = String(issue.path[0] ?? 'draft')
-              return { code: field, message: plainIssue(field, issue) }
-            })),
+        ...fieldChecks,
       ].map((check) => [`${check.code}\u0000${check.message}`, check]),
     ).values(),
   ]
   const checksPass = checks.length === 0
+  /** The full draft, for the payload only: the expensive document check ran above. */
+  const draftPayload = (): StudioPluginDraft | null => {
+    const result = studioPluginDraftSchema.safeParse({
+      id: fields.id,
+      name: fields.name,
+      version: fields.version,
+      summary: fields.summary,
+      category: fields.category,
+      tags,
+      icon: fields.icon,
+      license: fields.license,
+      manifest: documents.manifest.value ?? {},
+      widgetUi: documents.widgetUi.value ?? {},
+      sample: documents.sample.value ?? {},
+    })
+    return result.success ? result.data : null
+  }
   const idLocked = plugin !== null || revision !== null
   const rowFocusId =
     plugin !== null
@@ -310,24 +405,26 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   }
 
   const save = async (): Promise<void> => {
+    if (saveBusy || publishBusy) return
     setSubmitted(true)
     setSaveError(null)
     setIdError(null)
     setNotice(null)
-    if (!checksPass || !parsedDraft.success) return
+    const payload = draftPayload()
+    if (!checksPass || payload === null) return
     setSaveBusy(true)
     try {
       const result =
         revision === null
-          ? await window.desk.createStudioPlugin({ draft: parsedDraft.data })
-          : await window.desk.updateStudioPlugin({ draft: parsedDraft.data, revision })
+          ? await window.desk.createStudioPlugin({ draft: payload })
+          : await window.desk.updateStudioPlugin({ draft: payload, revision })
       if (!result.ok) {
         handleSaveError(result.error)
         return
       }
       const saved = result.data.plugin
       deleteStudioDraft(draftKey)
-      setDraftKey(saved.id)
+      setDraftKey(pluginDraftKey(saved.id))
       setFields(initialFields(saved))
       baseline.current = initialFields(saved)
       savedRevision.current = saved.revision
@@ -352,7 +449,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
       }
       const fresh = result.data.plugin
       deleteStudioDraft(draftKey)
-      setDraftKey(fresh.id)
+      setDraftKey(pluginDraftKey(fresh.id))
       setFields(initialFields(fresh))
       baseline.current = initialFields(fresh)
       savedRevision.current = fresh.revision
@@ -371,20 +468,35 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   const discardDraft = (): void => {
     deleteStudioDraft(draftKey)
     setFields(baseline.current)
+    setChangelog(baselineChangelog.current)
+    setGrant(baselineGrant.current)
     setRevision(savedRevision.current)
     setTouched(new Set())
     setSubmitted(false)
     setConfirm(null)
+    setStale(null)
+    setReloadError(null)
+    document.getElementById('studio-name')?.focus()
+  }
+
+  /** Close the typed confirm and put focus back on the button that opened it. */
+  const closeConfirm = (): void => {
+    const opener = confirm?.kind === 'stale' ? 'studio-discard' : 'studio-discard-draft'
+    setConfirm(null)
+    document.getElementById(opener)?.focus()
   }
 
   const publish = async (): Promise<void> => {
+    if (saveBusy || publishBusy) return
+    const payload = draftPayload()
     if (
       !checksPass ||
-      dirty ||
+      fieldsDirty ||
       revision === null ||
       changelogLength === 0 ||
       changelogError !== null ||
-      !grant
+      !grant ||
+      payload === null
     ) {
       return
     }
@@ -393,7 +505,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     setPublishNotice(null)
     try {
       const result = await window.desk.publishStudioPlugin({
-        id: parsedDraft.success ? parsedDraft.data.id : fields.id,
+        id: payload.id,
         revision,
         changelog: changelog.trim(),
         licenseGrant: true,
@@ -406,6 +518,8 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         )
         setChangelog('')
         setGrant(false)
+        baselineChangelog.current = ''
+        baselineGrant.current = false
         props.onPublished()
       } else if (result.error.code === 'STUDIO_REVISION_CONFLICT') {
         setStale({ message: result.error.message })
@@ -419,7 +533,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
 
   const canPublish =
     checksPass &&
-    !dirty &&
+    !fieldsDirty &&
     revision !== null &&
     changelogLength > 0 &&
     changelogError === null &&
@@ -429,16 +543,30 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
   const inFlight = saveBusy || publishBusy
 
   return (
-    <section aria-label="Plugin editor" className="flex min-w-0 flex-col gap-4">
+    <fieldset
+      aria-label="Plugin editor"
+      disabled={inFlight}
+      className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="m-0 break-words text-base font-semibold">
-          {plugin === null ? 'New plugin' : `Edit ${plugin.name}`}
+          {plugin === null && revision === null ? 'New plugin' : `Edit ${baseline.current.name}`}
         </h2>
         <span className={MUTED}>
-          {dirty ? 'Unsaved edits · ' : ''}
+          {formDirty ? 'Unsaved edits · ' : ''}
           {revision === null ? 'Not saved yet' : `Revision ${revision}`}
         </span>
       </div>
+      {restored ? (
+        <p role="status" className={MUTED}>
+          Unsaved draft restored.
+        </p>
+      ) : null}
+      {inFlight ? (
+        <p role="status" className={MUTED}>
+          {saveBusy ? 'Saving the plugin…' : 'Publishing for review…'}
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field
@@ -451,7 +579,12 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
             id="studio-id"
             value={fields.id}
             disabled={idLocked}
-            onChange={(event) => update({ id: event.target.value })}
+            onChange={(event) => {
+              const value = event.target.value
+              update({ id: value })
+              // A server refusal belongs to the value it refused.
+              if (studioPluginIdSchema.safeParse(value).success) setIdError(null)
+            }}
             onBlur={() => touch('id')}
             aria-invalid={idFieldError !== null}
             aria-describedby={describedBy('studio-id', idFieldError)}
@@ -496,7 +629,11 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
             onChange={(event) => update({ summary: event.target.value })}
             onBlur={() => touch('summary')}
             aria-invalid={fieldError('summary') !== null}
-            aria-describedby={describedBy('studio-summary', fieldError('summary'))}
+            aria-describedby={describedByAll(
+              'studio-summary',
+              fieldError('summary'),
+              'studio-summary-count',
+            )}
             className={FIELD}
           />
         </Field>
@@ -617,6 +754,8 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
               id="studio-discard"
               type="button"
               className={BUTTON}
+              aria-expanded={confirm?.kind === 'stale'}
+              aria-controls={confirm?.kind === 'stale' ? 'studio-confirm-discard' : undefined}
               onClick={() => setConfirm({ kind: 'stale', text: '' })}
             >
               Discard edits and reload
@@ -628,6 +767,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
                 setStale(null)
                 setReloadError(null)
                 setConfirm(null)
+                document.getElementById('studio-name')?.focus()
               }}
             >
               Keep editing
@@ -643,15 +783,13 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
 
       {confirm === null ? null : (
         <section
+          id="studio-confirm-discard"
           aria-label="Confirm discard"
           className={INNER}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return
             event.preventDefault()
-            setConfirm(null)
-            document
-              .getElementById(confirm.kind === 'stale' ? 'studio-discard' : 'studio-discard-draft')
-              ?.focus()
+            closeConfirm()
           }}
         >
           <p className="m-0 text-sm text-[var(--text-2)]">
@@ -677,7 +815,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
             >
               {confirm.kind === 'stale' ? 'Reload plugin' : 'Discard edits'}
             </button>
-            <button type="button" className={BUTTON} onClick={() => setConfirm(null)}>
+            <button type="button" className={BUTTON} onClick={closeConfirm}>
               Cancel
             </button>
           </div>
@@ -694,7 +832,11 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
           value={changelog}
           onChange={(event) => setChangelog(event.target.value)}
           aria-invalid={changelogError !== null}
-          aria-describedby={describedBy('studio-changelog', changelogError)}
+          aria-describedby={describedByAll(
+            'studio-changelog',
+            changelogError,
+            'studio-changelog-count',
+          )}
           className={TEXTAREA}
           rows={3}
         />
@@ -722,7 +864,7 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         >
           Publish for review
         </button>
-        {dirty ? <p className={MUTED}>Save your changes before publishing.</p> : null}
+        {fieldsDirty ? <p className={MUTED}>Save your changes before publishing.</p> : null}
         {publishError === null ? null : (
           <p role="alert" data-error-code={publishError.code} className={ERROR}>
             {publishError.message}
@@ -747,11 +889,13 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
         >
           Back to plugins
         </button>
-        {dirty ? (
+        {formDirty ? (
           <button
             id="studio-discard-draft"
             type="button"
             className={BUTTON}
+            aria-expanded={confirm?.kind === 'draft'}
+            aria-controls={confirm?.kind === 'draft' ? 'studio-confirm-discard' : undefined}
             onClick={() => setConfirm({ kind: 'draft', text: '' })}
           >
             Discard draft
@@ -768,6 +912,6 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
           {saveError.message}
         </p>
       )}
-    </section>
+    </fieldset>
   )
 }
