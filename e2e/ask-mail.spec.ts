@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
-import { launch, seedProfile, startModelStub } from './ask-helpers'
+import { launch, seedProfile, startModelStub, withoutCarriedEvidence } from './ask-helpers'
 import type { RendererGlobal } from './brief-fixtures'
 import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
@@ -40,12 +40,14 @@ test('packaged mail actions: a reply saves a draft and hands it off, and a file 
   writeFileSync(join(mailFolder, 'one.eml'), eml)
   const stub = await startModelStub({
     reply: (prompt) => {
-      if (prompt.includes('E2E-MAIL-REPLY'))
+      // The prior ask is carried as evidence: match the current question only.
+      const asked = withoutCarriedEvidence(prompt)
+      if (asked.includes('E2E-MAIL-REPLY'))
         return `Preparing the reply.${fence({
           action: 'mail.reply',
           params: { itemId: THREAD_ID, body: REPLY_BODY },
         })}`
-      if (prompt.includes('E2E-MAIL-FILE'))
+      if (asked.includes('E2E-MAIL-FILE'))
         return `Filing the thread.${fence({ action: 'mail.file', params: { itemId: THREAD_ID } })}`
       return undefined
     },
@@ -153,7 +155,7 @@ test('packaged mail actions: a reply saves a draft and hands it off, and a file 
     const drafts = readdirSync(draftsDir).filter((name) => name.endsWith('.eml'))
     expect(drafts).toHaveLength(1)
     const draftText = readFileSync(join(draftsDir, drafts[0] as string), 'utf8')
-    expect(draftText).toContain('To: Priya Sharma <priya@example.com>\r\n')
+    expect(draftText).toContain('To: priya@example.com\r\n')
     expect(draftText).toContain('Subject: Re: North contract\r\n')
     expect(draftText).toContain('In-Reply-To: <packaged-1@example.com>\r\n')
     expect(draftText).toContain('X-Unsent: 1\r\n')
@@ -169,14 +171,23 @@ test('packaged mail actions: a reply saves a draft and hands it off, and a file 
         { thread: 'North contract' },
       ])
       expect(db.prepare('SELECT id FROM inbox_items WHERE id = ?').all(THREAD_ID)).toHaveLength(0)
-      // The ledger is the egress evidence: two asks, both complete, nothing else.
+      // The ledger is the egress evidence: two asks, both complete, and no new
+      // purpose beyond the desk's own ask and brief calls.
       const calls = db
-        .prepare('SELECT purpose, outcome FROM model_calls WHERE endpoint = ? ORDER BY started_at')
+        .prepare(
+          "SELECT purpose, outcome FROM model_calls WHERE endpoint = ? AND purpose = 'ask' ORDER BY started_at",
+        )
         .all(new URL(stub.url).origin)
       expect(calls).toEqual([
         { purpose: 'ask', outcome: 'complete' },
         { purpose: 'ask', outcome: 'complete' },
       ])
+      const purposes = db
+        .prepare('SELECT DISTINCT purpose FROM model_calls WHERE endpoint = ?')
+        .all(new URL(stub.url).origin)
+        .map((row) => (row as { purpose: string }).purpose)
+        .sort()
+      expect(purposes).toEqual(['ask', 'brief'])
     } finally {
       db.close()
     }

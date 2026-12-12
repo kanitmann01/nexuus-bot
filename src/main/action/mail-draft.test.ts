@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   actionPayloadSchema,
+  isWellFormed,
   MAIL_PREVIEW_MAX,
   MAX_MAIL_BODY,
   MAX_MAIL_SUBJECT,
@@ -160,6 +161,29 @@ describe('mail action schemas', () => {
         params: { itemId: 'welcome' },
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('well-formedness', () => {
+  it('refuses a lone surrogate on a runtime without the native check', () => {
+    // pins: the fallback scan pairs surrogates exactly like String.isWellFormed
+    const high = String.fromCharCode(0xd800)
+    const low = String.fromCharCode(0xdc00)
+    const descriptor = Object.getOwnPropertyDescriptor(String.prototype, 'isWellFormed')
+    Object.defineProperty(String.prototype, 'isWellFormed', {
+      value: undefined,
+      configurable: true,
+    })
+    try {
+      expect(isWellFormed('a😀b')).toBe(true)
+      expect(isWellFormed('plain')).toBe(true)
+      expect(isWellFormed(`a${high}b`)).toBe(false)
+      expect(isWellFormed(`a${low}b`)).toBe(false)
+      expect(isWellFormed(high)).toBe(false)
+    } finally {
+      if (descriptor) Object.defineProperty(String.prototype, 'isWellFormed', descriptor)
+      else Reflect.deleteProperty(String.prototype, 'isWellFormed')
+    }
   })
 })
 
