@@ -15,10 +15,10 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 ## What it does today
 
 - On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. In Settings, pick a provider (or Custom) and set its OpenAI-compatible base URL and model; the endpoint editor's `Test connection` sends one minimal call and reports either the time it connected or the specific failure (missing URL or key, unreachable host, timeout, rejected key, unknown model, rate limit).
+- Author plugins in Studio, the seventh rail screen: it lists your plugins and the publication queue, edits a draft with a Checks verdict before Publish for review, decides a queued publication (Approve, or Refuse with a reason), and runs a plugin's card in the desk as plain text. An unsaved draft survives leaving the editor and is discarded only through a typed confirm; this build does not install a Studio draft.
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
-- Author plugins in Studio, the seventh rail screen: it lists your plugins and the publication queue, edits a draft with a Checks verdict before Publish for review, decides a queued publication (Approve, or Refuse with a reason), and runs a plugin's card in the desk as plain text. An unsaved draft survives leaving the editor and is discarded only through a typed confirm; this build does not install a Studio draft.
 - Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
 
 ## Quick start
