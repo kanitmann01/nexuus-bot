@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   actionPayloadSchema,
@@ -498,7 +498,7 @@ describe('review round 1 edges', () => {
       NOW,
       () => 'aaaa',
     )
-    expect(saved.path.startsWith(`${drafts}\\`)).toBe(true)
+    expect(dirname(saved.path)).toBe(drafts)
     expect(readdirSync(root)).toEqual(['data'])
     expect(readdirSync(join(root, 'data'))).toEqual(['drafts'])
     expect(readdirSync(drafts)).toEqual([saved.name])
