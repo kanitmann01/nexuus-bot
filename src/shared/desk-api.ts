@@ -14,6 +14,8 @@ import type {
   ArrivalGetResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
+  CalendarDisconnectResult,
+  CalendarPickFileResult,
   CalendarViewResult,
   CommitmentListResult,
   DataSourceCheckResult,
@@ -24,6 +26,9 @@ import type {
   DraftShowResult,
   InboxListResult,
   IpcResult,
+  LedgerClearResult,
+  LedgerDetailRequest,
+  LedgerDetailResult,
   LedgerListRequest,
   LedgerListResult,
   MailConnectResult,
@@ -102,6 +107,8 @@ export interface DeskApi {
   getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
+  getLedgerDetail(request: LedgerDetailRequest): Promise<LedgerDetailResult>
+  clearLedger(): Promise<LedgerClearResult>
   listSettings(): Promise<SettingsListResult>
   setSetting(request: SettingsSetRequest): Promise<SettingsSetResult>
   getDataSource(): Promise<DataSourceGetResult>
@@ -132,6 +139,8 @@ export interface DeskApi {
   correctMemory(request: MemoryCorrectRequest): Promise<IpcResult<MemoryEntry>>
   forgetMemory(request: MemoryForgetRequest): Promise<IpcResult<MemoryEntry>>
   getCalendar(): Promise<CalendarViewResult>
+  pickCalendarFile(): Promise<CalendarPickFileResult>
+  disconnectCalendar(): Promise<CalendarDisconnectResult>
   getWorkView(): Promise<WorkViewIpcResult>
   getMailState(): Promise<MailGetStateResult>
   setMailFolder(request: MailSetFolderRequest): Promise<MailSetFolderResult>

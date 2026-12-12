@@ -69,6 +69,9 @@ export const ipcErrorCodeSchema = z.enum([
   'CALENDAR_UNAVAILABLE',
   'ONBOARDING_UNAVAILABLE',
   'INBOX_UNAVAILABLE',
+  'CALENDAR_FILE_INVALID',
+  'ASK_OVERALL_TIMEOUT',
+  'LEDGER_NOT_FOUND',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -129,7 +132,7 @@ export const inboxListResultSchema = ipcResultSchema(z.array(inboxItemSchema))
 
 export type InboxListResult = z.infer<typeof inboxListResultSchema>
 
-/** Metadata only: request and response text are never stored. */
+/** Metadata only: the stored text is fetched lazily through `ledger:get-detail`. */
 export const ledgerEntrySchema = z.object({
   id: z.string(),
   endpoint: z.string(),
@@ -151,6 +154,29 @@ export const ledgerListRequestSchema = z
 export type LedgerListRequest = z.infer<typeof ledgerListRequestSchema>
 export const ledgerListResultSchema = ipcResultSchema(z.array(ledgerEntrySchema))
 export type LedgerListResult = z.infer<typeof ledgerListResultSchema>
+
+/** One call's stored text, read on demand so list pages stay bounded. */
+export const ledgerDetailRequestSchema = z.strictObject({
+  id: z.string().trim().min(1).max(200),
+})
+export type LedgerDetailRequest = z.infer<typeof ledgerDetailRequestSchema>
+export const ledgerDetailSchema = z.object({
+  id: z.string(),
+  requestText: z.string().nullable(),
+  responseText: z.string().nullable(),
+  requestTruncated: z.boolean(),
+  responseTruncated: z.boolean(),
+})
+export type LedgerDetail = z.infer<typeof ledgerDetailSchema>
+export const ledgerDetailResultSchema = ipcResultSchema(ledgerDetailSchema)
+export type LedgerDetailResult = z.infer<typeof ledgerDetailResultSchema>
+
+/** `ledger:clear` takes no arguments; it empties the table and reports the count. */
+export const ledgerClearRequestSchema = z.void()
+export const ledgerClearResultSchema = ipcResultSchema(
+  z.object({ cleared: z.number().int().nonnegative() }),
+)
+export type LedgerClearResult = z.infer<typeof ledgerClearResultSchema>
 
 /** One v0.1.2 setting with its effective value; secret values never cross. */
 export const settingEntrySchema = z.object({
@@ -408,6 +434,24 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>
 export const calendarViewRequestSchema = z.strictObject({})
 export const calendarViewResultSchema = ipcResultSchema(calendarViewSchema)
 export type CalendarViewResult = z.infer<typeof calendarViewResultSchema>
+
+/**
+ * Choosing, replacing or disconnecting the calendar file takes no arguments:
+ * main owns the native dialog and the renderer never names a path. A pick
+ * reports `changed: false` for a cancelled dialog and carries no view, so a
+ * cancel neither claims a connection nor fails on an unreadable old one.
+ */
+export const calendarPickFileRequestSchema = z.void()
+export const calendarPickFileDataSchema = z.discriminatedUnion('changed', [
+  z.strictObject({ changed: z.literal(false) }),
+  z.strictObject({ changed: z.literal(true), view: calendarViewSchema }),
+])
+export type CalendarPickFileData = z.infer<typeof calendarPickFileDataSchema>
+export const calendarPickFileResultSchema = ipcResultSchema(calendarPickFileDataSchema)
+export type CalendarPickFileResult = z.infer<typeof calendarPickFileResultSchema>
+export const calendarDisconnectRequestSchema = z.void()
+export const calendarDisconnectResultSchema = ipcResultSchema(calendarViewSchema)
+export type CalendarDisconnectResult = z.infer<typeof calendarDisconnectResultSchema>
 
 /** The combined workbook, calendar and mail view. It takes no arguments. */
 export const workViewGetRequestSchema = z.strictObject({})

@@ -18,7 +18,6 @@ import {
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { createMemoryGate } from '../memory/memory-gate'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -73,7 +72,7 @@ const build = (texts: string[], failLast = false) => {
     provider,
     navigationTargets,
     database: db,
-    memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+    memory: createMemoryGate({ database: db }),
     confirm: async () => true,
   })
 }

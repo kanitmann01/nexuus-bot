@@ -125,7 +125,7 @@ export const createRuntime = async ({
 
   const build = (): void => {
     const ledger = createModelCallLedger(database)
-    memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database, ledger })
+    memory = mode === 'learning-disabled' ? undefined : createMemoryGate({ database })
     learning = memory ? createLearning({ database, memory }) : undefined
     storeReads = []
     const store = createStoreReader({
@@ -149,9 +149,9 @@ export const createRuntime = async ({
       database,
       confirm: async () => false,
       memory,
-      readStore: (read) => {
+      readStore: (read, signal) => {
         storeReads.push(read)
-        return store(read)
+        return store(read, signal)
       },
     })
   }

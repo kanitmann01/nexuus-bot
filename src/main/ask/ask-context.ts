@@ -20,6 +20,8 @@ export const isAskContextError = (error: unknown): boolean =>
  * 20 MB CSV cell or inbox body cannot blow the prompt on its own.
  */
 export const MAX_ASK_CONTEXT_ENTRY_BYTES = 4 * 1024
+/** The one fallback source name, shared with the store reader. */
+export const SOURCE_NAME_UNAVAILABLE = 'Source name unavailable'
 const ELLIPSIS = '…'
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -137,7 +139,7 @@ export const gatherAskContext = async ({
       .slice(0, 20)) {
       const title = item.title.trim()
       lines.push(`${title} - ${truncateBytes(item.body)}`)
-      addSource(`inbox:${item.id}`, title || 'Source name unavailable')
+      addSource(`inbox:${item.id}`, title || SOURCE_NAME_UNAVAILABLE)
     }
   } catch (error) {
     if (!isAskContextError(error)) throw error

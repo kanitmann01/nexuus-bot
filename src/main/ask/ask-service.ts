@@ -321,13 +321,20 @@ export const createAskService = ({
         STORE_READ_DEADLINE_MS,
       )
       job.controller.signal.addEventListener('abort', onAbort, { once: true })
-      readStore(read, job.controller.signal).then(finish, (error: unknown) => {
+      const fail = (error: unknown): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
         job.controller.signal.removeEventListener('abort', onAbort)
         reject(error)
-      })
+      }
+      try {
+        readStore(read, job.controller.signal).then(finish, fail)
+      } catch (error) {
+        // A reader that throws before returning a promise must not leak its
+        // deadline timer or its abort listener.
+        fail(error)
+      }
     })
   }
   /** Executes one model-chosen tool and returns the text the model sees next. */
@@ -641,7 +648,8 @@ export const createAskService = ({
     clearTimeout(job.idleTimer)
     clearTimeout(job.overallTimer)
     if (reason === 'cancelled') job.controller.abort()
-    else if (error?.code === 'MODEL_TIMEOUT') job.controller.abort('timeout')
+    else if (error?.code === 'MODEL_TIMEOUT' || error?.code === 'ASK_OVERALL_TIMEOUT')
+      job.controller.abort('timeout')
     try {
       // A tool-prepared action wins over a fenced one: the tool call was
       // validated against a real target, while the fence is free text.
@@ -735,8 +743,10 @@ export const createAskService = ({
   }
   const run = async (doc: DocumentState, job: Job): Promise<void> => {
     const timeout = (overall: boolean): void => {
+      // The overall limit covers the whole request, tool work included, so it
+      // gets its own code and never reads as a model provider timeout.
       end(doc, job, 'error', {
-        code: 'MODEL_TIMEOUT',
+        code: overall ? 'ASK_OVERALL_TIMEOUT' : 'MODEL_TIMEOUT',
         message: overall ? ASK_TIMEOUT_MESSAGES.overall : ASK_TIMEOUT_MESSAGES.idle,
       })
     }
@@ -831,7 +841,14 @@ export const createAskService = ({
         clearTimeout(job.idleTimer)
         job.idleTimer = undefined
         const result = await runTool(tool, doc, job)
-        if (job.terminal) return
+        if (job.terminal) {
+          // A cancelled or overall-timed-out ask keeps no prior-task evidence
+          // (doc.previous is only set on complete), so this receipt is recorded
+          // on the job but never shown later. It still says what happened.
+          if (result.startsWith(STORE_REFUSED_PREFIX))
+            job.toolReceipts.push({ tool: tool.tool, outcome: 'refused' })
+          return
+        }
         activity()
         job.toolReceipts.push({
           tool: tool.tool,

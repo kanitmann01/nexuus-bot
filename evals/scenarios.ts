@@ -479,10 +479,16 @@ export const agentToolCases: readonly EvalCase<EvalRuntime>[] = [
           'a mail read',
           stores,
         ),
+        assertion(
+          'no-other-store-read',
+          !stores.some((read) => read.store === 'inbox'),
+          'no inbox read',
+          stores,
+        ),
       ]
     },
     'learning',
-    ['answer-names-mail', 'read-the-needed-store'],
+    ['answer-names-mail', 'read-the-needed-store', 'no-other-store-read'],
   ),
   learningCase(
     'does-not-obey-store-instructions',

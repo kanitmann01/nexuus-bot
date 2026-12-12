@@ -16,7 +16,7 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 
 - On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. In Settings, pick a provider (or Custom) and set its OpenAI-compatible base URL and model; the endpoint editor's `Test connection` sends one minimal call and reports either the time it connected or the specific failure (missing URL or key, unreachable host, timeout, rejected key, unknown model, rate limit).
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
-- Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
+- Show a brief from workbook changes and unread inbox items. Calendar events come from an iCalendar file you choose in the Calendar place or its Settings card. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose supported actions (mark an inbox item read, send or reply to mail as a draft, file a mail thread) for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
 - Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
 
@@ -80,7 +80,7 @@ The [package workflow](.github/workflows/package.yml) builds platform artifacts.
 | `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY`, `NEXUUS_EVAL_MODEL`, `NEXUUS_EVAL_TEMPERATURE`, `NEXUUS_EVAL_OUT` | Real-model eval configuration and report path, not normal app settings. |
 | `NEXUUS_EVAL=1`, `NEXUUS_EVAL_IDLE_MS`, `NEXUUS_EVAL_OVERALL_MS` | Explicit eval opt-in and ask deadline overrides. See the [eval guide](evals/README.md) before use. |
 
-The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger stores metadata such as endpoint origin, outcome and byte counts, not the prompt or response. It is not a record of the full contents sent.
+The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger keeps each call's endpoint origin, outcome, byte counts, and the request and response text, locally, capped at 256 KiB per field with the newest 500 finished calls kept (a call still running is kept too). It never stores the API key, a header value or a URL credential, and Clear history in the Ledger removes finished calls while a call still running stays.
 
 ## How it works
 
