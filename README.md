@@ -17,7 +17,7 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 - On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. In Settings, pick a provider (or Custom) and set its OpenAI-compatible base URL and model; the endpoint editor's `Test connection` sends one minimal call and reports either the time it connected or the specific failure (missing URL or key, unreachable host, timeout, rejected key, unknown model, rate limit).
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
-- Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
+- Stream answers from a configured model with source names, and propose supported actions (mark an inbox item read, send or reply to mail as a draft, file a mail thread) for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
 - Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
 
 ## Quick start
@@ -102,6 +102,8 @@ src/
 ```
 
 The sandboxed renderer calls named preload methods, not `ipcRenderer` directly. Main validates the sender and Zod payloads and returns typed result envelopes. SQLite migrations run when the database opens. The ask service gathers local context, calls the model client and streams events back through IPC; the ledger records model calls before sending. Memory requests go through the gate with a reason; beliefs need stored evidence. These mechanisms are foundations, not a claim that every target capability is finished.
+
+The app never sends mail. Approving a proposed send or reply writes the message as an `.eml` draft under `drafts/` in the data folder (never inside the watched mail folder) and opens a compose window in your own mail client through a `mailto:` link. If the link is over its length cap or the client does not open, the draft is already saved and the card says so, with a way to show the file in its folder. Filing a thread marks it handled locally, the same as the Inbox's Mark handled button.
 
 The [North Star](docs/alpha-transition-plan.md#7-the-north-star-path-alpha-proof-standard) defines the alpha proof, including approval, memory, learning, local control and rollback.
 
