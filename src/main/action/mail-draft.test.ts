@@ -2,14 +2,7 @@
 // Pins #260's draft writer: the mail field schemas, the .eml bytes, the
 // mailto encoding and cap, and the reply target read from the watched folder.
 // Every test name states the regression it guards.
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,13 +14,13 @@ import {
   MAX_MAIL_TO,
   mailThreadItemIdSchema,
 } from '../../shared/action'
-import { openDatabase, type DatabaseHandle } from '../database/database'
+import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
 import {
   buildMailto,
-  draftFileName,
   type DraftExecutionOptions,
+  draftFileName,
   executeDraft,
   MAILTO_MAX_CHARS,
   renderEml,
@@ -102,9 +95,9 @@ describe('mail action schemas', () => {
     // pins: strictness and the three caps, so no header injection or huge payload parses
     expect(actionPayloadSchema.safeParse(send({ subject: 'one\ntwo' })).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co\r\nBcc: x@y.co' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ body: 'x'.repeat(MAX_MAIL_BODY + 1) })).success).toBe(
-      false,
-    )
+    expect(
+      actionPayloadSchema.safeParse(send({ body: 'x'.repeat(MAX_MAIL_BODY + 1) })).success,
+    ).toBe(false)
     expect(
       actionPayloadSchema.safeParse(send({ subject: 'x'.repeat(MAX_MAIL_SUBJECT + 1) })).success,
     ).toBe(false)
@@ -139,7 +132,9 @@ describe('mail action schemas', () => {
       actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co>, Eve <e@evil.co>' })).success,
     ).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co; c@d.co' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co> trailing' })).success).toBe(false)
+    expect(actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co> trailing' })).success).toBe(
+      false,
+    )
     expect(actionPayloadSchema.safeParse(send({ to: 'ü@example.com' })).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a%b@example.com' })).success).toBe(false)
     expect(actionPayloadSchema.safeParse(send({ to: 'a?b@example.com' })).success).toBe(false)
@@ -202,9 +197,7 @@ describe('the .eml draft', () => {
 
   it('refuses to write a header value carrying a line break', () => {
     // pins: renderEml is safe even when called without the schema
-    expect(() =>
-      renderEml({ to: 'a@b.co\r\nBcc: x@y.co', subject: 's', body: 'b' }, NOW),
-    ).toThrow()
+    expect(() => renderEml({ to: 'a@b.co\r\nBcc: x@y.co', subject: 's', body: 'b' }, NOW)).toThrow()
     expect(() =>
       renderEml({ to: 'a@b.co', subject: 's', body: 'b', inReplyTo: '<id>\nX: y' }, NOW),
     ).toThrow()

@@ -64,7 +64,7 @@ const describe = (action: ConfirmableAction): { message: string; detail: string 
     case 'mail.send':
       return {
         message: 'Open this email in your mail app?',
-        detail: `To: ${extractAddress(action.params.to ?? '') ?? (action.params.to ?? '')}\nSubject: ${action.params.subject ?? ''}\n\n${action.params.body ?? ''}`,
+        detail: `To: ${extractAddress(action.params.to ?? '') ?? action.params.to ?? ''}\nSubject: ${action.params.subject ?? ''}\n\n${action.params.body ?? ''}`,
       }
     case 'mail.reply':
       // The resolved target main put on the proposal: the real recipient and

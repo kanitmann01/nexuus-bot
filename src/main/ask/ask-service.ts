@@ -30,11 +30,7 @@ import {
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
 import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/action-proposal'
-import {
-  executeDraft,
-  type MailDraftInput,
-  resolveReplyTarget,
-} from '../action/mail-draft'
+import { executeDraft, type MailDraftInput, resolveReplyTarget } from '../action/mail-draft'
 import {
   addCommitment,
   listCommitments,
@@ -563,9 +559,13 @@ export const createAskService = ({
     // A send has no stored target. A reply or file needs its inbox line to
     // exist, read or not: an already-read thread can still be answered or filed.
     // Without the draft seam nothing could be executed, so nothing is proposed.
-    if (!mailDrafts) return false
-    if (action.action === 'mail.send') return true
-    if (action.action === 'mail.reply' || action.action === 'mail.file') {
+    if (
+      action.action === 'mail.send' ||
+      action.action === 'mail.reply' ||
+      action.action === 'mail.file'
+    ) {
+      if (!mailDrafts) return false
+      if (action.action === 'mail.send') return true
       const target = database.sqlite
         .prepare('SELECT 1 FROM inbox_items WHERE id = ?')
         .get(action.params.itemId)
@@ -599,7 +599,8 @@ export const createAskService = ({
   }
   /** Why a parsed action was not proposed, in one honest sentence; empty when it will be. */
   const refusalNotice = (action: ActionPayload): string => {
-    if (!actionable(action)) return '\n\nThis action is no longer available, so it was not proposed.'
+    if (!actionable(action))
+      return '\n\nThis action is no longer available, so it was not proposed.'
     const target = durableTarget(action)
     if (target !== null && feedback?.wasDecided(action.action, target))
       return '\n\nYou already decided this action, so it was not proposed again.'
@@ -653,7 +654,8 @@ export const createAskService = ({
     try {
       // A tool-prepared action wins over a fenced one: the tool call was
       // validated against a real target, while the fence is free text.
-      const action = reason === 'complete' ? (job.pendingAction ?? parseActionProposal(job.text)) : null
+      const action =
+        reason === 'complete' ? (job.pendingAction ?? parseActionProposal(job.text)) : null
       const notice = action === null ? '' : refusalNotice(action)
       releaseHoldback(doc, job)
       if (notice) enqueue(doc, job, notice)

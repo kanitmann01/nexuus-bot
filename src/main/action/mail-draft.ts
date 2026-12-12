@@ -148,8 +148,7 @@ const wrapLine = (line: string): string[] => {
 }
 
 const hasLineBreak = (value: string | undefined): boolean =>
-  value !== undefined &&
-  (value.includes('\r') || value.includes('\n') || value.includes('\u0000'))
+  value !== undefined && (value.includes('\r') || value.includes('\n') || value.includes('\u0000'))
 
 /**
  * The draft as RFC 5322 text: CRLF everywhere, ASCII headers, an 8bit UTF-8

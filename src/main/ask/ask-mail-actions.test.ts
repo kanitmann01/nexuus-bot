@@ -14,7 +14,6 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
 import { createMemoryGate } from '../memory/memory-gate'
-import { createModelCallLedger } from '../model/model-call-ledger'
 import { createAskService, TOOL_INSTRUCTIONS } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -101,7 +100,7 @@ const create = (
     navigationTargets,
     database: db,
     confirm: async () => true,
-    memory: createMemoryGate({ database: db, ledger: createModelCallLedger(db) }),
+    memory: createMemoryGate({ database: db }),
     readStore: options.readStore as never,
     ...mail,
   })
