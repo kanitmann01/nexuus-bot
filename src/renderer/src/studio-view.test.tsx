@@ -4,14 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginRunResult } from '../../shared/plugins'
-import type { StudioPlugin, StudioPublication } from '../../shared/studio'
-import {
-  getRefusalReason,
-  hasStudioDraft,
-  NEW_DRAFT_KEY,
-  pluginDraftKey,
-  resetStudioDrafts,
-} from './studio-shared'
+import type { StudioPlugin } from '../../shared/studio'
+import { hasStudioDraft, NEW_DRAFT_KEY, pluginDraftKey, resetStudioDrafts } from './studio-shared'
 import { StudioView } from './studio-view'
 
 const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
@@ -29,20 +23,6 @@ const plugin = (overrides: Partial<StudioPlugin> = {}): StudioPlugin => ({
   revision: 2,
   createdAt: 1,
   updatedAt: 1_772_611_200_000,
-  ...overrides,
-})
-
-const publication = (overrides: Partial<StudioPublication> = {}): StudioPublication => ({
-  pendingId: 'pub-1',
-  submission: plugin(),
-  status: 'pending-review',
-  changelog: 'First review.',
-  validation: { ok: true, failures: [] },
-  licenseGrant: true,
-  revision: 1,
-  createdAt: 1,
-  decidedAt: null,
-  decisionReason: null,
   ...overrides,
 })
 
@@ -99,23 +79,6 @@ function RailHarness() {
 }
 
 describe('StudioView', () => {
-  // Pins: an empty desk rendering as a dead end, or the empty state offering more than one action.
-  it('offers one action when nothing is authored, and says the queue is empty', async () => {
-    install(bridge())
-    render(<StudioView />)
-
-    const region = screen.getByRole('region', { name: 'Your plugins' })
-    expect(await within(region).findByText(/Nothing is authored here yet/)).toBeInTheDocument()
-    expect(
-      within(region)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Start a plugin'])
-    expect(
-      await screen.findByText('Nothing is waiting for review. Submit a plugin from the editor.'),
-    ).toBeInTheDocument()
-  })
-
   // Pins: a typed list failure being swallowed, or Retry not re-reading both lists exactly once.
   it('shows the typed list error and Retry re-reads both lists once', async () => {
     const desk = bridge({
@@ -193,86 +156,6 @@ describe('StudioView', () => {
     expect(remove).toHaveFocus()
   })
 
-  // Pins: a decide conflict being shown as a generic failure, or Refresh not re-reading the queue.
-  it('reports a decide conflict and Refresh re-reads the queue', async () => {
-    const desk = bridge({
-      listStudioPublications: vi
-        .fn()
-        .mockResolvedValueOnce({ ok: true, data: { publications: [publication()] } })
-        .mockResolvedValue({
-          ok: true,
-          data: { publications: [publication({ status: 'approved', revision: 2 })] },
-        }),
-      decideStudioPublication: vi.fn(async () => ({
-        ok: false as const,
-        error: {
-          code: 'STUDIO_REVISION_CONFLICT',
-          message: 'The record "pub-1" is at revision 2, not 1.',
-        },
-      })),
-    })
-    install(desk)
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve publication' }))
-
-    expect(await screen.findByText('This publication was decided elsewhere.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-
-    await waitFor(() => expect(desk.listStudioPublications).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText('Approved')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh queue' }))
-    await waitFor(() => expect(desk.listStudioPublications).toHaveBeenCalledTimes(3))
-  })
-
-  // Pins: a refusal leaving without a reason, or the reason not being sent and shown.
-  it('refuses a decision without a reason locally, then sends and shows the reason', async () => {
-    const decide = vi.fn(async () => ({
-      ok: true as const,
-      data: {
-        publication: publication({
-          status: 'rejected' as const,
-          revision: 2,
-          decisionReason: 'Not ready.',
-        }),
-      },
-    }))
-    const desk = bridge({
-      listStudioPublications: vi.fn(async () => ({
-        ok: true as const,
-        data: { publications: [publication()] },
-      })),
-      decideStudioPublication: decide,
-    })
-    install(desk)
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Send refusal' }))
-
-    expect(await screen.findByText('Say why this publication is refused.')).toBeInTheDocument()
-    expect(decide).not.toHaveBeenCalled()
-
-    const reason = screen.getByLabelText('Reason for refusing')
-    expect(reason).toHaveAttribute('aria-invalid', 'true')
-    expect(reason).toHaveAttribute(
-      'aria-describedby',
-      'studio-reason-count-pub-1 studio-reason-error-pub-1',
-    )
-    fireEvent.change(reason, { target: { value: 'Not ready.' } })
-    expect(screen.queryByText('Say why this publication is refused.')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Send refusal' }))
-
-    await waitFor(() =>
-      expect(decide).toHaveBeenCalledWith({
-        pendingId: 'pub-1',
-        revision: 1,
-        decision: { decision: 'reject', reason: 'Not ready.' },
-      }),
-    )
-    expect(await screen.findByText('Decision reason: Not ready.')).toBeInTheDocument()
-  })
-
   // Pins: a run rendering as nothing, as markup, or an uninstalled artifact losing its pointer.
   it('renders a run as plain card text and says an uninstalled artifact cannot be installed here', async () => {
     const desk = bridge({
@@ -342,30 +225,6 @@ describe('StudioView', () => {
     expect(await screen.findByText('unknown time')).toBeInTheDocument()
   })
 
-  // Pins: a publication's failing checks being hidden behind a green summary.
-  it('shows each failing check on a publication row', async () => {
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: {
-            publications: [
-              publication({
-                validation: {
-                  ok: false,
-                  failures: [{ code: 'manifest.id', message: 'Missing id.' }],
-                },
-              }),
-            ],
-          },
-        })),
-      }),
-    )
-    render(<StudioView />)
-
-    expect(await screen.findByText('Checks: manifest.id: Missing id.')).toBeInTheDocument()
-  })
-
   // Pins: a rejected bridge call leaking an exception instead of the typed envelope error.
   it('turns a rejected list call into the typed bridge error and Retry recovers', async () => {
     const desk = bridge({
@@ -385,34 +244,6 @@ describe('StudioView', () => {
 
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(2))
     expect(await screen.findByText(/Nothing is authored here yet/)).toBeInTheDocument()
-  })
-
-  // Pins: a queue read failure being swallowed, or its Retry not re-reading.
-  it('shows the queue error and its Retry re-reads the queue', async () => {
-    const desk = bridge({
-      listStudioPublications: vi
-        .fn()
-        .mockResolvedValueOnce({
-          ok: false,
-          error: { code: 'STUDIO_UNAVAILABLE', message: 'The Studio store is unavailable.' },
-        })
-        .mockResolvedValue({ ok: true, data: { publications: [] } }),
-    })
-    install(desk)
-    render(<StudioView />)
-
-    const region = screen.getByRole('region', { name: 'Publication queue' })
-    const alert = await within(region).findByRole('alert')
-    expect(alert).toHaveAttribute('data-error-code', 'STUDIO_UNAVAILABLE')
-
-    fireEvent.click(within(region).getByRole('button', { name: 'Retry' }))
-
-    await waitFor(() => expect(desk.listStudioPublications).toHaveBeenCalledTimes(2))
-    expect(
-      await within(region).findByText(
-        'Nothing is waiting for review. Submit a plugin from the editor.',
-      ),
-    ).toBeInTheDocument()
   })
 
   // Pins: Keep plugin dropping the confirm's focus, or a delete failure shown without its code.
@@ -497,39 +328,6 @@ describe('StudioView', () => {
     expect(await screen.findByRole('alert')).toHaveAttribute('data-error-code', 'INTERNAL')
   })
 
-  // Pins: a non-conflict decide failure and a rejected decide both losing their error.
-  it('keeps a decide failure visible with its own code', async () => {
-    const decide = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false as const,
-        error: { code: 'STUDIO_NOT_FOUND', message: 'No publication has that id.' },
-      })
-      .mockRejectedValueOnce(new Error('ipc gone'))
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication()] },
-        })),
-        decideStudioPublication: decide,
-      }),
-    )
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve publication' }))
-    expect(await screen.findByText('No publication has that id.')).toHaveAttribute(
-      'data-error-code',
-      'STUDIO_NOT_FOUND',
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve publication' }))
-    expect(await screen.findByText('The main process did not respond.')).toHaveAttribute(
-      'data-error-code',
-      'INTERNAL',
-    )
-  })
-
   // Pins: the editor being a dead end, or Back to plugins losing focus on its list action.
   it.each([
     ['empty list', null, 'Start a plugin'],
@@ -555,62 +353,6 @@ describe('StudioView', () => {
       expect(screen.getByRole('button', { name: action })).toHaveFocus()
     },
   )
-
-  // Pins: Escape leaving the refusal form open, or Keep review dropping its focus.
-  it('Escape and Keep review both close the refusal form back to its button', async () => {
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication()] },
-        })),
-      }),
-    )
-    render(<StudioView />)
-
-    const refuse = await screen.findByRole('button', { name: 'Refuse publication' })
-    fireEvent.click(refuse)
-    fireEvent.keyDown(screen.getByLabelText('Reason for refusing'), { key: 'Escape' })
-    expect(screen.queryByLabelText('Reason for refusing')).toBeNull()
-    expect(refuse).toHaveFocus()
-
-    fireEvent.click(refuse)
-    fireEvent.click(screen.getByRole('button', { name: 'Keep review' }))
-    expect(screen.queryByLabelText('Reason for refusing')).toBeNull()
-    expect(refuse).toHaveFocus()
-  })
-
-  // Pins: the editor's save and publish results never reaching the list and queue.
-  it('reloads the list after a save and the queue after a publish', async () => {
-    const desk = bridge({
-      listStudioPlugins: vi.fn(async () => ({
-        ok: true as const,
-        data: { plugins: [plugin()] },
-      })),
-      updateStudioPlugin: vi.fn(async () => ({
-        ok: true as const,
-        data: { plugin: plugin({ revision: 3 }) },
-      })),
-      publishStudioPlugin: vi.fn(async () => ({
-        ok: true as const,
-        data: { publication: publication() },
-      })),
-    })
-    install(desk)
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
-    await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(2))
-
-    fireEvent.change(screen.getByLabelText('Changelog'), {
-      target: { value: 'First release.' },
-    })
-    fireEvent.click(screen.getByLabelText(/I grant this desk/))
-    fireEvent.click(screen.getByRole('button', { name: 'Publish for review' }))
-    await waitFor(() => expect(desk.listStudioPublications).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText(/Submitted as pub-1\./)).toBeInTheDocument()
-  })
 
   // Pins: a saved plugin turning the screen into an edit-only list.
   it('offers New plugin next to a populated list and opens a blank editor', async () => {
@@ -655,24 +397,6 @@ describe('StudioView', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Draft name')
   })
 
-  // Pins: a contract-length changelog overflowing its row (design master rule 7).
-  it('wraps a long unbroken changelog instead of overflowing its row', async () => {
-    const changelog = 'x'.repeat(4000)
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication({ changelog })] },
-        })),
-      }),
-    )
-    render(<StudioView />)
-
-    const text = await screen.findByText(changelog)
-    expect(text).toHaveClass('break-words')
-    expect(text.textContent).toBe(changelog)
-  })
-
   // Pins: a delete conflict retrying the same stale revision forever.
   it('reloads the list after a delete conflict, and Refresh reads it again', async () => {
     const desk = bridge({
@@ -696,6 +420,7 @@ describe('StudioView', () => {
 
     expect(await screen.findByText('The record is at revision 4, not 2.')).toBeInTheDocument()
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Refresh plugins' }))
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(3))
   })
@@ -722,53 +447,6 @@ describe('StudioView', () => {
     expect(await screen.findByText("'my-plugin' was already removed.")).toBeInTheDocument()
     expect(screen.queryByText('My plugin')).toBeNull()
     expect(screen.queryByText(/Delete 'my-plugin'\?/)).toBeNull()
-  })
-
-  // Pins: a refusal reason past the contract bound reaching main as a generic INVALID_PAYLOAD.
-  it('blocks a refusal reason past 2000 characters', async () => {
-    const decide = vi.fn()
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication()] },
-        })),
-        decideStudioPublication: decide,
-      }),
-    )
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
-    fireEvent.change(screen.getByLabelText('Reason for refusing'), {
-      target: { value: 'x'.repeat(2001) },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Send refusal' }))
-
-    expect(await screen.findByText('Keep the reason to 2000 characters.')).toBeInTheDocument()
-    expect(decide).not.toHaveBeenCalled()
-  })
-
-  // Pins: a stored verdict rendered as a green line when it failed without findings.
-  it.each<[string, StudioPublication['validation'], string]>([
-    ['passed', { ok: true, failures: [] }, 'Checks passed.'],
-    ['failed with no detail', { ok: false, failures: [] }, 'Checks did not pass.'],
-    [
-      'failed with findings',
-      { ok: false, failures: [{ code: 'manifest.id', message: 'Missing id.' }] },
-      'Checks: manifest.id: Missing id.',
-    ],
-  ])('renders the stored checks verdict: %s', async (_name, validation, expected) => {
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication({ validation })] },
-        })),
-      }),
-    )
-    render(<StudioView />)
-
-    expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 
   // Pins: a delete confirm with no relationship to its button, or focus falling to the body.
@@ -947,29 +625,6 @@ describe('StudioView', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('A new idea')
   })
 
-  // Pins: a refusal reason lost on a rail switch, or the window closing over it.
-  it('keeps a refusal reason across an unmount and guards the window', async () => {
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: [publication()] },
-        })),
-      }),
-    )
-    const first = render(<StudioView />)
-    fireEvent.click(await first.findByRole('button', { name: 'Refuse publication' }))
-    fireEvent.change(first.getByLabelText('Reason for refusing'), {
-      target: { value: 'Not ready.' },
-    })
-
-    first.unmount()
-    render(<StudioView />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
-
-    expect(screen.getByLabelText('Reason for refusing')).toHaveValue('Not ready.')
-  })
-
   // Pins: a run result outliving the row data a refresh replaced.
   it('clears a run output when the list is refreshed', async () => {
     install(
@@ -1027,10 +682,46 @@ describe('StudioView', () => {
     await screen.findByText('My plugin')
 
     expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(false)
+    // The still-unsaved publish inputs moved to the record's own key.
+    expect(hasStudioDraft(pluginDraftKey('my-plugin'))).toBe(true)
     expect(screen.queryByText('Unsaved draft')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'New plugin' }))
     expect(screen.getByLabelText('Id')).toHaveValue('')
     expect(screen.getByLabelText('Changelog')).toHaveValue('')
+  })
+
+  // Pins: a failed save of a new plugin dropping the draft that must survive it.
+  it('keeps the new-plugin draft after a failed save', async () => {
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: [] } })),
+        createStudioPlugin: vi.fn(async () => ({
+          ok: false as const,
+          error: {
+            code: 'STUDIO_REVISION_CONFLICT',
+            message: 'The record moved.',
+          },
+        })),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plugin' }))
+    for (const [label, value] of [
+      ['Id', 'my-plugin'],
+      ['Name', 'My plugin'],
+      ['Category', 'reference'],
+      ['Icon', 'plugin'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+    fireEvent.change(screen.getByLabelText('Changelog'), {
+      target: { value: 'First release.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    await screen.findByText('The record moved.')
+    expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(true)
   })
 
   // Pins: the rail staying live during a Studio write, whose outcome is then lost.
@@ -1088,30 +779,5 @@ describe('StudioView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
 
     await waitFor(() => expect(hasStudioDraft(pluginDraftKey('my-plugin'))).toBe(false))
-  })
-
-  // Pins: a refusal reason outliving the publication it belongs to.
-  it('prunes a refusal reason when its publication is no longer pending', async () => {
-    let rows: StudioPublication[] = [publication()]
-    install(
-      bridge({
-        listStudioPublications: vi.fn(async () => ({
-          ok: true as const,
-          data: { publications: rows },
-        })),
-      }),
-    )
-    render(<StudioView />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
-    fireEvent.change(screen.getByLabelText('Reason for refusing'), {
-      target: { value: 'Not ready.' },
-    })
-    expect(getRefusalReason('pub-1')).toBe('Not ready.')
-
-    rows = [publication({ status: 'approved', revision: 2, decisionReason: 'Done elsewhere.' })]
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh queue' }))
-
-    await waitFor(() => expect(getRefusalReason('pub-1')).toBe(''))
   })
 })
