@@ -44,6 +44,7 @@ import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { createStudioStore } from './studio/studio-store'
+import { resolveUpdateFeedUrl } from './updater/feed-url'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
@@ -352,7 +353,11 @@ void app.whenReady().then(() => {
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
     updater: createUpdater(autoUpdater, {
-      feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
+      feedUrl: resolveUpdateFeedUrl({
+        env: process.env,
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+      }),
       installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
