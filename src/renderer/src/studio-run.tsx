@@ -13,6 +13,7 @@ export type RunState = PluginRunResult | { readonly error: IpcError }
 
 export function StudioRunResult(props: {
   readonly pluginId: string
+  readonly authoredVersion?: string | undefined
   readonly output: RunState
 }): JSX.Element {
   const { output } = props
@@ -37,6 +38,14 @@ export function StudioRunResult(props: {
       data-plugin-state={output.state}
       className="flex min-w-0 flex-col gap-1"
     >
+      {/* Run in desk executes the installed artifact for this id, which may not
+          be the authored copy on screen: name the version that actually ran. */}
+      <p className={MUTED}>
+        Ran version {output.version}, the installed copy for this id.
+        {props.authoredVersion !== undefined && props.authoredVersion !== output.version
+          ? ` It differs from the authored version ${props.authoredVersion}.`
+          : ''}
+      </p>
       {output.elements.map((element) => (
         <p key={JSON.stringify(element)} data-element-kind={element.kind} className={BODY}>
           {elementText(element)}

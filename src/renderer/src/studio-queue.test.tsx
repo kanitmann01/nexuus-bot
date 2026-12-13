@@ -453,6 +453,59 @@ describe('Studio queue', () => {
     )
     await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
   })
+  // Pins: a second decision starting while the first is in flight. Disabled
+  // controls make that unreachable from the pointer (the busy count in the
+  // view is defence in depth for any other path), and Keep review looking
+  // like a cancel while deleting the stored reason for a sent IPC.
+  it('disables other decisions and Keep review while a decision is in flight and holds the rail until it settles', async () => {
+    const settles: Array<(value: unknown) => void> = []
+    install(
+      bridge({
+        listStudioPublications: vi.fn(async () => ({
+          ok: true as const,
+          data: {
+            publications: [publication(), publication({ pendingId: 'pub-2' })],
+          },
+        })),
+        decideStudioPublication: vi.fn(
+          () =>
+            new Promise<unknown>((resolve) => {
+              settles.push(resolve)
+            }),
+        ),
+      }),
+    )
+    render(<RailHarness />)
+
+    const refuseButtons = await screen.findAllByRole('button', { name: 'Refuse publication' })
+    fireEvent.click(refuseButtons[0] as HTMLElement)
+    fireEvent.change(screen.getByLabelText('Reason for refusing'), {
+      target: { value: 'Not ready.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Send refusal' }))
+
+    expect(screen.getByRole('button', { name: 'Keep review' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
+    expect(getRefusalReason('pub-1')).toBe('Not ready.')
+    const approveButtons = screen.getAllByRole('button', { name: 'Approve publication' })
+    expect(approveButtons[1]).toBeDisabled()
+    expect(refuseButtons[1]).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send refusal' })).toBeDisabled()
+
+    // Activating the other row's held controls starts no second decision.
+    fireEvent.click(approveButtons[1] as HTMLElement)
+    expect(settles).toHaveLength(1)
+    expect(getRefusalReason('pub-1')).toBe('Not ready.')
+
+    await act(async () =>
+      settles[0]?.({
+        ok: true,
+        data: { publication: publication({ status: 'rejected', revision: 2 }) },
+      }),
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
+  })
+
   // Pins: an empty desk rendering as a dead end, or the empty state offering more than one action.
   it('offers one action when nothing is authored, and says the queue is empty', async () => {
     install(bridge())

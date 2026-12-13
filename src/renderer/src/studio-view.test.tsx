@@ -210,6 +210,31 @@ describe('StudioView', () => {
     expect(pointer).toHaveTextContent('This build cannot install a Studio draft yet.')
   })
 
+  // Pins: a run silently executing an installed copy whose version is not the authored one.
+  it('names the installed version a run executed when it differs from the authored version', async () => {
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({
+          ok: true as const,
+          data: { plugins: [plugin({ version: '0.1.0' })] },
+        })),
+        runPlugin: vi.fn(async () => ({
+          ok: true as const,
+          data: runResult({ version: '2.0.0', elements: [{ kind: 'text', text: 'Run output' }] }),
+        })),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run in desk' }))
+
+    expect(
+      await screen.findByText(/Ran version 2\.0\.0, the installed copy for this id\./),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/differs from the authored version 0\.1\.0\./)).toBeInTheDocument()
+    expect(screen.getByText('Run output')).toBeInTheDocument()
+  })
+
   // Pins: a stored timestamp that cannot be read rendering as a broken date.
   it('renders an unreadable updated time as unknown time', async () => {
     install(
@@ -779,5 +804,50 @@ describe('StudioView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
 
     await waitFor(() => expect(hasStudioDraft(pluginDraftKey('my-plugin'))).toBe(false))
+  })
+
+  // Pins: a second delete starting while the first is in flight. Disabled
+  // controls make that unreachable from the pointer (the busy count in the
+  // view is defence in depth for any other path), and Keep plugin looking
+  // like a cancel for a write that cannot be cancelled.
+  it('disables other deletes and Keep plugin while a delete is in flight and holds the rail until it settles', async () => {
+    const settles: Array<(value: unknown) => void> = []
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({
+          ok: true as const,
+          data: {
+            plugins: [
+              plugin({ id: 'first', name: 'First' }),
+              plugin({ id: 'second', name: 'Second' }),
+            ],
+          },
+        })),
+        deleteStudioPlugin: vi.fn(
+          () =>
+            new Promise<unknown>((resolve) => {
+              settles.push(resolve)
+            }),
+        ),
+      }),
+    )
+    render(<RailHarness />)
+
+    const deleteButtons = await screen.findAllByRole('button', { name: 'Delete' })
+    fireEvent.click(deleteButtons[0] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
+
+    expect(screen.getByRole('button', { name: 'Keep plugin' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete plugin' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
+    expect(screen.getByText("Deleting 'first'…")).toBeInTheDocument()
+
+    // The other row's delete opener is held too, and activating it starts nothing.
+    expect(deleteButtons[1]).toBeDisabled()
+    fireEvent.click(deleteButtons[1] as HTMLElement)
+    expect(settles).toHaveLength(1)
+
+    await act(async () => settles[0]?.({ ok: true, data: { id: 'first', deleted: true } }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
   })
 })

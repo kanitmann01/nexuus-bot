@@ -126,6 +126,58 @@ describe('StudioEditor', () => {
     expect(screen.getByLabelText('Id')).toHaveAttribute('aria-invalid', 'true')
   })
 
+  // Pins: discard leaving the duplicate-id field error for the abandoned draft on screen.
+  it('clears a duplicate-id error when the draft is discarded through the typed confirm', async () => {
+    const desk = bridge({
+      createStudioPlugin: vi.fn(async () => ({
+        ok: false as const,
+        error: {
+          code: 'STUDIO_DUPLICATE_ID',
+          message: 'A Studio plugin with that id already exists.',
+        },
+      })),
+    })
+    editor(desk)
+    fillValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(
+      await screen.findByText('A Studio plugin with that id already exists.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Id')).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    fireEvent.change(screen.getByLabelText('Type "discard" to confirm'), {
+      target: { value: 'discard' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
+
+    expect(screen.queryByText('A Studio plugin with that id already exists.')).toBeNull()
+    expect(screen.getByLabelText('Id')).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getByLabelText('Id')).toHaveValue('')
+  })
+
+  // Pins: discard leaving a bridge save failure alert for the abandoned draft on screen.
+  it('clears a bridge save failure when the draft is discarded through the typed confirm', async () => {
+    const desk = bridge({
+      createStudioPlugin: vi.fn().mockRejectedValue(new Error('ipc gone')),
+    })
+    editor(desk)
+    fillValid()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    const alert = await screen.findByText('The main process did not respond.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    fireEvent.change(screen.getByLabelText('Type "discard" to confirm'), {
+      target: { value: 'discard' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
+
+    expect(screen.queryByText('The main process did not respond.')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   // Pins: a stale revision silently overwriting, or discard refetching nothing.
   it('offers discard and keep on a stale revision, and discard refetches the plugin', async () => {
     const desk = bridge({

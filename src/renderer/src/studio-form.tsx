@@ -297,6 +297,9 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
       setConfirm(null)
       setSubmitted(false)
       setTouched(new Set())
+      setIdError(null)
+      setSaveError(null)
+      setNotice(null)
       setRestored(false)
       lastPublishFailure.current = null
       setPublishError(null)
@@ -318,6 +321,9 @@ export function StudioEditor(props: StudioEditorProps): JSX.Element {
     setConfirm(null)
     setStale(null)
     setReloadError(null)
+    setIdError(null)
+    setSaveError(null)
+    setNotice(null)
     lastPublishFailure.current = null
     setPublishError(null)
     setRestored(false)

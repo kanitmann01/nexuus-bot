@@ -40,6 +40,21 @@ const STATUS_LABEL: Readonly<Record<StudioPublicationStatus, string>> = {
 
 const focus = (id: string): void => document.getElementById(id)?.focus()
 
+// In-flight Studio writes are counted per key, not held as one busy id: a second
+// delete or decision must not clear the lock the first one is still holding.
+type BusyCounts = Readonly<Record<string, number>>
+
+const adjustBusy = (counts: BusyCounts, key: string, delta: number): BusyCounts => {
+  const nextCount = (counts[key] ?? 0) + delta
+  const next = { ...counts }
+  if (nextCount <= 0) {
+    delete next[key]
+  } else {
+    next[key] = nextCount
+  }
+  return next
+}
+
 const time = (value: number): { readonly label: string; readonly iso: string | undefined } => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return { label: 'unknown time', iso: undefined }
@@ -69,7 +84,7 @@ export function StudioView(props: {
   } | null>(null)
   const [returnFocus, setReturnFocus] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const [deleteBusy, setDeleteBusy] = useState<string | null>(null)
+  const [deleteBusyCounts, setDeleteBusyCounts] = useState<BusyCounts>({})
   const [deleteErrors, setDeleteErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [listNotice, setListNotice] = useState<string | null>(null)
   const [runStates, setRunStates] = useState<Readonly<Record<string, RunState>>>({})
@@ -77,14 +92,16 @@ export function StudioView(props: {
   const [refusing, setRefusing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState<string | null>(null)
-  const [decideBusy, setDecideBusy] = useState<string | null>(null)
+  const [decideBusyCounts, setDecideBusyCounts] = useState<BusyCounts>({})
   const [decideErrors, setDecideErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const [editorWrite, setEditorWrite] = useState(false)
 
   // The shell holds navigation while a Studio write is in flight: the rail
   // lives outside the editor's disabled fieldset.
-  const writeInFlight = editorWrite || decideBusy !== null || deleteBusy !== null
+  const deleteBusyIds = Object.keys(deleteBusyCounts)
+  const decideBusyIds = Object.keys(decideBusyCounts)
+  const writeInFlight = editorWrite || decideBusyIds.length > 0 || deleteBusyIds.length > 0
   useEffect(() => {
     const change = props.onWriteInFlightChange
     change?.(writeInFlight)
@@ -166,11 +183,18 @@ export function StudioView(props: {
     void loadAll()
   }, [loadAll])
 
+  // Retry when the refreshed list lands: closing the editor kicks off a reload,
+  // so the row control may not exist yet on the first pass after Back.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: plugins and writeInFlight only retrigger the focus retry.
   useEffect(() => {
     if (editing !== null || returnFocus === null) return
-    document.getElementById(returnFocus)?.focus()
-    setReturnFocus(null)
-  }, [editing, returnFocus])
+    const target = document.getElementById(returnFocus)
+    if (target === null) return
+    target.focus()
+    // A disabled control silently refuses focus: keep the intent pending and
+    // retry when the list or the write lock changes.
+    if (document.activeElement === target) setReturnFocus(null)
+  }, [editing, returnFocus, plugins, writeInFlight])
 
   const openEditor = (plugin: StudioPlugin | null, focusId: string): void => {
     setReturnFocus(focusId)
@@ -185,7 +209,7 @@ export function StudioView(props: {
   }
 
   const remove = async (plugin: StudioPlugin): Promise<void> => {
-    setDeleteBusy(plugin.id)
+    setDeleteBusyCounts((current) => adjustBusy(current, plugin.id, 1))
     setDeleteErrors((current) => {
       const next = { ...current }
       delete next[plugin.id]
@@ -218,14 +242,16 @@ export function StudioView(props: {
           deleteStudioDraft(pluginDraftKey(plugin.id))
         }
         setDeleteErrors((current) => ({ ...current, [plugin.id]: result.error }))
-        focus(`studio-delete-${plugin.id}`)
+        // The opener is disabled until this write settles: queue the focus
+        // intent so it lands once the lock clears (see the effect above).
+        setReturnFocus(`studio-delete-${plugin.id}`)
       } else {
         setDeleteErrors((current) => ({ ...current, [plugin.id]: result.error }))
       }
     } catch {
       setDeleteErrors((current) => ({ ...current, [plugin.id]: bridgeFailure }))
     } finally {
-      setDeleteBusy(null)
+      setDeleteBusyCounts((current) => adjustBusy(current, plugin.id, -1))
     }
   }
 
@@ -268,7 +294,7 @@ export function StudioView(props: {
       setReasonError(`Keep the reason to ${REASON_MAX} characters.`)
       return
     }
-    setDecideBusy(publication.pendingId)
+    setDecideBusyCounts((current) => adjustBusy(current, publication.pendingId, 1))
     setDecideErrors((current) => {
       const next = { ...current }
       delete next[publication.pendingId]
@@ -316,13 +342,15 @@ export function StudioView(props: {
         [publication.pendingId]: bridgeFailure,
       }))
     } finally {
-      setDecideBusy(null)
+      setDecideBusyCounts((current) => adjustBusy(current, publication.pendingId, -1))
     }
   }
 
   const rowKeyDown = (event: KeyboardEvent<HTMLLIElement>, plugin: StudioPlugin): void => {
     if (event.key !== 'Escape') return
     if (confirmDelete === plugin.id) {
+      // Escape cannot cancel a write that is already on its way to main.
+      if (writeInFlight) return
       event.preventDefault()
       setConfirmDelete(null)
       document.getElementById(`studio-delete-${plugin.id}`)?.focus()
@@ -370,9 +398,9 @@ export function StudioView(props: {
                 {listNotice}
               </p>
             )}
-            {deleteBusy === null ? null : (
+            {deleteBusyIds.length === 0 ? null : (
               <p role="status" className={MUTED}>
-                Deleting '{deleteBusy}'…
+                Deleting {deleteBusyIds.map((id) => `'${id}'`).join(', ')}…
               </p>
             )}
             {pluginError === null ? (
@@ -436,6 +464,7 @@ export function StudioView(props: {
                             id={`studio-delete-${plugin.id}`}
                             type="button"
                             className={BUTTON}
+                            disabled={writeInFlight}
                             aria-expanded={confirming}
                             aria-controls={
                               confirming ? `studio-delete-confirm-${plugin.id}` : undefined
@@ -458,6 +487,7 @@ export function StudioView(props: {
                           <fieldset
                             id={`studio-delete-confirm-${plugin.id}`}
                             aria-label={`Delete ${plugin.name}`}
+                            disabled={writeInFlight}
                             className={`${INNER} m-0 flex min-w-0 flex-col gap-2`}
                           >
                             <p className={BODY}>
@@ -471,7 +501,7 @@ export function StudioView(props: {
                               <button
                                 type="button"
                                 className={BUTTON}
-                                disabled={deleteBusy === plugin.id}
+                                disabled={writeInFlight}
                                 onClick={() => void remove(plugin)}
                               >
                                 Delete plugin
@@ -479,6 +509,7 @@ export function StudioView(props: {
                               <button
                                 type="button"
                                 className={BUTTON}
+                                disabled={writeInFlight}
                                 onClick={() => {
                                   setConfirmDelete(null)
                                   document.getElementById(`studio-delete-${plugin.id}`)?.focus()
@@ -501,6 +532,7 @@ export function StudioView(props: {
                         {runStates[plugin.id] === undefined ? null : (
                           <StudioRunResult
                             pluginId={plugin.id}
+                            authoredVersion={plugin.version}
                             output={runStates[plugin.id] as RunState}
                           />
                         )}
@@ -541,7 +573,7 @@ export function StudioView(props: {
                 {queueNotice}
               </p>
             )}
-            {decideBusy === null ? null : (
+            {decideBusyIds.length === 0 ? null : (
               <p role="status" className={MUTED}>
                 Recording the decision…
               </p>
@@ -590,7 +622,7 @@ export function StudioView(props: {
                             <button
                               type="button"
                               className={BUTTON}
-                              disabled={decideBusy === publication.pendingId}
+                              disabled={writeInFlight}
                               onClick={() => void decide(publication, 'approve')}
                             >
                               Approve publication
@@ -599,6 +631,7 @@ export function StudioView(props: {
                               id={`studio-refuse-${publication.pendingId}`}
                               type="button"
                               className={BUTTON}
+                              disabled={writeInFlight}
                               aria-expanded={refusing === publication.pendingId}
                               aria-controls={
                                 refusing === publication.pendingId
@@ -626,9 +659,12 @@ export function StudioView(props: {
                             <fieldset
                               id={`studio-refuse-form-${publication.pendingId}`}
                               aria-label="Refuse publication"
+                              disabled={writeInFlight}
                               className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
                               onKeyDown={(event) => {
                                 if (event.key !== 'Escape') return
+                                // Escape cannot cancel a decision already sent.
+                                if (writeInFlight) return
                                 event.preventDefault()
                                 setRefusing(null)
                                 deleteRefusalReason(publication.pendingId)
@@ -648,7 +684,7 @@ export function StudioView(props: {
                               <textarea
                                 id={`studio-reason-${publication.pendingId}`}
                                 value={reason}
-                                disabled={decideBusy === publication.pendingId}
+                                disabled={writeInFlight}
                                 onChange={(event) => {
                                   const value = event.target.value
                                   setReason(value)
@@ -686,7 +722,7 @@ export function StudioView(props: {
                                 <button
                                   type="button"
                                   className={BUTTON}
-                                  disabled={decideBusy === publication.pendingId}
+                                  disabled={writeInFlight}
                                   onClick={() => void decide(publication, 'refuse')}
                                 >
                                   Send refusal
@@ -694,6 +730,7 @@ export function StudioView(props: {
                                 <button
                                   type="button"
                                   className={BUTTON}
+                                  disabled={writeInFlight}
                                   onClick={() => {
                                     setRefusing(null)
                                     deleteRefusalReason(publication.pendingId)
