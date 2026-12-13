@@ -147,7 +147,7 @@ describe('the model-call ledger', () => {
     })
   })
 
-  // pins: retention keeps up to 500 finished rows plus any running row, at open and after each finish
+  // pins: retention keeps up to 500 finished rows plus the call that just finished and any running row
   it('keeps the newest 500 calls and removes the oldest', () => {
     const insert = database.sqlite.prepare(
       `INSERT INTO model_calls (id, endpoint, started_at, purpose, duration_ms, outcome, request_bytes, response_bytes, request_text)
@@ -255,6 +255,18 @@ describe('the model-call ledger', () => {
 
     expect(detail(database, `id-${String(LEDGER_RETENTION_ROWS).padStart(3, '0')}`)).toBeUndefined()
     expect(detail(database, 'id-000')).toBeDefined()
+  })
+
+  // pins: the list shows the same "newer" row that retention keeps on a started_at tie
+  it('lists a started_at tie newest inserted first', () => {
+    const insert = database.sqlite.prepare(
+      `INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome)
+       VALUES (?, 'https://example.test', 1, 'ask', 'complete')`,
+    )
+    insert.run('id-z')
+    insert.run('id-a')
+
+    expect((list(database) as { id: string }[]).map((row) => row.id)).toEqual(['id-a', 'id-z'])
   })
 
   // pins: the startup sweep changes the outcome but never the stored text

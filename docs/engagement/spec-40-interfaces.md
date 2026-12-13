@@ -94,8 +94,10 @@ are injected, so tests use fakes and need no second production reader.
   follow a later folder change.
 
 Constraints: no migration, no new dependency, no new golden, and the outbound
-ledger still records byte counts only (D66). The earlier "#40 adds no retrieval"
-line is superseded **only** for this single capped reader; it still forbids
+ledger records byte counts and bounded request and response text (D66
+superseded for prompt and answer text only, per D101). The earlier "#40 adds
+no retrieval" line is superseded **only** for this single capped reader; it
+still forbids
 scanning the configured data directory, indexing, per-claim citation and extra
 reads.
 
