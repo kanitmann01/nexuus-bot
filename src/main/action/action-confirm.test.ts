@@ -72,35 +72,21 @@ describe('main-owned native confirmation', () => {
     expect(JSON.stringify(options)).not.toContain('<script')
   })
 
-  it('describes send, reply and file with Cancel still the default', async () => {
-    // pins: every mail action names what will happen, and Cancel stays the default
+  it('describes file with Cancel still the default', async () => {
+    // pins: only file reaches this dialog among the mail actions, and Cancel stays the default
     const seen: MessageBoxOptions[] = []
     const showMessageBox = vi.fn(async (options: MessageBoxOptions) => {
       seen.push(options)
       return { response: options.buttons?.indexOf('Approve') ?? 0 }
     })
     const actionConfirm = (await create())({ showMessageBox })
-    const cases = [
-      {
-        action: 'mail.send',
-        params: { to: 'Priya <priya@example.com>', subject: 'Plan', body: 'Line one\nLine two' },
-      },
-      {
-        action: 'mail.reply',
-        params: { itemId: 'mail-thread:North contract', body: 'Thanks.' },
-        reply: { to: 'Dev Merchant <dev@example.com>', subject: 'Re: North contract' },
-      },
-      { action: 'mail.file', params: { itemId: 'mail-thread:North contract' } },
-    ] as unknown as Proposal[]
-    for (const action of cases) expect(await actionConfirm.confirm(action)).toBe(true)
-    expect(seen[0]?.message).toBe('Open this email in your mail app?')
-    expect(seen[0]?.detail).toBe('To: priya@example.com\nSubject: Plan\n\nLine one\nLine two')
-    expect(seen[1]?.message).toBe('Open this reply in your mail app?')
-    expect(seen[1]?.detail).toBe(
-      'Reply to: Dev Merchant <dev@example.com>\nSubject: Re: North contract\n\nThanks.',
-    )
-    expect(seen[2]?.message).toBe('File this thread as handled?')
-    expect(seen[2]?.detail).toBe(
+    const action = {
+      action: 'mail.file',
+      params: { itemId: 'mail-thread:North contract' },
+    } as unknown as Proposal
+    expect(await actionConfirm.confirm(action)).toBe(true)
+    expect(seen[0]?.message).toBe('File this thread as handled?')
+    expect(seen[0]?.detail).toBe(
       'Thread: North contract\nThe item leaves your inbox and will not come back.',
     )
     for (const options of seen) {
