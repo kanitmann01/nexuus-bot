@@ -41,7 +41,12 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type LedgerClearResult,
+  type LedgerDetailResult,
   type LedgerListResult,
+  ledgerClearRequestSchema,
+  ledgerDetailRequestSchema,
+  ledgerDetailSchema,
   ledgerEntrySchema,
   ledgerListRequestSchema,
   type MailConnectResult,
@@ -101,6 +106,7 @@ import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
+import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
 import type { CalendarConnectApi } from './calendar/calendar-connect'
 import { CalendarFileError } from './calendar/calendar-file'
@@ -114,7 +120,11 @@ import {
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
-import { list as listModelCalls } from './model/model-call-ledger'
+import {
+  clearFinished as clearModelCalls,
+  list as listModelCalls,
+  detail as modelCallDetail,
+} from './model/model-call-ledger'
 import type { ModelClient } from './model/model-client'
 import { readModelReadiness } from './model/model-settings'
 import type { OnboardingLog } from './onboarding/onboarding-store'
@@ -219,6 +229,7 @@ export interface IpcHandlerOptions {
   readonly listCommitments: () => IpcResult<Commitment[]>
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
+  readonly readStore?: StoreReader | undefined
   readonly confirm?:
     | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
@@ -282,6 +293,43 @@ export const handleLedgerList = (input: {
     ok: true,
     data: ledgerEntrySchema.array().parse(listModelCalls(input.database, request.data)),
   }
+}
+
+/** Trust and validate before reading one call's stored text. */
+export const handleLedgerDetail = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'sqlite'> | undefined
+}): LedgerDetailResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = ledgerDetailRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'The ledger is unavailable.')
+  const row = modelCallDetail(input.database, request.data.id)
+  if (!row) return failure('LEDGER_NOT_FOUND', 'That model call is no longer recorded.')
+  return { ok: true, data: ledgerDetailSchema.parse(row) }
+}
+
+/** Trust and validate before emptying the ledger; the count is what went. */
+export const handleLedgerClear = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'sqlite'> | undefined
+}): LedgerClearResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!ledgerClearRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'The ledger is unavailable.')
+  return { ok: true, data: { cleared: clearModelCalls(input.database) } }
 }
 
 export interface SettingsListInput {
@@ -1177,6 +1225,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     database: options.database,
     confirm: options.confirm,
     memory: options.memory,
+    readStore: options.readStore,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
@@ -1504,6 +1553,28 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.ledgerList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleLedgerList({
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.ledgerGetDetail, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleLedgerDetail({
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.ledgerClear, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleLedgerClear({
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
         payload,
         navigationTargets: options.navigationTargets,

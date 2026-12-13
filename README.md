@@ -80,7 +80,7 @@ The [package workflow](.github/workflows/package.yml) builds platform artifacts.
 | `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY`, `NEXUUS_EVAL_MODEL`, `NEXUUS_EVAL_TEMPERATURE`, `NEXUUS_EVAL_OUT` | Real-model eval configuration and report path, not normal app settings. |
 | `NEXUUS_EVAL=1`, `NEXUUS_EVAL_IDLE_MS`, `NEXUUS_EVAL_OVERALL_MS` | Explicit eval opt-in and ask deadline overrides. See the [eval guide](evals/README.md) before use. |
 
-The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger stores metadata such as endpoint origin, outcome and byte counts, not the prompt or response. It is not a record of the full contents sent.
+The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger keeps each call's endpoint origin, outcome, byte counts, and the request and response text, locally, capped at 256 KiB per field with the newest 500 finished calls kept (a call still running is kept too). It never stores the API key, a header value or a URL credential, and Clear history in the Ledger removes finished calls while a call still running stays.
 
 ## How it works
 
@@ -91,7 +91,7 @@ src/
   main/database/                SQLite, Drizzle schema and migrations
   main/workbook/                CSV and XLSX reader, snapshots and delta
   main/brief/, work/            opening brief and combined work view
-  main/ask/                     context, streaming ask and action handling
+  main/ask/                     context, read-store/edit-skill/forget-skill tools, streaming ask and action handling
   main/model/                   model client, streaming and outbound call ledger
   main/memory/memory-gate.ts    reasoned memory reads and writes
   main/learning/                feedback ledger and bounded learning tools

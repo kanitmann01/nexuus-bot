@@ -264,7 +264,7 @@ describe('generateBrief: the ledger exists before egress', () => {
     expect(narrative.cause).toBe(cause)
   })
 
-  it('keeps the brief row on failure and stores no prompt or answer text', async () => {
+  it('keeps the brief row on failure with its request text and no answer text', async () => {
     let duringFailure: Record<string, unknown> | undefined
     const brief = await generateBrief({
       ...input(),
@@ -274,10 +274,18 @@ describe('generateBrief: the ledger exists before egress', () => {
       }),
       callId: 'call-9',
     })
-    expect(duringFailure).toMatchObject({ purpose: 'brief', outcome: 'in_progress' })
+    // The request text is on the row before egress, so it is there while in progress too.
+    expect(duringFailure).toMatchObject({
+      purpose: 'brief',
+      outcome: 'in_progress',
+      request_text: expect.stringContaining('row c1'),
+    })
     const stored = ledgerRow()
     expect(stored).toMatchObject({ purpose: 'brief', outcome: 'error' })
-    expect(JSON.stringify(stored)).not.toMatch(/row c1|nope/)
+    expect(String(stored?.request_text)).toContain('row c1')
+    expect(stored?.response_text).toBeNull()
+    // The provider's error body is a diagnostic, not text of the call.
+    expect(JSON.stringify(stored)).not.toContain('nope')
     expect(brief.narrative?.status).toBe('error')
   })
 })
