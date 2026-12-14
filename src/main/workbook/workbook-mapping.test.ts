@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { decimalToCents, type WorkbookRoleColumns } from '../../shared/workbook'
-import { mappingProblem, projectMappedRows, suggestColumns } from './workbook-mapping'
+import { mappingProblem, parseCsvGrid, projectMappedRows, suggestColumns } from './workbook-mapping'
+import { WorkbookParseError } from './workbook-row'
 import type { GridCell } from './xlsx-workbook'
 
 const cell = (text: string, numeric = false): GridCell => ({
@@ -199,5 +200,39 @@ describe('mappingProblem: every row, every amount (negative controls)', () => {
     expect(mappingProblem(rows, columns)).toBe(
       'A mapped cell is too long to read safely (over 4096 characters).',
     )
+  })
+})
+
+describe('parseCsvGrid budgets (negative controls)', () => {
+  // Negative control by construction: the pre-budget reader would have
+  // materialised every one of these records and returned them as a huge
+  // grid. The budget refuses during the parse instead.
+  it('refuses a tiny-record CSV past the row budget, quickly', () => {
+    const text = `${',\n'.repeat(250_000)}`
+    const started = Date.now()
+    let code: string | null = null
+    try {
+      parseCsvGrid(text)
+    } catch (error) {
+      code = error instanceof WorkbookParseError ? error.code : 'other'
+    }
+    expect(code).toBe('file_too_large')
+    expect(Date.now() - started).toBeLessThan(5000)
+  }, 15000)
+
+  it('refuses a single record past the column cap', () => {
+    const text = `${Array.from({ length: 16_385 }, () => 'x').join(',')}\n`
+    expect(() => parseCsvGrid(text)).toThrowError(
+      expect.objectContaining({ code: 'file_too_large' }),
+    )
+  })
+
+  it('still parses a normal multi-hundred-row sales CSV', () => {
+    const lines = ['Deal,Region,Stage,Amount,Close date']
+    for (let i = 0; i < 500; i++) lines.push(`Deal${i},EU,Open,12000,2026-03-03`)
+    const grid = parseCsvGrid(`${lines.join('\n')}\n`)
+    expect(grid).toHaveLength(501)
+    expect(grid[500]?.[0]?.display).toBe('Deal499')
+    expect(grid[1]?.[3]?.numeric).toBe(true)
   })
 })

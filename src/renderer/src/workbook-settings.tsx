@@ -69,9 +69,13 @@ export function WorkbookSettings(): JSX.Element {
           applyPreview(result.data)
           setLoadError(null)
         } else {
+          // A failed load clears the preview: stale cells from a previous
+          // sheet must never sit under the new sheet's name with Save live.
+          setPreview(null)
           setLoadError(result.error)
         }
       } catch {
+        setPreview(null)
         setLoadError(bridgeError)
       } finally {
         setLoaded(true)
@@ -196,7 +200,7 @@ export function WorkbookSettings(): JSX.Element {
       ? 'The workbook could not be read.'
       : preview?.fileName
         ? mapped
-          ? `Mapped to ${preview.fileName}.`
+          ? `Mapped to ${preview.fileName} · ${preview.mapping?.sheet ?? preview.sheet ?? 'sheet'}.`
           : `${preview.fileName} is chosen but not mapped yet.`
         : 'No workbook file is chosen.'
 

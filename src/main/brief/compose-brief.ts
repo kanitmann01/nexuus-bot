@@ -89,13 +89,24 @@ const rank = (a: Highlight, b: Highlight): number => {
   const bMagnitude = magnitude(b.deltaCents ?? b.amountCents ?? '0')
   return aMagnitude > bMagnitude ? -1 : aMagnitude < bMagnitude ? 1 : compareId(a.id, b.id)
 }
-const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight => ({
-  kind,
-  id: row.id,
-  text: row.text,
-  amountCents: row.amountCents,
-  deltaCents: null,
-})
+/**
+ * Cents text safe to expand into a BigInt: at most 128 digits, matching the
+ * row schema cap. An over-cap legacy amount (only possible from a crafted
+ * delta, never a validated read) shows its stored text and omits cents
+ * instead of expanding unbounded digits.
+ */
+const boundedCents = (value: string): string | null => (/^-?\d{1,128}$/.test(value) ? value : null)
+
+const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight => {
+  const cents = boundedCents(row.amountCents)
+  return {
+    kind,
+    id: row.id,
+    text: row.text,
+    ...(cents !== null ? { amountCents: cents } : { amountText: row.amountCents }),
+    deltaCents: null,
+  }
+}
 
 /**
  * A mapped row in the brief highlight vocabulary: the deal names the row and
@@ -167,13 +178,20 @@ const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
     }
   }
   const { added, changed, removed } = result.delta
-  const changes: Highlight[] = changed.map(({ before, after }) => ({
-    kind: 'changed',
-    id: after.id,
-    text: after.text,
-    amountCents: after.amountCents,
-    deltaCents: (BigInt(after.amountCents) - BigInt(before.amountCents)).toString(),
-  }))
+  const changes: Highlight[] = changed.map(({ before, after }) => {
+    const afterCents = boundedCents(after.amountCents)
+    const beforeCents = boundedCents(before.amountCents)
+    return {
+      kind: 'changed' as const,
+      id: after.id,
+      text: after.text,
+      ...(afterCents !== null ? { amountCents: afterCents } : { amountText: after.amountCents }),
+      deltaCents:
+        afterCents !== null && beforeCents !== null
+          ? (BigInt(afterCents) - BigInt(beforeCents)).toString()
+          : null,
+    }
+  })
   return {
     status: 'ok',
     baselineCapturedAt: result.baselineCapturedAt,

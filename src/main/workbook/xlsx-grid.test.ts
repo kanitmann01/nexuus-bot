@@ -229,3 +229,43 @@ describe('adversarial workbooks stay bounded', () => {
     expect(readXlsxGrid(data)[0]?.[0]?.display).toBe('safe')
   })
 })
+
+describe('declared sheet names and DOCTYPE handling', () => {
+  it('skips a declared sheet name over 255 chars instead of offering it', () => {
+    const longName = 'S'.repeat(300)
+    const data = zipOf([
+      {
+        name: 'xl/workbook.xml',
+        content: `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${longName}" sheetId="1" r:id="rId1"/><sheet name="Pipeline" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content:
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+      },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content:
+          '<worksheet><sheetData><row><c t="inlineStr"><is><t>skipped</t></is></c></row></sheetData></worksheet>',
+      },
+      {
+        name: 'xl/worksheets/sheet2.xml',
+        content:
+          '<worksheet><sheetData><row><c t="inlineStr"><is><t>kept</t></is></c></row></sheetData></worksheet>',
+      },
+    ])
+    expect(readXlsxSheetNames(data)).toEqual(['Pipeline'])
+    expect(readXlsxGrid(data)[0]?.[0]?.display).toBe('kept')
+  })
+
+  it('keeps a DOCTYPE entity literal: no expansion, no hang', () => {
+    const sheet =
+      '<?xml version="1.0"?><!DOCTYPE worksheet [<!ENTITY xxe "boom">]>' +
+      '<worksheet><sheetData><row><c t="inlineStr"><is><t>a &xxe; b</t></is></c></row></sheetData></worksheet>'
+    const data = zipOf([{ name: 'xl/worksheets/sheet1.xml', content: sheet }])
+    const started = Date.now()
+    const grid = readXlsxGrid(data)
+    expect(grid[0]?.[0]?.display).toBe('a &xxe; b')
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+})

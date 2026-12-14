@@ -19,7 +19,7 @@ import {
   setSetting,
 } from '../database/settings-repository'
 import { WorkbookParseError } from './workbook-row'
-import { emptyGridCell, type GridCell } from './xlsx-workbook'
+import { emptyGridCell, type GridCell, MAX_SHEET_CELLS, MAX_SHEET_ROWS } from './xlsx-workbook'
 
 /**
  * The saved sales mapping for a data source folder, kept in the meta table
@@ -85,16 +85,41 @@ export const clearWorkbookMapping = (database: SettingsDatabase, dataSourcePath:
 
 const NUMERIC_TEXT = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
-/** A CSV file as typed grid cells; a field is numeric when it reads as a plain number. */
+/**
+ * The CSV grid budgets: the same constants as the XLSX sheet parser
+ * (MAX_SHEET_CELLS / MAX_SHEET_ROWS, defined in xlsx-workbook.ts), enforced
+ * DURING the parse via csv-parse's on_record hook. A file of tiny records
+ * (" ,\n" repeated, millions of lines in a few MB) refuses as file_too_large
+ * the moment a budget trips, before any unbounded grid is materialised.
+ * Columns per record cap at 16,384, the same ceiling the XLSX reader uses.
+ */
+export const MAX_CSV_COLUMNS = 16_384
+
+class CsvBudgetExceeded extends Error {}
+
 export const parseCsvGrid = (text: string): GridCell[][] => {
+  let slots = 0
+  let recordsSeen = 0
   let records: string[][]
   try {
     records = parse(text, {
       bom: true,
       skip_empty_lines: true,
       relax_column_count: true,
+      on_record: (record: string[]) => {
+        recordsSeen += 1
+        slots += record.length
+        if (
+          recordsSeen > MAX_SHEET_ROWS ||
+          slots > MAX_SHEET_CELLS ||
+          record.length > MAX_CSV_COLUMNS
+        )
+          throw new CsvBudgetExceeded()
+        return record
+      },
     }) as string[][]
-  } catch {
+  } catch (error) {
+    if (error instanceof CsvBudgetExceeded) throw new WorkbookParseError('file_too_large')
     throw new WorkbookParseError('malformed_csv')
   }
   return records

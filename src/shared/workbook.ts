@@ -1,10 +1,15 @@
 import { z } from 'zod'
 
-/** Money is a decimal integer string; it is never converted to a Number. */
+/**
+ * Money is a decimal integer string; it is never converted to a Number.
+ * The digit cap (128 digits, the same bound as the mapped decimal cap)
+ * keeps every BigInt conversion bounded: an over-cap legacy amount refuses
+ * at parse instead of expanding without limit.
+ */
 export const workbookRowSchema = z.object({
   id: z.string().min(1),
   text: z.string(),
-  amountCents: z.string().regex(/^-?\d+$/),
+  amountCents: z.string().regex(/^-?\d{1,128}$/),
   updatedAt: z.iso.datetime(),
 })
 export type WorkbookRow = z.infer<typeof workbookRowSchema>

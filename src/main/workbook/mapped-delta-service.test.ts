@@ -7,9 +7,11 @@ import { isMappedDeltaResult, isMappedRow, type WorkbookRow } from '../../shared
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots, saveSnapshotIfChanged } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
-import { computeAnyDelta, computeMappedDelta } from './delta'
+import { computeAnyDelta, computeMappedDelta, mappedRowKey } from './delta'
 import {
   chooseWorkbookFile,
+  estimateSnapshotBytes,
+  MAX_SNAPSHOT_BYTES,
   previewWorkbook,
   readWorkbookDelta,
   saveWorkbookMapping,
@@ -537,5 +539,95 @@ describe('capture race, snapshot cap, and filename guard (negative controls)', (
     )
     expect(error).toBeInstanceOf(WorkbookDeltaError)
     expect((error as { code: string }).code).toBe('invalid_csv')
+  })
+})
+
+describe('snapshot size estimator (negative controls)', () => {
+  it('refuses amplified rows by estimate, without stringifying them', () => {
+    const long = 'x'.repeat(4096)
+    const cell = (display: string) => ({ display, canonical: display })
+    // 100,000 distinct row objects sharing one long string reference: the old
+    // length check would JSON.stringify roughly 4 GB here. The estimator
+    // walks lengths only and stops as soon as the bound trips.
+    const rows = Array.from({ length: 100_000 }, () => ({
+      deal: cell(long),
+      region: cell('EU'),
+      stage: cell('Open'),
+      amount: cell('12000'),
+      close: cell('2026-03-03'),
+    }))
+    expect(estimateSnapshotBytes(rows)).toBeGreaterThan(MAX_SNAPSHOT_BYTES)
+  })
+
+  it('stays a conservative upper bound over the actual JSON for normal rows', () => {
+    const cell = (display: string) => ({ display, canonical: display })
+    const quote = String.fromCharCode(34)
+    const backslash = String.fromCharCode(92)
+    const newline = String.fromCharCode(10)
+    const rows = [
+      {
+        deal: cell(`Ac${quote}me${backslash}`),
+        region: cell(`EU${newline}`),
+        stage: cell('Open'),
+        amount: cell('12000'),
+        close: cell('2026-03-03'),
+      },
+      {
+        id: 'inv-a',
+        text: 'tab text',
+        amountCents: '-4550',
+        updatedAt: '2026-03-01T00:00:00Z',
+      },
+    ]
+    expect(estimateSnapshotBytes(rows)).toBeGreaterThanOrEqual(JSON.stringify(rows).length)
+    expect(estimateSnapshotBytes(rows)).toBeLessThan(MAX_SNAPSHOT_BYTES)
+  })
+
+  it('refuses an amplified capture plainly, never a RangeError', async () => {
+    const db = freshDatabase()
+    const long = 'y'.repeat(4096)
+    const rows: SalesRow[] = Array.from({ length: 20_000 }, () => [
+      long,
+      'EU',
+      'Open',
+      12000,
+      '2026-03-03',
+      'n',
+    ])
+    const folder = sourceWith('sales.xlsx', salesFile(rows))
+    await saveMapping(db, folder)
+    const error = await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }).catch(
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(WorkbookDeltaError)
+    expect((error as WorkbookDeltaError).code).toBe('file_too_large')
+    expect(error).not.toBeInstanceOf(RangeError)
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  }, 60000)
+
+  it('separates rows that differ only across a NUL boundary', () => {
+    const cell = (display: string) => ({ display, canonical: display })
+    const nul = String.fromCharCode(0)
+    const a = {
+      deal: cell('ab'),
+      region: cell('c'),
+      stage: cell('Open'),
+      amount: cell('100'),
+      close: cell('2026-03-03'),
+    }
+    const b = {
+      deal: cell('a'),
+      region: cell(`b${nul}c`),
+      stage: cell('Open'),
+      amount: cell('100'),
+      close: cell('2026-03-03'),
+    }
+    expect(mappedRowKey(a)).not.toBe(mappedRowKey(b))
+    // Under the old NUL-joined key these rows compared equal (empty delta);
+    // now the change is visible as one removed plus one added.
+    const delta = computeMappedDelta([a], [b])
+    expect(delta.changed).toHaveLength(0)
+    expect(delta.added).toHaveLength(1)
+    expect(delta.removed).toHaveLength(1)
   })
 })

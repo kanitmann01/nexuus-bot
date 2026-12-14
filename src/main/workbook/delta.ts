@@ -51,9 +51,14 @@ export const computeDelta = (baseline: WorkbookRow[], current: WorkbookRow[]): W
 
 const ROLE_ORDER: readonly WorkbookRole[] = WORKBOOK_ROLES
 
-/** The identity of a mapped row for the delta: its five display values, in role order. */
+/**
+ * The identity of a mapped row for the delta: its five display values, in
+ * role order, JSON-encoded. A separator join would collide when a cell
+ * itself carries the separator (cells can contain a decoded NUL): JSON
+ * array encoding is unambiguous for arbitrary cell text.
+ */
 export const mappedRowKey = (row: MappedRow): string =>
-  ROLE_ORDER.map((role) => row[role].display).join('\u0000')
+  JSON.stringify(ROLE_ORDER.map((role) => row[role].display))
 
 /**
  * The most rows (baseline plus current together) the pairing pass will work
@@ -63,7 +68,8 @@ export const mappedRowKey = (row: MappedRow): string =>
  */
 export const MAX_PAIRING_ROWS = 100_000
 
-const pairKey = (row: MappedRow): string => `${row.deal.display}\u0000${row.close.display}`
+/** The pairing key: deal plus close as a JSON pair (NUL-safe, like mappedRowKey). */
+const pairKey = (row: MappedRow): string => JSON.stringify([row.deal.display, row.close.display])
 
 /**
  * The multiset delta over the five mapped display values (the Agent Desk

@@ -1,12 +1,15 @@
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
-import type {
-  MappedRow,
-  Snapshot,
-  WorkbookDeltaResult,
-  WorkbookMapping,
-  WorkbookRow,
+import {
+  isMappedRow,
+  type MappedRow,
+  type Snapshot,
+  type SnapshotRow,
+  WORKBOOK_ROLES,
+  type WorkbookDeltaResult,
+  type WorkbookMapping,
+  type WorkbookRow,
 } from '../../shared/workbook'
 import type { SettingsDatabase } from '../database/settings-repository'
 import {
@@ -171,14 +174,85 @@ const parseGridBytes = (name: string, data: Buffer, sheet?: string): GridCell[][
 export const MAX_SNAPSHOT_ROWS = 100_000
 export const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
 
-const assertSnapshotSized = (rows: readonly unknown[]): void => {
+/**
+ * Per-cell JSON overhead allowance: quoted keys (`"display"`, `"canonical"`),
+ * quotes, colons, commas and braces for one mapped cell, rounded up. Legacy
+ * rows get one flat allowance for their four quoted keys.
+ */
+const MAPPED_CELL_OVERHEAD = 48
+const LEGACY_ROW_OVERHEAD = 64
+const ROW_OVERHEAD = 4
+/**
+ * The JSON length of one string, upper-bounded without building it: plain
+ * characters count 1, while quote, backslash and control characters count
+ * at their worst-case escaped width (2 for quote/backslash, 6 for a control
+ * character as \u00XX). Summing this over every field makes the snapshot
+ * estimate a conservative upper bound (actual JSON is never longer) without
+ * punishing plain text: a 20 MB file of ordinary characters estimates at
+ * roughly its true size, not six times it.
+ */
+const jsonTextLength = (text: string): number => {
+  let length = 0
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index)
+    length += code < 0x20 ? 6 : code === 0x22 || code === 0x5c ? 2 : 1
+  }
+  return length
+}
+
+const rowTextLength = (row: SnapshotRow): number =>
+  isMappedRow(row)
+    ? WORKBOOK_ROLES.reduce(
+        (sum, role) =>
+          sum + jsonTextLength(row[role].display) + jsonTextLength(row[role].canonical),
+        0,
+      ) +
+      WORKBOOK_ROLES.length * MAPPED_CELL_OVERHEAD +
+      ROW_OVERHEAD
+    : jsonTextLength(row.id) +
+      jsonTextLength(row.text) +
+      jsonTextLength(row.amountCents) +
+      jsonTextLength(row.updatedAt) +
+      LEGACY_ROW_OVERHEAD
+
+/**
+ * A conservative upper bound on the stored JSON size of these rows, computed
+ * by walking lengths only: no string is built, so amplified rows (the same
+ * long string referenced by many rows) refuse BEFORE any stringify could
+ * allocate gigabytes. Stops counting as soon as the bound is exceeded.
+ */
+export const estimateSnapshotBytes = (
+  rows: readonly SnapshotRow[],
+  cap: number = MAX_SNAPSHOT_BYTES,
+): number => {
+  let estimate = 2
+  for (const row of rows) {
+    estimate += rowTextLength(row) + 1
+    if (estimate > cap) return estimate
+  }
+  return estimate
+}
+
+const assertSnapshotSized = (rows: SnapshotRow[]): void => {
   if (rows.length > MAX_SNAPSHOT_ROWS)
     throw new WorkbookDeltaError(
       'file_too_large',
       `The workbook has too many rows to snapshot safely (over ${MAX_SNAPSHOT_ROWS}).`,
     )
-  if (JSON.stringify(rows).length > MAX_SNAPSHOT_BYTES)
+  if (estimateSnapshotBytes(rows) > MAX_SNAPSHOT_BYTES)
     throw new WorkbookDeltaError('file_too_large', 'The workbook is too large to snapshot safely.')
+  try {
+    // Belt and braces: the estimate bounds this stringify, and a RangeError
+    // from it still becomes the same plain refusal, never an internal error.
+    JSON.stringify(rows)
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw new WorkbookDeltaError(
+        'file_too_large',
+        'The workbook is too large to snapshot safely.',
+      )
+    throw error
+  }
 }
 
 /**

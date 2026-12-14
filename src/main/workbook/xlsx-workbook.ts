@@ -554,8 +554,13 @@ const declaredSheets = (
       const id = tag.match(/\b(?:[\w]+:)?id="([^"]+)"/)?.[1]
       const target = id ? targets.get(id) : undefined
       if (name === undefined || !target) continue
+      const decoded = decodeXml(name)
+      // Names over 255 chars can never be selected (the preview request caps
+      // sheet names there): skip them quietly instead of offering a tab the
+      // renderer cannot ask for.
+      if (decoded.length > 255) continue
       const resolved = target.startsWith('/') ? target.slice(1) : `xl/${target}`
-      if (entries.has(resolved)) sheets.push({ name: decodeXml(name), part: resolved })
+      if (entries.has(resolved)) sheets.push({ name: decoded, part: resolved })
     }
     return sheets.length > 0 ? sheets : null
   } catch (error) {

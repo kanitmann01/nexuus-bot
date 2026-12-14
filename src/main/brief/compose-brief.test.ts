@@ -730,3 +730,38 @@ describe('composeBrief: mapped sales rows', () => {
     })
   })
 })
+
+describe('composeBrief: over-cap legacy cents (negative control)', () => {
+  it('shows canonical text and omits cents instead of expanding unbounded digits', () => {
+    const huge = '9'.repeat(200)
+    const brief = composeOk({
+      added: [
+        { id: 'big', text: 'huge row', amountCents: huge, updatedAt: '2026-03-03T07:00:00Z' },
+      ],
+      changed: [
+        {
+          before: {
+            id: 'big',
+            text: 'huge row',
+            amountCents: huge,
+            updatedAt: '2026-03-03T07:00:00Z',
+          },
+          after: {
+            id: 'big',
+            text: 'huge row',
+            amountCents: huge,
+            updatedAt: '2026-03-03T07:00:00Z',
+          },
+        },
+      ],
+    })
+    const workbook = okWorkbook(brief)
+    const added = workbook.highlights.find((h) => h.kind === 'added')
+    expect(added?.amountCents).toBeUndefined()
+    expect(added?.amountText).toBe(huge)
+    const changed = workbook.highlights.find((h) => h.kind === 'changed')
+    expect(changed?.amountCents).toBeUndefined()
+    expect(changed?.deltaCents).toBeNull()
+    expect(briefSchema.parse(brief)).toEqual(brief)
+  })
+})

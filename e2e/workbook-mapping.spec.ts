@@ -123,7 +123,7 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     await expect(
       card.getByText('Mapping saved. The next read starts a fresh baseline.'),
     ).toBeVisible()
-    await expect(card.getByText('Mapped to sales.xlsx.')).toBeVisible()
+    await expect(card.getByText('Mapped to sales.xlsx · Archive.')).toBeVisible()
 
     // First desk read captures the baseline in mapped mode.
     await openPlace(window, 'Desk')

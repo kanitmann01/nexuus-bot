@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
-const centsSchema = z.string().regex(/^-?\d+$/)
+/** Cents text: at most 128 digits (the row schema cap), so BigInt work stays bounded. */
+const centsSchema = z.string().regex(/^-?\d{1,128}$/)
+/** A delta of two capped amounts can reach 129 digits. */
+const deltaCentsSchema = z.string().regex(/^-?\d{1,129}$/)
 
 export const briefHighlightSchema = z.strictObject({
   kind: z.enum(['changed', 'added', 'removed']),
@@ -14,7 +17,7 @@ export const briefHighlightSchema = z.strictObject({
   amountCents: centsSchema.optional(),
   /** The canonical amount text, present only when amountCents is absent. */
   amountText: z.string().optional(),
-  deltaCents: centsSchema.nullable(),
+  deltaCents: deltaCentsSchema.nullable(),
 })
 
 export const briefCountsSchema = z.strictObject({

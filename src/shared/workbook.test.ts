@@ -197,3 +197,24 @@ describe('suggestColumns branches and schema length caps', () => {
     ).toBe(false)
   })
 })
+
+describe('legacy cents digit cap', () => {
+  it('refuses an amountCents string over 128 digits at parse', () => {
+    expect(
+      workbookRowSchema.safeParse({
+        id: 'a',
+        text: 'x',
+        amountCents: '9'.repeat(129),
+        updatedAt: '2026-03-01T00:00:00Z',
+      }).success,
+    ).toBe(false)
+    expect(
+      workbookRowSchema.safeParse({
+        id: 'a',
+        text: 'x',
+        amountCents: '9'.repeat(128),
+        updatedAt: '2026-03-01T00:00:00Z',
+      }).success,
+    ).toBe(true)
+  })
+})

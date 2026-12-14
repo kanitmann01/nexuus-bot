@@ -195,7 +195,7 @@ describe('WorkbookSettings: sheet divergence and legacy mode', () => {
       .mockResolvedValueOnce({ ok: true, data: sheetPreview('Pipeline', 'Acme') })
       .mockResolvedValueOnce({ ok: true, data: sheetPreview('Archive', 'Zeta') })
     render(<WorkbookSettings />)
-    await screen.findByText('Mapped to sales.xlsx.')
+    await screen.findByText(/Mapped to sales\.xlsx/)
     // Saved choices for Pipeline are restored on Pipeline.
     expect(screen.getByLabelText('Deal column')).toHaveValue('Deal')
 
@@ -220,7 +220,7 @@ describe('WorkbookSettings: sheet divergence and legacy mode', () => {
     })
     previewWorkbook.mockResolvedValue({ ok: true, data: sheetPreview('Pipeline', 'Acme') })
     render(<WorkbookSettings />)
-    await screen.findByText('Mapped to sales.xlsx.')
+    await screen.findByText(/Mapped to sales\.xlsx/)
 
     fireEvent.click(screen.getByRole('button', { name: 'Use the legacy workbook' }))
 
@@ -242,5 +242,28 @@ describe('WorkbookSettings: sheet divergence and legacy mode', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('used twice')
     expect(setWorkbookMapping).not.toHaveBeenCalled()
+  })
+})
+
+describe('WorkbookSettings: failed sheet switch', () => {
+  it('clears the stale preview and removes Save when the second sheet fails to load', async () => {
+    previewWorkbook
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { ...previewData, sheets: ['Pipeline', 'Archive'], sheet: 'Pipeline' },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'WORKBOOK_INVALID', message: 'The workbook could not be read.' },
+      })
+    render(<WorkbookSettings />)
+    await screen.findByText(/sales\.xlsx is chosen but not mapped yet/)
+    expect(screen.getByRole('button', { name: 'Save mapping' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Workbook sheet'), { target: { value: 'Archive' } })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The workbook could not be read.')
+    expect(screen.queryByRole('button', { name: 'Save mapping' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
   })
 })
