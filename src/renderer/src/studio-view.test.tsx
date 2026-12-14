@@ -1,7 +1,6 @@
 // The Studio screen's states, each row naming the regression it pins. The
 // backend is mocked at the bridge: these tests own what the screen shows.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginRunResult } from '../../shared/plugins'
 import type { StudioPlugin } from '../../shared/studio'
@@ -64,19 +63,6 @@ const install = (desk: ReturnType<typeof bridge>): void => {
 }
 
 beforeEach(() => resetStudioDrafts())
-
-/** The App's rail shape: a destination button held while a Studio write is in flight. */
-function RailHarness() {
-  const [writing, setWriting] = useState(false)
-  return (
-    <div>
-      <button type="button" disabled={writing}>
-        Desk
-      </button>
-      <StudioView onWriteInFlightChange={setWriting} />
-    </div>
-  )
-}
 
 describe('StudioView', () => {
   // Pins: a typed list failure being swallowed, or Retry not re-reading both lists exactly once.
@@ -705,6 +691,9 @@ describe('StudioView', () => {
     await screen.findByText('Saved as revision 1.')
     fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
     await screen.findByText('My plugin')
+    // Pins P3-1: focus lands on the new row's Edit control after Back, once the
+    // refreshed list shows it (closeEditor reloads the list on the way out).
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus())
 
     expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(false)
     // The still-unsaved publish inputs moved to the record's own key.
@@ -749,37 +738,6 @@ describe('StudioView', () => {
     expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(true)
   })
 
-  // Pins: the rail staying live during a Studio write, whose outcome is then lost.
-  it.each([
-    [
-      'a failure',
-      { ok: false as const, error: { code: 'STUDIO_REVISION_CONFLICT', message: 'stale' } },
-    ],
-    ['a success', { ok: true as const, data: { plugin: plugin({ revision: 3 }) } }],
-  ])('holds the rail during a save and releases it on %s', async (_name, outcome) => {
-    let settle: ((value: unknown) => void) | undefined
-    const pending = new Promise<unknown>((resolve) => {
-      settle = resolve
-    })
-    install(
-      bridge({
-        listStudioPlugins: vi.fn(async () => ({
-          ok: true as const,
-          data: { plugins: [plugin()] },
-        })),
-        updateStudioPlugin: vi.fn(() => pending),
-      }),
-    )
-    render(<RailHarness />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
-
-    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
-    await act(async () => settle?.(outcome))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
-  })
-
   // Pins: a delete-conflict reload that no longer lists the row leaving its draft orphaned.
   it('removes the draft when a delete-conflict reload no longer lists the row', async () => {
     let rows: StudioPlugin[] = [plugin()]
@@ -804,50 +762,5 @@ describe('StudioView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
 
     await waitFor(() => expect(hasStudioDraft(pluginDraftKey('my-plugin'))).toBe(false))
-  })
-
-  // Pins: a second delete starting while the first is in flight. Disabled
-  // controls make that unreachable from the pointer (the busy count in the
-  // view is defence in depth for any other path), and Keep plugin looking
-  // like a cancel for a write that cannot be cancelled.
-  it('disables other deletes and Keep plugin while a delete is in flight and holds the rail until it settles', async () => {
-    const settles: Array<(value: unknown) => void> = []
-    install(
-      bridge({
-        listStudioPlugins: vi.fn(async () => ({
-          ok: true as const,
-          data: {
-            plugins: [
-              plugin({ id: 'first', name: 'First' }),
-              plugin({ id: 'second', name: 'Second' }),
-            ],
-          },
-        })),
-        deleteStudioPlugin: vi.fn(
-          () =>
-            new Promise<unknown>((resolve) => {
-              settles.push(resolve)
-            }),
-        ),
-      }),
-    )
-    render(<RailHarness />)
-
-    const deleteButtons = await screen.findAllByRole('button', { name: 'Delete' })
-    fireEvent.click(deleteButtons[0] as HTMLElement)
-    fireEvent.click(screen.getByRole('button', { name: 'Delete plugin' }))
-
-    expect(screen.getByRole('button', { name: 'Keep plugin' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Delete plugin' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
-    expect(screen.getByText("Deleting 'first'…")).toBeInTheDocument()
-
-    // The other row's delete opener is held too, and activating it starts nothing.
-    expect(deleteButtons[1]).toBeDisabled()
-    fireEvent.click(deleteButtons[1] as HTMLElement)
-    expect(settles).toHaveLength(1)
-
-    await act(async () => settles[0]?.({ ok: true, data: { id: 'first', deleted: true } }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
   })
 })

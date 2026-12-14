@@ -6,7 +6,9 @@ import { useFaceWait } from './face/useFaceWait'
 import { StudioEditor } from './studio-form'
 import { type RunState, StudioRunResult } from './studio-run'
 import {
+  adjustBusy,
   BODY,
+  type BusyCounts,
   bridgeFailure,
   CARD,
   deleteRefusalReason,
@@ -14,6 +16,7 @@ import {
   ERROR_LINE,
   FIELD,
   getRefusalReason,
+  hasInFlightBusy,
   hasStudioDraft,
   INNER,
   MUTED,
@@ -39,21 +42,6 @@ const STATUS_LABEL: Readonly<Record<StudioPublicationStatus, string>> = {
 }
 
 const focus = (id: string): void => document.getElementById(id)?.focus()
-
-// In-flight Studio writes are counted per key, not held as one busy id: a second
-// delete or decision must not clear the lock the first one is still holding.
-type BusyCounts = Readonly<Record<string, number>>
-
-const adjustBusy = (counts: BusyCounts, key: string, delta: number): BusyCounts => {
-  const nextCount = (counts[key] ?? 0) + delta
-  const next = { ...counts }
-  if (nextCount <= 0) {
-    delete next[key]
-  } else {
-    next[key] = nextCount
-  }
-  return next
-}
 
 const time = (value: number): { readonly label: string; readonly iso: string | undefined } => {
   const date = new Date(value)
@@ -84,7 +72,7 @@ export function StudioView(props: {
   } | null>(null)
   const [returnFocus, setReturnFocus] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const [deleteBusyCounts, setDeleteBusyCounts] = useState<BusyCounts>({})
+  const [deleteBusyCounts, setDeleteBusyCounts] = useState<BusyCounts>(() => new Map())
   const [deleteErrors, setDeleteErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [listNotice, setListNotice] = useState<string | null>(null)
   const [runStates, setRunStates] = useState<Readonly<Record<string, RunState>>>({})
@@ -92,16 +80,17 @@ export function StudioView(props: {
   const [refusing, setRefusing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState<string | null>(null)
-  const [decideBusyCounts, setDecideBusyCounts] = useState<BusyCounts>({})
+  const [decideBusyCounts, setDecideBusyCounts] = useState<BusyCounts>(() => new Map())
   const [decideErrors, setDecideErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [queueNotice, setQueueNotice] = useState<string | null>(null)
   const [editorWrite, setEditorWrite] = useState(false)
 
   // The shell holds navigation while a Studio write is in flight: the rail
   // lives outside the editor's disabled fieldset.
-  const deleteBusyIds = Object.keys(deleteBusyCounts)
-  const decideBusyIds = Object.keys(decideBusyCounts)
-  const writeInFlight = editorWrite || decideBusyIds.length > 0 || deleteBusyIds.length > 0
+  const deleteBusyIds = [...deleteBusyCounts.keys()]
+  const decideBusyIds = [...decideBusyCounts.keys()]
+  const writeInFlight =
+    editorWrite || hasInFlightBusy(decideBusyCounts) || hasInFlightBusy(deleteBusyCounts)
   useEffect(() => {
     const change = props.onWriteInFlightChange
     change?.(writeInFlight)
