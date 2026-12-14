@@ -17,6 +17,8 @@ import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
+import { hasAnyStudioDraft } from './studio-shared'
+import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
 import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
@@ -29,15 +31,24 @@ const VIEWS = {
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
   ledger: { label: 'Ledger', hint: 'Model call history' },
+  studio: { label: 'Studio', hint: 'Author plugins for this desk' },
   settings: { label: 'Settings', hint: 'Endpoints, local data and models' },
 } as const
 
 type ViewId = keyof typeof VIEWS
 
-const VIEW_ORDER: readonly ViewId[] = ['desk', 'inbox', 'calendar', 'memory', 'ledger', 'settings']
+const VIEW_ORDER: readonly ViewId[] = [
+  'desk',
+  'inbox',
+  'calendar',
+  'memory',
+  'ledger',
+  'studio',
+  'settings',
+]
 
 const RAIL_ITEM =
-  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)]'
+  'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:cursor-default disabled:opacity-50'
 const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]'
 
 /** The shortcut's modifier follows the platform: Cmd on macOS, Ctrl elsewhere. */
@@ -47,10 +58,27 @@ const isMacPlatform = (): boolean =>
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
-  const openSettingsAt = useCallback((focus: SettingsFocusTarget) => {
-    setSettingsFocus(focus)
-    setActive('settings')
-  }, [])
+  const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
+  // One guard for every path that changes the screen (the rail, the Ask
+  // drawer's route to Settings, any shortcut): a Studio write's outcome lives
+  // in the screen that started it, so leaving during one loses it.
+  const changeView = useCallback(
+    (next: ViewId) => {
+      if (studioWriteInFlight) return
+      setSettingsFocus(null)
+      setActive(next)
+    },
+    [studioWriteInFlight],
+  )
+  const openSettingsAt = useCallback(
+    (focus: SettingsFocusTarget): boolean => {
+      if (studioWriteInFlight) return false
+      setSettingsFocus(focus)
+      setActive('settings')
+      return true
+    },
+    [studioWriteInFlight],
+  )
   const clearSettingsFocus = useCallback(() => setSettingsFocus(null), [])
   const [conversation] = useState(createConversationStore)
   useEffect(() => {
@@ -76,10 +104,10 @@ export function App(): JSX.Element {
   const closeAsk = useCallback(() => setAskOpen(false), [])
   const openSettingsFromAsk = useCallback(
     (focus: SettingsFocusTarget) => {
+      if (!openSettingsAt(focus)) return
       // The settings field is the intended focus target; do not pull it back.
       askReturnFocus.current = null
       setAskOpen(false)
-      openSettingsAt(focus)
     },
     [openSettingsAt],
   )
@@ -88,6 +116,17 @@ export function App(): JSX.Element {
     askReturnFocus.current?.focus()
     askReturnFocus.current = null
   }, [askOpen])
+  // One guard for the whole shell: a Studio draft or refusal reason left in the
+  // session store outlives the screen that wrote it.
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      if (!hasAnyStudioDraft()) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && askOpen) {
@@ -134,10 +173,10 @@ export function App(): JSX.Element {
                 type="button"
                 className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
                 aria-current={id === active ? 'page' : undefined}
+                disabled={studioWriteInFlight}
                 onClick={() => {
                   // A focus request belongs to the opening action; a rail move abandons it.
-                  setSettingsFocus(null)
-                  setActive(id)
+                  changeView(id)
                 }}
               >
                 {VIEWS[id].label}
@@ -192,6 +231,8 @@ export function App(): JSX.Element {
           </div>
         ) : active === 'ledger' ? (
           <LedgerView />
+        ) : active === 'studio' ? (
+          <StudioView onWriteInFlightChange={setStudioWriteInFlight} />
         ) : active === 'memory' ? (
           <MemoryView />
         ) : active === 'calendar' ? (

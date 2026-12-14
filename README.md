@@ -96,6 +96,7 @@ src/
   main/memory/memory-gate.ts    reasoned memory reads and writes
   main/learning/                feedback ledger and bounded learning tools
   main/updater/                 explicit update operations
+  renderer/src/studio-view.tsx  Studio: author plugins, review publications
   preload/index.ts              narrow named window.desk bridge
   renderer/src/                 React desk, ask, inbox and settings
   shared/                       IPC channels, contracts and shared types
