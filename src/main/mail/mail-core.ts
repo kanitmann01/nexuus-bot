@@ -214,8 +214,7 @@ const mailFiles = (folder: string): string[] => {
     for (const entry of entries) {
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name.startsWith('.')) continue
-        walk(path, false)
+        if (!entry.name.startsWith('.')) walk(path, false)
         continue
       }
       if (!entry.isFile()) continue

@@ -45,7 +45,7 @@ const ACTION_LABELS: Record<Proposal['action'], string> = {
   'commitment.add': 'Add a commitment',
   'commitment.complete': 'Finish a commitment',
   'commitment.dismiss': 'Set a commitment aside',
-  'mail.send': 'Draft an email',
+  'mail.send': 'Prepare an email',
   'mail.reply': 'Prepare a reply',
   'mail.file': 'File a thread as handled',
 }
@@ -127,9 +127,11 @@ const QUIET_BUTTON =
   'cursor-pointer rounded-lg border border-[var(--rule)] bg-transparent px-3 py-1.5 text-sm text-[var(--text-2)] disabled:cursor-not-allowed disabled:opacity-50'
 
 /**
- * One proposed action. The card is never authority: Approve only asks main for
- * its native confirmation, and Dismiss cancels the proposal. It performs no
- * effect on arrival or render, and every terminal state drops both controls.
+ * One proposed action. The card is never authority: Approve asks main to run
+ * it, and only mail.file (and the non-mail actions) reach a native confirmation
+ * in main; a send or reply needs none, because approving only reveals text to
+ * copy. Dismiss cancels the proposal. The card performs no effect on arrival
+ * or render, and every terminal state drops both controls.
  *
  * `state`/`onStateChange` let the owning conversation store keep the outcome
  * across a view switch; a standalone card falls back to local state.

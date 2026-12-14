@@ -445,7 +445,7 @@ export const createAskService = ({
       })
     }
     if (pending.action === 'mail.file') {
-      // Filing needs only the database and the mail store, not the draft seam.
+      // Filing needs only the database and the mail store.
       return executeMailFile(database, {
         proposalId: pending.proposalId,
         itemId: pending.params.itemId,

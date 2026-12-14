@@ -1,12 +1,12 @@
 // @vitest-environment node
-// Pins #260's copy-and-paste hand off: the mail field schemas and caps, the
-// reply schema, the header-only reply target, and the receipted prepare step.
-// Every test name states the regression it guards.
+// Pins #260's copy-and-paste hand off: mail schemas and caps, the strict reply
+// schema, the header-only reply target, and the receipted prepare step.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  type ActionPayload,
   actionPayloadSchema,
   isWellFormed,
   MAIL_PREVIEW_MAX,
@@ -24,28 +24,20 @@ import { executeMailPrepare, resolveReplyTarget } from './mail-reply'
 
 const THREAD_ID = 'mail-thread:North contract'
 const PROPOSAL_ID = '00000000-0000-4000-8000-0000000000aa'
-
-const eml = (fields: {
-  from: string
-  subject: string
-  messageId: string
-  date: string
-  inReplyTo?: string
-}): string =>
+const eml = (from: string, subject: string, messageId: string, date: string, inReplyTo?: string) =>
   [
-    `From: ${fields.from}`,
+    `From: ${from}`,
     'To: kanit@example.com',
-    `Subject: ${fields.subject}`,
-    `Message-ID: ${fields.messageId}`,
-    ...(fields.inReplyTo ? [`In-Reply-To: ${fields.inReplyTo}`] : []),
-    `Date: ${fields.date}`,
+    `Subject: ${subject}`,
+    `Message-ID: ${messageId}`,
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`] : []),
+    `Date: ${date}`,
     '',
     'A body that the app never reads.',
   ].join('\r\n')
 
 let tmp: string
 let db: DatabaseHandle
-
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), 'nexuus-mail-reply-'))
   db = openDatabase(tmp)
@@ -59,146 +51,115 @@ const send = (params: Partial<Record<'to' | 'subject' | 'body', string>> = {}) =
   action: 'mail.send',
   params: { to: 'priya@example.com', subject: 'Hello', body: 'Body', ...params },
 })
-
-const seedThread = (read: boolean): void => {
+const seedItem = (id: string, source: string, read: boolean): void => {
   db.orm
     .insert(inboxItems)
     .values({
-      id: THREAD_ID,
-      title: 'North contract',
-      body: 'Priya · 1 message',
-      source: 'North contract',
+      id,
+      title: source || '(no subject)',
+      body: 'one message',
+      source,
       receivedAt: new Date(1_800_000_000_000),
       read,
     })
     .run()
 }
-
+const seedThread = (read: boolean): void => seedItem(THREAD_ID, 'North contract', read)
 const receipts = (): { proposal_id: string; item_id: string }[] =>
   db.sqlite.prepare('SELECT proposal_id, item_id FROM action_receipts').all() as {
     proposal_id: string
     item_id: string
   }[]
+const prepare = (proposalId: string, action: 'mail.send' | 'mail.reply', itemId?: string) =>
+  executeMailPrepare(db, {
+    proposalId,
+    action,
+    ...(itemId === undefined ? {} : { itemId }),
+    executedAt: new Date(1_800_000_000_000),
+  })
 
 describe('mail action schemas', () => {
   it('keeps the field caps at 320, 200, 1000 and a 400 preview', () => {
-    // pins: the caps the card and the fence share
-    expect(MAX_MAIL_TO).toBe(320)
-    expect(MAX_MAIL_SUBJECT).toBe(200)
-    expect(MAX_MAIL_BODY).toBe(1000)
-    expect(MAIL_PREVIEW_MAX).toBe(400)
-    expect(MAIL_PREVIEW_MAX).toBeLessThan(MAX_MAIL_BODY)
+    expect([MAX_MAIL_TO, MAX_MAIL_SUBJECT, MAX_MAIL_BODY, MAIL_PREVIEW_MAX]).toEqual([
+      320, 200, 1000, 400,
+    ])
   })
 
-  it('rejects a multi-line subject, a multi-line to and an over-cap body at the schema', () => {
-    // pins: strictness and the three caps, so no header injection or huge payload parses
-    expect(actionPayloadSchema.safeParse(send({ subject: 'one\ntwo' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co\r\nBcc: x@y.co' })).success).toBe(false)
-    expect(
-      actionPayloadSchema.safeParse(send({ body: 'x'.repeat(MAX_MAIL_BODY + 1) })).success,
-    ).toBe(false)
-    expect(
-      actionPayloadSchema.safeParse(send({ subject: 'x'.repeat(MAX_MAIL_SUBJECT + 1) })).success,
-    ).toBe(false)
-    expect(
-      actionPayloadSchema.safeParse(send({ to: `${'x'.repeat(MAX_MAIL_TO)}@y.co` })).success,
-    ).toBe(false)
-    // Extra keys are not silently dropped.
-    expect(actionPayloadSchema.safeParse({ ...send(), extra: true }).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send()).success).toBe(true)
+  it('refuses multi-line, control, surrogate, over-cap and address-list fields at the schema', () => {
+    const refusedSends = [
+      send({ subject: 'one\ntwo' }),
+      send({ to: 'a@b.co\r\nBcc: x@y.co' }),
+      send({ body: 'x'.repeat(MAX_MAIL_BODY + 1) }),
+      send({ subject: 'x'.repeat(MAX_MAIL_SUBJECT + 1) }),
+      send({ to: `${'x'.repeat(MAX_MAIL_TO)}@y.co` }),
+      { ...send(), extra: true },
+      send({ subject: 'ok\u0001' }),
+      send({ to: 'a@b.co\u0007' }),
+      send({ subject: 'ok\u007f' }),
+      send({ body: 'a\u0000b' }),
+      send({ body: 'a\u0007b' }),
+      send({ body: 'a\ud800b' }),
+      send({ subject: 'a\udc00b' }),
+      send({ to: 'a\ud800@b.co' }),
+      send({ to: 'Alice <a@b.co>, Eve <e@evil.co>' }),
+      send({ to: 'a@b.co; c@d.co' }),
+      send({ to: 'Alice <a@b.co> trailing' }),
+      send({ to: 'ü@example.com' }),
+      send({ to: 'a%b@example.com' }),
+      send({ to: 'a?b@example.com' }),
+      send({ to: 'a@example' }),
+      send({ to: '.a@example.com' }),
+      send({ to: 'a.@example.com' }),
+      send({ to: 'a..b@example.com' }),
+      send({ body: 'one\rtwo' }),
+      send({ body: `${'a'.repeat(999)}\r\nb` }),
+    ]
+    for (const payload of refusedSends) {
+      expect(actionPayloadSchema.safeParse(payload).success, JSON.stringify(payload)).toBe(false)
+    }
+    const acceptedSends = [
+      send(),
+      send({ body: 'one\ntwo\tthree' }),
+      send({ body: 'a😀b' }),
+      send({ to: "o'brien@example.com" }),
+      send({ to: '"Doe, Jane" <jane@example.com>' }),
+      send({ to: 'Priya <priya@example.com>' }),
+      // The cap counts the normalised body: 998 plus CRLF plus b is 1000.
+      send({ body: `${'a'.repeat(998)}\r\nb` }),
+    ]
+    for (const payload of acceptedSends) {
+      expect(actionPayloadSchema.safeParse(payload).success, JSON.stringify(payload)).toBe(true)
+    }
   })
 
-  it('refuses a control character in a header, a lone surrogate, and controls in a body beyond LF and TAB', () => {
-    // pins: no header control, no unencodable text, and a body keeps only its line breaks
-    expect(actionPayloadSchema.safeParse(send({ subject: 'ok\u0001' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co\u0007' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ subject: 'ok\u007f' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ body: 'a\u0000b' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ body: 'a\u0007b' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ body: 'one\ntwo\tthree' })).success).toBe(true)
-    // A lone surrogate cannot be encoded, so it never becomes a proposal.
-    expect(actionPayloadSchema.safeParse(send({ body: 'a\ud800b' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ subject: 'a\udc00b' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a\ud800@b.co' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ body: 'a😀b' })).success).toBe(true)
-  })
-
-  it('refuses an address list, a non-ASCII address and a reserved character', () => {
-    // pins: exactly one ASCII address, so the card and the copied text agree
-    expect(
-      actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co>, Eve <e@evil.co>' })).success,
-    ).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a@b.co; c@d.co' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'Alice <a@b.co> trailing' })).success).toBe(
-      false,
-    )
-    expect(actionPayloadSchema.safeParse(send({ to: 'ü@example.com' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a%b@example.com' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a?b@example.com' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a@example' })).success).toBe(false)
-    // Local part dots: none leading, trailing or doubled.
-    expect(actionPayloadSchema.safeParse(send({ to: '.a@example.com' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a.@example.com' })).success).toBe(false)
-    expect(actionPayloadSchema.safeParse(send({ to: 'a..b@example.com' })).success).toBe(false)
-    // An apostrophe is legal and common.
-    expect(actionPayloadSchema.safeParse(send({ to: "o'brien@example.com" })).success).toBe(true)
-    expect(
-      actionPayloadSchema.safeParse(send({ to: '"Doe, Jane" <jane@example.com>' })).success,
-    ).toBe(true)
-    expect(actionPayloadSchema.safeParse(send({ to: 'Priya <priya@example.com>' })).success).toBe(
-      true,
-    )
-  })
-
-  it('accepts a CRLF body as LF and refuses a lone CR', () => {
-    // pins: a Windows line ending is mail, a stray carriage return is not
+  it('accepts a CRLF body as LF', () => {
     const parsed = actionPayloadSchema.safeParse(send({ body: 'one\r\ntwo' }))
     expect(parsed.success).toBe(true)
     if (parsed.success && parsed.data.action === 'mail.send') {
       expect(parsed.data.params.body).toBe('one\ntwo')
     }
-    expect(actionPayloadSchema.safeParse(send({ body: 'one\rtwo' })).success).toBe(false)
-    // The cap counts the normalised body: 998 plus CRLF plus b is 1000 and
-    // accepted, 999 plus CRLF plus b is 1001 and refused.
-    expect(actionPayloadSchema.safeParse(send({ body: `${'a'.repeat(998)}\r\nb` })).success).toBe(
-      true,
-    )
-    expect(actionPayloadSchema.safeParse(send({ body: `${'a'.repeat(999)}\r\nb` })).success).toBe(
-      false,
-    )
   })
 
   it('refuses an itemId without the mail-thread: prefix, an empty thread key, and one over 4096', () => {
-    // pins: only a mail-owned line can be addressed, and the prefix alone is no id
+    for (const id of ['mail-thread:', 'welcome', 'some-other-long-item-id-value']) {
+      expect(mailThreadItemIdSchema.safeParse(id).success, id).toBe(false)
+    }
     expect(mailThreadItemIdSchema.safeParse(THREAD_ID).success).toBe(true)
-    expect(mailThreadItemIdSchema.safeParse('mail-thread:').success).toBe(false)
-    expect(mailThreadItemIdSchema.safeParse('welcome').success).toBe(false)
-    // Long enough to pass a length check: only the prefix itself can refuse it.
-    expect(mailThreadItemIdSchema.safeParse('some-other-long-item-id-value').success).toBe(false)
     expect(mailThreadItemIdSchema.safeParse(`mail-thread:${'x'.repeat(4084)}`).success).toBe(true)
     expect(mailThreadItemIdSchema.safeParse(`mail-thread:${'x'.repeat(4085)}`).success).toBe(false)
     expect(
-      actionPayloadSchema.safeParse({
-        action: 'mail.file',
-        params: { itemId: 'welcome' },
-      }).success,
+      actionPayloadSchema.safeParse({ action: 'mail.file', params: { itemId: 'welcome' } }).success,
     ).toBe(false)
   })
 
   it('refuses a thread id with a control character or a lone surrogate', () => {
-    // pins: the thread id is header-like text under the same rule
     const high = String.fromCharCode(0xd800)
-    expect(mailThreadItemIdSchema.safeParse('mail-thread:a\tb').success).toBe(false)
-    expect(mailThreadItemIdSchema.safeParse(`mail-thread:a${high}b`).success).toBe(false)
-    expect(
-      mailThreadItemIdSchema.safeParse(`mail-thread:a${String.fromCharCode(0x7f)}b`).success,
-    ).toBe(false)
+    for (const id of ['mail-thread:a\tb', `mail-thread:a${high}b`, 'mail-thread:a\u007fb']) {
+      expect(mailThreadItemIdSchema.safeParse(id).success, JSON.stringify(id)).toBe(false)
+    }
   })
-})
 
-describe('well-formedness', () => {
   it('refuses a lone surrogate on a runtime without the native check', () => {
-    // pins: the fallback scan pairs surrogates exactly like String.isWellFormed
     const high = String.fromCharCode(0xd800)
     const low = String.fromCharCode(0xdc00)
     const descriptor = Object.getOwnPropertyDescriptor(String.prototype, 'isWellFormed')
@@ -220,51 +181,37 @@ describe('well-formedness', () => {
 })
 
 describe('the resolved reply schema', () => {
-  it('allows a 204 character resolved subject and refuses 205', () => {
-    // pins: 'Re: ' plus a 200 character thread subject is legal
-    expect(
-      mailReplyResolvedSchema.safeParse({ to: 'a@b.co', subject: `Re: ${'x'.repeat(200)}` })
-        .success,
-    ).toBe(true)
-    expect(
-      mailReplyResolvedSchema.safeParse({ to: 'a@b.co', subject: `Re: ${'x'.repeat(201)}` })
-        .success,
-    ).toBe(false)
-  })
-
-  it('is strict and carries no inReplyTo key', () => {
-    // pins: the resolved target is only a recipient and a subject
-    expect(
-      mailReplyResolvedSchema.safeParse({
-        to: 'a@b.co',
-        subject: 'Re: x',
-        inReplyTo: '<ok@example.com>',
-      }).success,
-    ).toBe(false)
-    expect(
-      mailReplyResolvedSchema.safeParse({ to: 'a@b.co', subject: 'Re: x', extra: true }).success,
-    ).toBe(false)
-    expect(mailReplyResolvedSchema.safeParse({ to: 'a@b.co', subject: 'Re: x' }).success).toBe(true)
+  it('allows a 204 character resolved subject, refuses 205, and is strict with no inReplyTo key', () => {
+    const cases: [unknown, boolean][] = [
+      [{ to: 'a@b.co', subject: `Re: ${'x'.repeat(200)}` }, true],
+      [{ to: 'a@b.co', subject: `Re: ${'x'.repeat(201)}` }, false],
+      [{ to: 'a@b.co', subject: 'Re: x', inReplyTo: '<ok@example.com>' }, false],
+      [{ to: 'a@b.co', subject: 'Re: x', extra: true }, false],
+      [{ to: 'a@b.co', subject: 'Re: x' }, true],
+    ]
+    for (const [value, ok] of cases) {
+      expect(mailReplyResolvedSchema.safeParse(value).success, JSON.stringify(value)).toBe(ok)
+    }
   })
 })
 
 describe('proposal targets', () => {
   it('encodes a send as recipient, subject and body, a reply as thread and body, a file as the thread', () => {
-    // pins: a dismissed target blocks only an identical one
-    expect(
-      proposalTarget({
-        action: 'mail.send',
-        params: { to: 'a@b.co', subject: 's', body: 'b' },
-      }),
-    ).toBe(JSON.stringify(['a@b.co', 's', 'b']))
-    expect(proposalTarget({ action: 'mail.reply', params: { itemId: THREAD_ID, body: 'b' } })).toBe(
-      JSON.stringify([THREAD_ID, 'b']),
-    )
-    expect(proposalTarget({ action: 'mail.file', params: { itemId: THREAD_ID } })).toBe(THREAD_ID)
+    const cases: [ActionPayload, string][] = [
+      [
+        { action: 'mail.send', params: { to: 'a@b.co', subject: 's', body: 'b' } },
+        JSON.stringify(['a@b.co', 's', 'b']),
+      ],
+      [
+        { action: 'mail.reply', params: { itemId: THREAD_ID, body: 'b' } },
+        JSON.stringify([THREAD_ID, 'b']),
+      ],
+      [{ action: 'mail.file', params: { itemId: THREAD_ID } }, THREAD_ID],
+    ]
+    for (const [payload, target] of cases) expect(proposalTarget(payload)).toBe(target)
   })
 
   it('cannot collide two decided targets with a separator inside a value', () => {
-    // pins: JSON array encoding, not a join, is what makes a target unique
     const unitSeparator = String.fromCharCode(0x1f)
     const first = {
       action: 'mail.send',
@@ -284,27 +231,26 @@ describe('proposal targets', () => {
 
 describe('the reply target', () => {
   it('derives the Re: subject and recipient from the newest thread message, headers only', () => {
-    // pins: the newest message of the thread wins, and Re: is added exactly once
     const folder = mkdtempSync(join(tmpdir(), 'nexuus-mail-folder-'))
     try {
       writeFileSync(
         join(folder, 'one.eml'),
-        eml({
-          from: 'Priya Sharma <priya@example.com>',
-          subject: 'North contract',
-          messageId: '<m1@example.com>',
-          date: 'Wed, 11 Nov 2026 12:00:00 GMT',
-        }),
+        eml(
+          'Priya Sharma <priya@example.com>',
+          'North contract',
+          '<m1@example.com>',
+          'Wed, 11 Nov 2026 12:00:00 GMT',
+        ),
       )
       writeFileSync(
         join(folder, 'two.eml'),
-        eml({
-          from: 'Dev Merchant <dev@example.com>',
-          subject: 'Re: North contract',
-          messageId: '<m2@example.com>',
-          inReplyTo: '<m1@example.com>',
-          date: 'Thu, 12 Nov 2026 12:00:00 GMT',
-        }),
+        eml(
+          'Dev Merchant <dev@example.com>',
+          'Re: North contract',
+          '<m2@example.com>',
+          'Thu, 12 Nov 2026 12:00:00 GMT',
+          '<m1@example.com>',
+        ),
       )
       setSetting(db, MAIL_FOLDER_SETTING_KEY, folder)
       seedThread(false)
@@ -314,120 +260,52 @@ describe('the reply target', () => {
         subject: 'Re: North contract',
       })
       expect(target).not.toHaveProperty('inReplyTo')
-      // A missing item or a folder that cannot be read gives no target, never a throw.
       expect(resolveReplyTarget(db, 'mail-thread:Elsewhere', {})).toBeNull()
       setSetting(db, MAIL_FOLDER_SETTING_KEY, join(folder, 'missing'))
       expect(resolveReplyTarget(db, THREAD_ID, {})).toBeNull()
+      // Only a mail thread line can be answered.
+      seedItem('welcome', 'Nexuus', false)
+      expect(resolveReplyTarget(db, 'welcome', {})).toBeNull()
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
-  })
-
-  it('returns null for a non-mail inbox item', () => {
-    // pins: only a mail thread line can be answered
-    db.orm
-      .insert(inboxItems)
-      .values({
-        id: 'welcome',
-        title: 'Welcome',
-        body: 'body',
-        source: 'Nexuus',
-        receivedAt: new Date(1_800_000_000_000),
-        read: false,
-      })
-      .run()
-    expect(resolveReplyTarget(db, 'welcome', {})).toBeNull()
   })
 })
 
 describe('executeMailPrepare', () => {
   it('records a send receipt under the literal mail.send item id and refuses a replay', () => {
-    // pins: one receipt per proposal, and a second prepare is unavailable
-    const receipt = {
-      proposalId: PROPOSAL_ID,
-      action: 'mail.send' as const,
-      executedAt: new Date(1_800_000_000_000),
-    }
-    expect(executeMailPrepare(db, receipt)).toBe('executed')
+    expect(prepare(PROPOSAL_ID, 'mail.send')).toBe('executed')
     expect(receipts()).toEqual([{ proposal_id: PROPOSAL_ID, item_id: 'mail.send' }])
-    expect(executeMailPrepare(db, receipt)).toBe('unavailable')
+    expect(prepare(PROPOSAL_ID, 'mail.send')).toBe('unavailable')
     expect(receipts()).toHaveLength(1)
   })
 
-  it('prepares a reply to an already-read thread and records the thread id', () => {
-    // pins: existence, not unread, is what a reply needs
-    seedThread(true)
-    expect(
-      executeMailPrepare(db, {
-        proposalId: PROPOSAL_ID,
-        action: 'mail.reply',
-        itemId: THREAD_ID,
-        executedAt: new Date(),
-      }),
-    ).toBe('executed')
-    expect(receipts()).toEqual([{ proposal_id: PROPOSAL_ID, item_id: THREAD_ID }])
+  it('prepares a reply to a thread whether it is already read or unread', () => {
+    const ids = ['00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000b2']
+    for (const [index, read] of [true, false].entries()) {
+      db.sqlite.prepare('DELETE FROM inbox_items').run()
+      seedThread(read)
+      const proposalId = ids[index] as string
+      expect(prepare(proposalId, 'mail.reply', THREAD_ID)).toBe('executed')
+      expect(receipts().filter((row) => row.proposal_id === proposalId)).toEqual([
+        { proposal_id: proposalId, item_id: THREAD_ID },
+      ])
+    }
   })
 
-  it('prepares a reply to an unread thread', () => {
-    seedThread(false)
-    expect(
-      executeMailPrepare(db, {
-        proposalId: PROPOSAL_ID,
-        action: 'mail.reply',
-        itemId: THREAD_ID,
-        executedAt: new Date(),
-      }),
-    ).toBe('executed')
-    expect(receipts()).toEqual([{ proposal_id: PROPOSAL_ID, item_id: THREAD_ID }])
-  })
-
-  it('refuses a reply whose thread is gone and records no receipt', () => {
-    // pins: a missing thread rolls the whole transaction back
-    expect(
-      executeMailPrepare(db, {
-        proposalId: PROPOSAL_ID,
-        action: 'mail.reply',
-        itemId: THREAD_ID,
-        executedAt: new Date(),
-      }),
-    ).toBe('unavailable')
-    expect(receipts()).toEqual([])
-  })
-
-  it('refuses a reply addressed to a non-mail item and records no receipt', () => {
-    // pins: the mail-thread prefix on the stored row is required too
-    db.orm
-      .insert(inboxItems)
-      .values({
-        id: 'welcome',
-        title: 'Welcome',
-        body: 'body',
-        source: 'Nexuus',
-        receivedAt: new Date(1_800_000_000_000),
-        read: false,
-      })
-      .run()
-    expect(
-      executeMailPrepare(db, {
-        proposalId: PROPOSAL_ID,
-        action: 'mail.reply',
-        itemId: 'welcome',
-        executedAt: new Date(),
-      }),
-    ).toBe('unavailable')
+  it('refuses a reply whose thread is gone or not a mail line, and records no receipt', () => {
+    expect(prepare(PROPOSAL_ID, 'mail.reply', THREAD_ID)).toBe('unavailable')
+    seedItem('welcome', 'Nexuus', false)
+    expect(prepare('00000000-0000-4000-8000-0000000000bb', 'mail.reply', 'welcome')).toBe(
+      'unavailable',
+    )
     expect(receipts()).toEqual([])
   })
 
   it('refuses a replayed reply even after the first prepare succeeded', () => {
     seedThread(false)
-    const receipt = {
-      proposalId: PROPOSAL_ID,
-      action: 'mail.reply' as const,
-      itemId: THREAD_ID,
-      executedAt: new Date(),
-    }
-    expect(executeMailPrepare(db, receipt)).toBe('executed')
-    expect(executeMailPrepare(db, receipt)).toBe('unavailable')
+    expect(prepare(PROPOSAL_ID, 'mail.reply', THREAD_ID)).toBe('executed')
+    expect(prepare(PROPOSAL_ID, 'mail.reply', THREAD_ID)).toBe('unavailable')
     expect(receipts()).toHaveLength(1)
   })
 })

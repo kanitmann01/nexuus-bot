@@ -1,8 +1,5 @@
-// #260: the packaged app proposes a mail reply and a mail file from the
-// model's nexuus-action fence. Approving the reply only shows the subject and
-// body on the card to copy into Outlook: the app never opens a mail client,
-// never writes a draft file, and never reads the mail body. Filing retires
-// the thread locally behind its native confirmation.
+// #260 packaged: a reply proposed from the fence is copied from the approved
+// card, never handed to a mail client, and a file retires the thread locally.
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,10 +18,8 @@ const REPLY_BODY = [
     6,
   ),
 ].join(' ')
-
 const fence = (payload: object): string =>
   `\n\n\`\`\`nexuus-action\n${JSON.stringify(payload)}\n\`\`\``
-
 const eml = [
   'From: Priya Sharma <priya@example.com>',
   'To: kanit@example.com',
@@ -45,17 +40,13 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
       // The prior ask is carried as evidence: match the current question only.
       const asked = withoutCarriedEvidence(prompt)
       if (asked.includes('E2E-MAIL-REPLY'))
-        return `Preparing the reply.${fence({
-          action: 'mail.reply',
-          params: { itemId: THREAD_ID, body: REPLY_BODY },
-        })}`
+        return `Preparing the reply.${fence({ action: 'mail.reply', params: { itemId: THREAD_ID, body: REPLY_BODY } })}`
       if (asked.includes('E2E-MAIL-FILE'))
         return `Filing the thread.${fence({ action: 'mail.file', params: { itemId: THREAD_ID } })}`
       return undefined
     },
   })
   try {
-    // Launch 1: finish setup so the profile is ready; the inbox gets its starter items.
     const first = await launch(userDataDir)
     try {
       const window = await first.firstWindow()
@@ -64,22 +55,17 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
     } finally {
       await first.close()
     }
-
     seedProfile(userDataDir, stub.url)
 
-    // Launch 2: record every shell hand-off call, point mail at the temp folder, then ask twice.
     const app = await launch(userDataDir)
     let shellCalls: string[] = []
     try {
       const window = await app.firstWindow()
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
-      // The shell is patched only to record: any call here is a failure the
-      // assertions below catch. Clipboard permissions are granted so the
-      // renderer can read back what the Copy buttons wrote.
+      // Record every shell hand-off (any call is a failure below) and grant
+      // clipboard permissions so the renderer can read back what Copy wrote.
       await app.evaluate(({ shell, session }) => {
-        const globals = globalThis as unknown as {
-          __shellCalls?: string[]
-        }
+        const globals = globalThis as unknown as { __shellCalls?: string[] }
         globals.__shellCalls = []
         const patched = shell as unknown as {
           openExternal: (url: string) => Promise<void>
@@ -112,6 +98,12 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
 
       const input = window.getByLabel('Ask a question')
       const askButton = window.getByRole('button', { name: 'Ask' })
+      const clipboardText = () =>
+        window.evaluate(async () =>
+          (
+            navigator as unknown as { clipboard: { readText: () => Promise<string> } }
+          ).clipboard.readText(),
+        )
       await input.fill('E2E-MAIL-REPLY please prepare a reply')
       await askButton.click()
       const replyCard = window.getByRole('region', { name: 'Proposed action' }).last()
@@ -125,22 +117,21 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
       await expect(replyCard.getByRole('button', { name: 'Copy subject' })).toHaveCount(0)
       await expect(replyCard.getByRole('button', { name: 'Copy reply' })).toHaveCount(0)
 
-      // Real render: the long body wraps at the minimum window and at the default size.
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 600))
-      await replyCard.scrollIntoViewIfNeeded()
-      const minShot = testInfo.outputPath('mail-card-900x600.png')
-      await window.screenshot({ path: minShot })
-      await testInfo.attach('mail-card-900x600.png', { path: minShot, contentType: 'image/png' })
-      await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0]?.setSize(1280, 800),
-      )
-      await replyCard.scrollIntoViewIfNeeded()
-      const defaultShot = testInfo.outputPath('mail-card-1280x800.png')
-      await window.screenshot({ path: defaultShot })
-      await testInfo.attach('mail-card-1280x800.png', {
-        path: defaultShot,
-        contentType: 'image/png',
-      })
+      // Real render at the minimum window and at the default size.
+      for (const [width, height, name] of [
+        [900, 600, 'mail-card-900x600.png'],
+        [1280, 800, 'mail-card-1280x800.png'],
+      ] as const) {
+        await app.evaluate(
+          ({ BrowserWindow }, size) =>
+            BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height),
+          { width, height },
+        )
+        await replyCard.scrollIntoViewIfNeeded()
+        const shot = testInfo.outputPath(name)
+        await window.screenshot({ path: shot })
+        await testInfo.attach(name, { path: shot, contentType: 'image/png' })
+      }
 
       await replyCard.getByRole('button', { name: 'Approve' }).click()
       await expect(replyCard.getByText('Reply ready to copy')).toBeVisible()
@@ -149,21 +140,11 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
 
       await replyCard.getByRole('button', { name: 'Copy subject' }).click()
       await expect(replyCard.getByRole('button', { name: 'Copy subject' })).toContainText('Copied')
-      const copiedSubject = await window.evaluate(async () =>
-        (
-          navigator as unknown as { clipboard: { readText: () => Promise<string> } }
-        ).clipboard.readText(),
-      )
-      expect(copiedSubject).toBe('Re: North contract')
+      expect(await clipboardText()).toBe('Re: North contract')
 
       await replyCard.getByRole('button', { name: 'Copy reply' }).click()
       await expect(replyCard.getByRole('button', { name: 'Copy reply' })).toContainText('Copied')
-      const copiedBody = await window.evaluate(async () =>
-        (
-          navigator as unknown as { clipboard: { readText: () => Promise<string> } }
-        ).clipboard.readText(),
-      )
-      expect(copiedBody).toBe(REPLY_BODY)
+      expect(await clipboardText()).toBe(REPLY_BODY)
 
       await input.fill('E2E-MAIL-FILE please file this thread')
       await askButton.click()
@@ -182,9 +163,8 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
       await app.close()
     }
 
-    // The app never asked the operating system to open anything, on any path.
+    // Never asked the operating system to open anything, and wrote no draft file.
     expect(shellCalls).toEqual([])
-    // And no draft file was written anywhere under the data folder.
     expect(existsSync(join(userDataDir, 'data', 'drafts'))).toBe(false)
 
     const db = new Database(join(userDataDir, 'data', 'nexuus.db'), { readonly: true })
@@ -193,43 +173,40 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
         { thread: 'North contract' },
       ])
       expect(db.prepare('SELECT id FROM inbox_items WHERE id = ?').all(THREAD_ID)).toHaveLength(0)
-      // The mail body is never read: its sentinel is in no inbox row, no model
-      // call text and no receipt.
-      const sentinelCount = (sql: string, params = 1): number =>
-        (
-          db.prepare(sql).get(...Array.from({ length: params }, () => `%${SENTINEL}%`)) as {
-            n: number
-          }
-        ).n
-      expect(
-        sentinelCount(
+      // The mail body is never read: its sentinel is in no inbox row, model call
+      // text, feedback target, handled marker or receipt.
+      const sweeps: [string, number][] = [
+        [
           'SELECT COUNT(*) AS n FROM inbox_items WHERE id LIKE ? OR title LIKE ? OR body LIKE ? OR source LIKE ?',
           4,
-        ),
-      ).toBe(0)
-      expect(
-        sentinelCount(
+        ],
+        [
           'SELECT COUNT(*) AS n FROM model_calls WHERE request_text LIKE ? OR response_text LIKE ?',
           2,
-        ),
-      ).toBe(0)
-      expect(sentinelCount('SELECT COUNT(*) AS n FROM action_receipts WHERE item_id LIKE ?')).toBe(
-        0,
-      )
-      // The ledger is the egress evidence: two asks, both complete, and no new
-      // purpose beyond the desk's own ask and brief calls.
+        ],
+        ['SELECT COUNT(*) AS n FROM feedback_events WHERE item_id LIKE ?', 1],
+        ['SELECT COUNT(*) AS n FROM mail_handled_threads WHERE thread LIKE ?', 1],
+        ['SELECT COUNT(*) AS n FROM action_receipts WHERE item_id LIKE ?', 1],
+      ]
+      for (const [sql, params] of sweeps) {
+        const row = db
+          .prepare(sql)
+          .get(...Array.from({ length: params }, () => `%${SENTINEL}%`)) as { n: number }
+        expect(row.n, sql).toBe(0)
+      }
+      const origin = new URL(stub.url).origin
       const calls = db
         .prepare(
           "SELECT purpose, outcome FROM model_calls WHERE endpoint = ? AND purpose = 'ask' ORDER BY started_at",
         )
-        .all(new URL(stub.url).origin)
+        .all(origin)
       expect(calls).toEqual([
         { purpose: 'ask', outcome: 'complete' },
         { purpose: 'ask', outcome: 'complete' },
       ])
       const purposes = db
         .prepare('SELECT DISTINCT purpose FROM model_calls WHERE endpoint = ?')
-        .all(new URL(stub.url).origin)
+        .all(origin)
         .map((row) => (row as { purpose: string }).purpose)
         .sort()
       expect(purposes).toEqual(['ask', 'brief'])
