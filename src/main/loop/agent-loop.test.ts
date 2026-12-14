@@ -272,6 +272,7 @@ describe('agent loop module shape', () => {
       'interval-due.ts',
       'sources-step.ts',
       'recommend-step.ts',
+      'digest-step.ts',
       'brief-candidates.ts',
     ]
     for (const file of files) {

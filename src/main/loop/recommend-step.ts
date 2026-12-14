@@ -9,12 +9,11 @@ import { cardBoundsProblem } from '../inbox/inbox-card-store'
 import type { AgentLoopStep } from './agent-loop'
 import { type BriefEvent, buildBriefCandidates } from './brief-candidates'
 
-/** The pass order slot for the recommend step; 300/320 stay reserved. */
+/** The pass order slot for the recommend step; 300/320 stay reserved and 350 is the digest step. */
 export const STEP_ORDER_RECOMMEND = 200
 /** Reserved slots, declared so later steps land without renumbering. */
 export const STEP_ORDER_RANK_RESERVED = 300
 export const STEP_ORDER_PREPARE_RESERVED = 320
-export const STEP_ORDER_DIGEST_RESERVED = 350
 
 type RecommendDatabase = Pick<DatabaseHandle, 'orm' | 'sqlite'>
 

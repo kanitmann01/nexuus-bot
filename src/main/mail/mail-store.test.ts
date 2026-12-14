@@ -44,9 +44,9 @@ describe('mail store: migration', () => {
       ['thread', 'text', 1, 1],
       ['handled_ts', 'real', 1, 0],
     ])
-    // A fresh folder records the whole journal: fifteen migrations today.
+    // A fresh folder records the whole journal: sixteen migrations today.
     expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 15,
+      n: 16,
     })
   })
 
@@ -81,7 +81,7 @@ describe('mail store: migration', () => {
     const upgraded = openDatabase(directory)
     handles.push(upgraded)
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
-      { n: 15 },
+      { n: 16 },
     )
     expect(
       upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),

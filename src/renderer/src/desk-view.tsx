@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { Brief, BriefNarrativeCause } from '../../shared/brief'
+import type { Brief, BriefDigest, BriefNarrativeCause } from '../../shared/brief'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
 import { CommitmentCard } from './commitment-card'
@@ -287,10 +287,68 @@ function NarrativeSection({
   )
 }
 
+const pad2 = (value: number): string => String(value).padStart(2, '0')
+
+const localDayKeyOf = (date: Date): string =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+
+/** The digest stamp: its stored day and local time, plainly stale when it is not today's. */
+const digestStamp = (digest: BriefDigest, today: Date): string => {
+  const written = new Date(digest.writtenAt)
+  const time = `${pad2(written.getHours())}:${pad2(written.getMinutes())}`
+  if (digest.day === localDayKeyOf(today)) return `${digest.day} ${time}`
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  if (digest.day === localDayKeyOf(yesterday)) return `Yesterday's digest (${digest.day} ${time})`
+  return `Digest from ${digest.day} ${time}`
+}
+
+/**
+ * The latest daily digest below Key commitment: the stored text clamped
+ * with an expand toggle, and one control only, opening the activity trail
+ * the digest was counted from. Rendered only when a digest exists and the
+ * host wires the trail navigation, so there is never a dead button.
+ */
+function DigestSection({
+  digest,
+  onOpenActivity,
+}: {
+  readonly digest: BriefDigest
+  readonly onOpenActivity?: (() => void) | undefined
+}): JSX.Element {
+  const [expanded, setExpanded] = useState(false)
+  const long = digest.text.length > 200
+  return (
+    <div data-brief-digest="true">
+      <h2 className="mb-2 mt-5 text-base font-semibold">Daily digest</h2>
+      <p className="mt-0 mb-2 text-xs text-[var(--muted)]">{digestStamp(digest, new Date())}</p>
+      <p className={expanded || !long ? 'm-0' : 'm-0 line-clamp-4'}>{digest.text}</p>
+      {long ? (
+        <button
+          type="button"
+          className="mt-2 cursor-pointer text-sm text-[var(--muted)] underline"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+      {onOpenActivity ? (
+        <div className="mt-3">
+          <button type="button" onClick={onOpenActivity} className={BUTTON}>
+            Open the activity trail
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function DeskView({
   onHealthChange,
+  onOpenActivity,
 }: {
   readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
+  readonly onOpenActivity?: (() => void) | undefined
 }): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
@@ -303,6 +361,15 @@ export function DeskView({
   // Set by a Retry click, so an inbox-triggered reload never claims one.
   const retryRequested = useRef(false)
   useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
+  // A completed loop pass pushes loop:changed once; refetch the brief quietly
+  // so a freshly written digest appears without a manual retry or narrative.
+  useEffect(() => {
+    if (typeof window.desk.onLoopChanged !== 'function') return undefined
+    return window.desk.onLoopChanged(() => {
+      quietReload.current = true
+      setAttempt((value) => value + 1)
+    })
+  }, [])
   useFaceWait(useId(), {
     active: state.status === 'loading',
     label: 'Reading your desk',
@@ -614,6 +681,9 @@ export function DeskView({
               )}
               <p>{state.data.commitment.ownerOpenCount} owner commitments open</p>
             </div>
+          ) : null}
+          {state.data.digest ? (
+            <DigestSection digest={state.data.digest} onOpenActivity={onOpenActivity} />
           ) : null}
           {state.narrativePending || state.data.narrative ? (
             <>

@@ -225,7 +225,7 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView onHealthChange={setDeskHealth} />
+            <DeskView onHealthChange={setDeskHealth} onOpenActivity={() => setActive('ledger')} />
             <SetupStrip
               dismissed={setupDismissed}
               onDismiss={() => setSetupDismissed(true)}

@@ -113,6 +113,18 @@ export const briefCommitmentSchema = z.strictObject({
 })
 export type BriefCommitment = z.infer<typeof briefCommitmentSchema>
 
+/**
+ * The latest daily digest written by the loop digest step: its local day,
+ * when it was written (epoch milliseconds), and its bounded text. Absent
+ * before the first digest exists, so the Desk shows no digest section.
+ */
+export const briefDigestSchema = z.strictObject({
+  day: z.string(),
+  writtenAt: z.number().int().safe(),
+  text: z.string().max(1200),
+})
+export type BriefDigest = z.infer<typeof briefDigestSchema>
+
 export const briefSchema = z.strictObject({
   generatedAt: z.number().int().safe(),
   /** True when the desk is the labelled sample, never the user's own workbook. */
@@ -120,6 +132,7 @@ export const briefSchema = z.strictObject({
   workbook: briefWorkbookSchema,
   inbox: briefInboxSchema,
   commitment: briefCommitmentSchema.optional(),
+  digest: briefDigestSchema.optional(),
   narrative: briefNarrativeSchema.optional(),
 })
 export type Brief = z.infer<typeof briefSchema>

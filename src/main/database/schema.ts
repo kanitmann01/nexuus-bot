@@ -257,6 +257,19 @@ export const inboxNotifications = sqliteTable(
   (table) => [index('inbox_notifications_day_idx').on(table.day)],
 )
 
+/**
+ * The latest daily digest written by the loop digest step: one row at most,
+ * replaced on every write. `day` is the local day key and `writtenAt` is
+ * epoch milliseconds. The text is bounded and carries action names only,
+ * never mail content.
+ */
+export const agentDigest = sqliteTable('agent_digest', {
+  id: text('id').primaryKey(),
+  day: text('day').notNull(),
+  writtenAt: integer('written_at').notNull(),
+  text: text('text').notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
@@ -270,3 +283,4 @@ export type ActivityEventRow = typeof activityEvents.$inferSelect
 export type InboxCardRow = typeof inboxCards.$inferSelect
 export type NewInboxCardRow = typeof inboxCards.$inferInsert
 export type InboxNotificationRow = typeof inboxNotifications.$inferSelect
+export type AgentDigestRow = typeof agentDigest.$inferSelect
