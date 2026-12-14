@@ -127,7 +127,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(14)
+      expect(migrationCount(upgraded)).toBe(15)
     } finally {
       upgraded.close()
     }
@@ -170,7 +170,40 @@ describe('openDatabase', () => {
         request_truncated: 0,
         response_truncated: 0,
       })
-      expect(migrationCount(upgraded)).toBe(14)
+      expect(migrationCount(upgraded)).toBe(15)
+    } finally {
+      upgraded.close()
+    }
+  })
+
+  // pins: migration 0014 is additive, so mail inbox lines survive untouched
+  it('upgrades a 0013 database to the suggestion card tables without losing inbox lines', () => {
+    const directory = freshDirectory()
+    const old = databaseThrough(directory, '0013_activity_events')
+    old
+      .prepare(
+        "INSERT INTO inbox_items (id, title, body, source, received_at, read) VALUES ('keep-me', 'Keep', 'Body', 'mail', 123, 0)",
+      )
+      .run()
+    expect(
+      old.prepare("SELECT name FROM sqlite_master WHERE name='inbox_cards'").get(),
+    ).toBeUndefined()
+    old.close()
+
+    const upgraded = openDatabase(directory)
+    try {
+      expect(
+        upgraded.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='inbox_cards'").get(),
+      ).toEqual({ name: 'inbox_cards' })
+      expect(
+        upgraded.sqlite
+          .prepare("SELECT name FROM sqlite_master WHERE name='inbox_notifications'")
+          .get(),
+      ).toEqual({ name: 'inbox_notifications' })
+      expect(
+        upgraded.sqlite.prepare("SELECT title FROM inbox_items WHERE id='keep-me'").get(),
+      ).toEqual({ title: 'Keep' })
+      expect(migrationCount(upgraded)).toBe(15)
     } finally {
       upgraded.close()
     }

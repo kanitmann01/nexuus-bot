@@ -173,6 +173,17 @@ import {
   isArrivalCompleted,
   markArrivalCompleted,
 } from './database/settings-repository'
+import type { InboxCardsApi } from './inbox/inbox-card-service'
+import {
+  handleInboxCardAccept,
+  handleInboxCardDismiss,
+  handleInboxCardEdit,
+  handleInboxCardMoreInfo,
+  handleInboxCardRestore,
+  handleInboxCardSeen,
+  handleInboxCardSnooze,
+  handleInboxCards,
+} from './inbox/inbox-cards-ipc'
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
@@ -276,6 +287,7 @@ export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
   readonly listInbox: () => InboxItem[]
+  readonly inboxCards?: InboxCardsApi | undefined
   readonly dataSource: DataSourceApi
   readonly sampleDesk?: SampleDeskApi | undefined
   readonly secrets: SecretStore
@@ -2153,6 +2165,87 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         listInbox: options.listInbox,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.inboxCards, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCards({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardSeen, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardSeen({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardAccept, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardAccept({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardDismiss, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardDismiss({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardEdit, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardEdit({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardSnooze, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardSnooze({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardMoreInfo, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardMoreInfo({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardRestore, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardRestore({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
       }),
     ),
   )

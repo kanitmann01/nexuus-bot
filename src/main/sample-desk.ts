@@ -14,6 +14,7 @@ import {
   setSetting,
 } from './database/settings-repository'
 import { hasSnapshots, saveSnapshotIfChanged } from './database/workbook-snapshot-repository'
+import type { InboxCardsApi } from './inbox/inbox-card-service'
 
 /** The folder under the app data directory that holds the sample workbook. */
 const SAMPLE_DESK_FOLDER = 'sample-desk'
@@ -35,6 +36,38 @@ const SAMPLE_SOURCE_SETTING_KEY = 'sample_source_path'
 
 /** What the desk read before the sample, restored when the sample is cleared. */
 const SAMPLE_PREVIOUS_SOURCE_SETTING_KEY = 'sample_previous_source_path'
+
+/** Set once the sample suggestion cards have been written, so a clear is never undone by a re-seed. */
+const SAMPLE_CARDS_SEEDED_SETTING_KEY = 'sample_cards_seeded'
+
+/** The recorded ids of the seeded sample cards: clearing removes exactly these, never real cards. */
+const SAMPLE_CARD_IDS_SETTING_KEY = 'sample_card_ids'
+
+/** The three labelled sample suggestion cards, seeded through the ordinary card store. */
+const sampleSuggestionCards = () =>
+  [
+    {
+      kind: 'suggestion',
+      origin: 'sample',
+      title: 'Sample data: tidy the Northwind note',
+      body: 'Sample data: this is a sample suggestion, not your real work. Try accepting, dismissing, editing or snoozing it.',
+      actionLabel: 'Accept suggestion',
+    },
+    {
+      kind: 'suggestion',
+      origin: 'sample',
+      title: 'Sample data: review the sample invoice',
+      body: 'Sample data: a second sample suggestion so the daily cap and New marker have something honest to show.',
+      actionLabel: 'Accept suggestion',
+    },
+    {
+      kind: 'suggestion',
+      origin: 'sample',
+      title: 'Sample data: plan the sample Thursday call',
+      body: 'Sample data: a third sample suggestion. Dismiss it and restore it from the dismissed shelf within 30 days.',
+      actionLabel: 'Accept suggestion',
+    },
+  ] as const
 
 const SAMPLE_ROWS: readonly WorkbookRow[] = [
   {
@@ -157,6 +190,7 @@ export const createSampleDeskApi = (
   dataDirectory: string,
   dataSource: Pick<DataSourceApi, 'get'>,
   now: () => Date = () => new Date(),
+  inboxCards?: InboxCardsApi | undefined,
 ): SampleDeskApi => {
   const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
 
@@ -191,10 +225,34 @@ export const createSampleDeskApi = (
         setSetting(transaction, DATA_SOURCE_SETTING_KEY, folder)
         setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '1')
       })
+      // The three sample suggestion cards seed once through the ordinary store.
+      // seedBatch records their random ids and the seeded flag inside the same
+      // transaction as the inserts, so a crash mid-seed leaves neither cards
+      // nor a record behind; clearing later removes exactly the recorded ids.
+      if (inboxCards && getSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY) !== '1') {
+        inboxCards.seedBatch(sampleSuggestionCards(), (ids) => {
+          setSetting(database, SAMPLE_CARD_IDS_SETTING_KEY, JSON.stringify(ids))
+          setSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY, '1')
+        })
+      }
       return { path: folder, active: true }
     },
     clear: () => {
       if (!isSampleDataActive(database)) return { cleared: false }
+      // Exactly the recorded sample card ids go; real cards are never touched.
+      if (inboxCards) {
+        const raw = getSetting(database, SAMPLE_CARD_IDS_SETTING_KEY)
+        if (raw !== null) {
+          try {
+            const ids: unknown = JSON.parse(raw)
+            if (Array.isArray(ids)) {
+              inboxCards.deleteByIds(ids.filter((id): id is string => typeof id === 'string'))
+            }
+          } catch {
+            // A damaged record clears no cards rather than guessing by origin.
+          }
+        }
+      }
       // One transaction: the rows, the flag and the restored folder land together.
       database.orm.transaction((orm) => {
         const transaction = { orm }

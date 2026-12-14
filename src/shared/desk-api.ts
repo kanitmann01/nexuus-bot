@@ -13,6 +13,15 @@ import type {
   CommitmentSetStatusRequest,
 } from './commitment'
 import type {
+  InboxCardActionResult,
+  InboxCardEditRequest,
+  InboxCardIdRequest,
+  InboxCardMoreInfoRequest,
+  InboxCardSeenResult,
+  InboxCardSnoozeRequest,
+  InboxCardsResult,
+} from './inbox-cards'
+import type {
   ActivityExportRequest,
   ActivityExportResult,
   ActivityListRequest,
@@ -128,6 +137,14 @@ export interface DeskApi {
   getVersion(): Promise<AppGetVersionResult>
   getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>
+  listInboxCards(): Promise<InboxCardsResult>
+  markInboxCardsSeen(): Promise<InboxCardSeenResult>
+  acceptInboxCard(request: InboxCardIdRequest): Promise<InboxCardActionResult>
+  dismissInboxCard(request: InboxCardIdRequest): Promise<InboxCardActionResult>
+  editInboxCard(request: InboxCardEditRequest): Promise<InboxCardActionResult>
+  snoozeInboxCard(request: InboxCardSnoozeRequest): Promise<InboxCardActionResult>
+  moreInfoInboxCard(request: InboxCardMoreInfoRequest): Promise<InboxCardActionResult>
+  restoreInboxCard(request: InboxCardIdRequest): Promise<InboxCardActionResult>
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
   getLedgerDetail(request: LedgerDetailRequest): Promise<LedgerDetailResult>
   clearLedger(): Promise<LedgerClearResult>

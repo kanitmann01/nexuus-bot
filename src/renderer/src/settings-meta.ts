@@ -9,6 +9,8 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = {
   llm_model: 'Model name',
   llm_key: 'AI key',
   update_channel: 'Update channel',
+  quiet_hours: 'Quiet hours, 18:00 to 08:00',
+  daily_cap: 'Daily cap for suggestion notices',
 }
 
 export const SETTING_HINTS: Readonly<Record<string, string>> = {
@@ -17,4 +19,8 @@ export const SETTING_HINTS: Readonly<Record<string, string>> = {
   llm_model: 'The model this desk asks; blank uses the adapter default.',
   llm_key: 'API key for your selected hosted provider; local servers do not need one.',
   update_channel: 'Stable gives tested releases; Alpha gives early builds.',
+  quiet_hours:
+    'Between 18:00 and 08:00 local time, suggestion cards still arrive in your inbox but none is marked New.',
+  daily_cap:
+    'How many suggestion notices one day may mark New (a batch of cards together counts as one). 0 means inbox only: cards still arrive, but none is marked New.',
 }

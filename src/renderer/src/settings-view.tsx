@@ -63,6 +63,51 @@ function ToggleRow({
   )
 }
 
+function ChoiceRow({
+  entry,
+  disabled,
+  onSave,
+}: {
+  entry: SettingEntry
+  disabled: boolean
+  onSave: SaveValue
+}): JSX.Element {
+  const id = useId()
+  const label = labelFor(entry.key)
+  return (
+    <div
+      className="flex flex-col gap-1"
+      data-setting-key={entry.key}
+      data-setting-kind={entry.kind}
+    >
+      <label htmlFor={id} className="text-sm">
+        {label}
+      </label>
+      <select
+        id={id}
+        className={`${FIELD} w-fit`}
+        disabled={disabled}
+        value={String(entry.value)}
+        onChange={(event) => {
+          const raw = event.target.value
+          const numeric = Number(raw)
+          void onSave(
+            entry.key,
+            Number.isFinite(numeric) && String(numeric) === raw ? numeric : raw,
+          )
+        }}
+      >
+        {(entry.options ?? []).map((option) => (
+          <option key={String(option)} value={String(option)}>
+            {String(option)}
+          </option>
+        ))}
+      </select>
+      <Hint setting={entry.key} />
+    </div>
+  )
+}
+
 function SecretRow({
   entry,
   disabled,
@@ -352,6 +397,8 @@ export function SettingsView({
   const baseUrl = read('llm_base')
   const model = read('llm_model')
   const keyEntry = read('llm_key')
+  const quietHours = read('quiet_hours')
+  const dailyCap = read('daily_cap')
   const parentOff = endpointEnabled?.value === false
 
   return (
@@ -450,6 +497,18 @@ export function SettingsView({
               />
             ) : null}
           </div>
+        </div>
+      </section>
+
+      <section className={CARD} aria-label="Inbox suggestions">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Inbox suggestions</h3>
+        <p className="m-0 mb-3 text-xs leading-relaxed text-[var(--muted)]">
+          These settings budget the New marker on suggestion cards. They never hide a card: every
+          suggestion still arrives in your inbox.
+        </p>
+        <div className="flex flex-col gap-4">
+          {quietHours ? <ToggleRow entry={quietHours} disabled={false} onSave={save} /> : null}
+          {dailyCap ? <ChoiceRow entry={dailyCap} disabled={false} onSave={save} /> : null}
         </div>
       </section>
 

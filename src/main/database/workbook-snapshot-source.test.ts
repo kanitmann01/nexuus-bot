@@ -317,7 +317,7 @@ describe('migration 0004 and upgrade from 0003', () => {
     // 0006 (memories), #50 added 0008 (calendar), #51 added 0009 (mail) and
     // #47 added 0010 (feedback and belief evidence), #220 added 0011
     // (the local onboarding log), #256 added 0012 (ledger text and flags) and
-    // #272 added 0013 (activity events).
-    expect(journal.entries).toHaveLength(14)
+    // #272 added 0013 (activity events) and #278 added 0014 (inbox cards).
+    expect(journal.entries).toHaveLength(15)
   })
 })

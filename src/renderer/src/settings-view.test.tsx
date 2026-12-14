@@ -72,10 +72,14 @@ describe('SettingsView', () => {
 
     await screen.findByRole('heading', { name: 'Preferences' })
 
-    // endpoint_enabled and llm_key are the only live rows left as settings
-    // rows; llm_base and llm_model live inside the endpoint control and
-    // update_channel belongs to the Updates panel.
-    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(2)
+    // endpoint_enabled and llm_key are live rows; llm_base and llm_model live
+    // inside the endpoint control and update_channel belongs to the Updates
+    // panel. quiet_hours and daily_cap are the inbox suggestion budget rows.
+    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(4)
+    expect(
+      screen.getByRole('combobox', { name: 'Daily cap for suggestion notices' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/0 means inbox only/)).toBeInTheDocument()
     expect(container.querySelector('[data-setting-parity]')).toBeNull()
     expect(screen.queryByText(/Stored for parity/)).not.toBeInTheDocument()
     expect(screen.queryByText(/OS keychain/)).not.toBeInTheDocument()
