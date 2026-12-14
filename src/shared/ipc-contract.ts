@@ -170,7 +170,7 @@ export type LedgerDetail = z.infer<typeof ledgerDetailSchema>
 export const ledgerDetailResultSchema = ipcResultSchema(ledgerDetailSchema)
 export type LedgerDetailResult = z.infer<typeof ledgerDetailResultSchema>
 
-/** `ledger:clear` takes no arguments; it empties the table and reports the count. */
+/** `ledger:clear` takes no arguments; it clears finished calls and reports the count. */
 export const ledgerClearRequestSchema = z.void()
 export const ledgerClearResultSchema = ipcResultSchema(
   z.object({ cleared: z.number().int().nonnegative() }),

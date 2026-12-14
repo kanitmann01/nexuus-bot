@@ -18,7 +18,7 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar events come from an iCalendar file you choose in the Calendar place or its Settings card. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
-- Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
+- Check, download and prepare an update on explicit request. Installed builds know their update feed; `NEXUUS_UPDATE_FEED_URL` overrides it. Dev builds and unpacked `dist:dir` builds have no feed and say so. Builds are unsigned; platform installation and rollback support are limited.
 
 ## Quick start
 
@@ -74,13 +74,13 @@ The [package workflow](.github/workflows/package.yml) builds platform artifacts.
 | Variable | Purpose |
 |---|---|
 | `NEXUUS_DATA_DIR` | Override the local data directory; otherwise the database is under Electron's `userData/data`. |
-| `NEXUUS_UPDATE_FEED_URL` | HTTPS generic update feed base URL. Without it an explicit update check fails; there is no automatic startup check. |
+| `NEXUUS_UPDATE_FEED_URL` | HTTPS generic update feed base URL. Overrides the feed baked into an installed build; without either an explicit update check fails. There is no automatic startup check. Updater specs that press Check must always pass this variable, because unpacked builds have no feed. |
 | `NEXUUS_E2E_AUTO_CONFIRM=1` | Test seam that automatically approves action confirmations. Do not set it for normal use: it bypasses the native approval dialog. |
 | `NEXUUS_REAL_INSTALL_CHECK=1` | Opt in to the Windows real-install check; CI uses it for the NSIS install and update proof. |
 | `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY`, `NEXUUS_EVAL_MODEL`, `NEXUUS_EVAL_TEMPERATURE`, `NEXUUS_EVAL_OUT` | Real-model eval configuration and report path, not normal app settings. |
 | `NEXUUS_EVAL=1`, `NEXUUS_EVAL_IDLE_MS`, `NEXUUS_EVAL_OVERALL_MS` | Explicit eval opt-in and ask deadline overrides. See the [eval guide](evals/README.md) before use. |
 
-The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger keeps each call's endpoint origin, outcome, byte counts, and the request and response text, locally, capped at 256 KiB per field with the newest 500 finished calls kept (a call still running is kept too). It never stores the API key, a header value or a URL credential, and Clear history in the Ledger removes finished calls while a call still running stays.
+The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger keeps each call's endpoint origin, outcome, byte counts, and the request and response text, locally, capped at 256 KiB per field and bounded to up to 500 finished calls plus the call that just finished, with any call still running kept too. It never stores the API key, a header value or a URL credential, and Clear history in the Ledger removes finished calls while a call still running stays.
 
 ## How it works
 
@@ -96,6 +96,7 @@ src/
   main/memory/memory-gate.ts    reasoned memory reads and writes
   main/learning/                feedback ledger and bounded learning tools
   main/updater/                 explicit update operations
+  renderer/src/studio-view.tsx  Studio: author plugins, review publications
   preload/index.ts              narrow named window.desk bridge
   renderer/src/                 React desk, ask, inbox and settings
   shared/                       IPC channels, contracts and shared types

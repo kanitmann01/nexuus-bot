@@ -102,9 +102,9 @@ const summary = ({ id, name, revision }: StudioPlugin) => ({ id, name, revision 
 const metricOf = (run: PluginRunResult) => run.elements.find((element) => element.kind === 'metric')
 
 /**
- * Record one step as a JSON assertion log. The log is the evidence: Studio has
- * no UI yet and the desk draws no plugin widgets, so a screenshot would only
- * ever show the desk itself.
+ * Record one step as a JSON assertion log. The bridge-level test below drives
+ * `window.desk` directly, so a screenshot would only ever show the desk
+ * itself; the screen-level test at the end drives the real Studio UI.
  */
 const assertStep = async (
   info: TestInfo,
@@ -326,6 +326,84 @@ test('a Studio artifact is created and edited across a relaunch, and its stored 
     }
   } finally {
     await stub.close()
+    removeUserDataDir(userDataDir)
+  }
+})
+
+/**
+ * The Studio screen itself, in the packaged app: the rail reaches it, the form
+ * authors a plugin, a relaunch keeps it, and the publication queue decides it.
+ * What is real: the packaged app, the disposable profile, the Studio store and
+ * its JSON document, the preload bridge and the renderer. Nothing is stubbed.
+ */
+// biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
+test('the Studio screen authors, edits, publishes and approves a plugin across a relaunch', async ({}) => {
+  const userDataDir = makeUserDataDir()
+  const screenPluginId = 'studio-screen-e2e'
+  try {
+    const first = await launch(userDataDir)
+    try {
+      const window = await first.firstWindow()
+      await enterDesk(window)
+      await window.getByRole('button', { name: 'Studio' }).click()
+      await expect(window.getByRole('heading', { level: 1, name: 'Studio' })).toBeVisible()
+      await expect(window.getByText('Author plugins for this desk')).toBeVisible()
+
+      await window.getByRole('button', { name: 'Start a plugin' }).click()
+      await window.getByLabel('Id', { exact: true }).fill(screenPluginId)
+      await window.getByLabel('Name', { exact: true }).fill('Studio screen sample')
+      await window.getByLabel('Version', { exact: true }).fill('0.1.0')
+      await window
+        .getByLabel('Summary', { exact: true })
+        .fill('Authored through the Studio screen.')
+      await window.getByLabel('Category', { exact: true }).fill('reference')
+      await window.getByLabel('Tags (comma separated)', { exact: true }).fill('e2e, screen')
+      await window.getByLabel('Icon', { exact: true }).fill('plugin')
+      await window.getByLabel('License', { exact: true }).fill('MIT')
+      await window.getByLabel('Manifest (JSON)', { exact: true }).fill('{"schemaVersion":2}')
+      await window.getByLabel('Widget UI (JSON)', { exact: true }).fill('{"elements":[]}')
+      await window.getByLabel('Sample (JSON)', { exact: true }).fill('{"total":1}')
+      await window.getByRole('button', { name: 'Save plugin' }).click()
+      await expect(window.getByText('Saved as revision 1.')).toBeVisible()
+      await window.getByRole('button', { name: 'Back to plugins' }).click()
+
+      const row = window.locator(`[data-plugin-id="${screenPluginId}"]`)
+      await expect(row).toContainText('Studio screen sample')
+      await expect(row).toContainText('revision 1')
+
+      await row.getByRole('button', { name: 'Edit' }).click()
+      await window.getByLabel('Name', { exact: true }).fill('Studio screen sample edited')
+      await window.getByRole('button', { name: 'Save plugin' }).click()
+      await expect(window.getByText('Saved as revision 2.')).toBeVisible()
+
+      await window
+        .getByLabel('Changelog', { exact: true })
+        .fill('First submission from the screen.')
+      await window.getByLabel(/I grant this desk/).check()
+      await window.getByRole('button', { name: 'Publish for review' }).click()
+      await expect(window.getByText(/Submitted as pub-/)).toBeVisible()
+      await window.getByRole('button', { name: 'Back to plugins' }).click()
+
+      const queued = window.locator('[data-pending-id]').first()
+      await expect(queued).toContainText('Pending review')
+      await queued.getByRole('button', { name: 'Approve publication' }).click()
+      await expect(queued).toContainText('Approved')
+    } finally {
+      await first.close()
+    }
+
+    const second = await launch(userDataDir)
+    try {
+      const window = await second.firstWindow()
+      await window.getByRole('button', { name: 'Studio' }).click()
+      const row = window.locator(`[data-plugin-id="${screenPluginId}"]`)
+      await expect(row).toContainText('Studio screen sample edited')
+      await expect(row).toContainText('revision 2')
+      await expect(window.locator('[data-pending-id]').first()).toContainText('Approved')
+    } finally {
+      await second.close()
+    }
+  } finally {
     removeUserDataDir(userDataDir)
   }
 })
