@@ -13,8 +13,16 @@ const connected: CalendarView = {
   connected: true,
   path: 'C:/Users/owner/calendar/work.ics',
   events: [],
+  generatedAt: null,
+  sourceKind: 'ics',
 }
-const notConnected: CalendarView = { connected: false, path: null, events: [] }
+const notConnected: CalendarView = {
+  connected: false,
+  path: null,
+  events: [],
+  generatedAt: null,
+  sourceKind: null,
+}
 
 const getCalendar = vi.fn<() => Promise<CalendarViewResult>>()
 const pickCalendarFile = vi.fn<() => Promise<CalendarPickFileResult>>()

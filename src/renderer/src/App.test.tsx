@@ -99,7 +99,7 @@ beforeEach(() => {
       forgetMemory: vi.fn(),
       getCalendar: vi.fn(async () => ({
         ok: true as const,
-        data: { connected: false, path: null, events: [] },
+        data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
       })),
       pickCalendarFile: vi.fn(async () => ({
         ok: true as const,
@@ -107,7 +107,7 @@ beforeEach(() => {
       })),
       disconnectCalendar: vi.fn(async () => ({
         ok: true as const,
-        data: { connected: false, path: null, events: [] },
+        data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
       })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),

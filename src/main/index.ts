@@ -80,14 +80,14 @@ const pickMailFolder = async (): Promise<string | null> => {
 }
 
 /**
- * Opens the native file dialog for an iCalendar file. Main owns it, so the
- * renderer can never name the path it would read.
+ * Opens the native file dialog for a calendar file (iCalendar or flow JSON).
+ * Main owns it, so the renderer can never name the path it would read.
  */
 const pickCalendarFile = async (): Promise<string | null> => {
   const options: Electron.OpenDialogOptions = {
     title: 'Choose your calendar file',
     properties: ['openFile'],
-    filters: [{ name: 'iCalendar', extensions: ['ics'] }],
+    filters: [{ name: 'Calendar file', extensions: ['ics', 'json'] }],
   }
   const result =
     mainWindow && !mainWindow.isDestroyed()

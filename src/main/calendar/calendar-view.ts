@@ -1,22 +1,74 @@
-import type { CalendarView } from '../../shared/calendar'
-import { type CalendarEvent, readCalendarEvents } from './calendar-file'
+import { type CalendarView, MAX_ATTENDEE_NAMES, MAX_PREP_ITEMS } from '../../shared/calendar'
+import { type CalendarEvent, readCalendarDocument } from './calendar-file'
 import { type CalendarDatabase, getCalendarPath } from './calendar-store'
 
+/**
+ * The three generic preparation steps every meeting gets. Deterministic copy
+ * computed in main, with no model call; the model breakdown is a later item.
+ */
+export const GENERIC_PREP_STEPS: readonly string[] = [
+  'Review the agenda so you walk in knowing the point',
+  'Note the one decision you need from this meeting',
+  'Decide what you will offer to own afterwards',
+]
+
+/** Prep for one event: confirm with each named attendee, then generic steps. */
+export const prepForEvent = (event: CalendarEvent): string[] =>
+  [
+    ...event.attendeeNames
+      .slice(0, MAX_ATTENDEE_NAMES)
+      .filter((name) => name.trim().length > 0)
+      .map((name) => `Confirm with ${name}`),
+    ...GENERIC_PREP_STEPS,
+  ].slice(0, MAX_PREP_ITEMS)
+
+/**
+ * Uids of timed events that overlap another timed event. All-day events never
+ * conflict, and an event with no end lasts only at its start instant here.
+ */
+export const conflictUids = (events: readonly CalendarEvent[]): ReadonlySet<string> => {
+  const flagged = new Set<string>()
+  const timed = events.filter((event) => !event.allDay)
+  for (let index = 0; index < timed.length; index += 1) {
+    const first = timed[index]
+    if (!first) continue
+    const firstEnd = first.endsAt ?? first.startsAt
+    for (let other = index + 1; other < timed.length; other += 1) {
+      const second = timed[other]
+      if (!second) continue
+      const secondEnd = second.endsAt ?? second.startsAt
+      if (first.startsAt < secondEnd && second.startsAt < firstEnd) {
+        flagged.add(first.uid)
+        flagged.add(second.uid)
+      }
+    }
+  }
+  return flagged
+}
+
 /** The event fields the renderer may see; nothing else crosses the bridge. */
-const toView = (event: CalendarEvent): CalendarView['events'][number] => ({
+const toView = (
+  event: CalendarEvent,
+  conflicts: ReadonlySet<string>,
+): CalendarView['events'][number] => ({
   uid: event.uid,
   summary: event.summary,
   startsAt: event.startsAt,
   endsAt: event.endsAt,
   location: event.location,
   allDay: event.allDay,
+  attendees: event.attendees,
+  attendeeNames: [...event.attendeeNames].slice(0, MAX_ATTENDEE_NAMES),
+  conflict: conflicts.has(event.uid),
+  prep: prepForEvent(event),
 })
 
 /**
  * Reads the calendar place from the same store and reader the combined view
  * uses. No calendar file chosen is a successful, honest "not connected" state,
  * not an error; a chosen file that cannot be read throws CalendarFileError,
- * which the IPC handler turns into a typed envelope.
+ * which the IPC handler turns into a typed envelope. A connected file with
+ * nothing ahead is a successful empty list, never that error.
  */
 export const composeCalendarView = async ({
   database,
@@ -26,7 +78,16 @@ export const composeCalendarView = async ({
   now: number
 }): Promise<CalendarView> => {
   const path = getCalendarPath(database)
-  if (path === null) return { connected: false, path: null, events: [] }
-  const events = await readCalendarEvents({ path, now })
-  return { connected: true, path, events: events.map(toView) }
+  if (path === null) {
+    return { connected: false, path: null, events: [], generatedAt: null, sourceKind: null }
+  }
+  const document = await readCalendarDocument({ path, now })
+  const conflicts = conflictUids(document.events)
+  return {
+    connected: true,
+    path,
+    events: document.events.map((event) => toView(event, conflicts)),
+    generatedAt: document.generatedAt,
+    sourceKind: document.sourceKind,
+  }
 }

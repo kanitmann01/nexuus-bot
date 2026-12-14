@@ -49,7 +49,7 @@ const getMailState = vi.fn(async () => ({
 }))
 const getCalendar = vi.fn(async () => ({
   ok: true as const,
-  data: { connected: false, path: null, events: [] },
+  data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
 }))
 
 const settings: SettingEntry[] = [

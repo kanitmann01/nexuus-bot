@@ -50,6 +50,8 @@ describe('composeCalendarView', () => {
       connected: false,
       path: null,
       events: [],
+      generatedAt: null,
+      sourceKind: null,
     })
   })
 
@@ -63,6 +65,8 @@ describe('composeCalendarView', () => {
 
     expect(view.connected).toBe(true)
     expect(view.path).toBe(path)
+    expect(view.sourceKind).toBe('ics')
+    expect(view.generatedAt).toBeNull()
     expect(view.events).toEqual([
       {
         uid: 'standup',
@@ -71,6 +75,14 @@ describe('composeCalendarView', () => {
         endsAt: Date.UTC(2026, 3, 1, 9, 45),
         location: 'Room 1',
         allDay: false,
+        attendees: 0,
+        attendeeNames: [],
+        conflict: false,
+        prep: [
+          'Review the agenda so you walk in knowing the point',
+          'Note the one decision you need from this meeting',
+          'Decide what you will offer to own afterwards',
+        ],
       },
       {
         uid: 'holiday',
@@ -79,6 +91,14 @@ describe('composeCalendarView', () => {
         endsAt: new Date(2026, 3, 3).getTime(),
         location: null,
         allDay: true,
+        attendees: 0,
+        attendeeNames: [],
+        conflict: false,
+        prep: [
+          'Review the agenda so you walk in knowing the point',
+          'Note the one decision you need from this meeting',
+          'Decide what you will offer to own afterwards',
+        ],
       },
     ])
   })
@@ -94,5 +114,113 @@ describe('composeCalendarView', () => {
     await expect(composeCalendarView({ database: db, now: NOW })).rejects.toBeInstanceOf(
       CalendarFileError,
     )
+  })
+
+  // Negative control: connected-and-empty (valid file, nothing ahead) is a
+  // successful empty view, distinct from the unreadable error above.
+  it('reads a connected file with nothing ahead as empty, not unreadable', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'past.ics')
+    writeFileSync(
+      path,
+      [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:old',
+        'SUMMARY:Old',
+        'DTSTART:20260301T100000Z',
+        'DTEND:20260301T110000Z',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+    )
+    setCalendarPath(db, path)
+
+    await expect(composeCalendarView({ database: db, now: NOW })).resolves.toMatchObject({
+      connected: true,
+      path,
+      events: [],
+      sourceKind: 'ics',
+    })
+  })
+
+  it('flags overlapping timed events, never all-day, and caps prep at six', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'calendar_sync.json')
+    writeFileSync(
+      path,
+      JSON.stringify({
+        generatedAt: '2026-04-01T07:00:00Z',
+        events: [
+          {
+            id: 'first',
+            subject: 'First',
+            start: '2026-04-01T10:00:00Z',
+            end: '2026-04-01T11:00:00Z',
+            attendees: ['Ada', 'Alan', 'Grace', 'Edsger', 'Barbara', 'Donald', 'Radia', 'Margaret'],
+          },
+          {
+            id: 'second',
+            subject: 'Second',
+            start: '2026-04-01T10:30:00Z',
+            end: '2026-04-01T11:30:00Z',
+            attendees: 6,
+          },
+          {
+            id: 'holiday',
+            subject: 'Holiday',
+            start: '2026-04-01',
+            attendees: ['Ada'],
+          },
+          {
+            id: 'later',
+            subject: 'Later',
+            start: '2026-04-01T13:00:00Z',
+            end: '2026-04-01T14:00:00Z',
+          },
+        ],
+      }),
+    )
+    setCalendarPath(db, path)
+
+    const view = await composeCalendarView({ database: db, now: NOW })
+    const byUid = new Map(view.events.map((event) => [event.uid, event]))
+
+    expect(view).toMatchObject({
+      connected: true,
+      sourceKind: 'flow',
+      generatedAt: Date.UTC(2026, 3, 1, 7),
+    })
+    // Both overlapping timed meetings carry the conflict flag.
+    expect(byUid.get('first')).toMatchObject({ conflict: true, attendees: 8 })
+    expect(byUid.get('second')).toMatchObject({ conflict: true, attendees: 6, attendeeNames: [] })
+    // The all-day event overlaps in clock terms but never conflicts.
+    expect(byUid.get('holiday')).toMatchObject({ conflict: false, allDay: true })
+    expect(byUid.get('later')).toMatchObject({ conflict: false })
+    // Prep: confirm-with per named attendee plus generic steps, capped at 6.
+    expect(byUid.get('first')?.prep).toEqual([
+      'Confirm with Ada',
+      'Confirm with Alan',
+      'Confirm with Grace',
+      'Confirm with Edsger',
+      'Confirm with Barbara',
+      'Confirm with Donald',
+    ])
+    expect(byUid.get('second')?.prep).toHaveLength(3)
+    expect(byUid.get('holiday')?.prep[0]).toBe('Confirm with Ada')
+  })
+
+  // Negative control: a flow file gone unreadable after connect is an error,
+  // not a quietly empty calendar.
+  it('keeps a malformed flow file an unreadable typed error', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'calendar_sync.json')
+    writeFileSync(path, '{broken json')
+    setCalendarPath(db, path)
+
+    await expect(composeCalendarView({ database: db, now: NOW })).rejects.toMatchObject({
+      name: 'CalendarFileError',
+      code: 'unreadable',
+    })
   })
 })

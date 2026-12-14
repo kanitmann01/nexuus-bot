@@ -158,3 +158,80 @@ test('calendar connect: choose, refuse, persist across relaunch and recover afte
     removeUserDataDir(userDataDir)
   }
 })
+
+// Issue 271, proven in the packaged app: a calendar flow JSON file picked in
+// the Calendar place shows its events under Today with attendees, text
+// conflict marking for overlapping timed meetings, and deterministic Prep.
+// A malformed flow file is refused with the typed code and persists nothing.
+test('calendar flow file: connect, refuse malformed, show today with conflicts and prep', async () => {
+  const userDataDir = makeUserDataDir()
+  const flowPath = join(userDataDir, 'calendar_sync.json')
+  const badFlowPath = join(userDataDir, 'broken_sync.json')
+  const hour = 60 * 60 * 1000
+  const start = Date.now() + 2 * hour
+  const iso = (at: number): string => new Date(at).toISOString()
+  let app: ElectronApplication | undefined
+  try {
+    mkdirSync(join(userDataDir, 'data'), { recursive: true })
+    writeFileSync(badFlowPath, '{this is not json')
+    writeFileSync(
+      flowPath,
+      JSON.stringify({
+        generatedAt: iso(Date.now()),
+        events: [
+          {
+            id: 'flow-alpha',
+            subject: 'Flow planning',
+            start: iso(start),
+            end: iso(start + hour),
+            location: 'Room 1',
+            attendees: ['Ada Lovelace', 'Alan Turing'],
+          },
+          {
+            id: 'flow-beta',
+            subject: 'Flow overlap',
+            start: iso(start + hour / 2),
+            end: iso(start + hour + hour / 2),
+            attendees: 6,
+          },
+        ],
+      }),
+    )
+
+    app = await launch(userDataDir)
+    const window = await app.firstWindow()
+    await enterDesk(window)
+    await openCalendarPlace(window)
+    await expect(window.getByText('No calendar connected')).toBeVisible()
+
+    // --- Refusal: malformed JSON keeps the place unconnected.
+    await answerCalendarDialog(app, badFlowPath)
+    await window.getByRole('button', { name: 'Choose calendar file' }).click()
+    const refusal = window.getByRole('alert')
+    await expect(refusal).toHaveAttribute('data-error-code', 'CALENDAR_FILE_INVALID')
+    await expect(refusal).toContainText('not a calendar flow file')
+    await expect(window.getByText('No calendar connected')).toBeVisible()
+
+    // --- Connect: the flow file shows under Today with conflicts and Prep.
+    await answerCalendarDialog(app, flowPath)
+    await window.getByRole('button', { name: 'Choose calendar file' }).click()
+    await expect(
+      window.getByText('Showing 2 upcoming events from calendar_sync.json.'),
+    ).toBeVisible()
+    await expect(window.getByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(window.getByRole('heading', { name: 'Flow planning' })).toBeVisible()
+    await expect(window.getByRole('heading', { name: 'Flow overlap' })).toBeVisible()
+    await expect(window.getByText('2 attendees: Ada Lovelace, Alan Turing')).toBeVisible()
+    await expect(window.getByText('6 attendees')).toBeVisible()
+    await expect(window.getByText('Conflicts with another meeting')).toHaveCount(2)
+    await expect(window.getByText('Confirm with Ada Lovelace')).toBeVisible()
+    await expect(window.getByText('Confirm with Alan Turing')).toBeVisible()
+  } finally {
+    try {
+      await app?.close()
+    } catch {
+      // The app is already closed.
+    }
+    removeUserDataDir(userDataDir)
+  }
+})

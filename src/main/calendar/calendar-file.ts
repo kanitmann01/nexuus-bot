@@ -1,16 +1,26 @@
 import { readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import {
+  type CalendarSourceKind,
+  MAX_ATTENDEE_NAME_LENGTH,
+  MAX_ATTENDEE_NAMES,
+} from '../../shared/calendar'
 
 /**
- * Reads upcoming events from the calendar file the user chose (an iCalendar
- * `.ics`). Only what one view needs is understood: VEVENT, SUMMARY, DTSTART,
- * DTEND and LOCATION. Recurrence rules are not expanded, so a repeating event
- * appears once, at its master start. Nested components (a VALARM inside a
- * VEVENT) are skipped whole, so their properties never overwrite the event's.
+ * Reads upcoming events from the calendar file the user chose, either an
+ * iCalendar `.ics` or a calendar flow `.json` (`generatedAt` plus `events[]`).
+ * Only what one view needs is understood. Recurrence rules are not expanded,
+ * so a repeating event appears once, at its master start. Nested components
+ * (a VALARM inside a VEVENT) are skipped whole, so their properties never
+ * overwrite the event's. Attendee counts and names are bounded here, at the
+ * parse boundary, so nothing downstream has to trust the file.
  */
 
 /** Maximum calendar file size in bytes; a calendar is small, so this is generous. */
 export const MAX_CALENDAR_FILE_BYTES = 5 * 1024 * 1024
+
+/** Hard cap on a single attendee count, however the file spells it. */
+export const MAX_ATTENDEE_COUNT = 1000
 
 export type CalendarFileErrorCode = 'file_missing' | 'file_too_large' | 'no_events' | 'unreadable'
 
@@ -30,11 +40,39 @@ export interface CalendarEvent {
   readonly startsAt: number
   readonly endsAt: number | null
   readonly location: string | null
-  /** True when DTSTART was a date, not a time. */
+  /** True when the start was a date, not a time. */
   readonly allDay: boolean
+  /** How many attendees the file named, bounded; 0 when it named none. */
+  readonly attendees: number
+  /** Attendee display names the file carried, bounded; empty when none. */
+  readonly attendeeNames: readonly string[]
 }
 
+/** One read calendar file: its bounded upcoming events plus source facts. */
+export interface CalendarDocument {
+  readonly events: CalendarEvent[]
+  /** When the file said it was generated (epoch ms); null when it did not say. */
+  readonly generatedAt: number | null
+  readonly sourceKind: CalendarSourceKind
+}
+
+/** The plain refusal every not-a-calendar pick shares. */
+export const CALENDAR_FILE_INVALID_REASON =
+  'This file is not an iCalendar file with any events, and not a calendar flow file with any events. Choose an .ics file or a flow .json file with at least one event.'
+
 const ONE_DAY_MS = 86_400_000
+
+/** Trim, drop blanks, then cap the count and each name's length. */
+const boundAttendeeNames = (names: readonly string[]): string[] =>
+  names
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0)
+    .slice(0, MAX_ATTENDEE_NAMES)
+    .map((name) => name.slice(0, MAX_ATTENDEE_NAME_LENGTH))
+
+/** Clamp any raw attendee count into the bounded range. */
+const boundAttendeeCount = (raw: number): number =>
+  Number.isFinite(raw) ? Math.min(MAX_ATTENDEE_COUNT, Math.max(0, Math.trunc(raw))) : 0
 
 /** Undo iCalendar TEXT escaping (`\\n`, `\\,`, `\\;`, `\\\\`). */
 const decodeText = (value: string): string =>
@@ -79,6 +117,89 @@ export const parseCalendarDate = (value: string): number | null => {
   return new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]).getTime()
 }
 
+const FLOW_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+const FLOW_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/
+
+export interface FlowTimestamp {
+  readonly at: number
+  readonly allDay: boolean
+}
+
+/**
+ * Parse one flow timestamp. A trailing `Z` is UTC, a numeric offset is
+ * honoured, a naive date-time is the user's local wall clock, and a date-only
+ * value is a whole local day. Anything else is null, never a guess.
+ */
+export const parseFlowTimestamp = (value: unknown): FlowTimestamp | null => {
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  const date = FLOW_DATE.exec(text)
+  if (date) {
+    const [, year, month, day] = date
+    const at = new Date(Number(year), Number(month) - 1, Number(day)).getTime()
+    return Number.isNaN(at) ? null : { at, allDay: true }
+  }
+  const dateTime = FLOW_DATE_TIME.exec(text)
+  if (!dateTime) return null
+  const [, year, month, day, hour, minute, second, fraction, zone] = dateTime
+  const parts = [year, month, day, hour, minute].map(Number)
+  const seconds = second === undefined ? 0 : Number(second)
+  const millis = fraction === undefined ? 0 : Number(fraction.padEnd(3, '0'))
+  const ranges: readonly (readonly [number, number])[] = [
+    [1, 12],
+    [1, 31],
+    [0, 23],
+    [0, 59],
+    [0, 59],
+  ]
+  const values = [parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 0, parts[4] ?? 0, seconds]
+  if (
+    values.some(
+      (entry, index) => entry < (ranges[index]?.[0] ?? 0) || entry > (ranges[index]?.[1] ?? 0),
+    )
+  ) {
+    return null
+  }
+  if (zone === 'Z' || zone === undefined) {
+    const utc = Date.UTC(
+      parts[0] ?? 0,
+      (parts[1] ?? 1) - 1,
+      parts[2] ?? 1,
+      parts[3] ?? 0,
+      parts[4] ?? 0,
+      seconds,
+      millis,
+    )
+    if (zone === 'Z') return { at: utc, allDay: false }
+    const local = new Date(
+      parts[0] ?? 0,
+      (parts[1] ?? 1) - 1,
+      parts[2] ?? 1,
+      parts[3] ?? 0,
+      parts[4] ?? 0,
+      seconds,
+      millis,
+    ).getTime()
+    return Number.isNaN(local) ? null : { at: local, allDay: false }
+  }
+  const offset = /^([+-])(\d{2}):?(\d{2})$/.exec(zone)
+  if (!offset) return null
+  const sign = offset[1] === '-' ? -1 : 1
+  const shift = sign * ((Number(offset[2]) * 60 + Number(offset[3])) * 60_000)
+  const at =
+    Date.UTC(
+      parts[0] ?? 0,
+      (parts[1] ?? 1) - 1,
+      parts[2] ?? 1,
+      parts[3] ?? 0,
+      parts[4] ?? 0,
+      seconds,
+      millis,
+    ) - shift
+  return { at, allDay: false }
+}
+
 /** The next local midnight after a local-midnight timestamp, across DST too. */
 const nextLocalMidnight = (at: number): number => {
   const date = new Date(at)
@@ -91,15 +212,32 @@ interface RawEvent {
   starts: string | null
   ends: string | null
   location: string | null
+  /** One entry per ATTENDEE line: its CN name, or '' when it carried none. */
+  attendees: string[]
 }
 
-/** The property name and value of one content line (`NAME;PARAM=x:value`). */
-const splitLine = (line: string): { name: string; value: string } | null => {
+/** The name, parameters and value of one content line (`NAME;PARAM=x:value`). */
+const splitLine = (line: string): { name: string; params: string[]; value: string } | null => {
   const colon = line.indexOf(':')
   if (colon <= 0) return null
   const head = line.slice(0, colon)
-  const name = (head.split(';', 1)[0] ?? '').toUpperCase()
-  return name ? { name, value: line.slice(colon + 1) } : null
+  const segments = head.split(';')
+  const name = (segments[0] ?? '').toUpperCase()
+  return name ? { name, params: segments.slice(1), value: line.slice(colon + 1) } : null
+}
+
+/** The CN display name from ATTENDEE parameters, quotes stripped, or ''. */
+const attendeeName = (params: readonly string[]): string => {
+  for (const param of params) {
+    const equals = param.indexOf('=')
+    if (equals <= 0) continue
+    if (param.slice(0, equals).trim().toUpperCase() !== 'CN') continue
+    const raw = param.slice(equals + 1).trim()
+    const unquoted =
+      raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2 ? raw.slice(1, -1) : raw
+    return decodeText(unquoted).trim()
+  }
+  return ''
 }
 
 interface CalendarBounds {
@@ -108,11 +246,19 @@ interface CalendarBounds {
   readonly limit: number
 }
 
-/** The pure part: parse already-read text into the bounded upcoming list. */
-const parseCalendarEvents = (
+const sortAndCap = (events: CalendarEvent[], limit: number): CalendarEvent[] =>
+  events
+    .sort(
+      (a, b) =>
+        a.startsAt - b.startsAt || (a.summary < b.summary ? -1 : a.summary > b.summary ? 1 : 0),
+    )
+    .slice(0, limit)
+
+/** The pure iCalendar part: parse already-read text into a bounded document. */
+const parseIcsDocument = (
   content: string,
   { now, horizonMs, limit }: CalendarBounds,
-): CalendarEvent[] => {
+): CalendarDocument => {
   // A UTF-8 BOM is not part of the first property name; drop it before unfolding.
   const text = content.replace(/^\uFEFF/, '')
   // Unfold: a newline followed by a space or tab continues the previous line.
@@ -122,6 +268,7 @@ const parseCalendarEvents = (
     .split('\n')
 
   const events: CalendarEvent[] = []
+  const stamps: number[] = []
   const horizonEnd = now + horizonMs
   let current: RawEvent | null = null
   let nested = 0
@@ -148,18 +295,27 @@ const parseCalendarEvents = (
       endsAt,
       location: event.location?.trim() || null,
       allDay: startsRaw !== null && DATE.test(startsRaw),
+      attendees: boundAttendeeCount(event.attendees.length),
+      attendeeNames: boundAttendeeNames(event.attendees),
     })
   }
 
   for (const line of lines) {
     const property = splitLine(line)
     if (!property) continue
-    const { name, value } = property
+    const { name, params, value } = property
     const component = value.trim().toUpperCase()
     if (name === 'BEGIN') {
       if (component === 'VEVENT' && nested === 0) {
         flush()
-        current = { uid: null, summary: null, starts: null, ends: null, location: null }
+        current = {
+          uid: null,
+          summary: null,
+          starts: null,
+          ends: null,
+          location: null,
+          attendees: [],
+        }
       } else if (current) {
         nested++
       }
@@ -171,6 +327,11 @@ const parseCalendarEvents = (
       } else if (component === 'VEVENT') {
         flush()
       }
+      continue
+    }
+    if (name === 'DTSTAMP') {
+      const stamp = parseCalendarDate(value.trim())
+      if (stamp !== null) stamps.push(stamp)
       continue
     }
     if (!current || nested > 0) continue
@@ -190,18 +351,113 @@ const parseCalendarEvents = (
       case 'LOCATION':
         current.location = decodeText(value)
         break
+      case 'ATTENDEE':
+        current.attendees = [...current.attendees, attendeeName(params)]
+        break
     }
   }
   // A truncated file may end inside an event: keep what was fully read.
   flush()
 
-  return events
-    .sort(
-      (a, b) =>
-        a.startsAt - b.startsAt || (a.summary < b.summary ? -1 : a.summary > b.summary ? 1 : 0),
-    )
-    .slice(0, limit)
+  return {
+    events: sortAndCap(events, limit),
+    generatedAt: stamps.length > 0 ? Math.max(...stamps) : null,
+    sourceKind: 'ics',
+  }
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Attendees from a flow value: a count, a name list, or nothing usable. */
+const parseFlowAttendees = (raw: unknown): { readonly count: number; readonly names: string[] } => {
+  if (Array.isArray(raw)) {
+    const names = raw
+      .filter(
+        (entry): entry is string | number => typeof entry === 'string' || typeof entry === 'number',
+      )
+      .map((entry) => String(entry))
+    const kept = names.map((name) => name.trim()).filter((name) => name.length > 0)
+    return { count: boundAttendeeCount(kept.length), names: boundAttendeeNames(kept) }
+  }
+  if (typeof raw === 'number') return { count: boundAttendeeCount(raw), names: [] }
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+    return { count: boundAttendeeCount(Number(raw.trim())), names: [] }
+  }
+  return { count: 0, names: [] }
+}
+
+const flowText = (value: unknown): string =>
+  typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : ''
+
+/** One flow entry as a readable event, or null when it has no readable start. */
+const flowEvent = (item: unknown): CalendarEvent | null => {
+  if (!isRecord(item)) return null
+  const start = parseFlowTimestamp(item.start ?? item.startsAt)
+  if (start === null) return null
+  const endParsed = parseFlowTimestamp(item.end ?? item.endsAt)
+  let endsAt = endParsed?.at ?? null
+  if (endsAt === null && start.allDay) endsAt = nextLocalMidnight(start.at)
+  const summary = flowText(item.subject ?? item.summary) || 'Untitled event'
+  const attendees = parseFlowAttendees(item.attendees ?? item.attendeeNames ?? item.attendee_names)
+  const uid = flowText(item.id ?? item.uid) || `${start.at}:${summary}`
+  return {
+    uid,
+    summary,
+    startsAt: start.at,
+    endsAt,
+    location: flowText(item.location) || null,
+    allDay: start.allDay,
+    attendees: attendees.count,
+    attendeeNames: attendees.names,
+  }
+}
+
+/** The raw flow entries, or a typed unreadable error when the shape is wrong. */
+const flowEntries = (parsed: unknown): unknown[] => {
+  if (!isRecord(parsed) || !Array.isArray(parsed.events)) {
+    throw new CalendarFileError(
+      'unreadable',
+      'The calendar file could not be read as a calendar flow file.',
+    )
+  }
+  return parsed.events
+}
+
+/** Parse an already-read flow JSON text into a bounded document. */
+const parseFlowDocument = (
+  content: string,
+  { now, horizonMs, limit }: CalendarBounds,
+): CalendarDocument => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(content.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new CalendarFileError(
+      'unreadable',
+      'The calendar file could not be read as a calendar flow file.',
+    )
+  }
+  const entries = flowEntries(parsed)
+  const generatedAt = isRecord(parsed) ? (parseFlowTimestamp(parsed.generatedAt)?.at ?? null) : null
+  const horizonEnd = now + horizonMs
+  const events = entries
+    .map(flowEvent)
+    .filter((event): event is CalendarEvent => event !== null)
+    .filter((event) => (event.endsAt ?? event.startsAt) >= now && event.startsAt <= horizonEnd)
+  return { events: sortAndCap(events, limit), generatedAt, sourceKind: 'flow' }
+}
+
+/** True when already-read text is a flow JSON document rather than iCalendar. */
+const looksLikeFlow = (content: string): boolean =>
+  content
+    .replace(/^\uFEFF/, '')
+    .trimStart()
+    .startsWith('{')
+
+/** The pure part: parse already-read text of either shape into a document. */
+const parseCalendarDocumentText = (content: string, bounds: CalendarBounds): CalendarDocument =>
+  looksLikeFlow(content) ? parseFlowDocument(content, bounds) : parseIcsDocument(content, bounds)
 
 /** Turn a filesystem failure into the typed error a caller can show. */
 const calendarReadError = (error: unknown): never => {
@@ -216,24 +472,7 @@ const calendarReadError = (error: unknown): never => {
   throw new CalendarFileError('unreadable', 'The calendar file could not be read.')
 }
 
-/**
- * Read upcoming events from `path` off the main thread.
- *
- * `now` is injected so the window is deterministic. Events that have already
- * ended are dropped, and the window runs to `horizonMs` ahead. Results are
- * sorted by start time (ties by summary) and capped at `limit`.
- */
-export const readCalendarEvents = async ({
-  path,
-  now,
-  horizonMs = 7 * ONE_DAY_MS,
-  limit = 50,
-}: {
-  path: string
-  now: number
-  horizonMs?: number
-  limit?: number
-}): Promise<CalendarEvent[]> => {
+const readContent = async (path: string): Promise<string> => {
   let content = ''
   try {
     if ((await stat(path)).size > MAX_CALENDAR_FILE_BYTES) {
@@ -243,25 +482,10 @@ export const readCalendarEvents = async ({
   } catch (error) {
     calendarReadError(error)
   }
-  return parseCalendarEvents(content, { now, horizonMs, limit })
+  return content
 }
 
-/**
- * The blocking twin, for the ask path that already gathers its context
- * synchronously (it parses the workbook CSV on the same thread). New
- * main-process surfaces should use `readCalendarEvents`.
- */
-export const readCalendarEventsSync = ({
-  path,
-  now,
-  horizonMs = 7 * ONE_DAY_MS,
-  limit = 50,
-}: {
-  path: string
-  now: number
-  horizonMs?: number
-  limit?: number
-}): CalendarEvent[] => {
+const readContentSync = (path: string): string => {
   let content = ''
   try {
     if (statSync(path).size > MAX_CALENDAR_FILE_BYTES) {
@@ -271,27 +495,78 @@ export const readCalendarEventsSync = ({
   } catch (error) {
     calendarReadError(error)
   }
-  return parseCalendarEvents(content, { now, horizonMs, limit })
+  return content
+}
+
+interface CalendarReadOptions {
+  readonly path: string
+  readonly now: number
+  readonly horizonMs?: number
+  readonly limit?: number
+}
+
+const boundsOf = ({
+  now,
+  horizonMs = 7 * ONE_DAY_MS,
+  limit = 50,
+}: CalendarReadOptions): CalendarBounds => ({ now, horizonMs, limit })
+
+/**
+ * Read the chosen calendar file (either shape) off the main thread.
+ *
+ * `now` is injected so the window is deterministic. Events that have already
+ * ended are dropped, and the window runs to `horizonMs` ahead. Results are
+ * sorted by start time (ties by summary) and capped at `limit`.
+ */
+export const readCalendarDocument = async (
+  options: CalendarReadOptions,
+): Promise<CalendarDocument> =>
+  parseCalendarDocumentText(await readContent(options.path), boundsOf(options))
+
+/** The blocking document twin, for the ask path that reads synchronously. */
+export const readCalendarDocumentSync = (options: CalendarReadOptions): CalendarDocument =>
+  parseCalendarDocumentText(readContentSync(options.path), boundsOf(options))
+
+/** Just the events of `readCalendarDocument`, for existing event-only readers. */
+export const readCalendarEvents = async (options: CalendarReadOptions): Promise<CalendarEvent[]> =>
+  (await readCalendarDocument(options)).events
+
+/**
+ * The blocking twin, for the ask path that already gathers its context
+ * synchronously (it parses the workbook CSV on the same thread). New
+ * main-process surfaces should use `readCalendarEvents`.
+ */
+export const readCalendarEventsSync = (options: CalendarReadOptions): CalendarEvent[] =>
+  readCalendarDocumentSync(options).events
+
+/** True when already-read flow JSON has at least one readable event. */
+const flowHasReadableEvent = (content: string): boolean => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(content.replace(/^\uFEFF/, ''))
+  } catch {
+    return false
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.events)) return false
+  return parsed.events.some((item) => flowEvent(item) !== null)
 }
 
 /**
- * Check that a chosen file is an iCalendar before anything is stored.
+ * Check that a chosen file is a calendar before anything is stored.
  *
- * Same size cap and typed errors as the reader, plus `no_events` when the text
- * has no VCALENDAR or no VEVENT component: a calendar whose events are all in
- * the past is legitimately empty on screen, but a file with no event block at
- * all is not a calendar. Component names are normalised exactly as the parser
- * does (the name before any parameters, upper-cased).
+ * Same size cap and typed errors as the reader. An iCalendar file needs a
+ * VCALENDAR with a VEVENT; a flow file needs an events array with at least one
+ * readable event. A calendar whose events are all in the past is legitimately
+ * empty on screen, but a file with no readable event block at all is refused:
+ * nothing is persisted for either refusal.
  */
 export const validateCalendarFile = async (path: string): Promise<void> => {
-  let content = ''
-  try {
-    if ((await stat(path)).size > MAX_CALENDAR_FILE_BYTES) {
-      throw new CalendarFileError('file_too_large', 'The calendar file is too large.')
+  const content = await readContent(path)
+  if (looksLikeFlow(content)) {
+    if (!flowHasReadableEvent(content)) {
+      throw new CalendarFileError('no_events', CALENDAR_FILE_INVALID_REASON)
     }
-    content = await readFile(path, 'utf8')
-  } catch (error) {
-    calendarReadError(error)
+    return
   }
   const lines = content
     .replace(/^\uFEFF/, '')
@@ -312,9 +587,6 @@ export const validateCalendarFile = async (path: string): Promise<void> => {
       )
     })
   if (!hasComponent('VCALENDAR') || !hasComponent('VEVENT')) {
-    throw new CalendarFileError(
-      'no_events',
-      'This file is not an iCalendar file with any events. Choose a .ics file with at least one event.',
-    )
+    throw new CalendarFileError('no_events', CALENDAR_FILE_INVALID_REASON)
   }
 }

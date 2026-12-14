@@ -25,12 +25,117 @@ const dayAndTime = (at: number): string =>
 const when = (event: CalendarEventView): string =>
   event.allDay ? `All day · ${day(event.startsAt)}` : dayAndTime(event.startsAt)
 
+/** Local calendar-day key (YYYY-MM-DD) for grouping by local date. */
+const dayKey = (at: number): string => {
+  const date = new Date(at)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const dateOfMonth = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${dateOfMonth}`
+}
+
+/** Today plus the next seven local days, the window the reader already uses. */
+const WEEK_DAYS = 8
+
+interface DaySection {
+  readonly key: string
+  readonly label: string
+  readonly events: CalendarEventView[]
+}
+
+/**
+ * Group events by the local date they start on: today first (including a
+ * meeting still running from an earlier start), then each of the next seven
+ * days. A day with no events still gets a plain section, and any later event
+ * the reader returned keeps its own dated section instead of vanishing.
+ */
+const groupByDay = (events: readonly CalendarEventView[], now: Date): DaySection[] => {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const todayKey = dayKey(startOfToday.getTime())
+  const sections: DaySection[] = []
+  for (let offset = 0; offset < WEEK_DAYS; offset += 1) {
+    const date = new Date(
+      startOfToday.getFullYear(),
+      startOfToday.getMonth(),
+      startOfToday.getDate() + offset,
+    )
+    const key = dayKey(date.getTime())
+    const label =
+      offset === 0
+        ? 'Today'
+        : new Intl.DateTimeFormat(undefined, {
+            weekday: 'long',
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }).format(date)
+    const dayEvents = events.filter((event) => {
+      const eventKey = dayKey(event.startsAt)
+      return offset === 0 ? eventKey <= todayKey : eventKey === key
+    })
+    sections.push({ key, label, events: dayEvents })
+  }
+  const lastKey = sections[sections.length - 1]?.key ?? todayKey
+  const later = events
+    .filter((event) => dayKey(event.startsAt) > lastKey)
+    .sort((a, b) => a.startsAt - b.startsAt)
+  for (const event of later) {
+    const key = dayKey(event.startsAt)
+    const existing = sections.find((section) => section.key === key)
+    if (existing) {
+      sections[sections.indexOf(existing)] = {
+        ...existing,
+        events: [...existing.events, event],
+      }
+    } else {
+      sections.push({ key, label: day(event.startsAt), events: [event] })
+    }
+  }
+  return sections
+}
+
+const attendeesText = (event: CalendarEventView): string => {
+  const count = plural(event.attendees, 'attendee')
+  if (event.attendeeNames.length === 0) return event.attendees > 0 ? count : ''
+  const names = event.attendeeNames.join(', ')
+  return event.attendees > 0 ? `${count}: ${names}` : names
+}
+
+const EventCard = ({ event }: { event: CalendarEventView }): JSX.Element => {
+  const attendees = attendeesText(event)
+  return (
+    <article className={`${CARD} flex flex-col gap-1.5`}>
+      <h2 className="m-0 text-base font-semibold">{event.summary}</h2>
+      <p className="m-0 text-sm text-[var(--text-2)]">
+        <time dateTime={new Date(event.startsAt).toISOString()}>{when(event)}</time>
+        {event.location ? ` · ${event.location}` : ''}
+      </p>
+      {attendees ? <p className="m-0 text-sm text-[var(--text-2)]">{attendees}</p> : null}
+      {event.conflict ? (
+        <p className="m-0 text-sm font-semibold text-[var(--bad)]">
+          Conflicts with another meeting
+        </p>
+      ) : null}
+      {event.prep.length > 0 ? (
+        <div>
+          <h3 className="mt-1 mb-1 text-sm font-semibold">Prep</h3>
+          <ul className="m-0 list-disc pl-5 text-sm text-[var(--text-2)]">
+            {event.prep.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </article>
+  )
+}
+
 /**
  * The Calendar place: the same store and reader the combined view uses,
  * through one typed IPC. No calendar connected offers the file picker instead
  * of a passive placeholder; a failed read keeps the typed reason and offers the
- * picker as the way back. The events are what the one agent can actually read,
- * never a guess.
+ * picker as the way back. Connected events are grouped Today and over the next
+ * seven days by local date. The events are what the one agent can actually
+ * read, never a guess.
  */
 export function CalendarView(): JSX.Element {
   const [attempt, setAttempt] = useState(0)
@@ -146,7 +251,8 @@ export function CalendarView(): JSX.Element {
     return (
       <div className="flex max-w-[620px] flex-col items-start gap-3">
         <PlacePlaceholder title="No calendar connected">
-          Choose an iCalendar (.ics) file and the upcoming events I can read will show here.
+          Choose an iCalendar (.ics) file or a calendar flow (.json) file and the upcoming events I
+          can read will show here.
         </PlacePlaceholder>
         {controls('disconnected')}
         {actionAlert}
@@ -157,6 +263,8 @@ export function CalendarView(): JSX.Element {
 
   const name = calendarFileName(calendar.data.path)
   const events = calendar.data.events
+  // Connected and empty is a successful read with nothing ahead, never the
+  // unreadable error above: the file was read and simply has nothing soon.
   if (events.length === 0) {
     return (
       <div className="flex max-w-[620px] flex-col items-start gap-3">
@@ -170,6 +278,8 @@ export function CalendarView(): JSX.Element {
     )
   }
 
+  const sections = groupByDay(events, new Date())
+
   return (
     <div className="flex flex-col gap-3">
       {controls('connected')}
@@ -178,22 +288,30 @@ export function CalendarView(): JSX.Element {
       <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
         Showing {plural(events.length, 'upcoming event')} from {name}.
       </p>
-      <ul
-        aria-label="Upcoming events"
-        className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0"
-      >
-        {events.map((event) => (
-          <li key={event.uid}>
-            <article className={`${CARD} flex flex-col gap-1.5`}>
-              <h2 className="m-0 text-base font-semibold">{event.summary}</h2>
-              <p className="m-0 text-sm text-[var(--text-2)]">
-                <time dateTime={new Date(event.startsAt).toISOString()}>{when(event)}</time>
-                {event.location ? ` · ${event.location}` : ''}
-              </p>
-            </article>
-          </li>
-        ))}
-      </ul>
+      {calendar.data.generatedAt !== null ? (
+        <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]">
+          Calendar file updated {dayAndTime(calendar.data.generatedAt)}.
+        </p>
+      ) : null}
+      {sections.map((section) => (
+        <section key={section.key} aria-label={section.label} className="flex flex-col gap-3">
+          <h2 className="m-0 max-w-[620px] text-base font-semibold">{section.label}</h2>
+          {section.events.length === 0 ? (
+            <p className="m-0 max-w-[620px] text-sm text-[var(--muted)]">No events.</p>
+          ) : (
+            <ul
+              aria-label={`Events for ${section.label}`}
+              className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0"
+            >
+              {section.events.map((event) => (
+                <li key={event.uid}>
+                  <EventCard event={event} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
     </div>
   )
 }
