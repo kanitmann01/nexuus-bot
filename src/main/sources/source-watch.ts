@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises'
-import { basename, resolve as resolvePath } from 'node:path'
+import { resolve as resolvePath } from 'node:path'
 import type { MailStatus } from '../../shared/mail'
 import {
   SOURCE_IDS,
@@ -101,7 +101,16 @@ interface LastGood {
 
 const row = (input: SourceFreshnessRow): SourceFreshnessRow => input
 
-const baseName = (path: string): string => basename(path)
+/**
+ * Base name across both separators, on every platform: `node:path` basename
+ * is platform-native, so a Windows-style stored path would leak directories
+ * into the bounded fileName field on Linux/macOS (CI caught this).
+ */
+const baseName = (path: string): string =>
+  path
+    .split(/[\\/]/)
+    .filter((part) => part.length > 0)
+    .at(-1) ?? path
 
 /**
  * Watches the workbook and calendar on intervals and reports honest
