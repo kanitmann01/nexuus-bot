@@ -11,8 +11,6 @@ import type { MemoryGate } from './memory-gate'
  * accepted status.
  */
 
-const DEFAULT_REASON = 'The owner saved this memory draft after reviewing it.'
-
 const metaKind = (card: InboxCardRecord): CaptureMemoryKind =>
   card.meta.memKind === 'preference' ? 'preference' : 'fact'
 
@@ -49,5 +47,3 @@ export const createMemoryDraftHandler = (memory: MemoryGate): InboxCardHandler =
     return { ok: true }
   },
 })
-
-export { DEFAULT_REASON }

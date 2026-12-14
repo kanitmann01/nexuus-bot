@@ -78,9 +78,7 @@ describe('SettingsView', () => {
     // memory_capture and memory_capture_assistant are the Memory section rows.
     expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(6)
     expect(screen.getByRole('checkbox', { name: 'Memory capture' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('checkbox', { name: 'Capture from the Assistant' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Capture from the Assistant' })).toBeInTheDocument()
     expect(
       screen.getByRole('combobox', { name: 'Daily cap for suggestion notices' }),
     ).toBeInTheDocument()
