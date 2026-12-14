@@ -101,7 +101,9 @@ export const memories = sqliteTable(
 /**
  * What Kanit did with a proposed action - the event, never the belief the agent
  * later forms from it. Kept as its own ledger so a conclusion can cite these
- * rows instead of replaying them, and content is never stored.
+ * rows instead of replaying them. The item_id target column stores the dedupe
+ * identity of the decided proposal (for a mail send, the model-authored
+ * recipient, subject and body), never a belief.
  */
 export const feedbackEvents = sqliteTable(
   'feedback_events',

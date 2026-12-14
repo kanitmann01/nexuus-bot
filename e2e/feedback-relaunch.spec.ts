@@ -168,7 +168,8 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
         info,
         'launch-two-answer',
         await later.locator('p').first().innerText(),
-        'I will ask before marking dismissed items read.',
+        // The decided notice now follows the answer: the dismissal is not silently ignored.
+        'I will ask before marking dismissed items read. You already decided this action, so it was not proposed again.',
       )
       const names = await later.locator('ul li').allTextContents()
       await check(

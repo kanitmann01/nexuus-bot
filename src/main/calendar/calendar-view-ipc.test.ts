@@ -18,8 +18,14 @@ const sample: CalendarView = {
       endsAt: null,
       location: null,
       allDay: false,
+      attendees: 0,
+      attendeeNames: [],
+      conflict: false,
+      prep: [],
     },
   ],
+  generatedAt: null,
+  sourceKind: 'ics',
 }
 
 describe('handleCalendarViewRequest', () => {

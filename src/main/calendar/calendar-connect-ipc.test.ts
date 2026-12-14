@@ -26,8 +26,14 @@ const sample: CalendarView = {
       endsAt: null,
       location: null,
       allDay: false,
+      attendees: 0,
+      attendeeNames: [],
+      conflict: false,
+      prep: [],
     },
   ],
+  generatedAt: null,
+  sourceKind: 'ics',
 }
 
 const picked: CalendarPickFileData = { changed: true, view: sample }
@@ -128,7 +134,13 @@ describe('handleCalendarPickFile', () => {
 })
 
 describe('handleCalendarDisconnect', () => {
-  const disconnected: CalendarView = { connected: false, path: null, events: [] }
+  const disconnected: CalendarView = {
+    connected: false,
+    path: null,
+    events: [],
+    generatedAt: null,
+    sourceKind: null,
+  }
 
   it('refuses an untrusted sender before disconnecting', async () => {
     const disconnect = vi.fn(async () => disconnected)
@@ -182,6 +194,8 @@ describe('calendar connect wiring', () => {
         connected: false,
         path: null,
         events: [],
+        generatedAt: null,
+        sourceKind: null,
       }),
     )
     registerIpcHandlers(
@@ -202,7 +216,7 @@ describe('calendar connect wiring', () => {
     await expect(pick(event)).resolves.toEqual({ ok: true, data: picked })
     await expect(disconnectListener(event)).resolves.toEqual({
       ok: true,
-      data: { connected: false, path: null, events: [] },
+      data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
     })
     expect(pickFile).toHaveBeenCalledTimes(1)
     expect(disconnect).toHaveBeenCalledTimes(1)

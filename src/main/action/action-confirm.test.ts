@@ -72,6 +72,30 @@ describe('main-owned native confirmation', () => {
     expect(JSON.stringify(options)).not.toContain('<script')
   })
 
+  it('describes file with Cancel still the default', async () => {
+    // pins: only file reaches this dialog among the mail actions, and Cancel stays the default
+    const seen: MessageBoxOptions[] = []
+    const showMessageBox = vi.fn(async (options: MessageBoxOptions) => {
+      seen.push(options)
+      return { response: options.buttons?.indexOf('Approve') ?? 0 }
+    })
+    const actionConfirm = (await create())({ showMessageBox })
+    const action = {
+      action: 'mail.file',
+      params: { itemId: 'mail-thread:North contract' },
+    } as unknown as Proposal
+    expect(await actionConfirm.confirm(action)).toBe(true)
+    expect(seen[0]?.message).toBe('File this thread as handled?')
+    expect(seen[0]?.detail).toBe(
+      'Thread: North contract\nThe item leaves your inbox and will not come back.',
+    )
+    for (const options of seen) {
+      expect(options.buttons?.[options.defaultId ?? -1]).toBe('Cancel')
+      expect(options.cancelId).toBe(options.defaultId)
+      expect(options.detail).not.toContain('{')
+    }
+  })
+
   it.each([
     ['Approve', true], // pins: only an explicit native Approve executes
     ['Cancel', false], // pins: cancel is a refusal

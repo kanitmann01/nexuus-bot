@@ -10,6 +10,7 @@ import { CalendarView } from './calendar-view'
 import { subscribeReadinessChanged } from './readiness-refresh'
 
 const START = Date.UTC(2026, 3, 1, 9, 15)
+const noAttendees = { attendees: 0, attendeeNames: [], conflict: false, prep: [] }
 const connected: CalendarData = {
   connected: true,
   path: 'C:/Users/owner/calendar/work.ics',
@@ -21,6 +22,7 @@ const connected: CalendarData = {
       endsAt: START + 1_800_000,
       location: 'Room 1',
       allDay: false,
+      ...noAttendees,
     },
     {
       uid: 'holiday',
@@ -29,10 +31,19 @@ const connected: CalendarData = {
       endsAt: null,
       location: null,
       allDay: true,
+      ...noAttendees,
     },
   ],
+  generatedAt: null,
+  sourceKind: 'ics',
 }
-const notConnected: CalendarData = { connected: false, path: null, events: [] }
+const notConnected: CalendarData = {
+  connected: false,
+  path: null,
+  events: [],
+  generatedAt: null,
+  sourceKind: null,
+}
 const replaced: CalendarData = {
   connected: true,
   path: 'C:/Users/owner/calendar/team.ics',
@@ -44,8 +55,11 @@ const replaced: CalendarData = {
       endsAt: null,
       location: null,
       allDay: false,
+      ...noAttendees,
     },
   ],
+  generatedAt: null,
+  sourceKind: 'ics',
 }
 
 const getCalendar = vi.fn<() => Promise<CalendarViewResult>>()
@@ -190,7 +204,13 @@ describe('CalendarView', () => {
   it('is honest when the connected calendar has nothing ahead', async () => {
     getCalendar.mockResolvedValueOnce({
       ok: true,
-      data: { connected: true, path: 'C:/calendar/work.ics', events: [] },
+      data: {
+        connected: true,
+        path: 'C:/calendar/work.ics',
+        events: [],
+        generatedAt: null,
+        sourceKind: 'flow',
+      },
     })
 
     render(<CalendarView />)
@@ -222,5 +242,89 @@ describe('CalendarView', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('The main process did not respond.')
+  })
+
+  // Pins the Today/week grouping by local date, the text (not colour alone)
+  // conflict marking, attendee count and names, and the Prep list.
+  it('groups by local day with conflict text, attendees and prep', async () => {
+    const now = new Date()
+    const at = (offset: number, hour: number, minute = 0): number =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hour, minute).getTime()
+    const tomorrowLabel = new Intl.DateTimeFormat(undefined, {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(at(1, 0))
+    const flow: CalendarData = {
+      connected: true,
+      path: 'C:/Users/owner/calendar/calendar_sync.json',
+      generatedAt: at(0, 8),
+      sourceKind: 'flow',
+      events: [
+        {
+          uid: 'alpha',
+          summary: 'Alpha meeting',
+          startsAt: at(0, 10),
+          endsAt: at(0, 11),
+          location: 'Room 1',
+          allDay: false,
+          attendees: 2,
+          attendeeNames: ['Ada Lovelace', 'Alan Turing'],
+          conflict: true,
+          prep: [
+            'Confirm with Ada Lovelace',
+            'Confirm with Alan Turing',
+            'Review the agenda so you walk in knowing the point',
+          ],
+        },
+        {
+          uid: 'beta',
+          summary: 'Beta meeting',
+          startsAt: at(0, 10, 30),
+          endsAt: at(0, 11, 30),
+          location: null,
+          allDay: false,
+          attendees: 6,
+          attendeeNames: [],
+          conflict: true,
+          prep: [],
+        },
+        {
+          uid: 'gamma',
+          summary: 'Gamma meeting',
+          startsAt: at(1, 9),
+          endsAt: at(1, 10),
+          location: null,
+          allDay: false,
+          attendees: 0,
+          attendeeNames: [],
+          conflict: false,
+          prep: [],
+        },
+      ],
+    }
+    getCalendar.mockResolvedValueOnce({ ok: true, data: flow })
+
+    render(<CalendarView />)
+
+    expect(
+      await screen.findByText('Showing 3 upcoming events from calendar_sync.json.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: tomorrowLabel })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Alpha meeting' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Gamma meeting' })).toBeInTheDocument()
+    // Attendees: names form shows count and names, number form shows the count.
+    expect(screen.getByText(/2 attendees: Ada Lovelace, Alan Turing/)).toBeInTheDocument()
+    expect(screen.getByText('6 attendees')).toBeInTheDocument()
+    // Conflict is visible text on both overlapping meetings.
+    expect(screen.getAllByText('Conflicts with another meeting')).toHaveLength(2)
+    // Prep lists confirm-with steps for the named attendees.
+    expect(screen.getByText('Prep')).toBeInTheDocument()
+    expect(screen.getByText('Confirm with Ada Lovelace')).toBeInTheDocument()
+    expect(screen.getByText('Confirm with Alan Turing')).toBeInTheDocument()
+    // Days with nothing ahead still get their plain empty section.
+    expect(screen.getAllByText('No events.').length).toBeGreaterThan(0)
   })
 })

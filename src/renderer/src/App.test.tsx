@@ -10,7 +10,9 @@ import type {
   SettingEntry,
   WorkViewIpcResult,
 } from '../../shared/ipc-contract'
+import type { StudioGetResult, StudioPlugin, StudioPublication } from '../../shared/studio'
 import { App } from './App'
+import { resetStudioDrafts } from './studio-shared'
 import { THEME_KEY } from './theme'
 
 const appInfo: AppInfo = {
@@ -51,7 +53,38 @@ const startAsk = vi.fn(async () => ({
 }))
 const onAskEvent = vi.fn(() => () => {})
 
+const studioPlugin: StudioPlugin = {
+  id: 'my-plugin',
+  name: 'My plugin',
+  version: '0.1.0',
+  summary: 'A plugin for the desk.',
+  category: 'reference',
+  tags: ['desk'],
+  icon: 'plugin',
+  license: 'MIT',
+  manifest: { schemaVersion: 2 },
+  widgetUi: { elements: [] },
+  sample: { total: 1 },
+  revision: 3,
+  createdAt: 1,
+  updatedAt: 1,
+}
+
+const studioPublication: StudioPublication = {
+  pendingId: 'pub-1',
+  submission: studioPlugin,
+  status: 'pending-review',
+  changelog: 'First review.',
+  validation: { ok: true, failures: [] },
+  licenseGrant: true,
+  revision: 1,
+  createdAt: 1,
+  decidedAt: null,
+  decisionReason: null,
+}
+
 beforeEach(() => {
+  resetStudioDrafts()
   localStorage.clear()
   delete document.documentElement.dataset.theme
   getVersion.mockReset()
@@ -99,7 +132,7 @@ beforeEach(() => {
       forgetMemory: vi.fn(),
       getCalendar: vi.fn(async () => ({
         ok: true as const,
-        data: { connected: false, path: null, events: [] },
+        data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
       })),
       pickCalendarFile: vi.fn(async () => ({
         ok: true as const,
@@ -107,7 +140,7 @@ beforeEach(() => {
       })),
       disconnectCalendar: vi.fn(async () => ({
         ok: true as const,
-        data: { connected: false, path: null, events: [] },
+        data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
       })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
       listActivity: vi.fn(async () => ({
@@ -115,6 +148,13 @@ beforeEach(() => {
         data: { rows: [], total: 0, routineHidden: 0, counts: [] },
       })),
       exportActivity: vi.fn(async () => ({ ok: true as const, data: { saved: false, count: 0 } })),
+      listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: [] } })),
+      listStudioPublications: vi.fn(async () => ({
+        ok: true as const,
+        data: { publications: [] },
+      })),
+      updateStudioPlugin: vi.fn(),
+      createStudioPlugin: vi.fn(),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -292,6 +332,7 @@ describe('desk shell', () => {
       ['Calendar', 'No calendar connected'],
       ['Memory', 'Memory is not available yet'],
       ['Activity', 'No activity has been recorded yet.'],
+      ['Studio', /Nothing is authored here yet/],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: view }))
       await screen.findByText(settled)
@@ -369,6 +410,19 @@ describe('desk shell', () => {
     expect(getVersion).toHaveBeenCalledTimes(1)
   })
 
+  // Pins: a Studio draft left after a rail switch no longer guarding the window.
+  it('guards the window for a Studio draft left after a rail switch', async () => {
+    resetStudioDrafts()
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plugin' }))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Left behind' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }))
+
+    const event = new Event('beforeunload', { cancelable: true })
+    expect(window.dispatchEvent(event)).toBe(false)
+  })
+
   it('shows the typed envelope error instead of swallowing it', async () => {
     getVersion.mockResolvedValueOnce({
       ok: false,
@@ -425,7 +479,15 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Activity', 'Settings'] as const
+  const VIEWS = [
+    'Desk',
+    'Inbox',
+    'Calendar',
+    'Memory',
+    'Activity',
+    'Studio',
+    'Settings',
+  ] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform
@@ -603,5 +665,134 @@ describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
     expect(inbox).toHaveFocus()
     expect(document.querySelector('aside')).not.toHaveAttribute('inert')
     expect(document.querySelector('main')).not.toHaveAttribute('inert')
+  })
+})
+
+describe('Studio unload guard and write lock', () => {
+  const unload = (): boolean =>
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  const openNewPlugin = async (): Promise<void> => {
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a plugin' }))
+  }
+  const fillNewPlugin = (): void => {
+    for (const [label, value] of [
+      ['Id', 'my-plugin'],
+      ['Name', 'My plugin'],
+      ['Category', 'reference'],
+      ['Icon', 'plugin'],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    }
+  }
+  const rail = (name: string): HTMLElement => screen.getByRole('button', { name })
+
+  // Pins: a window closing over a live editor with unsaved work, unguarded.
+  it('guards the window while the editor is open with unsaved work', async () => {
+    render(<App />)
+    await openNewPlugin()
+    expect(unload()).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } })
+
+    expect(unload()).toBe(false)
+  })
+
+  // Pins: a clean editor prompting for a close it has nothing to lose on.
+  it('does not guard the window for a clean editor', async () => {
+    render(<App />)
+    await openNewPlugin()
+    expect(unload()).toBe(true)
+  })
+
+  // Pins: a typed refusal reason not being covered by the shell guard.
+  it('guards the window for a typed refusal reason', async () => {
+    vi.mocked(window.desk.listStudioPublications).mockResolvedValueOnce({
+      ok: true,
+      data: { publications: [studioPublication] },
+    })
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Refuse publication' }))
+    fireEvent.change(screen.getByLabelText('Reason for refusing'), {
+      target: { value: 'Not ready.' },
+    })
+
+    expect(unload()).toBe(false)
+  })
+
+  // Pins: the editor adding its own listener beside the shell's (a double prompt).
+  it('registers exactly one beforeunload listener', async () => {
+    const add = vi.spyOn(window, 'addEventListener')
+    render(<App />)
+    await openNewPlugin()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } })
+
+    expect(add.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1)
+    add.mockRestore()
+  })
+
+  // Pins: the real rail staying live during a save, on success and on failure.
+  it('holds the real rail during a save and releases it after success and failure', async () => {
+    const create = vi.mocked(window.desk.createStudioPlugin)
+    const update = vi.mocked(window.desk.updateStudioPlugin)
+    let settle: ((value: StudioGetResult) => void) | undefined
+    const pending = (): Promise<StudioGetResult> =>
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    create.mockImplementationOnce(pending)
+    render(<App />)
+    await openNewPlugin()
+    fillNewPlugin()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(rail('Desk')).toBeDisabled()
+    await act(async () => settle?.({ ok: true, data: { plugin: studioPlugin } }))
+    expect(rail('Desk')).toBeEnabled()
+    // A saved, clean editor has nothing to lose, so it does not prompt.
+    expect(unload()).toBe(true)
+
+    update.mockImplementationOnce(pending)
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+    expect(rail('Desk')).toBeDisabled()
+    await act(async () =>
+      settle?.({ ok: false, error: { code: 'INTERNAL', message: 'The write failed.' } }),
+    )
+    expect(rail('Desk')).toBeEnabled()
+  })
+
+  // Pins: the Ask drawer's Add AI key routing around the lock and unmounting Studio mid-save.
+  it('does not let Add AI key leave Studio during a save', async () => {
+    const create = vi.mocked(window.desk.createStudioPlugin)
+    let settle: ((value: StudioGetResult) => void) | undefined
+    create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve
+        }),
+    )
+    render(<App />)
+    await openNewPlugin()
+    fillNewPlugin()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const dialog = screen.getByRole('dialog', { name: 'Ask conversation' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /ask/i }), {
+      target: { value: 'What next?' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Add AI key' }))
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Studio' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Ask conversation' })).toBeInTheDocument()
+
+    await act(async () =>
+      settle?.({ ok: false, error: { code: 'INTERNAL', message: 'The write failed.' } }),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add AI key' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
   })
 })

@@ -287,8 +287,9 @@ export const createStoreReader = ({
             events.length > MAX_CALENDAR_EVENTS ? `more than ${MAX_CALENDAR_EVENTS}` : events.length
           } upcoming events, showing ${shown}`,
         events.slice(0, MAX_CALENDAR_EVENTS).map((event) => ({
+          // Attendee count only: names stay local and never enter model context.
           line: entry(
-            `${at(event.startsAt)} | ${event.summary}${event.location ? ` @ ${event.location}` : ''}`,
+            `${at(event.startsAt)} | ${event.summary}${event.location ? ` @ ${event.location}` : ''}${event.attendees > 0 ? ` | ${event.attendees} attendee${event.attendees === 1 ? '' : 's'}` : ''}`,
           ),
           source: { name },
         })),

@@ -243,6 +243,7 @@ export interface IpcHandlerOptions {
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly readStore?: StoreReader | undefined
+  readonly mailEnv?: NodeJS.ProcessEnv | undefined
   readonly confirm?:
     | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
@@ -1378,6 +1379,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     memory: options.memory,
     readStore: options.readStore,
     activityRecorder: activity,
+    mailEnv: options.mailEnv,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
