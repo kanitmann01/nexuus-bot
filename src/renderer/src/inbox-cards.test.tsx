@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
@@ -7,6 +7,7 @@ import type {
   InboxCardActionResult,
 } from '../../shared/inbox-cards'
 import { InboxCardsSection } from './inbox-cards'
+import { InboxView } from './inbox-view'
 
 const card: InboxCard = {
   id: 'card-1',
@@ -74,6 +75,34 @@ beforeEach(() => {
         data: { acknowledged: true },
       }),
     },
+  })
+})
+
+describe('InboxView mail arrival refresh', () => {
+  it('re-reads the cards section on the existing mail-changed subscription', async () => {
+    let mailListener: (() => void) | undefined
+    const listInbox = vi.fn(async () => ({ ok: true as const, data: [] }))
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: {
+        listInbox,
+        listInboxCards,
+        markInboxCardsSeen,
+        onMailChanged: (listener: () => void) => {
+          mailListener = listener
+          return () => {}
+        },
+      },
+    })
+    render(<InboxView />)
+    expect(await screen.findByText('Sample data: tidy the note')).toBeInTheDocument()
+    const before = listInboxCards.mock.calls.length
+    expect(before).toBeGreaterThan(0)
+    // Mail arrival (today polled by SourceWatch) already bumps the inbox
+    // revision in InboxView; the cards section is keyed by the same revision,
+    // so it re-reads without any new event.
+    act(() => mailListener?.())
+    await waitFor(() => expect(listInboxCards.mock.calls.length).toBeGreaterThan(before))
   })
 })
 
