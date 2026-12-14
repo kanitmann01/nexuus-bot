@@ -6,7 +6,14 @@ export const briefHighlightSchema = z.strictObject({
   kind: z.enum(['changed', 'added', 'removed']),
   id: z.string(),
   text: z.string(),
-  amountCents: centsSchema,
+  /**
+   * Exact integer cents for money rows. Absent only when a mapped amount
+   * cannot be expressed in cents (never happens for a validated read); then
+   * `amountText` carries the canonical text instead of a fabricated zero.
+   */
+  amountCents: centsSchema.optional(),
+  /** The canonical amount text, present only when amountCents is absent. */
+  amountText: z.string().optional(),
   deltaCents: centsSchema.nullable(),
 })
 

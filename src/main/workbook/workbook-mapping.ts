@@ -2,13 +2,16 @@ import { basename, resolve } from 'node:path'
 import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
 import {
+  decimalToCents,
   type MappedRow,
   WORKBOOK_ROLES,
   type WorkbookMapping,
-  type WorkbookRole,
   type WorkbookRoleColumns,
   workbookRoleColumnsSchema,
 } from '../../shared/workbook'
+
+export { suggestColumns } from '../../shared/workbook'
+
 import {
   deleteSetting,
   getSetting,
@@ -105,38 +108,70 @@ export const parseCsvGrid = (text: string): GridCell[][] => {
     )
 }
 
-/** How many leading data rows the amount check inspects (the preview bound). */
-export const AMOUNT_CHECK_ROWS = 50
+/**
+ * The longest mapped cell text a snapshot may carry, in characters. A longer
+ * mapped cell refuses the read plainly instead of being stored: snapshots
+ * stay bounded and the refusal names the problem. (The preview truncates at
+ * a shorter bound for display; see the delta service.)
+ */
+export const MAX_MAPPED_CELL_CHARS = 4096
 
 const headerCells = (grid: GridCell[][]): string[] =>
   (grid[0] ?? []).map((cell) => cell.display.trim())
 
 const hasRoleColumn = (header: string[], name: string): boolean => header.includes(name.trim())
 
+const PLAIN_DECIMAL = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/
+
 /**
  * Why a mapping cannot read this grid, in a plain sentence naming the missing
  * role or column, or null when the mapping reads. Shared by save validation
- * and every mapped read, so both refuse with the same words. The amount
- * column must carry numbers: a text amount is refused, never guessed.
+ * and every mapped read, so both refuse with the same words. Rules, checked
+ * over EVERY data row (not a preview sample, so a text amount in row 51
+ * refuses exactly like one in row 1):
+ *  - each of the five roles needs its own distinct column on the sheet;
+ *  - every non-blank amount cell is a plain decimal in both forms: its
+ *    canonical text converts exactly to cents (exponent forms refuse) and
+ *    its display text is a plain number (percent- or date-formatted amounts
+ *    refuse: the amount column must show plain numbers);
+ *  - no mapped cell exceeds MAX_MAPPED_CELL_CHARS.
+ * A text amount is refused, never guessed.
  */
 export const mappingProblem = (grid: GridCell[][], columns: WorkbookRoleColumns): string | null => {
   const header = headerCells(grid)
+  const seen = new Map<string, string>()
   for (const role of WORKBOOK_ROLES) {
     const name = columns[role].trim()
     if (!hasRoleColumn(header, name))
       return `The mapped ${role} column ("${name}") is not on the sheet.`
+    const earlier = seen.get(name)
+    if (earlier !== undefined)
+      return `The ${role} column ("${name}") is also mapped as the ${earlier} column. Each role needs its own column.`
+    seen.set(name, role)
   }
-  const amountIndex = header.indexOf(columns.amount.trim())
+  const amountName = columns.amount.trim()
+  const amountIndex = header.indexOf(amountName)
+  const mappedIndexes = WORKBOOK_ROLES.map((role) => header.indexOf(columns[role].trim()))
   let numbers = 0
-  for (const row of grid.slice(1, AMOUNT_CHECK_ROWS + 1)) {
+  for (const row of grid.slice(1)) {
+    for (const index of mappedIndexes) {
+      const mapped = row[index]
+      if (
+        mapped &&
+        (mapped.display.length > MAX_MAPPED_CELL_CHARS ||
+          mapped.canonical.length > MAX_MAPPED_CELL_CHARS)
+      )
+        return `A mapped cell is too long to read safely (over ${MAX_MAPPED_CELL_CHARS} characters).`
+    }
     const cell = row[amountIndex]
     if (!cell || cell.display.trim() === '') continue
-    if (!cell.numeric)
-      return `The amount column "${columns.amount.trim()}" has text where a number belongs. Amounts must be numbers.`
+    if (!cell.numeric || decimalToCents(cell.canonical) === null)
+      return `The amount column "${amountName}" has text where a number belongs. Amounts must be plain numbers.`
+    if (!PLAIN_DECIMAL.test(cell.display.trim()))
+      return `The amount column "${amountName}" must show plain numbers, not formatted values like percentages or dates.`
     numbers += 1
   }
-  if (numbers === 0)
-    return `The amount column "${columns.amount.trim()}" has no numbers in its first ${AMOUNT_CHECK_ROWS} rows.`
+  if (numbers === 0) return `The amount column "${amountName}" has no numbers.`
   return null
 }
 
@@ -170,38 +205,4 @@ export const projectMappedRows = (grid: GridCell[][], columns: WorkbookRoleColum
     }
   })
   return { ok: true, rows }
-}
-
-/** Header words that suggest each role when a sheet first opens in the mapping card. */
-const ROLE_HINTS: Record<WorkbookRole, readonly string[]> = {
-  deal: ['deal', 'name', 'opportunity', 'account', 'customer'],
-  region: ['region', 'territory', 'area', 'market'],
-  stage: ['stage', 'status', 'phase'],
-  amount: ['amount', 'value', 'size', 'total', 'price'],
-  close: ['close', 'closing', 'closedate', 'close date', 'expected', 'deadline'],
-}
-
-/**
- * A first guess at the five columns from a header row, by case-insensitive
- * whole-word hinting. A suggestion only: the user confirms it in the card.
- */
-export const suggestColumns = (header: readonly string[]): Partial<WorkbookRoleColumns> => {
-  const used = new Set<number>()
-  const picked: Partial<WorkbookRoleColumns> = {}
-  for (const role of WORKBOOK_ROLES) {
-    const hints = ROLE_HINTS[role]
-    const at = header.findIndex((cell, index) => {
-      if (used.has(index)) return false
-      const normalized = cell
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z ]/g, ' ')
-      return hints.some((hint) => normalized.split(/\s+/).includes(hint))
-    })
-    if (at >= 0) {
-      used.add(at)
-      picked[role] = header[at] ?? ''
-    }
-  }
-  return picked
 }

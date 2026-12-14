@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import * as settingsRepo from '../database/settings-repository'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
 import { createWorkbookConnectApi } from './workbook-connect'
@@ -136,5 +137,47 @@ describe('createWorkbookConnectApi', () => {
     if (saved.ok) return
     expect(saved.reason).toContain('mapped amount column')
     expect(getWorkbookMapping(db, folder)?.columns).toBeNull()
+  })
+})
+
+describe('sample desk refusal (negative control)', () => {
+  const markSample = (db: DatabaseHandle, folder: string): void => {
+    const { setSetting } = settingsRepo
+    setSetting(db, 'sample_data', '1')
+    setSetting(db, 'sample_source_path', folder)
+  }
+
+  it('refuses to pick a workbook while the sample desk is active', async () => {
+    const folder = freshDirectory('nexuus-connect-folder-')
+    const picked = join(folder, 'sales.xlsx')
+    writeFileSync(picked, salesXlsx())
+    const { db, api } = setup(picked, folder)
+    markSample(db, folder)
+
+    const error = await api.pickFile().catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(WorkbookDeltaError)
+    expect((error as Error).message).toContain('sample desk')
+    expect(getWorkbookMapping(db, folder)).toBeNull()
+  })
+
+  it('refuses to save a mapping while the sample desk is active', async () => {
+    const folder = freshDirectory('nexuus-connect-folder-')
+    const { db, api } = setup(null, folder)
+    markSample(db, folder)
+
+    const saved = await api.setMapping({
+      fileName: 'sales.xlsx',
+      sheet: 'Pipeline',
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+    expect(saved.ok).toBe(false)
+    if (!saved.ok) expect(saved.reason).toContain('sample desk')
+    expect(getWorkbookMapping(db, folder)).toBeNull()
   })
 })

@@ -12,7 +12,9 @@ import { getWorkbookMapping } from './workbook-mapping'
 export const workbookSourceName = (db: SettingsDatabase, folder: string): string => {
   try {
     const mapping = getWorkbookMapping(db, folder)
-    if (mapping !== null) return basename(mapping.filePath)
+    // Only a completed mapping names the source; a picked-but-unmapped file
+    // is not yet the workbook the desk reads.
+    if (mapping !== null && mapping.columns !== null) return basename(mapping.filePath)
   } catch {
     // An unreadable mapping store falls back to the accepted workbook name.
   }

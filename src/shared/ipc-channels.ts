@@ -34,6 +34,7 @@ export const IPC_CHANNELS = {
   workbookPreview: 'workbook:preview',
   workbookPickFile: 'workbook:pick-file',
   workbookSetMapping: 'workbook:set-mapping',
+  workbookClearMapping: 'workbook:clear-mapping',
   briefGet: 'brief:get',
   briefNarrative: 'brief:narrative',
   updateState: 'update:state',

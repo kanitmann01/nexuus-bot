@@ -710,7 +710,7 @@ describe('composeBrief: mapped sales rows', () => {
       {
         kind: 'changed',
         id: 'Acme',
-        text: 'EU · Open',
+        text: 'Acme · EU · Open',
         amountCents: '1550050',
         deltaCents: '350050',
       },

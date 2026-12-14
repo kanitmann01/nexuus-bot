@@ -34,3 +34,41 @@ describe('workbook-format', () => {
     expect(moneyFromCents('not-cents')).toBe('not-cents')
   })
 })
+
+describe('workbookSourceName', () => {
+  it('names the picked file only once a mapping is complete', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { openDatabase } = await import('../database/database')
+    const { setWorkbookMapping } = await import('./workbook-mapping')
+    const { workbookSourceName } = await import('./workbook-format')
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-format-'))
+    const db = openDatabase(dir)
+    try {
+      const folder = join(dir, 'data')
+      setWorkbookMapping(db, folder, {
+        filePath: join(folder, 'sales.xlsx'),
+        sheet: null,
+        columns: null,
+      })
+      // Picked but unmapped: not yet the workbook the desk reads.
+      expect(workbookSourceName(db, folder)).toBe('workbook.csv')
+      setWorkbookMapping(db, folder, {
+        filePath: join(folder, 'sales.xlsx'),
+        sheet: 'Pipeline',
+        columns: {
+          deal: 'Deal',
+          region: 'Region',
+          stage: 'Stage',
+          amount: 'Amount',
+          close: 'Close date',
+        },
+      })
+      expect(workbookSourceName(db, folder)).toBe('sales.xlsx')
+    } finally {
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

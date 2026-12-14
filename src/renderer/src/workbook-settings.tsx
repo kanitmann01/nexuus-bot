@@ -1,6 +1,11 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { IpcError, WorkbookPreviewData } from '../../shared/ipc-contract'
-import { WORKBOOK_ROLES, type WorkbookRole, type WorkbookRoleColumns } from '../../shared/workbook'
+import {
+  suggestColumns,
+  WORKBOOK_ROLES,
+  type WorkbookRole,
+  type WorkbookRoleColumns,
+} from '../../shared/workbook'
 import { notifyReadinessChanged } from './readiness-refresh'
 
 const CARD =
@@ -43,8 +48,17 @@ export function WorkbookSettings(): JSX.Element {
 
   const applyPreview = useCallback((data: WorkbookPreviewData): void => {
     setPreview(data)
-    setSheet(data.mapping?.sheet ?? data.sheets[0] ?? '')
-    setChoice(data.mapping?.columns ? { ...data.mapping.columns } : {})
+    // The selected sheet is the sheet this preview actually read. Saved
+    // choices are only restored when that is the sheet they were saved for;
+    // any other sheet starts from suggestions, never from another sheet's
+    // mapping.
+    const readSheet = data.sheet ?? ''
+    setSheet(readSheet)
+    if (data.mapping?.columns && data.mapping.sheet === readSheet) {
+      setChoice({ ...data.mapping.columns })
+    } else {
+      setChoice(suggestColumns(data.columns))
+    }
   }, [])
 
   const load = useCallback(
@@ -96,9 +110,28 @@ export function WorkbookSettings(): JSX.Element {
 
   const changeSheet = async (name: string): Promise<void> => {
     setSheet(name)
-    setChoice({})
     setActionError(null)
     await load(name)
+  }
+
+  const clearToLegacy = async (): Promise<void> => {
+    setBusy(true)
+    setActionError(null)
+    setNotice('')
+    try {
+      const result = await window.desk.clearWorkbookMapping()
+      if (!result.ok) {
+        setActionError(result.error)
+        return
+      }
+      applyPreview(result.data)
+      setNotice('Legacy workbook mode restored. The next read starts a fresh baseline.')
+      notifyReadinessChanged()
+    } catch {
+      setActionError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const assignHeader = (column: string): void => {
@@ -119,6 +152,16 @@ export function WorkbookSettings(): JSX.Element {
         message: `Choose a column for every role: ${WORKBOOK_ROLES.filter((role) => !columns[role])
           .map((role) => ROLE_LABEL[role].toLowerCase())
           .join(', ')}.`,
+      })
+      return
+    }
+    const chosen = WORKBOOK_ROLES.map((role) => columns[role] ?? '')
+    const duplicateAt = chosen.findIndex((value, index) => chosen.indexOf(value) !== index)
+    if (duplicateAt >= 0) {
+      const role = WORKBOOK_ROLES[duplicateAt] ?? 'deal'
+      setActionError({
+        code: 'WORKBOOK_INVALID',
+        message: `The ${ROLE_LABEL[role].toLowerCase()} column ("${chosen[duplicateAt]}") is used twice. Each role needs its own column.`,
       })
       return
     }
@@ -275,7 +318,13 @@ export function WorkbookSettings(): JSX.Element {
             ))}
           </div>
 
-          <div>
+          {preview.formattingUnreadable ? (
+            <p className="mt-0 mb-0 text-xs leading-relaxed text-[var(--muted)]" role="status">
+              Number formatting could not be read, so values show as stored.
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className={BUTTON}
@@ -286,6 +335,18 @@ export function WorkbookSettings(): JSX.Element {
             >
               Save mapping
             </button>
+            {mapped ? (
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={busy}
+                onClick={() => {
+                  void clearToLegacy()
+                }}
+              >
+                Use the legacy workbook
+              </button>
+            ) : null}
           </div>
         </div>
       ) : loaded && preview?.fileName ? (

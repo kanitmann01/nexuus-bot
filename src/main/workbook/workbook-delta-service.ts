@@ -21,6 +21,7 @@ import { WorkbookParseError } from './csv-workbook'
 import { computeDelta, computeMappedDelta, selectBaseline } from './delta'
 import { MAX_WORKBOOK_BYTES, WORKBOOK_FILE_NAMES } from './workbook-files'
 import {
+  clearWorkbookMapping,
   getWorkbookMapping,
   mappingProblem,
   parseCsvGrid,
@@ -29,7 +30,12 @@ import {
   setWorkbookMapping,
   toRendererMapping,
 } from './workbook-mapping'
-import { type GridCell, parseWorkbookXlsx, readXlsxGrid, readXlsxSheetNames } from './xlsx-workbook'
+import {
+  type GridCell,
+  parseWorkbookXlsx,
+  readXlsxGridDetailed,
+  readXlsxSheetNames,
+} from './xlsx-workbook'
 
 export { MAX_WORKBOOK_BYTES, MAX_WORKBOOK_CSV_BYTES } from './workbook-files'
 
@@ -82,11 +88,10 @@ const resolveSourceFile = (
   for (const name of WORKBOOK_FILE_NAMES) {
     const path = join(sourcePath, name)
     try {
-      // Presence only, as the original loop: the size check and the read
-      // follow, and a directory read fails as missing there. A failure that
-      // is not a missing file (a NUL byte in the path) surfaces as it did.
-      statSync(path)
-      return { name, path }
+      // A directory wearing a workbook name is not a workbook: it falls
+      // through to the next accepted name. A failure that is not a missing
+      // file (a NUL byte in the path) surfaces as it did.
+      if (statSync(path).isFile()) return { name, path }
     } catch (error) {
       if (!isMissingFile(error)) throw error
       // Missing: try the next accepted name.
@@ -131,12 +136,20 @@ const parseLegacyBytes = async (name: string, data: Buffer): Promise<WorkbookRow
   }
 }
 
+interface GridRead {
+  readonly grid: GridCell[][]
+  readonly formattingUnreadable: boolean
+}
+
 /** Reads one resolved file as a typed grid, by its extension. */
-const parseGridBytes = (name: string, data: Buffer, sheet?: string): GridCell[][] => {
+const parseGridDetailed = (name: string, data: Buffer, sheet?: string): GridRead => {
   try {
-    if (extname(name).toLowerCase() === '.csv') return parseCsvGrid(data.toString('utf8'))
-    if (extname(name).toLowerCase() === '.xlsx')
-      return readXlsxGrid(data, sheet, MAX_WORKBOOK_BYTES)
+    if (extname(name).toLowerCase() === '.csv')
+      return { grid: parseCsvGrid(data.toString('utf8')), formattingUnreadable: false }
+    if (extname(name).toLowerCase() === '.xlsx') {
+      const read = readXlsxGridDetailed(data, sheet, MAX_WORKBOOK_BYTES)
+      return { grid: read.rows, formattingUnreadable: read.formattingUnreadable }
+    }
     throw new WorkbookDeltaError(
       'mapping_invalid',
       'The chosen file is not a .xlsx or .csv workbook.',
@@ -145,6 +158,48 @@ const parseGridBytes = (name: string, data: Buffer, sheet?: string): GridCell[][
     if (error instanceof WorkbookDeltaError) throw error
     throw asDeltaError(error, name)
   }
+}
+
+const parseGridBytes = (name: string, data: Buffer, sheet?: string): GridCell[][] =>
+  parseGridDetailed(name, data, sheet).grid
+
+/**
+ * Snapshot caps, stated once: at most 100,000 rows and 64 MiB of stored JSON
+ * per snapshot (the same row bound the pairing pass is capped at). A workbook
+ * over either refuses plainly instead of being stored.
+ */
+export const MAX_SNAPSHOT_ROWS = 100_000
+export const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+
+const assertSnapshotSized = (rows: readonly unknown[]): void => {
+  if (rows.length > MAX_SNAPSHOT_ROWS)
+    throw new WorkbookDeltaError(
+      'file_too_large',
+      `The workbook has too many rows to snapshot safely (over ${MAX_SNAPSHOT_ROWS}).`,
+    )
+  if (JSON.stringify(rows).length > MAX_SNAPSHOT_BYTES)
+    throw new WorkbookDeltaError('file_too_large', 'The workbook is too large to snapshot safely.')
+}
+
+/**
+ * What a capture is allowed to trust: the mapping in force and the source
+ * file's identity (path, size, modification time). The capture transaction
+ * re-reads both and compares; a mapping saved (or a file replaced) between
+ * the row read and the transaction inserts nothing and reports no baseline,
+ * instead of storing rows read under rules that no longer hold.
+ */
+const sourceFingerprint = (sourcePath: string, mapping: StoredWorkbookMapping | null): string => {
+  const file = resolveSourceFile(sourcePath, mapping)
+  let stat: string | null = null
+  if (file !== null) {
+    try {
+      const info = statSync(file.path)
+      stat = `${info.size}:${info.mtimeMs}`
+    } catch {
+      stat = null
+    }
+  }
+  return JSON.stringify({ mapping, path: file?.path ?? null, stat })
 }
 
 const isMapped = (
@@ -211,20 +266,26 @@ export const readWorkbookDelta = async ({
   dataSourcePath,
   now,
   readOnly = false,
+  afterRowsRead,
 }: {
   db: WorkbookDatabase & SettingsDatabase
   dataSourcePath: string | null
   now: number
   readOnly?: boolean
+  /** Test seam: runs after the rows are read, before any capture transaction. */
+  afterRowsRead?: (() => void | Promise<void>) | undefined
 }): Promise<WorkbookDeltaResult> => {
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
   const mapping = safeMapping(db, sourcePath)
   const mapped = isMapped(mapping)
+  const fingerprint = sourceFingerprint(sourcePath, mapping)
   const rows = mapped
     ? await readMappedRows(sourcePath, mapping)
     : await readWorkbookRows(sourcePath)
+  assertSnapshotSized(rows)
+  await afterRowsRead?.()
   const result = (snapshots: Snapshot[], first = snapshots.length === 0): WorkbookDeltaResult => {
     const emptyMapped = { added: [], removed: [], changed: [] }
     if (first)
@@ -286,9 +347,14 @@ export const readWorkbookDelta = async ({
       const stored = listSnapshots({ orm }, sourcePath)
       return result(stored)
     })
-  // Capture and retention must succeed or roll back together.
+  // Capture and retention must succeed or roll back together. The mapping
+  // and source fingerprint are re-read inside the transaction: if either
+  // changed since the rows were read, nothing is inserted and the honest
+  // answer is no baseline (the next read starts fresh under the new rules).
   return db.orm.transaction((orm) => {
     const transaction = { orm }
+    const current = sourceFingerprint(sourcePath, safeMapping(transaction, sourcePath))
+    if (current !== fingerprint) return result([], true)
     const stored = listSnapshots(transaction, sourcePath)
     const first = stored.length === 0
     const saved = saveSnapshotIfChanged(transaction, now, rows, sourcePath, stored)
@@ -301,28 +367,47 @@ export const readWorkbookDelta = async ({
 /** The bounded preview bounds: about 50 rows by 12 columns. */
 export const PREVIEW_MAX_ROWS = 50
 export const PREVIEW_MAX_COLUMNS = 12
+/**
+ * The longest preview cell text, in characters. Longer cells truncate with a
+ * visible ellipsis (preview is display only; the mapped read refuses cells
+ * over its own larger cap instead of truncating snapshot data).
+ */
+export const PREVIEW_MAX_CELL_CHARS = 512
+
+const truncatePreviewCell = (text: string): string =>
+  text.length > PREVIEW_MAX_CELL_CHARS ? `${text.slice(0, PREVIEW_MAX_CELL_CHARS)}…` : text
 
 export interface WorkbookPreview {
   readonly fileName: string | null
   readonly sheets: string[]
+  /** The sheet this preview actually read (null for CSV or no file). */
+  readonly sheet: string | null
   readonly columns: string[]
   readonly rows: string[][]
   readonly mapping: WorkbookMapping | null
+  /** True when a styles part existed but was over a cap or unreadable, so values show as stored. */
+  readonly formattingUnreadable?: boolean | undefined
 }
 
 const previewOf = (
   fileName: string | null,
   sheets: string[],
+  sheet: string | null,
   grid: GridCell[][],
   mapping: WorkbookMapping | null,
+  formattingUnreadable: boolean,
 ): WorkbookPreview => {
-  const columns = (grid[0] ?? []).slice(0, PREVIEW_MAX_COLUMNS).map((cell) => cell.display)
+  const columns = (grid[0] ?? [])
+    .slice(0, PREVIEW_MAX_COLUMNS)
+    .map((cell) => truncatePreviewCell(cell.display))
   const rows = grid
     .slice(1, PREVIEW_MAX_ROWS + 1)
-    .map((row) => row.slice(0, PREVIEW_MAX_COLUMNS).map((cell) => cell.display))
+    .map((row) =>
+      row.slice(0, PREVIEW_MAX_COLUMNS).map((cell) => truncatePreviewCell(cell.display)),
+    )
   // Pad to the header width so every preview row aligns with its column.
   for (const row of rows) while (row.length < columns.length) row.push('')
-  return { fileName, sheets, columns, rows, mapping }
+  return { fileName, sheets, sheet, columns, rows, mapping, formattingUnreadable }
 }
 
 /**
@@ -344,24 +429,47 @@ export const previewWorkbook = async ({
   const sourcePath = resolve(dataSourcePath)
   const stored = safeMapping(db, sourcePath)
   const mapping = stored !== null ? toRendererMapping(stored) : null
+  const savedSheet = stored?.sheet ?? null
   const file = resolveSourceFile(sourcePath, stored)
   if (file === null)
-    return { fileName: mapping?.fileName ?? null, sheets: [], columns: [], rows: [], mapping }
+    return {
+      fileName: mapping?.fileName ?? null,
+      sheets: [],
+      sheet: savedSheet,
+      columns: [],
+      rows: [],
+      mapping,
+    }
   let data: Buffer
   try {
     data = await readSourceBytes(file)
   } catch (error) {
     if (isMissingFile(error))
-      return { fileName: file.name, sheets: [], columns: [], rows: [], mapping }
+      return {
+        fileName: file.name,
+        sheets: [],
+        sheet: savedSheet,
+        columns: [],
+        rows: [],
+        mapping,
+      }
     throw error
   }
-  const sheets =
-    extname(file.name).toLowerCase() === '.xlsx' ? readXlsxSheetNames(data, MAX_WORKBOOK_BYTES) : []
+  let sheets: string[] = []
+  if (extname(file.name).toLowerCase() === '.xlsx') {
+    try {
+      sheets = readXlsxSheetNames(data, MAX_WORKBOOK_BYTES)
+    } catch (error) {
+      // A corrupt workbook is an invalid workbook, never an internal error.
+      throw asDeltaError(error, file.name)
+    }
+  }
   const wanted = sheet ?? stored?.sheet ?? undefined
   if (wanted !== undefined && sheets.length > 0 && !sheets.includes(wanted))
     throw new WorkbookDeltaError('mapping_invalid', `No sheet named "${wanted}" in the workbook.`)
-  const grid = parseGridBytes(file.name, data, wanted)
-  return previewOf(file.name, sheets, grid, mapping)
+  const read = parseGridDetailed(file.name, data, wanted)
+  const readSheet = wanted ?? sheets[0] ?? null
+  return previewOf(file.name, sheets, readSheet, read.grid, mapping, read.formattingUnreadable)
 }
 
 const sameMapping = (a: StoredWorkbookMapping | null, b: StoredWorkbookMapping): boolean =>
@@ -390,14 +498,24 @@ export const saveWorkbookMapping = async ({
 }): Promise<{ ok: true } | { ok: false; reason: string }> => {
   if (dataSourcePath === null) return { ok: false, reason: 'No data source is set.' }
   const sourcePath = resolve(dataSourcePath)
-  // The renderer sends the file name only; main resolves it against the saved
-  // choice first, then the data folder. The full path never crosses back.
+  // The renderer sends the file name only. Main accepts exactly two sources
+  // for it: the file the picker already chose for this folder (same
+  // basename), or one of the accepted fallback names in the folder. A
+  // renderer-named arbitrary basename is refused before any read: the
+  // renderer never decides which file main opens.
   const previous = safeMapping(db, sourcePath)
   const wantedName = basename(mapping.fileName)
-  const filePath =
-    previous !== null && basename(previous.filePath) === wantedName
-      ? previous.filePath
-      : join(sourcePath, wantedName)
+  let filePath: string
+  if (previous !== null && basename(previous.filePath) === wantedName) {
+    filePath = previous.filePath
+  } else if ((WORKBOOK_FILE_NAMES as readonly string[]).includes(wantedName)) {
+    filePath = join(sourcePath, wantedName)
+  } else {
+    return {
+      ok: false,
+      reason: `No workbook file named "${wantedName}" is chosen. Choose the file first.`,
+    }
+  }
   const stored: StoredWorkbookMapping = {
     filePath,
     sheet: mapping.sheet,
@@ -461,5 +579,24 @@ export const chooseWorkbookFile = ({
   db.orm.transaction((orm) => {
     setWorkbookMapping({ orm }, sourcePath, next, new Date(now))
     if (!sameMapping(previous, next)) clearSnapshots({ orm }, sourcePath)
+  })
+}
+
+/**
+ * Forgets the saved sales mapping for a folder and clears its snapshots, so
+ * the next read is the legacy four-column read starting from no baseline.
+ * The file the user picked stays on disk; only the mapping is forgotten.
+ */
+export const clearSavedWorkbookMapping = ({
+  db,
+  dataSourcePath,
+}: {
+  db: WorkbookDatabase & SettingsDatabase
+  dataSourcePath: string
+}): void => {
+  const sourcePath = resolve(dataSourcePath)
+  db.orm.transaction((orm) => {
+    clearWorkbookMapping({ orm }, sourcePath)
+    clearSnapshots({ orm }, sourcePath)
   })
 }

@@ -26,13 +26,17 @@ export type MappedCell = z.infer<typeof mappedCellSchema>
 export const WORKBOOK_ROLES = ['deal', 'region', 'stage', 'amount', 'close'] as const
 export type WorkbookRole = (typeof WORKBOOK_ROLES)[number]
 
-/** The column header each role is mapped to, by header name. */
+/**
+ * The column header each role is mapped to, by header name. Names are capped
+ * at 255 characters: generous for a real header, and a mapping that arrives
+ * over the bridge with longer names is rejected before any file is read.
+ */
 export const workbookRoleColumnsSchema = z.strictObject({
-  deal: z.string().min(1),
-  region: z.string().min(1),
-  stage: z.string().min(1),
-  amount: z.string().min(1),
-  close: z.string().min(1),
+  deal: z.string().min(1).max(255),
+  region: z.string().min(1).max(255),
+  stage: z.string().min(1).max(255),
+  amount: z.string().min(1).max(255),
+  close: z.string().min(1).max(255),
 })
 export type WorkbookRoleColumns = z.infer<typeof workbookRoleColumnsSchema>
 
@@ -42,8 +46,8 @@ export type WorkbookRoleColumns = z.infer<typeof workbookRoleColumnsSchema>
  * and columns are null until the user finishes mapping.
  */
 export const workbookMappingSchema = z.strictObject({
-  fileName: z.string().min(1),
-  sheet: z.string().min(1).nullable(),
+  fileName: z.string().min(1).max(255),
+  sheet: z.string().min(1).max(255).nullable(),
   columns: workbookRoleColumnsSchema.nullable(),
 })
 export type WorkbookMapping = z.infer<typeof workbookMappingSchema>
@@ -133,18 +137,62 @@ export const isMappedDeltaResult = (
  * text is not a plain decimal. Used only to express a mapped amount in the
  * legacy cents vocabulary (brief highlights); the canonical value is kept.
  */
+/**
+ * The longest whole-part digit count `decimalToCents` will expand into a
+ * BigInt. 128 digits is far beyond any real amount and bounds the work a
+ * hostile cell can ask for; longer values refuse (null) instead of expanding.
+ */
+export const MAX_DECIMAL_WHOLE_DIGITS = 128
+
 export const decimalToCents = (value: string): string | null => {
-  const match = value.trim().match(/^(-?)(\d*)(?:\.(\d*))?$/)
+  const match = value.trim().match(/^(-?)(\d+(?:\.\d*)?|\.\d+)$/)
   if (!match) return null
-  const sign = match[1] ?? ''
-  const whole = match[2] ?? ''
-  const fraction = match[3] ?? ''
-  if (whole === '' && fraction === '') return null
+  const sign = match[1]
+  const body = match[2]
+  const dot = body.indexOf('.')
+  const whole = dot < 0 ? body : body.slice(0, dot)
+  const fraction = dot < 0 ? '' : body.slice(dot + 1)
+  if (whole.length > MAX_DECIMAL_WHOLE_DIGITS) return null
   if (fraction.length > 15) return null
-  const kept = `${fraction}00`.slice(0, 2)
+  const kept = fraction.padEnd(2, '0').slice(0, 2)
   const roundUp = (fraction[2] ?? '0') >= '5'
-  let cents = BigInt(whole === '' ? '0' : whole) * 100n + BigInt(kept === '' ? '0' : kept)
+  let cents = BigInt(whole === '' ? '0' : whole) * 100n + BigInt(kept)
   if (roundUp) cents += 1n
   if (cents === 0n) return '0'
   return `${sign}${cents.toString()}`
+}
+
+/** Header words that suggest each role when a sheet first opens in the mapping card. */
+const ROLE_HINTS: Record<WorkbookRole, readonly string[]> = {
+  deal: ['deal', 'name', 'opportunity', 'account', 'customer'],
+  region: ['region', 'territory', 'area', 'market'],
+  stage: ['stage', 'status', 'phase'],
+  amount: ['amount', 'value', 'size', 'total', 'price'],
+  close: ['close', 'closing', 'closedate', 'expected', 'deadline'],
+}
+
+/**
+ * A first guess at the five columns from a header row, by case-insensitive
+ * whole-word hinting. A suggestion only: the card prefills it and the user
+ * confirms or corrects it before saving.
+ */
+export const suggestColumns = (header: readonly string[]): Partial<WorkbookRoleColumns> => {
+  const used = new Set<number>()
+  const picked: Partial<WorkbookRoleColumns> = {}
+  for (const role of WORKBOOK_ROLES) {
+    const hints = ROLE_HINTS[role]
+    for (const [index, cell] of header.entries()) {
+      if (used.has(index)) continue
+      const normalized = cell
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z ]/g, ' ')
+      if (hints.some((hint) => normalized.split(/\s+/).includes(hint))) {
+        used.add(index)
+        picked[role] = cell
+        break
+      }
+    }
+  }
+  return picked
 }

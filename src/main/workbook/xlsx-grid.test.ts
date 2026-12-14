@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { xlsxOf } from './__fixtures__/xlsx-builder'
+import { xlsxOf, zipOf } from './__fixtures__/xlsx-builder'
 import { WorkbookParseError } from './workbook-row'
 import { parseWorkbookXlsx, readXlsxGrid, readXlsxSheetNames } from './xlsx-workbook'
 
@@ -125,5 +125,107 @@ describe('legacy contract', () => {
     })()
     expect(error).toBeInstanceOf(WorkbookParseError)
     expect((error as WorkbookParseError).code).toBe('bad_header')
+  })
+})
+
+describe('adversarial workbooks stay bounded', () => {
+  it('styles bomb: a multi-megabyte format code displays plain within the time budget', () => {
+    const bombCode = '0'.repeat(2_000_000)
+    const styles = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+      '<numFmts count="1"><numFmt numFmtId="164" formatCode="',
+      bombCode,
+      '%"/></numFmts>',
+      '<cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs>',
+      '</styleSheet>',
+    ].join('')
+    const rows: ({ numeric: string; style?: number } | string)[][] = [
+      ['Deal', 'Chance'],
+      ...Array.from({ length: 1000 }, () => ['Acme', { numeric: '0.45', style: 1 }]),
+    ]
+    const started = Date.now()
+    const grid = readXlsxGrid(xlsxOf([{ name: 'S', rows }], { stylesXml: styles }))
+    const elapsed = Date.now() - started
+    // Over-cap format codes read as plain: the stored number shows, fast.
+    expect(grid[1]?.[1]?.display).toBe('0.45')
+    expect(grid).toHaveLength(1001)
+    expect(elapsed).toBeLessThan(5000)
+  }, 15000)
+
+  it('sparse sheet: far-column cells in many rows refuse as too large, quickly', () => {
+    const sparseRows: string[][] = [['Deal']]
+    for (let i = 0; i < 5000; i++) sparseRows.push([`row-${i}`])
+    // Rebuild with an XFD cell on every row via a hand-written sheet part.
+    const sheetXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>',
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>Deal</t></is></c></row>',
+      ...Array.from(
+        { length: 5000 },
+        (_, i) => `<row r="${i + 2}"><c r="XFD${i + 2}" t="inlineStr"><is><t>x</t></is></c></row>`,
+      ),
+      '</sheetData></worksheet>',
+    ].join('')
+    const data = zipOf([
+      { name: 'xl/worksheets/sheet1.xml', content: sheetXml },
+      {
+        name: 'xl/workbook.xml',
+        content:
+          '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content:
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+      },
+    ])
+    void sparseRows
+    const started = Date.now()
+    let code: string | null = null
+    try {
+      readXlsxGrid(data)
+    } catch (error) {
+      code = error instanceof WorkbookParseError ? error.code : 'other'
+    }
+    expect(code).toBe('file_too_large')
+    expect(Date.now() - started).toBeLessThan(5000)
+    // The legacy reader refuses the same sheet the same way.
+    expect(() => parseWorkbookXlsx(data)).toThrowError(
+      expect.objectContaining({ code: 'file_too_large' }),
+    )
+  }, 15000)
+
+  it('keeps an unknown DTD entity literal instead of expanding it', () => {
+    const data = xlsxOf([{ name: 'S', rows: [['Deal'], ['a &xxe; b']] }], {
+      inlineStrings: true,
+      noSharedStrings: true,
+    })
+    const grid = readXlsxGrid(data)
+    expect(grid[1]?.[0]?.display).toBe('a &xxe; b')
+  })
+
+  it('resolves duplicate zip entries deterministically (last entry wins)', () => {
+    const zip = zipOf
+    const sheet = (text: string): string =>
+      `<worksheet><sheetData><row><c t="inlineStr"><is><t>${text}</t></is></c></row></sheetData></worksheet>`
+    const data = zip([
+      { name: 'xl/worksheets/sheet1.xml', content: sheet('first') },
+      { name: 'xl/worksheets/sheet1.xml', content: sheet('second') },
+    ])
+    expect(readXlsxGrid(data)[0]?.[0]?.display).toBe('second')
+  })
+
+  it('ignores traversal-named entries and never touches the filesystem for them', () => {
+    const zip = zipOf
+    const data = zip([
+      { name: '../../evil.xml', content: '<evil/>' },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content:
+          '<worksheet><sheetData><row><c t="inlineStr"><is><t>safe</t></is></c></row></sheetData></worksheet>',
+      },
+    ])
+    expect(readXlsxGrid(data)[0]?.[0]?.display).toBe('safe')
   })
 })

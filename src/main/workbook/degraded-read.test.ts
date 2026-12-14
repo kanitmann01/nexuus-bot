@@ -26,7 +26,7 @@ it.each([
   ['stat ok then ENOENT at read: stale changes or whole-call error', 10, enoent, { status: 'missing', reason: 'file_missing', expectedPath: at }],
   ['one byte over the ceiling: file_too_large stops mapping to invalid', MAX_WORKBOOK_CSV_BYTES + 1, () => '', { status: 'invalid', expectedPath: at }],
 ])('%s', async (_regression, size, read, workbook) => {
-  fs.stat.mockReturnValue({ size })
+  fs.stat.mockReturnValue({ size, isFile: () => true })
   fs.read.mockImplementation(read)
   const input = { db: {} as never, dataSourcePath: '/data', now: 1 }
 

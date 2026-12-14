@@ -331,8 +331,7 @@ describe('composeWorkView: one view of three sources', () => {
       'The workbook could not be read.',
     )
     expect(logged).toHaveBeenCalledWith(
-      '[work-view] workbook could not be read',
-      expect.any(TypeError),
+      '[work-view] workbook could not be read (TypeError ERR_INVALID_ARG_VALUE)',
     )
   })
 

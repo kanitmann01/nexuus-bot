@@ -56,12 +56,25 @@ export const mappedRowKey = (row: MappedRow): string =>
   ROLE_ORDER.map((role) => row[role].display).join('\u0000')
 
 /**
+ * The most rows (baseline plus current together) the pairing pass will work
+ * over. Above it the delta falls back to raw added/removed with no pairing:
+ * pairing is a display convenience, never worth unbounded work. The pass
+ * itself is linear either way (a queue per deal+close key, head pointer).
+ */
+export const MAX_PAIRING_ROWS = 100_000
+
+const pairKey = (row: MappedRow): string => `${row.deal.display}\u0000${row.close.display}`
+
+/**
  * The multiset delta over the five mapped display values (the Agent Desk
  * core): duplicates are preserved, so a row shown twice counts twice, and
  * order is kept on both sides. For display, one removed row and one added
  * row that share the same deal and close date pair into a single changed
  * row with before and after; unmatched rows stay added or removed. Pairing
- * is one to one, first match first, in file order.
+ * is one to one, first match first, in file order, in linear time: added
+ * indices queue by deal+close key and pop from the head. Over
+ * MAX_PAIRING_ROWS total input rows, pairing is skipped and the raw
+ * added/removed lists are returned.
  */
 export const computeMappedDelta = (
   baseline: MappedRow[],
@@ -98,17 +111,30 @@ export const computeMappedDelta = (
   }
   const removedPool = excess(baseline, baselineCounts)
   const addedPool = excess(current, currentCounts)
+  if (baseline.length + current.length > MAX_PAIRING_ROWS)
+    return {
+      added: addedPool.map((entry) => entry.row),
+      removed: removedPool.map((entry) => entry.row),
+      changed: [],
+    }
+  // Queue of added-pool indices per deal+close key, in file order, with a
+  // head pointer so each pop is constant time (never a rescan from zero).
+  const queues = new Map<string, { indexes: number[]; head: number }>()
+  addedPool.forEach((added, index) => {
+    const key = pairKey(added.row)
+    const queue = queues.get(key)
+    if (queue) queue.indexes.push(index)
+    else queues.set(key, { indexes: [index], head: 0 })
+  })
   const changed: MappedWorkbookDelta['changed'] = []
   const pairedAdded = new Set<number>()
   const pairedRemoved = new Set<number>()
   removedPool.forEach((removed, removedIndex) => {
-    const addedIndex = addedPool.findIndex(
-      (added, index) =>
-        !pairedAdded.has(index) &&
-        added.row.deal.display === removed.row.deal.display &&
-        added.row.close.display === removed.row.close.display,
-    )
-    if (addedIndex < 0) return
+    const queue = queues.get(pairKey(removed.row))
+    if (!queue || queue.head >= queue.indexes.length) return
+    const addedIndex = queue.indexes[queue.head]
+    if (addedIndex === undefined) return
+    queue.head += 1
     const added = addedPool[addedIndex]
     if (!added) return
     pairedAdded.add(addedIndex)

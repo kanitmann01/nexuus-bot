@@ -18,6 +18,7 @@ import type { NavigationTargets } from './security'
 import type { WorkbookConnectApi } from './workbook/workbook-connect'
 import {
   chooseWorkbookFile,
+  clearSavedWorkbookMapping,
   previewWorkbook,
   readWorkbookDelta,
   saveWorkbookMapping,
@@ -345,6 +346,7 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
         return {
           fileName: preview.fileName,
           sheets: preview.sheets,
+          sheet: preview.sheet,
           columns: preview.columns,
           rows: preview.rows,
           mapping: preview.mapping,
@@ -352,6 +354,18 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
       },
       setMapping: (mapping) =>
         saveWorkbookMapping({ db, dataSourcePath: folder, mapping, now: T0 }),
+      clearMapping: async () => {
+        clearSavedWorkbookMapping({ db, dataSourcePath: folder })
+        const preview = await previewWorkbook({ db, dataSourcePath: folder })
+        return {
+          fileName: preview.fileName,
+          sheets: preview.sheets,
+          sheet: preview.sheet,
+          columns: preview.columns,
+          rows: preview.rows,
+          mapping: preview.mapping,
+        }
+      },
     }
     const listeners = new Map<string, Listener>()
     const ipcMain = {
@@ -414,6 +428,7 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
       preview: invoke(IPC_CHANNELS.workbookPreview),
       setMapping: invoke(IPC_CHANNELS.workbookSetMapping),
       pickFile: invoke(IPC_CHANNELS.workbookPickFile),
+      clearMapping: invoke(IPC_CHANNELS.workbookClearMapping),
     }
   }
 
@@ -459,6 +474,14 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
   it('saves a mapping and answers the fresh preview', async () => {
     const db = freshDatabase()
     const folder = salesFolder()
+    // Guard strengthened in the fix round: save accepts only the picked file
+    // (or a fallback name), so the pick is recorded first, as in the app.
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
     const { setMapping } = registerMapping(db, folder)
 
     const result = await setMapping(appFileUrl, {
@@ -482,6 +505,12 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
   it('refuses a mapping whose amount column is missing, with the plain reason', async () => {
     const db = freshDatabase()
     const folder = salesFolder()
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
     const { setMapping } = registerMapping(db, folder)
 
     const result = await setMapping(appFileUrl, {
@@ -510,5 +539,51 @@ describe('workbook mapping channels through the registered IPC handlers', () => 
     const folder = salesFolder()
     const { pickFile } = registerMapping(db, folder)
     expect(await pickFile(appFileUrl, undefined)).toEqual({ ok: true, data: { changed: false } })
+  })
+
+  it('clears the mapping over IPC and answers the fallback preview', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
+    const { setMapping, clearMapping } = registerMapping(db, folder)
+    await setMapping(appFileUrl, {
+      fileName: 'sales.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+
+    const cleared = await clearMapping(appFileUrl, undefined)
+    expect(cleared).toMatchObject({ ok: true, data: { mapping: null } })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
+  it('classifies a corrupt workbook preview as WORKBOOK_INVALID', async () => {
+    const db = freshDatabase()
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-corrupt-'))
+    temporaryDirectories.push(folder)
+    writeFileSync(join(folder, 'sales.xlsx'), 'not a zip')
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.xlsx'),
+      now: T0,
+    })
+    const { preview } = registerMapping(db, folder)
+
+    expect(await preview(appFileUrl, {})).toMatchObject({
+      ok: false,
+      error: { code: 'WORKBOOK_INVALID' },
+    })
   })
 })

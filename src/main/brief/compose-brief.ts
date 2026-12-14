@@ -83,8 +83,10 @@ const magnitude = (value: string): bigint => {
   return n < 0n ? -n : n
 }
 const rank = (a: Highlight, b: Highlight): number => {
-  const aMagnitude = magnitude(a.deltaCents ?? a.amountCents)
-  const bMagnitude = magnitude(b.deltaCents ?? b.amountCents)
+  // Ranking only: a highlight without cents ranks as zero magnitude. Nothing
+  // displayed ever shows that fallback as money.
+  const aMagnitude = magnitude(a.deltaCents ?? a.amountCents ?? '0')
+  const bMagnitude = magnitude(b.deltaCents ?? b.amountCents ?? '0')
   return aMagnitude > bMagnitude ? -1 : aMagnitude < bMagnitude ? 1 : compareId(a.id, b.id)
 }
 const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight => ({
@@ -96,21 +98,26 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
 })
 
 /**
- * A mapped row in the brief highlight vocabulary: the deal names the row,
- * region and stage describe it, and the canonical amount text becomes exact
- * integer cents by string arithmetic (never a float). An amount that is not
- * a plain decimal reads as zero cents here; the snapshot keeps the canonical.
+ * A mapped row in the brief highlight vocabulary: the deal names the row and
+ * leads the text, region and stage describe it, and the canonical amount
+ * text becomes exact integer cents by string arithmetic (never a float).
+ * Validated reads always carry a plain-decimal amount; should one ever not
+ * convert, the highlight shows the canonical text itself (amountText) and
+ * omits cents, never a fabricated zero.
  */
-const mappedHighlight = (kind: 'added' | 'removed' | 'changed', row: MappedRow): Highlight => ({
-  kind,
-  id: row.deal.display,
-  text: [row.region.display, row.stage.display]
-    .map((value) => value.trim())
-    .filter((value) => value !== '')
-    .join(' · '),
-  amountCents: decimalToCents(row.amount.canonical) ?? '0',
-  deltaCents: null,
-})
+const mappedHighlight = (kind: 'added' | 'removed' | 'changed', row: MappedRow): Highlight => {
+  const cents = decimalToCents(row.amount.canonical)
+  return {
+    kind,
+    id: row.deal.display,
+    text: [row.deal.display, row.region.display, row.stage.display]
+      .map((value) => value.trim())
+      .filter((value) => value !== '')
+      .join(' · '),
+    ...(cents !== null ? { amountCents: cents } : { amountText: row.amount.canonical }),
+    deltaCents: null,
+  }
+}
 
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
@@ -139,11 +146,13 @@ const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
     const { added, changed, removed } = result.delta
     const mappedChanges: Highlight[] = changed.map(({ before, after }) => {
       const base = mappedHighlight('changed', after)
-      const beforeCents = decimalToCents(before.amount.canonical) ?? '0'
-      return {
-        ...base,
-        deltaCents: (BigInt(base.amountCents) - BigInt(beforeCents)).toString(),
-      }
+      const beforeCents = decimalToCents(before.amount.canonical)
+      // A delta in cents exists only when both sides converted exactly.
+      const deltaCents =
+        base.amountCents !== undefined && beforeCents !== null
+          ? (BigInt(base.amountCents) - BigInt(beforeCents)).toString()
+          : null
+      return { ...base, deltaCents }
     })
     return {
       status: 'ok',

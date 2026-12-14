@@ -6,6 +6,7 @@ import {
   isMappedDeltaResult,
   isMappedRow,
   snapshotRowSchema,
+  suggestColumns,
   workbookDeltaResultSchema,
   workbookMappingSchema,
   workbookRowSchema,
@@ -141,5 +142,58 @@ describe('mapped workbook shapes', () => {
     expect(decimalToCents('-0.001')).toBe('0')
     expect(decimalToCents('1e3')).toBeNull()
     expect(decimalToCents('-')).toBeNull()
+  })
+})
+
+describe('decimalToCents digit cap', () => {
+  it('refuses a whole part longer than 128 digits instead of expanding it', () => {
+    expect(decimalToCents('9'.repeat(129))).toBeNull()
+    expect(decimalToCents(`${'9'.repeat(128)}.55`)).toBe(`${'9'.repeat(128)}55`)
+  })
+})
+
+describe('suggestColumns branches and schema length caps', () => {
+  it('returns nothing when no header hints at any role', () => {
+    expect(suggestColumns(['Foo', 'Bar', 'Baz'])).toEqual({})
+  })
+
+  it('does not reuse one column for two roles', () => {
+    // "Name" hints only at deal; a second hint-bearing column is skipped for deal
+    // once used and never reassigned.
+    expect(suggestColumns(['Name', 'Name', 'Amount'])).toEqual({ deal: 'Name', amount: 'Amount' })
+  })
+
+  it('converts a trailing-dot decimal and a negative zero', () => {
+    expect(decimalToCents('5.')).toBe('500')
+    expect(decimalToCents('5')).toBe('500')
+    expect(decimalToCents('-0')).toBe('0')
+    expect(decimalToCents('-.5')).toBe('-50')
+  })
+
+  it('rejects mapping names over 255 characters before any read', () => {
+    const long = 'x'.repeat(256)
+    expect(
+      workbookMappingSchema.safeParse({ fileName: long, sheet: null, columns: null }).success,
+    ).toBe(false)
+    expect(
+      workbookMappingSchema.safeParse({
+        fileName: 'sales.xlsx',
+        sheet: long,
+        columns: null,
+      }).success,
+    ).toBe(false)
+    expect(
+      workbookMappingSchema.safeParse({
+        fileName: 'sales.xlsx',
+        sheet: null,
+        columns: {
+          deal: long,
+          region: 'Region',
+          stage: 'Stage',
+          amount: 'Amount',
+          close: 'Close date',
+        },
+      }).success,
+    ).toBe(false)
   })
 })

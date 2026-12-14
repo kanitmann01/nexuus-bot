@@ -376,9 +376,13 @@ export type WorkbookPreviewRequest = z.infer<typeof workbookPreviewRequestSchema
 export const workbookPreviewDataSchema = z.strictObject({
   fileName: z.string().nullable(),
   sheets: z.array(z.string()),
+  /** The sheet this preview actually read (null for CSV or no file). */
+  sheet: z.string().nullable(),
   columns: z.array(z.string()),
   rows: z.array(z.array(z.string())),
   mapping: workbookMappingSchema.nullable(),
+  /** True when number formatting could not be read, so values show as stored. */
+  formattingUnreadable: z.boolean().optional(),
 })
 export type WorkbookPreviewData = z.infer<typeof workbookPreviewDataSchema>
 export const workbookPreviewResultSchema = ipcResultSchema(workbookPreviewDataSchema)
@@ -408,6 +412,15 @@ export const workbookSetMappingRequestSchema = workbookMappingSchema
 export type WorkbookSetMappingRequest = z.infer<typeof workbookSetMappingRequestSchema>
 export const workbookSetMappingResultSchema = ipcResultSchema(workbookPreviewDataSchema)
 export type WorkbookSetMappingResult = z.infer<typeof workbookSetMappingResultSchema>
+
+/**
+ * Forgetting the mapping (back to the legacy workbook) takes no arguments:
+ * main clears the saved mapping and its snapshots, then answers the fresh
+ * preview under whatever fallback file the folder holds.
+ */
+export const workbookClearMappingRequestSchema = z.void()
+export const workbookClearMappingResultSchema = ipcResultSchema(workbookPreviewDataSchema)
+export type WorkbookClearMappingResult = z.infer<typeof workbookClearMappingResultSchema>
 
 export const briefGetRequestSchema = z.strictObject({})
 export const briefIpcResultSchema = ipcResultSchema(briefSchema)

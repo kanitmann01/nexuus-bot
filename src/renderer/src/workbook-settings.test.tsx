@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
+  WorkbookClearMappingResult,
   WorkbookPickFileResult,
   WorkbookPreviewData,
   WorkbookPreviewResult,
+  WorkbookSetMappingRequest,
   WorkbookSetMappingResult,
 } from '../../shared/ipc-contract'
 import { WorkbookSettings } from './workbook-settings'
@@ -11,6 +13,7 @@ import { WorkbookSettings } from './workbook-settings'
 const previewData: WorkbookPreviewData = {
   fileName: 'sales.xlsx',
   sheets: ['Pipeline'],
+  sheet: 'Pipeline',
   columns: ['Deal', 'Region', 'Stage', 'Amount', 'Close date', 'Win chance'],
   rows: [['Acme', 'EU', 'Open', '12000', '2026-03-03', '45%']],
   mapping: null,
@@ -18,16 +21,19 @@ const previewData: WorkbookPreviewData = {
 
 const previewWorkbook = vi.fn<() => Promise<WorkbookPreviewResult>>()
 const pickWorkbookFile = vi.fn<() => Promise<WorkbookPickFileResult>>()
-const setWorkbookMapping = vi.fn<() => Promise<WorkbookSetMappingResult>>()
+const setWorkbookMapping =
+  vi.fn<(request: WorkbookSetMappingRequest) => Promise<WorkbookSetMappingResult>>()
+const clearWorkbookMapping = vi.fn<() => Promise<WorkbookClearMappingResult>>()
 
 beforeEach(() => {
   previewWorkbook.mockReset()
   pickWorkbookFile.mockReset()
   setWorkbookMapping.mockReset()
+  clearWorkbookMapping.mockReset()
   previewWorkbook.mockResolvedValue({ ok: true, data: previewData })
   Object.defineProperty(window, 'desk', {
     configurable: true,
-    value: { previewWorkbook, pickWorkbookFile, setWorkbookMapping },
+    value: { previewWorkbook, pickWorkbookFile, setWorkbookMapping, clearWorkbookMapping },
   })
 })
 
@@ -106,7 +112,7 @@ describe('WorkbookSettings', () => {
       error: {
         code: 'WORKBOOK_INVALID',
         message:
-          'The amount column "Amount" has text where a number belongs. Amounts must be numbers.',
+          'The amount column "Amount" has text where a number belongs. Amounts must be plain numbers.',
       },
     })
     render(<WorkbookSettings />)
@@ -127,7 +133,7 @@ describe('WorkbookSettings', () => {
     })
     previewWorkbook.mockResolvedValue({
       ok: true,
-      data: { fileName: null, sheets: [], columns: [], rows: [], mapping: null },
+      data: { fileName: null, sheets: [], sheet: null, columns: [], rows: [], mapping: null },
     })
     render(<WorkbookSettings />)
     await screen.findByText('No workbook file is chosen.')
@@ -138,5 +144,103 @@ describe('WorkbookSettings', () => {
       expect(screen.getByText(/Workbook file chosen\. Map its columns/)).toBeInTheDocument(),
     )
     expect(pickWorkbookFile).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('WorkbookSettings: sheet divergence and legacy mode', () => {
+  const sheetPreview = (sheet: string, deal: string): WorkbookPreviewData => ({
+    ...previewData,
+    sheets: ['Pipeline', 'Archive'],
+    sheet,
+    rows: [[deal, 'EU', 'Open', '12000', '2026-03-03', '45%']],
+    mapping: {
+      fileName: 'sales.xlsx',
+      sheet: 'Pipeline',
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    },
+  })
+
+  it('prefills suggested roles for an unmapped sheet', async () => {
+    render(<WorkbookSettings />)
+    await screen.findByText(/sales\.xlsx is chosen but not mapped yet/)
+    expect(screen.getByLabelText('Deal column')).toHaveValue('Deal')
+    expect(screen.getByLabelText('Close date column')).toHaveValue('Close date')
+  })
+
+  it('shows the sheet actually read, resets choices on divergence, and saves the second sheet', async () => {
+    setWorkbookMapping.mockResolvedValue({
+      ok: true,
+      data: {
+        ...sheetPreview('Archive', 'Zeta'),
+        mapping: {
+          fileName: 'sales.xlsx',
+          sheet: 'Archive',
+          columns: {
+            deal: 'Deal',
+            region: 'Region',
+            stage: 'Stage',
+            amount: 'Amount',
+            close: 'Close date',
+          },
+        },
+      },
+    })
+    previewWorkbook
+      .mockResolvedValueOnce({ ok: true, data: sheetPreview('Pipeline', 'Acme') })
+      .mockResolvedValueOnce({ ok: true, data: sheetPreview('Archive', 'Zeta') })
+    render(<WorkbookSettings />)
+    await screen.findByText('Mapped to sales.xlsx.')
+    // Saved choices for Pipeline are restored on Pipeline.
+    expect(screen.getByLabelText('Deal column')).toHaveValue('Deal')
+
+    fireEvent.change(screen.getByLabelText('Workbook sheet'), { target: { value: 'Archive' } })
+
+    // The preview now shows the Archive sheet it actually read, and the
+    // sheet select says Archive (not the saved Pipeline mapping).
+    expect(await screen.findByText('Zeta')).toBeInTheDocument()
+    expect(screen.getByLabelText('Workbook sheet')).toHaveValue('Archive')
+    // Suggestions for the Archive headers are prefilled (identical headers here).
+    expect(screen.getByLabelText('Amount column')).toHaveValue('Amount')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
+    await waitFor(() => expect(setWorkbookMapping).toHaveBeenCalled())
+    expect(setWorkbookMapping.mock.calls[0]?.[0]).toMatchObject({ sheet: 'Archive' })
+  })
+
+  it('offers the legacy workbook action only when mapped, and applies its preview', async () => {
+    clearWorkbookMapping.mockResolvedValue({
+      ok: true,
+      data: { ...previewData, mapping: null },
+    })
+    previewWorkbook.mockResolvedValue({ ok: true, data: sheetPreview('Pipeline', 'Acme') })
+    render(<WorkbookSettings />)
+    await screen.findByText('Mapped to sales.xlsx.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use the legacy workbook' }))
+
+    expect(
+      await screen.findByText(
+        'Legacy workbook mode restored. The next read starts a fresh baseline.',
+      ),
+    ).toBeInTheDocument()
+    expect(clearWorkbookMapping).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses the same column for two roles before calling save', async () => {
+    render(<WorkbookSettings />)
+    await screen.findByText(/sales\.xlsx is chosen but not mapped yet/)
+
+    fireEvent.change(screen.getByLabelText('Region column'), { target: { value: 'Deal' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('used twice')
+    expect(setWorkbookMapping).not.toHaveBeenCalled()
   })
 })

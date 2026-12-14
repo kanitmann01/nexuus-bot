@@ -50,15 +50,13 @@ describe('mappingProblem', () => {
       cell('2026-03-03'),
     ])
     expect(mappingProblem(rows, columns)).toBe(
-      'The amount column "Amount" has text where a number belongs. Amounts must be numbers.',
+      'The amount column "Amount" has text where a number belongs. Amounts must be plain numbers.',
     )
   })
 
   it('refuses an amount column with no numbers at all', () => {
     const rows = grid([cell('Acme'), cell('EU'), cell('Open'), cell(''), cell('2026-03-03')])
-    expect(mappingProblem(rows, columns)).toBe(
-      'The amount column "Amount" has no numbers in its first 50 rows.',
-    )
+    expect(mappingProblem(rows, columns)).toBe('The amount column "Amount" has no numbers.')
   })
 
   it('skips blank amount cells when later rows carry numbers', () => {
@@ -140,5 +138,66 @@ describe('decimalToCents', () => {
   it('refuses text instead of guessing', () => {
     expect(decimalToCents('about twelve thousand')).toBeNull()
     expect(decimalToCents('')).toBeNull()
+  })
+})
+
+describe('mappingProblem: every row, every amount (negative controls)', () => {
+  const goodRow = (): GridCell[] => [
+    cell('Acme'),
+    cell('EU'),
+    cell('Open'),
+    cell('12000', true),
+    cell('2026-03-03'),
+  ]
+
+  it('refuses a text amount in row 51, past any preview sample', () => {
+    const rows = Array.from({ length: 51 }, () => goodRow())
+    const last = rows[50]
+    if (last) last[3] = cell('twelve thousand')
+    expect(mappingProblem(grid(...rows), columns)).toBe(
+      'The amount column "Amount" has text where a number belongs. Amounts must be plain numbers.',
+    )
+  })
+
+  it('refuses an exponent amount even though it reads as a number', () => {
+    const rows = grid([
+      cell('Acme'),
+      cell('EU'),
+      cell('Open'),
+      cell('1e3', true),
+      cell('2026-03-03'),
+    ])
+    expect(mappingProblem(rows, columns)).toBe(
+      'The amount column "Amount" has text where a number belongs. Amounts must be plain numbers.',
+    )
+  })
+
+  it('refuses a percent-formatted amount: the column must show plain numbers', () => {
+    const percent: GridCell = { display: '45%', canonical: '0.45', numeric: true }
+    const rows = grid([cell('Acme'), cell('EU'), cell('Open'), percent, cell('2026-03-03')])
+    expect(mappingProblem(rows, columns)).toBe(
+      'The amount column "Amount" must show plain numbers, not formatted values like percentages or dates.',
+    )
+  })
+
+  it('refuses a date-formatted amount the same way', () => {
+    const dated: GridCell = { display: '2026-03-03', canonical: '46084', numeric: true }
+    const rows = grid([cell('Acme'), cell('EU'), cell('Open'), dated, cell('2026-03-03')])
+    expect(mappingProblem(rows, columns)).toContain('must show plain numbers')
+  })
+
+  it('refuses the same column mapped to two roles', () => {
+    const rows = grid(goodRow())
+    expect(mappingProblem(rows, { ...columns, region: 'Deal' })).toBe(
+      'The region column ("Deal") is also mapped as the deal column. Each role needs its own column.',
+    )
+  })
+
+  it('refuses a mapped cell over the length cap instead of storing it', () => {
+    const long = cell('x'.repeat(4097))
+    const rows = grid([long, cell('EU'), cell('Open'), cell('12000', true), cell('2026-03-03')])
+    expect(mappingProblem(rows, columns)).toBe(
+      'A mapped cell is too long to read safely (over 4096 characters).',
+    )
   })
 })

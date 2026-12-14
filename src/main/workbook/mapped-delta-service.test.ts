@@ -13,6 +13,7 @@ import {
   previewWorkbook,
   readWorkbookDelta,
   saveWorkbookMapping,
+  WorkbookDeltaError,
 } from './workbook-delta-service'
 
 const HOUR_MS = 3_600_000
@@ -73,13 +74,16 @@ const saveMapping = async (
   folder: string,
   fileName = 'sales.xlsx',
   columns = COLUMNS,
-) =>
-  saveWorkbookMapping({
+) => {
+  // The picker runs first, as in the app: save only accepts a picked name.
+  chooseWorkbookFile({ db, dataSourcePath: folder, filePath: join(folder, fileName), now: T0 })
+  return saveWorkbookMapping({
     db,
     dataSourcePath: folder,
     mapping: { fileName, sheet: 'Pipeline', columns },
     now: T0,
   })
+}
 
 describe('mapped mode through the delta service', () => {
   it('reads a sales workbook with no id column after mapping', async () => {
@@ -175,7 +179,7 @@ describe('mapping refusals and baseline clearing (negative controls)', () => {
     // Persisted nothing: no mapping, no snapshot, and a read refuses in legacy mode.
     expect(listSnapshots(db, resolve(folder))).toEqual([])
     const preview = await previewWorkbook({ db, dataSourcePath: folder })
-    expect(preview.mapping).toBeNull()
+    expect(preview.mapping?.columns).toBeNull()
   })
 
   it('names the missing role column and persists nothing', async () => {
@@ -346,5 +350,192 @@ describe('computeAnyDelta across modes', () => {
     expect(mixed.removed).toEqual(legacy)
     expect(computeAnyDelta([], mapped).added).toEqual(mapped)
     expect(computeAnyDelta(mapped, mapped)).toEqual({ added: [], removed: [], changed: [] })
+  })
+})
+
+describe('pairing at scale', () => {
+  const cell = (display: string) => ({ display, canonical: display })
+  const row = (amount: string) => ({
+    deal: cell('Acme'),
+    region: cell('EU'),
+    stage: cell('Open'),
+    amount: cell(amount),
+    close: cell('2026-03-03'),
+  })
+
+  it('pairs a large duplicate group correctly in one pass', () => {
+    const baseline = Array.from({ length: 5000 }, () => row('100'))
+    const current = Array.from({ length: 5000 }, (_, i) => row(i === 4999 ? '200' : '100'))
+    const delta = computeMappedDelta(baseline, current)
+    expect(delta.changed).toHaveLength(1)
+    expect(delta.changed[0]?.before.amount.display).toBe('100')
+    expect(delta.changed[0]?.after.amount.display).toBe('200')
+    expect(delta.added).toHaveLength(0)
+    expect(delta.removed).toHaveLength(0)
+  })
+
+  it('falls back to raw added/removed over the pairing cap, never pairing', () => {
+    const baseline = Array.from({ length: 60_000 }, () => row('100'))
+    const current = Array.from({ length: 60_000 }, () => row('200'))
+    const delta = computeMappedDelta(baseline, current)
+    expect(delta.changed).toHaveLength(0)
+    expect(delta.added).toHaveLength(60_000)
+    expect(delta.removed).toHaveLength(60_000)
+  })
+})
+
+describe('capture race, snapshot cap, and filename guard (negative controls)', () => {
+  it('inserts nothing when the mapping changes between row read and capture', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', salesFile(V1))
+    await saveMapping(db, folder)
+
+    const raced = await readWorkbookDelta({
+      db,
+      dataSourcePath: folder,
+      now: T0,
+      afterRowsRead: async () => {
+        // A mapping saved in the gap (different sheet choice) clears snapshots;
+        // the capture must notice and insert nothing under the old rules.
+        await saveWorkbookMapping({
+          db,
+          dataSourcePath: folder,
+          mapping: { fileName: 'sales.xlsx', sheet: null, columns: COLUMNS },
+          now: T0 + HOUR_MS,
+        })
+      },
+    })
+    expect(raced).toMatchObject({ mode: 'mapped', status: 'no-baseline' })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+
+    // The next read is honest under the new mapping: fresh baseline, no delta.
+    const next = await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 + 2 * HOUR_MS })
+    expect(next).toMatchObject({ mode: 'mapped', status: 'no-baseline' })
+    expect(listSnapshots(db, resolve(folder))).toHaveLength(1)
+  })
+
+  it('refuses a snapshot over the row cap plainly', async () => {
+    const db = freshDatabase()
+    const many: SalesRow[] = Array.from({ length: 100_001 }, (_, i) => [
+      `Deal ${i}`,
+      'EU',
+      'Open',
+      100,
+      '2026-03-03',
+      'x',
+    ])
+    const folder = freshDirectory('nexuus-mapped-cap-')
+    writeFileSync(
+      join(folder, 'sales.csv'),
+      ['Deal,Region,Stage,Amount,Close date', ...many.map((r) => r.slice(0, 5).join(',')), ''].join(
+        '\n',
+      ),
+    )
+    await saveMapping(db, folder, 'sales.csv', COLUMNS)
+    const error = await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }).catch(
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(WorkbookDeltaError)
+    expect((error as { code: string }).code).toBe('file_too_large')
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
+  it('refuses a renderer-named arbitrary basename that was never picked', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', salesFile(V1))
+    const saved = await saveWorkbookMapping({
+      db,
+      dataSourcePath: folder,
+      mapping: { fileName: 'sales.xlsx', sheet: 'Pipeline', columns: COLUMNS },
+      now: T0,
+    })
+    // Guard strengthening vs the first PR version: arbitrary basenames are
+    // refused; only the picker-stored file or workbook.csv/workbook.xlsx pass.
+    expect(saved).toEqual({
+      ok: false,
+      reason: 'No workbook file named "sales.xlsx" is chosen. Choose the file first.',
+    })
+  })
+
+  it('still accepts the fallback workbook.csv name in the folder', async () => {
+    const db = freshDatabase()
+    const folder = freshDirectory('nexuus-mapped-fallback-')
+    writeFileSync(
+      join(folder, 'workbook.csv'),
+      'Deal,Region,Stage,Amount,Close date\nAcme,EU,Open,12000,2026-03-03\n',
+    )
+    const saved = await saveMapping(db, folder, 'workbook.csv', COLUMNS)
+    expect(saved.ok).toBe(true)
+  })
+
+  it('falls through a directory named workbook.csv to workbook.xlsx', async () => {
+    const db = freshDatabase()
+    const folder = freshDirectory('nexuus-mapped-dir-')
+    mkdirSync(join(folder, 'workbook.csv'))
+    writeFileSync(
+      join(folder, 'workbook.xlsx'),
+      xlsxOf([
+        {
+          name: 'Sheet1',
+          rows: [
+            ['id', 'text', 'amount_cents', 'updated_at'],
+            ['a', 'one', '100', '2026-03-01T00:00:00Z'],
+          ],
+        },
+      ]),
+    )
+    const result = await readWorkbookDelta({
+      db,
+      dataSourcePath: folder,
+      now: T0,
+      readOnly: true,
+    })
+    expect(result.status).toBe('no-baseline')
+  })
+
+  it('truncates preview cells over the preview cap with a visible ellipsis', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith(
+      'sales.xlsx',
+      salesFile([['Acme', 'EU', 'Open', 12000, '2026-03-03', 'x'.repeat(600)]]),
+    )
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.xlsx'),
+      now: T0,
+    })
+    const preview = await previewWorkbook({ db, dataSourcePath: folder })
+    const note = preview.rows[0]?.[5] ?? ''
+    expect(note.length).toBe(513)
+    expect(note.endsWith('…')).toBe(true)
+  })
+
+  it('refuses a mapped read whose cell exceeds the mapped cap', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith(
+      'sales.xlsx',
+      salesFile([['x'.repeat(4097), 'EU', 'Open', 12000, '2026-03-03', 'n']]),
+    )
+    // Refused at save (the same check runs on every read): no mapping is stored.
+    const saved = await saveMapping(db, folder)
+    expect(saved.ok).toBe(false)
+    if (!saved.ok) expect(saved.reason).toContain('too long to read safely')
+  })
+
+  it('classifies a corrupt workbook preview as invalid, not internal', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', Buffer.from('not a zip'))
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.xlsx'),
+      now: T0,
+    })
+    const error = await previewWorkbook({ db, dataSourcePath: folder }).catch(
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(WorkbookDeltaError)
+    expect((error as { code: string }).code).toBe('invalid_csv')
   })
 })

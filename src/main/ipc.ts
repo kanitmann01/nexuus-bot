@@ -95,6 +95,7 @@ import {
   updateRequestSchema,
   updateSetChannelRequestSchema,
   updateStateSchema,
+  type WorkbookClearMappingResult,
   type WorkbookDeltaIpcResult,
   type WorkbookPickFileData,
   type WorkbookPickFileResult,
@@ -102,6 +103,7 @@ import {
   type WorkbookPreviewResult,
   type WorkbookSetMappingResult,
   type WorkViewIpcResult,
+  workbookClearMappingRequestSchema,
   workbookDeltaRequestSchema,
   workbookPickFileDataSchema,
   workbookPickFileRequestSchema,
@@ -933,6 +935,27 @@ export const handleWorkbookSetMapping = async (input: {
   }
 }
 
+/** Trust and validate before forgetting the sales mapping (back to legacy). */
+export const handleWorkbookClearMapping = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly clearMapping: () => Promise<WorkbookPreviewData>
+}): Promise<WorkbookClearMappingResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!workbookClearMappingRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: workbookPreviewDataSchema.parse(await input.clearMapping()) }
+  } catch (error) {
+    if (!(error instanceof WorkbookDeltaError)) throw error
+    return workbookFailure(error)
+  }
+}
+
 export const handleBriefRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
@@ -1406,6 +1429,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           navigationTargets: options.navigationTargets,
           setMapping: (mapping) => workbook.setMapping(mapping),
           previewWorkbook: (sheet) => workbook.preview(sheet),
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.workbookClearMapping, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleWorkbookClearMapping({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          clearMapping: () => workbook.clearMapping(),
         }),
       ),
     )

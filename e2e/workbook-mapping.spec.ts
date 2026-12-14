@@ -54,7 +54,20 @@ const salesWorkbook = (acmeAmount: number): Buffer =>
           ],
         ],
       },
-      { name: 'Archive', rows: [['Deal'], ['Old deal']] },
+      {
+        name: 'Archive',
+        rows: [
+          ['Deal', 'Region', 'Stage', 'Amount', 'Close date', 'Win chance'],
+          [
+            'Acme',
+            'EU',
+            'Open',
+            acmeAmount,
+            { numeric: serialOf('2026-03-03'), style: 2 },
+            { numeric: '0.45', style: 1 },
+          ],
+        ],
+      },
     ],
     { stylesXml: STYLES },
   )
@@ -96,8 +109,9 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     await expect(card.getByText('45%')).toBeVisible()
     await expect(card.getByText('2026-03-03')).toBeVisible()
 
-    // The sheet picker offers the declared tabs.
-    await card.getByLabel('Workbook sheet').selectOption('Pipeline')
+    // The sheet picker offers the declared tabs; map the SECOND sheet.
+    await card.getByLabel('Workbook sheet').selectOption('Archive')
+    await expect(card.getByLabel('Workbook sheet')).toHaveValue('Archive')
 
     await card.getByLabel('Deal column').selectOption('Deal')
     await card.getByLabel('Region column').selectOption('Region')
@@ -122,6 +136,7 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     await openPlace(window, 'Desk')
 
     await expect(root).toContainText('1 changed')
+    await expect(root).toContainText('Acme')
     await expect(root).toContainText('15,500.00')
     await expect(root).toContainText('(+3,500.00)')
     await expect(window.getByRole('alert')).toHaveCount(0)

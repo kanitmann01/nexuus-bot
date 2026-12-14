@@ -65,6 +65,7 @@ import type {
   UpdateChannelResult,
   UpdateFeedResult,
   UpdateStateResult,
+  WorkbookClearMappingResult,
   WorkbookDeltaIpcResult,
   WorkbookPickFileResult,
   WorkbookPreviewRequest,
@@ -130,6 +131,7 @@ export interface DeskApi {
   previewWorkbook(request: WorkbookPreviewRequest): Promise<WorkbookPreviewResult>
   pickWorkbookFile(): Promise<WorkbookPickFileResult>
   setWorkbookMapping(request: WorkbookSetMappingRequest): Promise<WorkbookSetMappingResult>
+  clearWorkbookMapping(): Promise<WorkbookClearMappingResult>
   getBrief(): Promise<BriefIpcResult>
   getBriefNarrative(generatedAt: number): Promise<BriefNarrativeIpcResult>
   getUpdateState(): Promise<UpdateStateResult>

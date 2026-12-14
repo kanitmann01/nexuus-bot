@@ -126,7 +126,12 @@ const isolate = async (
   try {
     return await read()
   } catch (error) {
-    console.error(`[work-view] ${id} could not be read`, error)
+    // One line, name and code only: a source error object can carry cell
+    // values or paths that must never reach a log.
+    const name = error instanceof Error ? error.name : 'unknown'
+    const code =
+      error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : ''
+    console.error(`[work-view] ${id} could not be read (${name}${code ? ` ${code}` : ''})`)
     return {
       state: { id, status: 'unavailable', count: 0, note: UNREADABLE_NOTE[id] },
       items: [],
