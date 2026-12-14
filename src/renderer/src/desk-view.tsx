@@ -153,7 +153,10 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
         <ul>
           {workbook.highlights.map((highlight) => (
             <li key={`${highlight.kind}:${highlight.id}`}>
-              {highlight.text} — {formatMoney(highlight.amountCents)}
+              {highlight.text}:{' '}
+              {highlight.amountCents !== undefined
+                ? formatMoney(highlight.amountCents)
+                : (highlight.amountText ?? '')}
               {highlight.kind === 'changed' &&
               highlight.deltaCents !== null &&
               BigInt(highlight.deltaCents) !== 0n

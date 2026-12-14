@@ -51,7 +51,9 @@ export const parseWorkbookRow = (
   if (!id) throw new WorkbookParseError('empty_id', recordNumber)
   if (ids.has(id)) throw new WorkbookParseError('duplicate_id', recordNumber)
   ids.add(id)
-  if (!/^-?\d+$/.test(amountCents)) throw new WorkbookParseError('bad_amount', recordNumber)
+  // Digit-capped here (128, matching the row schema) so an over-cap amount
+  // refuses as bad_amount, not as a misleading timestamp failure.
+  if (!/^-?\d{1,128}$/.test(amountCents)) throw new WorkbookParseError('bad_amount', recordNumber)
   const result = workbookRowSchema.safeParse({ id, text, amountCents, updatedAt })
   if (!result.success) throw new WorkbookParseError('bad_timestamp', recordNumber)
   return result.data

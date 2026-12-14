@@ -1,13 +1,23 @@
 import { z } from 'zod'
 
-const centsSchema = z.string().regex(/^-?\d+$/)
+/** Cents text: at most 128 digits (the row schema cap), so BigInt work stays bounded. */
+const centsSchema = z.string().regex(/^-?\d{1,128}$/)
+/** A delta of two capped amounts can reach 129 digits. */
+const deltaCentsSchema = z.string().regex(/^-?\d{1,129}$/)
 
 export const briefHighlightSchema = z.strictObject({
   kind: z.enum(['changed', 'added', 'removed']),
   id: z.string(),
   text: z.string(),
-  amountCents: centsSchema,
-  deltaCents: centsSchema.nullable(),
+  /**
+   * Exact integer cents for money rows. Absent only when a mapped amount
+   * cannot be expressed in cents (never happens for a validated read); then
+   * `amountText` carries the canonical text instead of a fabricated zero.
+   */
+  amountCents: centsSchema.optional(),
+  /** The canonical amount text, present only when amountCents is absent. */
+  amountText: z.string().optional(),
+  deltaCents: deltaCentsSchema.nullable(),
 })
 
 export const briefCountsSchema = z.strictObject({
@@ -24,7 +34,12 @@ export const briefWorkbookSchema = z.discriminatedUnion('status', [
     /** A snapshot exists for this source, so its absence is a break, not a first look. */
     hadBaseline: z.boolean().optional(),
   }),
-  z.strictObject({ status: z.literal('invalid'), expectedPath: z.string() }),
+  z.strictObject({
+    status: z.literal('invalid'),
+    expectedPath: z.string(),
+    /** The plain refusal reason (for example a mapping that no longer fits). */
+    reason: z.string().optional(),
+  }),
   z.strictObject({ status: z.literal('no-baseline') }),
   z.strictObject({
     status: z.literal('ok'),

@@ -13,7 +13,7 @@ export type DeskHealthReason = 'workbook' | 'inbox'
 export type DeskHealth =
   | { readonly status: 'healthy' }
   | { readonly status: 'first-look' }
-  | { readonly status: 'blocked'; readonly reason: DeskHealthReason }
+  | { readonly status: 'blocked'; readonly reason: DeskHealthReason; readonly detail?: string }
   | { readonly status: 'unknown' }
 
 /** The existing reads the signal is composed from; nothing here is stored. */
@@ -47,7 +47,12 @@ export const deriveDeskHealth = ({ brief, error }: DeskHealthInput): DeskHealth 
   }
   if (!brief) return UNKNOWN
   const { workbook } = brief
-  if (workbook.status === 'invalid') return { status: 'blocked', reason: 'workbook' }
+  if (workbook.status === 'invalid')
+    return {
+      status: 'blocked',
+      reason: 'workbook',
+      ...(workbook.reason ? { detail: workbook.reason } : {}),
+    }
   if (workbook.status === 'missing') {
     // The brief says a snapshot exists: the source was readable before, so its
     // absence now is a break, not a first look.
@@ -70,5 +75,5 @@ export const deskHealthText = (health: DeskHealth): string | null => {
   if (health.status === 'healthy') return null
   if (health.status === 'first-look') return 'First look: no workbook yet.'
   if (health.status === 'unknown') return null
-  return `Desk needs attention: ${BLOCKED_LABEL[health.reason]}.`
+  return `Desk needs attention: ${BLOCKED_LABEL[health.reason]}.${health.detail ? ` ${health.detail}` : ''}`
 }

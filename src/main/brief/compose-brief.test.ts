@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type Brief, briefSchema } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
-import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
+import type { LegacyWorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import {
@@ -37,9 +37,9 @@ const change = (id: string, before: string, after: string) => ({
 })
 
 const deltaResult = (
-  delta: Partial<WorkbookDeltaResult['delta']>,
-  overrides: Partial<WorkbookDeltaResult> = {},
-): WorkbookDeltaResult => ({
+  delta: Partial<LegacyWorkbookDeltaResult['delta']>,
+  overrides: Partial<LegacyWorkbookDeltaResult> = {},
+): LegacyWorkbookDeltaResult => ({
   status: 'ok',
   baselineCapturedAt: BASELINE_AT,
   windowCovered: true,
@@ -54,8 +54,8 @@ const compose = (
 ): Brief => composeBrief({ workbook, inbox, dataSourcePath: DATA_SOURCE, now })
 
 const composeOk = (
-  delta: Partial<WorkbookDeltaResult['delta']>,
-  overrides: Partial<WorkbookDeltaResult> = {},
+  delta: Partial<LegacyWorkbookDeltaResult['delta']>,
+  overrides: Partial<LegacyWorkbookDeltaResult> = {},
 ): Brief => compose({ ok: true, result: deltaResult(delta, overrides) })
 
 const okWorkbook = (brief: Brief) => {
@@ -676,5 +676,92 @@ describe('composeBrief with the real workbook service', () => {
       status: 'invalid',
       expectedPath: join(folder, 'workbook.csv'),
     })
+  })
+})
+
+describe('composeBrief: mapped sales rows', () => {
+  const cell = (display: string) => ({ display, canonical: display })
+  const mappedRow = (deal: string, amount: string) => ({
+    deal: cell(deal),
+    region: cell('EU'),
+    stage: cell('Open'),
+    amount: cell(amount),
+    close: cell('2026-03-03'),
+  })
+
+  it('turns a mapped changed row into a highlight with exact cents', () => {
+    const brief = compose({
+      ok: true,
+      result: {
+        mode: 'mapped',
+        status: 'ok',
+        baselineCapturedAt: BASELINE_AT,
+        windowCovered: true,
+        delta: {
+          added: [],
+          removed: [],
+          changed: [{ before: mappedRow('Acme', '12000'), after: mappedRow('Acme', '15500.5') }],
+        },
+      },
+    })
+    const workbook = okWorkbook(brief)
+    expect(workbook.counts).toEqual({ added: 0, changed: 1, removed: 0 })
+    expect(workbook.highlights).toEqual([
+      {
+        kind: 'changed',
+        id: 'Acme',
+        text: 'Acme · EU · Open',
+        amountCents: '1550050',
+        deltaCents: '350050',
+      },
+    ])
+    expect(briefSchema.parse(brief)).toEqual(brief)
+  })
+
+  it('carries a mapping refusal reason into the invalid section', () => {
+    const brief = compose({
+      ok: false,
+      code: 'mapping_invalid',
+      message: 'The mapped amount column ("Amount") has text where a number belongs.',
+    })
+    expect(brief.workbook).toMatchObject({
+      status: 'invalid',
+      reason: 'The mapped amount column ("Amount") has text where a number belongs.',
+    })
+  })
+})
+
+describe('composeBrief: over-cap legacy cents (negative control)', () => {
+  it('shows canonical text and omits cents instead of expanding unbounded digits', () => {
+    const huge = '9'.repeat(200)
+    const brief = composeOk({
+      added: [
+        { id: 'big', text: 'huge row', amountCents: huge, updatedAt: '2026-03-03T07:00:00Z' },
+      ],
+      changed: [
+        {
+          before: {
+            id: 'big',
+            text: 'huge row',
+            amountCents: huge,
+            updatedAt: '2026-03-03T07:00:00Z',
+          },
+          after: {
+            id: 'big',
+            text: 'huge row',
+            amountCents: huge,
+            updatedAt: '2026-03-03T07:00:00Z',
+          },
+        },
+      ],
+    })
+    const workbook = okWorkbook(brief)
+    const added = workbook.highlights.find((h) => h.kind === 'added')
+    expect(added?.amountCents).toBeUndefined()
+    expect(added?.amountText).toBe(huge)
+    const changed = workbook.highlights.find((h) => h.kind === 'changed')
+    expect(changed?.amountCents).toBeUndefined()
+    expect(changed?.deltaCents).toBeNull()
+    expect(briefSchema.parse(brief)).toEqual(brief)
   })
 })

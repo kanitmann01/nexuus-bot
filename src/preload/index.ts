@@ -55,6 +55,10 @@ const deskApi: DeskApi = {
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
   getAiReadiness: () => ipcRenderer.invoke(IPC_CHANNELS.modelReadiness),
   getWorkbookDelta: () => ipcRenderer.invoke(IPC_CHANNELS.workbookDelta, {}),
+  previewWorkbook: (request) => ipcRenderer.invoke(IPC_CHANNELS.workbookPreview, request),
+  pickWorkbookFile: () => ipcRenderer.invoke(IPC_CHANNELS.workbookPickFile),
+  setWorkbookMapping: (request) => ipcRenderer.invoke(IPC_CHANNELS.workbookSetMapping, request),
+  clearWorkbookMapping: () => ipcRenderer.invoke(IPC_CHANNELS.workbookClearMapping),
   getBrief: () => ipcRenderer.invoke(IPC_CHANNELS.briefGet, {}),
   getBriefNarrative: (generatedAt) =>
     ipcRenderer.invoke(IPC_CHANNELS.briefNarrative, { generatedAt }),

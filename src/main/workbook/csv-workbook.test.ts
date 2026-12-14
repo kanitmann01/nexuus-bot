@@ -74,7 +74,10 @@ describe('parseWorkbookCsv: happy path', () => {
         `a,x,9007199254740993,${TS}`,
         `b,x,-9007199254740993,${TS}`,
         `c,x,123456789012345678901234567890,${TS}`,
-        `d,x,${'9'.repeat(400)},${TS}`,
+        // 128 digits: the digit cap from the security re-review. The previous
+        // 400-digit fixture asserted unbounded exactness; the cap now refuses
+        // overlong amounts as bad_amount instead (see the next test).
+        `d,x,${'9'.repeat(128)},${TS}`,
       ].join('\n'),
     )
 
@@ -82,8 +85,14 @@ describe('parseWorkbookCsv: happy path', () => {
       '9007199254740993',
       '-9007199254740993',
       '123456789012345678901234567890',
-      '9'.repeat(400),
+      '9'.repeat(128),
     ])
+  })
+
+  it('refuses an amount over the 128-digit cap as bad_amount', () => {
+    expect(() => parseWorkbookCsv(`${HEADER}\na,x,${'9'.repeat(129)},${TS}\n`)).toThrowError(
+      expect.objectContaining({ code: 'bad_amount' }),
+    )
   })
 
   it('accepts negative amounts and zero', () => {

@@ -50,6 +50,7 @@ import { createStudioStore } from './studio/studio-store'
 import { resolveUpdateFeedUrl } from './updater/feed-url'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
+import { createWorkbookConnectApi } from './workbook/workbook-connect'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
@@ -107,6 +108,24 @@ const saveActivityExport = createSaveActivityExport({
   writeFile: (path, contents) => writeFileSync(path, contents, 'utf8'),
   defaultPath: join(app.getPath('downloads'), 'activity-trail.csv'),
 })
+
+/**
+ * Opens the native file dialog for a sales workbook. Main owns it, so the
+ * renderer can never name the path it would read; it only receives the
+ * chosen file's name back through the preview.
+ */
+const pickWorkbookFile = async (): Promise<string | null> => {
+  const options: Electron.OpenDialogOptions = {
+    title: 'Choose your sales workbook',
+    properties: ['openFile'],
+    filters: [{ name: 'Workbook', extensions: ['xlsx', 'csv'] }],
+  }
+  const result =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options)
+  return result.canceled ? null : (result.filePaths[0] ?? null)
+}
 
 /**
  * Writes the onboarding log where the user chooses. Main owns both the native
@@ -395,6 +414,11 @@ void app.whenReady().then(() => {
     readWorkView: () => readWorkView(),
     readCalendarView: () => composeCalendarView({ database: opened, now: Date.now() }),
     calendar: createCalendarConnectApi({ database: opened, pickFile: pickCalendarFile }),
+    workbook: createWorkbookConnectApi({
+      database: opened,
+      dataSourcePath: () => dataSource.get().path,
+      pickFile: pickWorkbookFile,
+    }),
     listCommitments: () => commitmentEnvelope(listCommitments(opened)),
     secrets: createSecretStore(opened, electronSecretCipher),
     model,

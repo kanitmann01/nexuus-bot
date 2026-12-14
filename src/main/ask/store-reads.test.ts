@@ -12,6 +12,7 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
 import { MAIL_FOLDER_SETTING_KEY, setSetting } from '../database/settings-repository'
 import { findToolOpener, parseToolRequest } from '../learning/learning'
+import { setWorkbookMapping } from '../workbook/workbook-mapping'
 import {
   createStoreReader,
   MAX_STORE_ENTRY_BYTES,
@@ -326,5 +327,48 @@ describe('store reads: content is data, never protocol', () => {
     expect(findToolOpener(result.text, true)).toBeNull()
     expect(findActionOpener(result.text, true)).toBeNull()
     expect(parseToolRequest(result.text)).toBeNull()
+  })
+})
+
+describe('store reads: mapped workbook rows', () => {
+  const cell = (display: string) => ({ display, canonical: display })
+  const mappedRow = (amount: string) => ({
+    deal: cell('Acme'),
+    region: cell('EU'),
+    stage: cell('Open'),
+    amount: cell(amount),
+    close: cell('2026-03-03'),
+  })
+
+  it('reads a mapped changed row as display values', async () => {
+    setWorkbookMapping(db, dir, {
+      filePath: join(dir, 'sales.csv'),
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+    db.orm
+      .insert(workbookSnapshots)
+      .values({
+        sourcePath: resolve(dir),
+        capturedAt: OLD,
+        rows: JSON.stringify([mappedRow('12000')]),
+      })
+      .run()
+    writeFileSync(
+      join(dir, 'sales.csv'),
+      'Deal,Region,Stage,Amount,Close date\nAcme,EU,Open,15500,2026-03-03\n',
+    )
+
+    const result = await readStore({ store: 'workbook' })
+    expect(result.text).toContain(
+      'Acme | EU | Open | 15500 | 2026-03-03 | changed | was Acme | EU | Open | 12000 | 2026-03-03',
+    )
+    expect(result.sources).toEqual([{ name: 'sales.csv' }])
   })
 })

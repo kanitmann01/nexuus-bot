@@ -2,6 +2,17 @@ import { inflateRawSync } from 'node:zlib'
 import type { WorkbookRow } from '../../shared/workbook'
 import { MAX_WORKBOOK_BYTES } from './workbook-files'
 import { parseWorkbookRow, WorkbookParseError } from './workbook-row'
+import {
+  type FormatSpec,
+  MAX_CELL_FORMATS,
+  MAX_NUM_FORMATS,
+  MAX_STYLES_BYTES,
+  PLAIN_DECIMAL,
+  PLAIN_SPEC,
+  percentDisplay,
+  resolveFormat,
+  serialToIsoDate,
+} from './xlsx-format'
 
 /*
  * A small .xlsx reader, ported from v0.1.2's standard-library excel reader.
@@ -14,8 +25,12 @@ const CENTRAL_DIRECTORY_ENTRY = 0x02014b50
 const LOCAL_FILE_HEADER = 0x04034b50
 const STORED = 0
 const DEFLATED = 8
-/** Excel's own column ceiling (XFD); a larger reference is a malformed workbook, not a 300M array. */
-const MAX_COLUMNS = 16_384
+/**
+ * Excel's own column ceiling (XFD); a larger reference is a malformed
+ * workbook, not a 300M array. Exported as the one column bound shared with
+ * the CSV mapped reader.
+ */
+export const MAX_COLUMNS = 16_384
 
 interface ZipEntry {
   readonly method: number
@@ -232,6 +247,33 @@ const columnIndex = (reference: string): number => {
   return index - 1
 }
 
+/**
+ * Sparse-sheet materialisation budgets, shared by the legacy row reader and
+ * the mapped grid reader. A sheet that pads tens of thousands of rows out to
+ * column XFD would allocate unbounded memory from a tiny compressed file;
+ * instead, total allocated slots (padding included) cap at 2,000,000 and
+ * retained rows at 200,000. Legitimate sales sheets sit far below both.
+ * Exceeding either refuses as file_too_large, during the parse, before the
+ * memory is spent.
+ */
+export const MAX_SHEET_CELLS = 2_000_000
+export const MAX_SHEET_ROWS = 200_000
+
+interface SheetBudget {
+  slots: number
+  rows: number
+}
+
+const chargeSlots = (budget: SheetBudget, slots: number): void => {
+  budget.slots += slots
+  if (budget.slots > MAX_SHEET_CELLS) throw new WorkbookParseError('file_too_large')
+}
+
+const chargeRow = (budget: SheetBudget): void => {
+  budget.rows += 1
+  if (budget.rows > MAX_SHEET_ROWS) throw new WorkbookParseError('file_too_large')
+}
+
 interface SheetRows {
   /** The first non-blank row is the header; every later non-blank row follows in file order. */
   readonly rows: string[][]
@@ -248,6 +290,7 @@ interface Cell {
 
 const sheetRows = (xml: string, shared: string[]): SheetRows => {
   const rows: string[][] = []
+  const budget: SheetBudget = { slots: 0, rows: 0 }
   let row: string[] | null = null
   let cell: Cell | null = null
   let nextColumn = 0
@@ -273,6 +316,8 @@ const sheetRows = (xml: string, shared: string[]): SheetRows => {
       else value = raw
     }
     // A sparse cell pads the gap with empty text; the row grows monotonically.
+    // The padding is charged to the sheet budget BEFORE it is allocated.
+    chargeSlots(budget, column >= row.length ? column - row.length + 1 : 1)
     while (row.length < column) row.push('')
     row[column] = value
     cell = null
@@ -312,7 +357,10 @@ const sheetRows = (xml: string, shared: string[]): SheetRows => {
     else if (event.name === 'row') {
       if (!row || cell) throw malformed()
       while (row.length > 0 && (row.at(-1) ?? '').trim() === '') row.pop()
-      if (row.some((value) => value.trim() !== '')) rows.push(row)
+      if (row.some((value) => value.trim() !== '')) {
+        chargeRow(budget)
+        rows.push(row)
+      }
       row = null
     }
   }
@@ -390,6 +438,324 @@ export const readXlsxRows = (data: Buffer, maxBytes: number = MAX_WORKBOOK_BYTES
     throw malformed()
   }
 }
+
+/**
+ * One grid cell for the mapped sales mode. `display` is what the user sees
+ * (percent and date formats applied), `canonical` is the exact stored text
+ * kept for later arithmetic, and `numeric` says the stored cell was a number
+ * (money amounts are validated from this, never from display text).
+ */
+export interface GridCell {
+  readonly display: string
+  readonly canonical: string
+  readonly numeric: boolean
+}
+
+export const emptyGridCell: GridCell = { display: '', canonical: '', numeric: false }
+
+const NUMERIC_TEXT = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+interface CellFormats {
+  /** Per cellXfs index, the resolved format. Lookup only; no rescans per cell. */
+  readonly specs: FormatSpec[]
+  /** True when a styles part existed but could not be honoured (over a cap, or unreadable). */
+  readonly unreadable: boolean
+}
+
+/**
+ * The cellXfs formats from styles.xml, resolved once into FormatSpecs. A
+ * workbook with no styles part keeps the values-only read; a styles part
+ * that cannot be read (or is over a stated cap) reads as plain values and
+ * reports `unreadable`, never a reason to refuse the file.
+ */
+const cellFormats = (xml: string): CellFormats => {
+  const byIndex: number[] = []
+  const codes = new Map<number, string>()
+  let section: 'numFmts' | 'cellXfs' | null = null
+  let unreadable = false
+  try {
+    for (const event of xmlEvents(xml)) {
+      if (event.kind === 'open' || event.kind === 'self') {
+        if (event.name === 'numFmts') section = 'numFmts'
+        else if (event.name === 'cellXfs') section = 'cellXfs'
+        else if (event.name === 'numFmt' && section === 'numFmts') {
+          if (codes.size >= MAX_NUM_FORMATS) {
+            unreadable = true
+            continue
+          }
+          const id = Number.parseInt(attribute(event.attrs, 'numFmtId') ?? '', 10)
+          if (Number.isInteger(id))
+            codes.set(id, decodeXml(attribute(event.attrs, 'formatCode') ?? ''))
+        } else if (event.name === 'xf' && section === 'cellXfs') {
+          if (byIndex.length >= MAX_CELL_FORMATS) {
+            unreadable = true
+            continue
+          }
+          const id = Number.parseInt(attribute(event.attrs, 'numFmtId') ?? '0', 10)
+          byIndex.push(Number.isInteger(id) ? id : 0)
+        }
+        continue
+      }
+      if (event.kind === 'close' && (event.name === 'numFmts' || event.name === 'cellXfs'))
+        section = null
+    }
+  } catch {
+    return { specs: [], unreadable: true }
+  }
+  const resolved = new Map<number, FormatSpec>()
+  const specs = byIndex.map((fmtId) => {
+    const existing = resolved.get(fmtId)
+    if (existing) return existing
+    const spec = resolveFormat(fmtId, codes.get(fmtId) ?? '')
+    resolved.set(fmtId, spec)
+    return spec
+  })
+  return { specs, unreadable }
+}
+
+const PLAIN_FORMATS: CellFormats = { specs: [], unreadable: false }
+
+/**
+ * A numeric cell as its format shows it, by resolved-spec lookup only. Every
+ * other format keeps the stored text exactly.
+ */
+const MAX_FORMATTED_RAW_CHARS = 64
+
+const formattedNumber = (raw: string, style: string | undefined, formats: CellFormats): string => {
+  if (raw.length > MAX_FORMATTED_RAW_CHARS || !PLAIN_DECIMAL.test(raw)) return raw
+  const index = Number.parseInt(style ?? '0', 10)
+  const spec =
+    Number.isInteger(index) && index >= 0 ? (formats.specs[index] ?? PLAIN_SPEC) : PLAIN_SPEC
+  if (spec.kind === 'percent') return percentDisplay(raw, spec.places)
+  if (spec.kind === 'date') return serialToIsoDate(raw)
+  return raw
+}
+
+interface DeclaredSheet {
+  readonly name: string
+  readonly part: string
+}
+
+/** The declared tabs in workbook order, resolved to archive parts; null when undeclared. */
+const declaredSheets = (
+  entries: Map<string, ZipEntry>,
+  part: (name: string) => string,
+): DeclaredSheet[] | null => {
+  if (!entries.has('xl/workbook.xml') || !entries.has('xl/_rels/workbook.xml.rels')) return null
+  try {
+    const targets = new Map<string, string>()
+    for (const match of part('xl/_rels/workbook.xml.rels').matchAll(
+      /<(?:[\w]+:)?Relationship\b([^>]*)>/g,
+    )) {
+      const tag = match[1] ?? ''
+      const id = attribute(tag, 'Id')
+      const target = attribute(tag, 'Target')
+      if (id && target) targets.set(id, target)
+    }
+    const sheets: DeclaredSheet[] = []
+    for (const match of part('xl/workbook.xml').matchAll(/<(?:[\w]+:)?sheet\b([^>]*)>/g)) {
+      const tag = match[1] ?? ''
+      const name = attribute(tag, 'name')
+      const id = tag.match(/\b(?:[\w]+:)?id="([^"]+)"/)?.[1]
+      const target = id ? targets.get(id) : undefined
+      if (name === undefined || !target) continue
+      const decoded = decodeXml(name)
+      // Names over 255 chars can never be selected (the preview request caps
+      // sheet names there): skip them quietly instead of offering a tab the
+      // renderer cannot ask for.
+      if (decoded.length > 255) continue
+      const resolved = target.startsWith('/') ? target.slice(1) : `xl/${target}`
+      if (entries.has(resolved)) sheets.push({ name: decoded, part: resolved })
+    }
+    return sheets.length > 0 ? sheets : null
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    return null
+  }
+}
+
+/** The workbook's declared tab names in display order; [] when unreadable. */
+export const readXlsxSheetNames = (
+  data: Buffer,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): string[] => {
+  try {
+    const entries = zipEntries(data)
+    const budget: Budget = { remaining: maxBytes }
+    const part = (name: string): string => {
+      const entry = entries.get(name)
+      if (!entry) throw malformed()
+      return entryData(data, entry, budget).toString('utf8')
+    }
+    return declaredSheets(entries, part)?.map((sheet) => sheet.name) ?? []
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    throw malformed()
+  }
+}
+
+interface GridCellState {
+  readonly attrs: string
+  readonly value: string[]
+  readonly inline: string[]
+  inValue: boolean
+  textDepth: number
+  phoneticDepth: number
+}
+
+/** One worksheet as typed grid cells, blank rows dropped and trailing empties trimmed. */
+const sheetGrid = (xml: string, shared: string[], formats: CellFormats): GridCell[][] => {
+  const rows: GridCell[][] = []
+  const budget: SheetBudget = { slots: 0, rows: 0 }
+  let row: GridCell[] | null = null
+  let cell: GridCellState | null = null
+  let nextColumn = 0
+  const finishCell = (): void => {
+    if (!cell || !row) {
+      cell = null
+      return
+    }
+    const reference = attribute(cell.attrs, 'r')
+    const column = reference === undefined ? nextColumn : columnIndex(reference)
+    if (column < 0 || column >= MAX_COLUMNS) throw malformed()
+    nextColumn = column + 1
+    const kind = attribute(cell.attrs, 't')
+    let grid: GridCell
+    if (kind === 'inlineStr') {
+      const text = cell.inline.join('')
+      grid = { display: text, canonical: text, numeric: false }
+    } else {
+      const raw = cell.value.join('')
+      if (kind === 's') {
+        const index = Number.parseInt(raw, 10)
+        if (!Number.isInteger(index) || index < 0 || index >= shared.length) throw malformed()
+        const text = shared[index] ?? ''
+        grid = { display: text, canonical: text, numeric: false }
+      } else if (kind === 'b') {
+        const text = raw.trim() === '1' ? 'TRUE' : 'FALSE'
+        grid = { display: text, canonical: text, numeric: false }
+      } else if ((kind === undefined || kind === 'n') && NUMERIC_TEXT.test(raw.trim())) {
+        const canonical = raw.trim()
+        grid = {
+          display: formattedNumber(canonical, attribute(cell.attrs, 's'), formats),
+          canonical,
+          numeric: true,
+        }
+      } else {
+        grid = { display: raw, canonical: raw, numeric: false }
+      }
+    }
+    // Charged before allocation, as in the legacy reader.
+    chargeSlots(budget, column >= row.length ? column - row.length + 1 : 1)
+    while (row.length < column) row.push(emptyGridCell)
+    row[column] = grid
+    cell = null
+  }
+  for (const event of xmlEvents(xml)) {
+    if (event.kind === 'text') {
+      if (cell?.inValue) cell.value.push(event.text)
+      else if (cell && cell.textDepth > 0 && cell.phoneticDepth === 0) cell.inline.push(event.text)
+      continue
+    }
+    if (event.kind === 'open' || event.kind === 'self') {
+      if (event.name === 'row') {
+        if (event.kind === 'self') continue
+        if (row) throw malformed()
+        row = []
+        nextColumn = 0
+      } else if (event.name === 'c') {
+        if (!row || cell) throw malformed()
+        cell = {
+          attrs: event.attrs,
+          value: [],
+          inline: [],
+          inValue: false,
+          textDepth: 0,
+          phoneticDepth: 0,
+        }
+        if (event.kind === 'self') finishCell()
+      } else if (event.name === 'v' && cell && event.kind === 'open') cell.inValue = true
+      else if (event.name === 'rPh' && cell && event.kind === 'open') cell.phoneticDepth++
+      else if (event.name === 't' && cell && event.kind === 'open') cell.textDepth++
+      continue
+    }
+    if (event.name === 'v' && cell) cell.inValue = false
+    else if (event.name === 'rPh' && cell && cell.phoneticDepth > 0) cell.phoneticDepth--
+    else if (event.name === 't' && cell && cell.textDepth > 0) cell.textDepth--
+    else if (event.name === 'c') finishCell()
+    else if (event.name === 'row') {
+      if (!row || cell) throw malformed()
+      while (row.length > 0 && (row.at(-1)?.display ?? '').trim() === '') row.pop()
+      if (row.some((grid) => grid.display.trim() !== '')) {
+        chargeRow(budget)
+        rows.push(row)
+      }
+      row = null
+    }
+  }
+  if (row || cell) throw malformed()
+  return rows
+}
+
+export interface XlsxGridRead {
+  readonly rows: GridCell[][]
+  /** True when a styles part existed but was over a cap or unreadable, so values show as stored. */
+  readonly formattingUnreadable: boolean
+}
+
+/**
+ * Reads one worksheet (by declared tab name, else the first declared tab,
+ * else archive order) as typed grid cells, with the formatting-unreadable
+ * flag. Percent and date cells carry the display the user sees; the
+ * canonical text is the stored number, exact. The styles part is capped at
+ * MAX_STYLES_BYTES compressed before it is read at all.
+ */
+export const readXlsxGridDetailed = (
+  data: Buffer,
+  sheetName?: string,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): XlsxGridRead => {
+  try {
+    const entries = zipEntries(data)
+    const budget: Budget = { remaining: maxBytes }
+    const part = (name: string): string => {
+      const entry = entries.get(name)
+      if (!entry) throw malformed()
+      return entryData(data, entry, budget).toString('utf8')
+    }
+    const shared = entries.has('xl/sharedStrings.xml')
+      ? sharedStrings(part('xl/sharedStrings.xml'))
+      : []
+    const stylesEntry = entries.get('xl/styles.xml')
+    const formats: CellFormats =
+      stylesEntry === undefined
+        ? PLAIN_FORMATS
+        : stylesEntry.compressedSize > MAX_STYLES_BYTES
+          ? { specs: [], unreadable: true }
+          : cellFormats(part('xl/styles.xml'))
+    const declared = declaredSheets(entries, part)
+    let sheetPart: string
+    if (sheetName !== undefined) {
+      const found = declared?.find((sheet) => sheet.name === sheetName)
+      if (!found) throw malformed()
+      sheetPart = found.part
+    } else if (declared?.[0]) sheetPart = declared[0].part
+    else sheetPart = firstSheetPart(entries, part)
+    return {
+      rows: sheetGrid(part(sheetPart), shared, formats),
+      formattingUnreadable: formats.unreadable,
+    }
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    throw malformed()
+  }
+}
+
+/** Reads one worksheet as typed grid cells (see readXlsxGridDetailed for the flag). */
+export const readXlsxGrid = (
+  data: Buffer,
+  sheetName?: string,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): GridCell[][] => readXlsxGridDetailed(data, sheetName, maxBytes).rows
 
 /**
  * Maps the first worksheet onto the workbook contract. Extra columns are

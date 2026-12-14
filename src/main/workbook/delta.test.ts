@@ -297,7 +297,7 @@ describe('selectBaseline', () => {
     const picked = selectBaseline(snapshots, dstNow)
 
     expect(picked.windowCovered).toBe(true)
-    expect(picked.snapshot?.rows.map((r) => r.id)).toEqual(['edge'])
+    expect(picked.snapshot?.rows.map((r) => ('id' in r ? r.id : ''))).toEqual(['edge'])
     // A wall-clock "same time yesterday" would be 23h or 25h away; it must not matter.
     expect(selectBaseline([snap(dstEdge + 3_600_000)], dstNow).windowCovered).toBe(false)
     expect(selectBaseline([snap(dstEdge - 3_600_000)], dstNow).windowCovered).toBe(true)

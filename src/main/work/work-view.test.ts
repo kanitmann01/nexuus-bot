@@ -331,8 +331,7 @@ describe('composeWorkView: one view of three sources', () => {
       'The workbook could not be read.',
     )
     expect(logged).toHaveBeenCalledWith(
-      '[work-view] workbook could not be read',
-      expect.any(TypeError),
+      '[work-view] workbook could not be read (TypeError ERR_INVALID_ARG_VALUE)',
     )
   })
 
@@ -354,5 +353,50 @@ describe('composeWorkView: one view of three sources', () => {
 
     const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
     expect(view.items.map((item) => item.title)).toEqual(['Ongoing', 'Later today'])
+  })
+})
+
+describe('composeWorkView: mapped workbook rows', () => {
+  const cell = (display: string) => ({ display, canonical: display })
+  const mappedRow = (amount: string) => ({
+    deal: cell('Acme'),
+    region: cell('EU'),
+    stage: cell('Open'),
+    amount: cell(amount),
+    close: cell('2026-03-03'),
+  })
+
+  it('shows a mapped changed deal with its display amount and close date', async () => {
+    const { db, dir } = setup()
+    const { setWorkbookMapping } = await import('../workbook/workbook-mapping')
+    setWorkbookMapping(db, dir, {
+      filePath: join(dir, 'sales.csv'),
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+    db.orm
+      .insert(workbookSnapshots)
+      .values({
+        sourcePath: resolve(dir),
+        capturedAt: OLD,
+        rows: JSON.stringify([mappedRow('12000')]),
+      })
+      .run()
+    writeFileSync(
+      join(dir, 'sales.csv'),
+      'Deal,Region,Stage,Amount,Close date\nAcme,EU,Negotiation,15500,2026-03-03\n',
+    )
+
+    const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    const item = view.items.find((entry) => entry.source === 'workbook')
+    expect(item?.title).toBe('Acme · Negotiation')
+    expect(item?.detail).toContain('12000 → 15500')
+    expect(item?.at).toBe(Date.parse('2026-03-03'))
   })
 })

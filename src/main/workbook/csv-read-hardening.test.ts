@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { briefSchema } from '../../shared/brief'
+import type { WorkbookRow } from '../../shared/workbook'
 import { composeBrief } from '../brief/compose-brief'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
@@ -103,7 +104,9 @@ describe('the workbook CSV byte ceiling', () => {
       delta: { added: [], removed: [], changed: [] },
     })
     expect(listSnapshots(db, resolve(directory))).toHaveLength(1)
-    expect(listSnapshots(db, resolve(directory))[0]?.rows[0]?.id).toBe('a')
+    expect((listSnapshots(db, resolve(directory))[0]?.rows[0] as WorkbookRow | undefined)?.id).toBe(
+      'a',
+    )
   })
 
   it('rejects a file one byte over the ceiling with a typed error', async () => {
@@ -239,9 +242,11 @@ describe.skipIf(!canSymlink)('a symlinked workbook.csv', () => {
     await read(db, directory)
     writeFileSync(target, `${CONTENT}c,three,7,2026-03-02T00:00:00Z\n`)
 
-    expect((await read(db, directory, T0 + 25 * HOUR_MS)).delta.added.map((row) => row.id)).toEqual(
-      ['c'],
-    )
+    expect(
+      ((await read(db, directory, T0 + 25 * HOUR_MS)).delta.added as WorkbookRow[]).map(
+        (row) => row.id,
+      ),
+    ).toEqual(['c'])
   })
 
   it('is followed when the data folder itself is a symlink', async () => {

@@ -69,7 +69,13 @@ import type {
   UpdateChannelResult,
   UpdateFeedResult,
   UpdateStateResult,
+  WorkbookClearMappingResult,
   WorkbookDeltaIpcResult,
+  WorkbookPickFileResult,
+  WorkbookPreviewRequest,
+  WorkbookPreviewResult,
+  WorkbookSetMappingRequest,
+  WorkbookSetMappingResult,
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { ModelChatRequest } from './model'
@@ -128,6 +134,10 @@ export interface DeskApi {
   clearSampleDesk(): Promise<SampleDeskClearResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
   getWorkbookDelta(): Promise<WorkbookDeltaIpcResult>
+  previewWorkbook(request: WorkbookPreviewRequest): Promise<WorkbookPreviewResult>
+  pickWorkbookFile(): Promise<WorkbookPickFileResult>
+  setWorkbookMapping(request: WorkbookSetMappingRequest): Promise<WorkbookSetMappingResult>
+  clearWorkbookMapping(): Promise<WorkbookClearMappingResult>
   getBrief(): Promise<BriefIpcResult>
   getBriefNarrative(generatedAt: number): Promise<BriefNarrativeIpcResult>
   getUpdateState(): Promise<UpdateStateResult>

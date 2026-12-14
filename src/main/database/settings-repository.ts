@@ -101,6 +101,11 @@ export const setSetting = (
     .run()
 }
 
+/** Removes one setting; a key that was never written stays absent. */
+export const deleteSetting = (database: SettingsDatabase, key: string): void => {
+  database.orm.delete(meta).where(eq(meta.key, key)).run()
+}
+
 export const UPDATE_CHANNEL_SETTING_KEY = 'update_channel'
 
 export const getUpdateChannel = (database: SettingsDatabase): UpdateChannel =>

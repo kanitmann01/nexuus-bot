@@ -15,7 +15,15 @@ import { registerIpcHandlers } from './ipc'
 import type { ModelClient } from './model/model-client'
 import type { SecretStore } from './secrets/secrets'
 import type { NavigationTargets } from './security'
-import { readWorkbookDelta, WorkbookDeltaError } from './workbook/workbook-delta-service'
+import type { WorkbookConnectApi } from './workbook/workbook-connect'
+import {
+  chooseWorkbookFile,
+  clearSavedWorkbookMapping,
+  previewWorkbook,
+  readWorkbookDelta,
+  saveWorkbookMapping,
+  WorkbookDeltaError,
+} from './workbook/workbook-delta-service'
 
 /*
  * Assumptions beyond the interface spec (pinned here):
@@ -55,6 +63,7 @@ type Listener = (event: { senderFrame: { url: string } | null }, payload?: unkno
 /** Registers the real handlers against a fake ipcMain and returns the `workbook:delta` one. */
 const registerWorkbookHandler = (
   readDelta: (options: { readOnly: true }) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>,
+  workbook?: WorkbookConnectApi,
 ): ((senderUrl: string | null, payload?: unknown) => Promise<unknown>) => {
   const listeners = new Map<string, Listener>()
   const ipcMain = {
@@ -82,6 +91,7 @@ const registerWorkbookHandler = (
     } as SecretStore,
     model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
     readWorkbookDelta: readDelta,
+    workbook,
     readBrief: () => {
       throw new Error('the workbook:delta tests never ask for the brief')
     },
@@ -309,5 +319,271 @@ describe('workbook:delta through the registered IPC handler', () => {
       error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
     })
     expect(JSON.stringify(result)).not.toContain(leak)
+  })
+})
+
+describe('workbook mapping channels through the registered IPC handlers', () => {
+  const salesFolder = (): string => {
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-mapping-ipc-'))
+    temporaryDirectories.push(folder)
+    writeFileSync(
+      join(folder, 'sales.csv'),
+      [
+        'Deal,Region,Stage,Amount,Close date',
+        'Acme,EU,Open,12000,2026-03-03',
+        'Beta,US,Won,9000,2026-04-01',
+        '',
+      ].join('\n'),
+    )
+    return folder
+  }
+
+  const registerMapping = (db: ReturnType<typeof freshDatabase>, folder: string) => {
+    const workbook: WorkbookConnectApi = {
+      pickFile: async () => ({ changed: false }),
+      preview: async (sheet) => {
+        const preview = await previewWorkbook({ db, dataSourcePath: folder, sheet })
+        return {
+          fileName: preview.fileName,
+          sheets: preview.sheets,
+          sheet: preview.sheet,
+          columns: preview.columns,
+          rows: preview.rows,
+          mapping: preview.mapping,
+        }
+      },
+      setMapping: (mapping) =>
+        saveWorkbookMapping({ db, dataSourcePath: folder, mapping, now: T0 }),
+      clearMapping: async () => {
+        clearSavedWorkbookMapping({ db, dataSourcePath: folder })
+        const preview = await previewWorkbook({ db, dataSourcePath: folder })
+        return {
+          fileName: preview.fileName,
+          sheets: preview.sheets,
+          sheet: preview.sheet,
+          columns: preview.columns,
+          rows: preview.rows,
+          mapping: preview.mapping,
+        }
+      },
+    }
+    const listeners = new Map<string, Listener>()
+    const ipcMain = {
+      handle: (channel: string, listener: Listener) => {
+        listeners.set(channel, listener)
+      },
+    } as unknown as IpcMain
+    registerIpcHandlers(ipcMain, {
+      appInfo,
+      navigationTargets,
+      openExternal: async () => {},
+      listInbox: () => [],
+      dataSource: {
+        get: () => ({ path: 'x', isDefault: true }),
+        set: () => ({ path: 'x' }),
+        pick: async () => null,
+        check: async () => ({ status: 'missing' }),
+      },
+      secrets: {
+        set: () => undefined,
+        get: () => null,
+        has: () => false,
+        delete: () => false,
+      } as SecretStore,
+      model: { chat: async () => ({ ok: true, data: { text: '', model: '' } }) } as ModelClient,
+      readWorkbookDelta: () => {
+        throw new Error('the mapping channel tests never ask for the delta')
+      },
+      workbook,
+      readBrief: () => {
+        throw new Error('the mapping channel tests never ask for the brief')
+      },
+      readWorkView: () => {
+        throw new Error('the mapping channel tests never ask for the work view')
+      },
+      readCalendarView: () => {
+        throw new Error('the mapping channel tests never ask for the calendar')
+      },
+      listCommitments: () => {
+        throw new Error('the mapping channel tests never ask for commitments')
+      },
+      updater: {
+        getFeed: () => ({ configured: false, host: null }),
+        getState: () => ({ status: 'idle', version: null }),
+        check: async () => ({ status: 'idle', version: null }),
+        download: async () => ({ status: 'idle', version: null }),
+        install: () => undefined,
+        rollback: async () => ({ status: 'idle', version: null }),
+        getChannel: () => 'alpha',
+        setChannel: (channel) => channel,
+      },
+    } as Parameters<typeof registerIpcHandlers>[1])
+    const invoke = (channel: string) => {
+      const listener = listeners.get(channel)
+      if (!listener) throw new Error(`no handler registered for ${channel}`)
+      return async (senderUrl: string | null, payload?: unknown) =>
+        listener({ senderFrame: senderUrl === null ? null : { url: senderUrl } }, payload)
+    }
+    return {
+      preview: invoke(IPC_CHANNELS.workbookPreview),
+      setMapping: invoke(IPC_CHANNELS.workbookSetMapping),
+      pickFile: invoke(IPC_CHANNELS.workbookPickFile),
+      clearMapping: invoke(IPC_CHANNELS.workbookClearMapping),
+    }
+  }
+
+  it('previews the chosen file by name and never snapshots', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
+    const { preview } = registerMapping(db, folder)
+
+    const result = await preview(appFileUrl, {})
+    expect(result).toMatchObject({
+      ok: true,
+      data: { fileName: 'sales.csv', columns: ['Deal', 'Region', 'Stage', 'Amount', 'Close date'] },
+    })
+    expect(JSON.stringify(result)).not.toContain(resolve(folder))
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
+  it('rejects a foreign sender and a malformed payload before reading', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    const { preview } = registerMapping(db, folder)
+
+    expect(await preview('https://evil.example/', {})).toMatchObject({
+      ok: false,
+      error: { code: 'UNTRUSTED_SENDER' },
+    })
+    expect(await preview(appFileUrl, { sheet: 3 })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    expect(await preview(appFileUrl, { path: folder })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+  })
+
+  it('saves a mapping and answers the fresh preview', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    // Guard strengthened in the fix round: save accepts only the picked file
+    // (or a fallback name), so the pick is recorded first, as in the app.
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
+    const { setMapping } = registerMapping(db, folder)
+
+    const result = await setMapping(appFileUrl, {
+      fileName: 'sales.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+    expect(result).toMatchObject({
+      ok: true,
+      data: { fileName: 'sales.csv', mapping: { columns: { deal: 'Deal' } } },
+    })
+  })
+
+  // Negative control: the refusal reason is the plain sentence, and nothing is saved.
+  it('refuses a mapping whose amount column is missing, with the plain reason', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
+    const { setMapping } = registerMapping(db, folder)
+
+    const result = await setMapping(appFileUrl, {
+      fileName: 'sales.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Territory value',
+        close: 'Close date',
+      },
+    })
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        code: 'WORKBOOK_INVALID',
+        message: 'The mapped amount column ("Territory value") is not on the sheet.',
+      },
+    })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
+  it('reports a cancelled pick as unchanged', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    const { pickFile } = registerMapping(db, folder)
+    expect(await pickFile(appFileUrl, undefined)).toEqual({ ok: true, data: { changed: false } })
+  })
+
+  it('clears the mapping over IPC and answers the fallback preview', async () => {
+    const db = freshDatabase()
+    const folder = salesFolder()
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.csv'),
+      now: T0,
+    })
+    const { setMapping, clearMapping } = registerMapping(db, folder)
+    await setMapping(appFileUrl, {
+      fileName: 'sales.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    })
+
+    const cleared = await clearMapping(appFileUrl, undefined)
+    expect(cleared).toMatchObject({ ok: true, data: { mapping: null } })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
+  it('classifies a corrupt workbook preview as WORKBOOK_INVALID', async () => {
+    const db = freshDatabase()
+    const folder = mkdtempSync(join(tmpdir(), 'nexuus-workbook-corrupt-'))
+    temporaryDirectories.push(folder)
+    writeFileSync(join(folder, 'sales.xlsx'), 'not a zip')
+    chooseWorkbookFile({
+      db,
+      dataSourcePath: folder,
+      filePath: join(folder, 'sales.xlsx'),
+      now: T0,
+    })
+    const { preview } = registerMapping(db, folder)
+
+    expect(await preview(appFileUrl, {})).toMatchObject({
+      ok: false,
+      error: { code: 'WORKBOOK_INVALID' },
+    })
   })
 })

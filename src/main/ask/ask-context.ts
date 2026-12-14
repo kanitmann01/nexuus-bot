@@ -1,12 +1,13 @@
 import { basename, resolve } from 'node:path'
 import Database from 'better-sqlite3'
+import { isMappedDeltaResult } from '../../shared/workbook'
 import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
 import { isSampleDataSource } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
-import { workbookPath } from '../workbook/workbook-files'
+import { legacyRowLine, mappedRowLine, workbookSourceName } from '../workbook/workbook-format'
 
 /** Local read failures a context gather may tolerate; anything else is a bug and must surface. */
 export const isAskContextError = (error: unknown): boolean =>
@@ -90,23 +91,31 @@ export const gatherAskContext = async ({
       readOnly: true,
     })
     if (workbook.status === 'ok') {
-      const rows = [
-        ...workbook.delta.added.map((row) =>
-          truncateBytes(`${row.id} | ${row.text} | ${money(row.amountCents)}`),
-        ),
-        ...workbook.delta.changed.map((change) =>
-          truncateBytes(
-            `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
-          ),
-        ),
-        ...workbook.delta.removed.map((row) =>
-          truncateBytes(`${row.id} | removed | ${row.text} | ${money(row.amountCents)}`),
-        ),
-      ].slice(0, 50)
+      const rows = isMappedDeltaResult(workbook)
+        ? [
+            ...workbook.delta.added.map((row) => truncateBytes(mappedRowLine(row))),
+            ...workbook.delta.changed.map((change) =>
+              truncateBytes(
+                `${mappedRowLine(change.after)} | changed | was ${mappedRowLine(change.before)}`,
+              ),
+            ),
+            ...workbook.delta.removed.map((row) =>
+              truncateBytes(`${mappedRowLine(row)} | removed`),
+            ),
+          ].slice(0, 50)
+        : [
+            ...workbook.delta.added.map((row) => truncateBytes(legacyRowLine(row))),
+            ...workbook.delta.changed.map((change) =>
+              truncateBytes(
+                `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
+              ),
+            ),
+            ...workbook.delta.removed.map((row) => truncateBytes(legacyRowLine(row, 'removed'))),
+          ].slice(0, 50)
       if (rows.length) {
         lines.push(...rows)
-        const path = workbookPath(dataSourcePath)
-        addSource(`workbook:${resolve(path)}`, basename(path))
+        const name = workbookSourceName(database, dataSourcePath)
+        addSource(`workbook:${resolve(dataSourcePath)}:${name}`, name)
       }
     }
   } catch (error) {

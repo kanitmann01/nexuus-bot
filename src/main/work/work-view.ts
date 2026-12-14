@@ -2,6 +2,7 @@ import { statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import type { WorkItem, WorkSourceId, WorkSourceState, WorkView } from '../../shared/work-view'
+import { isMappedDeltaResult } from '../../shared/workbook'
 import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
@@ -10,6 +11,7 @@ import { hasSnapshots } from '../database/workbook-snapshot-repository'
 import { handled } from '../mail/mail-store'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
+import { getWorkbookMapping } from '../workbook/workbook-mapping'
 
 /** How many pooled entries one view shows, and how many each source may offer. */
 export const MAX_WORK_ITEMS = 20
@@ -54,6 +56,7 @@ const WORKBOOK_NOTES: Record<WorkbookDeltaError['code'], string> = {
   invalid_csv: 'The workbook could not be read.',
   file_too_large: 'The workbook is too large to read.',
   worker_failed: 'The workbook reader did not finish.',
+  mapping_invalid: 'The saved sales mapping does not match the workbook.',
 }
 
 /** A read failure that a combined view tolerates; anything else is a bug. */
@@ -87,7 +90,9 @@ const sourceConfigured = (
   }
   if (!workbook) {
     try {
-      workbook = statSync(workbookPath(dataSourcePath)).isFile()
+      const mapping = getWorkbookMapping(database, dataSourcePath)
+      const path = mapping !== null ? mapping.filePath : workbookPath(dataSourcePath)
+      workbook = statSync(path).isFile()
     } catch {
       workbook = false
     }
@@ -121,7 +126,12 @@ const isolate = async (
   try {
     return await read()
   } catch (error) {
-    console.error(`[work-view] ${id} could not be read`, error)
+    // One line, name and code only: a source error object can carry cell
+    // values or paths that must never reach a log.
+    const name = error instanceof Error ? error.name : 'unknown'
+    const code =
+      error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : ''
+    console.error(`[work-view] ${id} could not be read (${name}${code ? ` ${code}` : ''})`)
     return {
       state: { id, status: 'unavailable', count: 0, note: UNREADABLE_NOTE[id] },
       items: [],
@@ -147,35 +157,70 @@ const readWorkbook = async (
         items: [],
       }
     }
-    const rows: WorkItem[] = [
-      ...result.delta.changed.map(({ before, after }) => ({
-        key: `workbook:changed:${after.id}`,
-        source: 'workbook' as const,
-        title: `${after.id} · ${after.text}`,
-        detail: `Changed · ${money(before.amountCents)} → ${money(after.amountCents)}`,
-        at: parseTime(after.updatedAt),
-        endsAt: null,
-        allDay: false,
-      })),
-      ...result.delta.added.map((row) => ({
-        key: `workbook:added:${row.id}`,
-        source: 'workbook' as const,
-        title: `${row.id} · ${row.text}`,
-        detail: `Added · ${money(row.amountCents)}`,
-        at: parseTime(row.updatedAt),
-        endsAt: null,
-        allDay: false,
-      })),
-      ...result.delta.removed.map((row) => ({
-        key: `workbook:removed:${row.id}`,
-        source: 'workbook' as const,
-        title: `${row.id} · ${row.text}`,
-        detail: `Removed · ${money(row.amountCents)}`,
-        at: parseTime(row.updatedAt),
-        endsAt: null,
-        allDay: false,
-      })),
-    ]
+    const mappedTitle = (row: { deal: { display: string }; stage: { display: string } }): string =>
+      [row.deal.display, row.stage.display]
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .join(' · ')
+    const rows: WorkItem[] = isMappedDeltaResult(result)
+      ? [
+          ...result.delta.changed.map(({ before, after }, index) => ({
+            key: `workbook:changed:${after.deal.display}:${after.close.display}:${index}`,
+            source: 'workbook' as const,
+            title: mappedTitle(after),
+            detail: `Changed · ${before.amount.display} → ${after.amount.display} · ${after.region.display}`,
+            at: parseTime(after.close.display),
+            endsAt: null,
+            allDay: false,
+          })),
+          ...result.delta.added.map((row, index) => ({
+            key: `workbook:added:${row.deal.display}:${row.close.display}:${index}`,
+            source: 'workbook' as const,
+            title: mappedTitle(row),
+            detail: `Added · ${row.region.display} · ${row.amount.display} · closes ${row.close.display}`,
+            at: parseTime(row.close.display),
+            endsAt: null,
+            allDay: false,
+          })),
+          ...result.delta.removed.map((row, index) => ({
+            key: `workbook:removed:${row.deal.display}:${row.close.display}:${index}`,
+            source: 'workbook' as const,
+            title: mappedTitle(row),
+            detail: `Removed · ${row.region.display} · ${row.amount.display}`,
+            at: parseTime(row.close.display),
+            endsAt: null,
+            allDay: false,
+          })),
+        ]
+      : [
+          ...result.delta.changed.map(({ before, after }) => ({
+            key: `workbook:changed:${after.id}`,
+            source: 'workbook' as const,
+            title: `${after.id} · ${after.text}`,
+            detail: `Changed · ${money(before.amountCents)} → ${money(after.amountCents)}`,
+            at: parseTime(after.updatedAt),
+            endsAt: null,
+            allDay: false,
+          })),
+          ...result.delta.added.map((row) => ({
+            key: `workbook:added:${row.id}`,
+            source: 'workbook' as const,
+            title: `${row.id} · ${row.text}`,
+            detail: `Added · ${money(row.amountCents)}`,
+            at: parseTime(row.updatedAt),
+            endsAt: null,
+            allDay: false,
+          })),
+          ...result.delta.removed.map((row) => ({
+            key: `workbook:removed:${row.id}`,
+            source: 'workbook' as const,
+            title: `${row.id} · ${row.text}`,
+            detail: `Removed · ${money(row.amountCents)}`,
+            at: parseTime(row.updatedAt),
+            endsAt: null,
+            allDay: false,
+          })),
+        ]
     const count =
       result.delta.added.length + result.delta.changed.length + result.delta.removed.length
     const note =

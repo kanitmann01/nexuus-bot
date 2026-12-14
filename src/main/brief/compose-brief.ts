@@ -1,7 +1,13 @@
 import Database from 'better-sqlite3'
 import type { Brief } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
-import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
+import {
+  decimalToCents,
+  isMappedDeltaResult,
+  type MappedRow,
+  type WorkbookDeltaResult,
+  type WorkbookRow,
+} from '../../shared/workbook'
 import { WorkbookDeltaError, type WorkbookDeltaErrorCode } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 
@@ -9,7 +15,9 @@ import { workbookPath } from '../workbook/workbook-files'
 export type WorkbookReadFailureCode = WorkbookDeltaErrorCode | 'unreadable'
 
 export interface ComposeBriefInput {
-  workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookReadFailureCode }
+  workbook:
+    | { ok: true; result: WorkbookDeltaResult }
+    | { ok: false; code: WorkbookReadFailureCode; message?: string | undefined }
   inbox: readonly InboxItem[]
   dataSourcePath: string
   /** A snapshot already exists for this source, so a missing workbook is a break. */
@@ -30,7 +38,12 @@ export const captureWorkbook = async (
   try {
     return { ok: true, result: await read() }
   } catch (error) {
-    if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
+    if (error instanceof WorkbookDeltaError)
+      return {
+        ok: false,
+        code: error.code,
+        ...(error.code === 'mapping_invalid' ? { message: error.message } : {}),
+      }
     // An unreadable file (EACCES, a vanished folder) is still the workbook's
     // failure, not the whole desk's. A programmer error stays one.
     if (isUnreadableFile(error)) return { ok: false, code: 'unreadable' }
@@ -70,17 +83,52 @@ const magnitude = (value: string): bigint => {
   return n < 0n ? -n : n
 }
 const rank = (a: Highlight, b: Highlight): number => {
-  const aMagnitude = magnitude(a.deltaCents ?? a.amountCents)
-  const bMagnitude = magnitude(b.deltaCents ?? b.amountCents)
+  // Ranking only: a highlight without cents ranks as zero magnitude. Nothing
+  // displayed ever shows that fallback as money.
+  const aMagnitude = magnitude(a.deltaCents ?? a.amountCents ?? '0')
+  const bMagnitude = magnitude(b.deltaCents ?? b.amountCents ?? '0')
   return aMagnitude > bMagnitude ? -1 : aMagnitude < bMagnitude ? 1 : compareId(a.id, b.id)
 }
-const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight => ({
-  kind,
-  id: row.id,
-  text: row.text,
-  amountCents: row.amountCents,
-  deltaCents: null,
-})
+/**
+ * Cents text safe to expand into a BigInt: at most 128 digits, matching the
+ * row schema cap. An over-cap legacy amount (only possible from a crafted
+ * delta, never a validated read) shows its stored text and omits cents
+ * instead of expanding unbounded digits.
+ */
+const boundedCents = (value: string): string | null => (/^-?\d{1,128}$/.test(value) ? value : null)
+
+const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight => {
+  const cents = boundedCents(row.amountCents)
+  return {
+    kind,
+    id: row.id,
+    text: row.text,
+    ...(cents !== null ? { amountCents: cents } : { amountText: row.amountCents }),
+    deltaCents: null,
+  }
+}
+
+/**
+ * A mapped row in the brief highlight vocabulary: the deal names the row and
+ * leads the text, region and stage describe it, and the canonical amount
+ * text becomes exact integer cents by string arithmetic (never a float).
+ * Validated reads always carry a plain-decimal amount; should one ever not
+ * convert, the highlight shows the canonical text itself (amountText) and
+ * omits cents, never a fabricated zero.
+ */
+const mappedHighlight = (kind: 'added' | 'removed' | 'changed', row: MappedRow): Highlight => {
+  const cents = decimalToCents(row.amount.canonical)
+  return {
+    kind,
+    id: row.deal.display,
+    text: [row.deal.display, row.region.display, row.stage.display]
+      .map((value) => value.trim())
+      .filter((value) => value !== '')
+      .join(' · '),
+    ...(cents !== null ? { amountCents: cents } : { amountText: row.amount.canonical }),
+    deltaCents: null,
+  }
+}
 
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
@@ -94,19 +142,56 @@ const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
         ...(input.hadBaseline ? { hadBaseline: true } : {}),
       }
     }
-    return { status: 'invalid', expectedPath }
+    return {
+      status: 'invalid',
+      expectedPath,
+      ...(input.workbook.ok === false && input.workbook.message
+        ? { reason: input.workbook.message }
+        : {}),
+    }
   }
   const { result } = input.workbook
   if (result.status === 'no-baseline') return { status: 'no-baseline' }
   if (result.baselineCapturedAt === null) throw new Error('Workbook baseline missing')
+  if (isMappedDeltaResult(result)) {
+    const { added, changed, removed } = result.delta
+    const mappedChanges: Highlight[] = changed.map(({ before, after }) => {
+      const base = mappedHighlight('changed', after)
+      const beforeCents = decimalToCents(before.amount.canonical)
+      // A delta in cents exists only when both sides converted exactly.
+      const deltaCents =
+        base.amountCents !== undefined && beforeCents !== null
+          ? (BigInt(base.amountCents) - BigInt(beforeCents)).toString()
+          : null
+      return { ...base, deltaCents }
+    })
+    return {
+      status: 'ok',
+      baselineCapturedAt: result.baselineCapturedAt,
+      windowCovered: result.windowCovered,
+      counts: { added: added.length, changed: changed.length, removed: removed.length },
+      highlights: [
+        ...mappedChanges.sort(rank),
+        ...added.map((row) => mappedHighlight('added', row)).sort(rank),
+        ...removed.map((row) => mappedHighlight('removed', row)).sort(rank),
+      ].slice(0, 3),
+    }
+  }
   const { added, changed, removed } = result.delta
-  const changes: Highlight[] = changed.map(({ before, after }) => ({
-    kind: 'changed',
-    id: after.id,
-    text: after.text,
-    amountCents: after.amountCents,
-    deltaCents: (BigInt(after.amountCents) - BigInt(before.amountCents)).toString(),
-  }))
+  const changes: Highlight[] = changed.map(({ before, after }) => {
+    const afterCents = boundedCents(after.amountCents)
+    const beforeCents = boundedCents(before.amountCents)
+    return {
+      kind: 'changed' as const,
+      id: after.id,
+      text: after.text,
+      ...(afterCents !== null ? { amountCents: afterCents } : { amountText: after.amountCents }),
+      deltaCents:
+        afterCents !== null && beforeCents !== null
+          ? (BigInt(afterCents) - BigInt(beforeCents)).toString()
+          : null,
+    }
+  })
   return {
     status: 'ok',
     baselineCapturedAt: result.baselineCapturedAt,
