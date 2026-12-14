@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
+import { setSetting } from '../database/settings-repository'
 import { markHandled } from '../mail/mail-store'
 import { composeWorkView, MAX_WORK_ITEMS } from './work-view'
 
@@ -92,6 +93,25 @@ const event = (uid: string, summary: string, start: string, end?: string): strin
   ].join('\r\n')
 
 describe('composeWorkView: one view of three sources', () => {
+  it('carries the sample flag only while the desk reads the sample folder', async () => {
+    const { db, dir } = setup()
+    const plain = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(plain.sample).toBe(false)
+
+    setSetting(db, 'sample_data', '1')
+    setSetting(db, 'sample_source_path', resolve(dir))
+    const sampled = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+    expect(sampled.sample).toBe(true)
+
+    // The flag alone never labels another folder as sample.
+    const other = await composeWorkView({
+      database: db,
+      dataSourcePath: join(dir, 'elsewhere'),
+      now: NOW,
+    })
+    expect(other.sample).toBe(false)
+  })
+
   it('shows every unavailable source instead of hiding it', async () => {
     const { db, dir } = setup()
     const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })

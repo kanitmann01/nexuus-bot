@@ -36,9 +36,9 @@ const readiness = (status: AiReadinessStatus): AiReadinessResult => ({
   data: { status },
 })
 
-const workView = (sources: WorkSourceState[]) => ({
+const workView = (sources: WorkSourceState[], sample = false) => ({
   ok: true as const,
-  data: { generatedAt: 1, note: 'Sources read.', sources, items: [] },
+  data: { generatedAt: 1, note: 'Sources read.', sources, items: [], sample },
 })
 
 const installDesk = (overrides: Record<string, unknown> = {}) => {
@@ -128,6 +128,24 @@ describe('deriveReadiness', () => {
     })
   })
 
+  it('never says Ready while sample data is active, even when both halves look ready', () => {
+    expect(deriveReadiness(ai, { ...sources, sample: true })).toMatchObject({
+      state: 'partial',
+      label: 'Partial',
+      detail: expect.stringContaining('sample data'),
+    })
+  })
+
+  it('is Setup needed with a sample detail when neither half is ready on sample data', () => {
+    const result = deriveReadiness(
+      { status: 'no-key' },
+      { status: 'ready', sources: unavailableCalendar, sample: true },
+    )
+    expect(result).toMatchObject({ state: 'setup', label: 'Setup needed' })
+    expect(result.detail).toContain('sample data')
+    expect(result.detail).toContain('No AI key is saved.')
+  })
+
   it('names an unreadable stored key instead of treating it as missing', () => {
     expect(deriveReadiness({ status: 'unreadable-key' }, sources)).toMatchObject({
       state: 'partial',
@@ -143,6 +161,14 @@ describe('ReadinessPill', () => {
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
     expect(pill().textContent).toBe('Ready')
+  })
+
+  it('never claims Ready on sample data read from the work view', async () => {
+    installDesk({ getWorkView: vi.fn(async () => workView(readySources, true)) })
+    render(<ReadinessPill />)
+
+    await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
+    expect(detail()).toContain('sample data')
   })
 
   it('never claims Ready for an unreadable stored key', async () => {

@@ -76,8 +76,11 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
       await expect(dialog).toHaveCount(0)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       deskHeading = (await window.getByRole('heading', { level: 1 }).textContent())?.trim() ?? ''
-      // Sample data is never silent: one banner and a Sample chip.
-      await expect(window.getByText('You are looking at sample data.')).toBeVisible()
+      // Sample data is never silent: one banner and a Sample chip. The setup
+      // strip carries a longer sample sentence, so match the banner exactly.
+      await expect(
+        window.getByText('You are looking at sample data.', { exact: true }),
+      ).toBeVisible()
       await expect(window.getByText('Sample', { exact: true }).first()).toBeVisible()
 
       const screenshotPath = testInfo.outputPath('arrival.png')
@@ -123,7 +126,9 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
       const window = await relaunched.firstWindow()
       await expect(window.getByRole('dialog')).toHaveCount(0)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
-      await expect(window.getByText('You are looking at sample data.')).toBeVisible()
+      await expect(
+        window.getByText('You are looking at sample data.', { exact: true }),
+      ).toBeVisible()
 
       const evidence: ArrivalEvidence = {
         recordedAt: new Date().toISOString(),

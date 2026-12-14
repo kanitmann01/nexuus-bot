@@ -18,6 +18,11 @@ export type AiConnection =
 export interface SourcesSnapshot {
   readonly status: 'idle' | 'ready' | 'error'
   readonly sources: readonly WorkSourceState[]
+  /**
+   * True while the desk reads the labelled sample folder. Optional so older
+   * fixtures stay valid and mean not sample, matching the work view schema.
+   */
+  readonly sample?: boolean | undefined
 }
 
 export interface Readiness {
@@ -72,9 +77,10 @@ const sourcesDetail = (sources: SourcesSnapshot): string => {
 }
 
 /**
- * The one rule for the pill: `Ready` needs both halves. Anything else is
- * `Partial` when one half works and `Setup needed` when neither does, and the
- * label is a word, never a colour.
+ * The one rule for the pill: `Ready` needs both halves, and never sample data.
+ * Anything else is `Partial` when one half works and `Setup needed` when
+ * neither does, and the label is a word, never a colour. While the sample is
+ * active the pill names it, so sample sources can never read as a real setup.
  */
 export const deriveReadiness = (ai: AiConnection, sources: SourcesSnapshot): Readiness => {
   if (ai.status === 'checking' || sources.status === 'idle') {
@@ -86,7 +92,8 @@ export const deriveReadiness = (ai: AiConnection, sources: SourcesSnapshot): Rea
   }
   const aiReady = ai.status === 'ready'
   const localReady = sourcesReady(sources)
-  if (aiReady && localReady) {
+  const sample = sources.sample === true
+  if (aiReady && localReady && !sample) {
     return {
       state: 'ready',
       label: 'Ready',
@@ -94,7 +101,8 @@ export const deriveReadiness = (ai: AiConnection, sources: SourcesSnapshot): Rea
     }
   }
   const aiDetail = ai.status === 'ready' ? '' : AI_DETAIL[ai.status]
-  const detail = [aiDetail, sourcesDetail(sources)].filter(Boolean).join(' ')
+  const sampleDetail = sample ? 'You are looking at sample data, not a real setup.' : ''
+  const detail = [sampleDetail, aiDetail, sourcesDetail(sources)].filter(Boolean).join(' ')
   return aiReady || localReady
     ? { state: 'partial', label: 'Partial', detail }
     : { state: 'setup', label: 'Setup needed', detail }
@@ -115,7 +123,7 @@ const readSources = async (): Promise<SourcesSnapshot> => {
   try {
     const result = await window.desk.getWorkView()
     return result.ok
-      ? { status: 'ready', sources: result.data.sources }
+      ? { status: 'ready', sources: result.data.sources, sample: result.data.sample === true }
       : { status: 'error', sources: [] }
   } catch {
     return { status: 'error', sources: [] }
