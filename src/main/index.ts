@@ -329,6 +329,7 @@ void app.whenReady().then(() => {
           : dialog.showMessageBox(options),
     }).confirm,
     readStore,
+    mailEnv: process.env,
     readWorkbookDelta: (options) =>
       readWorkbookDelta({
         db: opened,

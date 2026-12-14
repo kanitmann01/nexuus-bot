@@ -1,3 +1,5 @@
+import { MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
+
 /** What a native confirmation needs to display and decide one action. */
 export interface ConfirmableAction {
   readonly action: string
@@ -28,6 +30,12 @@ export interface ActionConfirm {
 const APPROVE = 'Approve'
 const CANCEL = 'Cancel'
 
+/** A mail thread's display name: its id without the mail watch's prefix (D70/D78). */
+const threadName = (itemId: string | undefined): string => {
+  const id = itemId ?? ''
+  return id.startsWith(MAIL_THREAD_ITEM_PREFIX) ? id.slice(MAIL_THREAD_ITEM_PREFIX.length) : id
+}
+
 const describe = (action: ConfirmableAction): { message: string; detail: string } => {
   switch (action.action) {
     case 'inbox.mark_read':
@@ -49,6 +57,11 @@ const describe = (action: ConfirmableAction): { message: string; detail: string 
       return {
         message: 'Set this commitment aside?',
         detail: `Commitment ID: ${action.params.commitmentId ?? ''}`,
+      }
+    case 'mail.file':
+      return {
+        message: 'File this thread as handled?',
+        detail: `Thread: ${threadName(action.params.itemId)}\nThe item leaves your inbox and will not come back.`,
       }
     default:
       return {
