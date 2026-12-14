@@ -27,12 +27,12 @@ does not upload its results. A green job is therefore not a retained proof.
    `e2e/ask-tools.spec.ts` drives a two-round ask against the stub: the first
    reply calls `read-store` for the inbox, the second answer names the item it
    read, and the run records two `ask` rows in `model_calls`.
-   `e2e/ask-mail.spec.ts` drives a reply that saves a draft and hands it off
-   through a patched shell, and a file that retires the thread. The app never
-   sends mail, no real mail client was exercised (the shell is patched), and
-   no real model has proposed these actions. The 10 second open bound settles
-   the outcome but cannot cancel the call, so a slow client may still open a
-   window later. The new eval scenarios for the agent tools are wired into
+   `e2e/ask-mail.spec.ts` drives a reply proposed from the fence that is
+   copied from the approved card and pasted, never handed to a mail client,
+   and a file that retires the thread. The spec patches the shell to record
+   any hand-off call and asserts none was made. The app never sends mail, no
+   real mail client was exercised, and no real model has proposed these
+   actions. The new eval scenarios for the agent tools are wired into
    `pnpm eval` but have not been run against a real model. The endpoint is
    stubbed; this does not establish real-model tool choices or all the
    statement's tools and limits.
