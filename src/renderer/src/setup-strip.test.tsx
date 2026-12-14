@@ -330,6 +330,37 @@ describe('SetupStrip', () => {
     expect(await screen.findByText('Get started')).toBeTruthy()
     expect(document.body.textContent).not.toContain('Connect Outlook: done')
     expect(screen.getByRole('button', { name: 'Connect Outlook' })).toBeTruthy()
+    // Mail state is unknown, so the sample offer must not appear.
+    expect(screen.queryByRole('button', { name: 'Try sample data' })).toBeNull()
+  })
+
+  it('withholds the sample offer on first load when the work view read fails', async () => {
+    const desk = installDesk()
+    ;(desk as unknown as { getWorkView: unknown }).getWorkView = undefined
+    render(<Harness onOpenSettings={() => true} />)
+
+    // Arrival succeeded, so the strip shows with the workbook step unknown.
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Choose folder' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Workbook: done')
+    // Workbook presence is unknown, so the sample offer must not appear.
+    expect(screen.queryByRole('button', { name: 'Try sample data' })).toBeNull()
+    expect(document.body.textContent).not.toContain('Nothing real is connected')
+  })
+
+  it('reveals the sample offer once a revision-triggered re-read confirms absent mail state', async () => {
+    const desk = installDesk()
+    desk.getMailState.mockRejectedValueOnce(new Error('mail read failed'))
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try sample data' })).toBeNull()
+
+    notifyReadinessChanged()
+
+    // The re-read succeeds with mail unconfigured and no workbook, so the
+    // offer appears now that both sources are known.
+    expect(await screen.findByRole('button', { name: 'Try sample data' })).toBeTruthy()
   })
 
   it('tolerates a bridge method that throws synchronously without an unhandled rejection', async () => {
@@ -408,5 +439,22 @@ describe('SetupStrip', () => {
     // successful clear is not reported as failed because the poll failed.
     expect(await screen.findByRole('button', { name: 'Hide sample data' })).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('hides the sample without an error alert when the mail poll fulfils not-ok after a successful clear', async () => {
+    const desk = installDesk({ ...readyDesk, sample: true })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText(/You are looking at sample data/)).toBeTruthy()
+    desk.pollMail.mockResolvedValue({ ok: false, error: { message: 'poll not ok' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sample data' }))
+
+    await waitFor(() => expect(desk.pollMail).toHaveBeenCalled())
+    // The run finishes and bumps a re-read after the ignored poll result.
+    await waitFor(() => expect(desk.getWorkView.mock.calls.length).toBeGreaterThan(1))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hide sample data' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hide sample data' })).not.toBeDisabled()
   })
 })

@@ -26,6 +26,14 @@ interface SetupState {
   readonly calendarConnected: boolean
   /** The mail watch state as reported, kept apart from the done flag. */
   readonly mailState: string
+  /**
+   * Workbook state is known: the work view read succeeded this round, or a
+   * previous known value carries forward. False only when no successful
+   * work view read has happened yet.
+   */
+  readonly workbookKnown: boolean
+  /** Mail state is known, on the same terms as `workbookKnown`. */
+  readonly mailKnown: boolean
 }
 
 /**
@@ -88,6 +96,8 @@ const readSetup = async (previous: SetupState | null): Promise<SetupState | null
           (calendar.configured === true ||
             (calendar.configured !== false && calendar.status !== 'unavailable')),
     mailState,
+    workbookKnown: workViewData !== null || (previous?.workbookKnown ?? false),
+    mailKnown: mailData !== null || (previous?.mailKnown ?? false),
   }
 }
 
@@ -184,6 +194,9 @@ export function SetupStrip({
     // A poll failure after a successful clear is not the action failing: the
     // clear succeeded. The re-read and the main-process onCleared hook carry
     // the refresh, so the poll result is deliberately not reported here.
+    // Double-failure assumption: if this renderer poll and the main-process
+    // onCleared poll both fail, a stale sample `watching` status can remain
+    // until the next scheduled poll. That residual is acceptable.
     if (typeof window.desk.pollMail === 'function') {
       try {
         await window.desk.pollMail()
@@ -249,9 +262,17 @@ export function SetupStrip({
   // not configured at all. The mail watch state decides, not the done flag: a
   // real mail folder in `error` is not done, but the sample must not be
   // offered over it, because the mail wiring guard would refuse to overwrite
-  // the real folder and the sample would only partly apply.
+  // the real folder and the sample would only partly apply. Both sources must
+  // also be known: a failed first read defaults to absent-state values, and
+  // the offer (and its "nothing real is connected" copy) must not claim that
+  // state until a successful read confirms it. A later revision-triggered
+  // re-read sets the known flags and can reveal the offer.
   const showSampleOffer =
-    !state.sampleActive && !state.workbookPresent && state.mailState === 'unconfigured'
+    !state.sampleActive &&
+    !state.workbookPresent &&
+    state.mailState === 'unconfigured' &&
+    state.workbookKnown &&
+    state.mailKnown
 
   return (
     <section className={CARD} aria-label="Get started">
