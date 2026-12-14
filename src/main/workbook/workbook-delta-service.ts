@@ -324,10 +324,13 @@ export interface ResolvedWorkbookSource {
 }
 
 /**
- * Resolves the workbook file for a folder: the picker-stored or mapped file
- * when one is saved, else the first accepted name that is a file. Null when
- * no file exists and none was chosen. This is the same resolution the delta
- * read uses, so the watcher never duplicates file-choice logic.
+ * Resolves the workbook file for a folder with exactly the brief read's rule,
+ * sharing its `isMapped` predicate and `resolveSourceFile` above: the
+ * picker-stored or mapped file only when a mapping with columns is saved
+ * (`isMapped`), otherwise the first accepted folder name that is a file.
+ * A picked-but-unmapped file (`columns: null`) is therefore ignored here
+ * exactly as `readWorkbookDelta` ignores it, so watcher and brief can never
+ * name different files. Null when no file exists and none is mapped.
  */
 export const resolveWorkbookSource = (
   db: SettingsDatabase,
@@ -335,8 +338,9 @@ export const resolveWorkbookSource = (
 ): ResolvedWorkbookSource | null => {
   const sourcePath = resolve(dataSourcePath)
   const mapping = safeMapping(db, sourcePath)
-  const file = resolveSourceFile(sourcePath, mapping)
-  return file === null ? null : { name: file.name, path: file.path, mapping }
+  const effective = isMapped(mapping) ? mapping : null
+  const file = resolveSourceFile(sourcePath, effective)
+  return file === null ? null : { name: file.name, path: file.path, mapping: effective }
 }
 
 /**

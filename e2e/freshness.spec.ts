@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { CSV_HEADER, launch, type RendererGlobal } from './brief-fixtures'
@@ -58,6 +58,15 @@ test('source freshness panel: startup states, then Read now picks up a new workb
       expect(payload).not.toContain(dataSourcePath)
       // The calendar row was never touched by the workbook poll.
       await expect(calendarRow).toHaveAttribute('data-source-state', 'not-configured')
+
+      // Missing after a success in the same folder is stale/waiting with the
+      // last good file name kept, never a first-look missing claim (#277 fix).
+      rmSync(join(dataSourcePath, 'workbook.csv'))
+      await workbookRow.getByRole('button', { name: 'Read now' }).click()
+      await expect(workbookRow).toHaveAttribute('data-source-state', 'stale')
+      await expect(workbookRow).toContainText('Stale')
+      await expect(workbookRow).toContainText('Waiting for the workbook file to return')
+      await expect(workbookRow).toContainText('workbook.csv')
     } finally {
       await app.close()
     }

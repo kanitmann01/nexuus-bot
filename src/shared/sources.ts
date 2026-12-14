@@ -24,7 +24,12 @@ export type SourceState = (typeof SOURCE_STATES)[number]
 export const sourceFreshnessRowSchema = z.strictObject({
   id: z.enum(SOURCE_IDS),
   state: z.enum(SOURCE_STATES),
-  /** Epoch ms of the last read main completed for this source, or null. */
+  /**
+   * Epoch ms of the last successful read of this source, or null when it has
+   * never been read successfully (mail rows carry the mail watch's checkedAt
+   * instead, which is its last completed check). Failure rows keep the last
+   * successful time for their path; they never borrow attempt time.
+   */
   lastReadAt: z.number().int().nonnegative().nullable(),
   /** Epoch ms the source itself reported (calendar generatedAt, workbook mtime), or null. */
   sourceAt: z.number().int().nonnegative().nullable(),

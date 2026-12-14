@@ -10,6 +10,7 @@ import { type CalendarDocument, CalendarFileError } from '../calendar/calendar-f
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import {
   chooseWorkbookFile,
+  resolveWorkbookSource,
   saveWorkbookMapping,
   WorkbookDeltaError,
 } from '../workbook/workbook-delta-service'
@@ -421,6 +422,55 @@ describe('workbook freshness', () => {
     expect(readdirSync(join(dir, 'shadow'))).toEqual([])
   })
 
+  it('ignores a picked-but-unmapped file exactly as the brief read does', async () => {
+    const { database, dir } = fresh()
+    const picked = join(dir, 'sales.csv')
+    writeFileSync(picked, 'Deal,Region\nAcme,EU\n')
+    writeFileSync(
+      join(dir, 'workbook.csv'),
+      'id,text,amount_cents,updated_at\ninv-1,Keep,100,2026-03-01T00:00:00Z\n',
+    )
+    // Picked for this folder but never mapped (columns stay null): the brief
+    // legacy read falls back to workbook.csv, and the watcher resolver must
+    // name the same file through the shared isMapped rule.
+    chooseWorkbookFile({ db: database, dataSourcePath: dir, filePath: picked, now: 1_000_000 })
+    expect(resolveWorkbookSource(database, dir)?.name).toBe('workbook.csv')
+
+    const events: ActivityEventInput[] = []
+    const watch = new SourceWatch({
+      database,
+      dataSourcePath: () => dir,
+      mailStatus: () => emptyMailStatus(),
+      pollMail: async () => {},
+      tempDir: join(dir, 'shadow'),
+      clock: () => 2_000_000,
+      activity: {
+        record: (event) => {
+          events.push(event)
+        },
+      },
+      calendarPath: () => null,
+    })
+    const row = await watch.pollSource('workbook')
+    expect(row.state).toBe('fresh')
+    expect(row.fileName).toBe('workbook.csv')
+    expect(events.at(-1)?.detailCode).toBe('rows=1')
+  })
+
+  it('first-ever locked poll reports Locked with no read times and no kept-reading claim', async () => {
+    const harness = makeWatch({
+      ...workbookOk,
+      shadowCopy: async () => {
+        throw Object.assign(new Error('locked'), { code: 'EPERM' })
+      },
+    })
+    const row = await harness.watch.pollSource('workbook')
+    expect(row.state).toBe('locked')
+    expect(row.lastReadAt).toBeNull()
+    expect(row.sourceAt).toBeNull()
+    expect(row.note).toBe('Locked in another app.')
+  })
+
   it('reports missing on a first look with no file and no prior success', async () => {
     const harness = makeWatch()
     const row = await harness.watch.pollSource('workbook')
@@ -470,15 +520,138 @@ describe('calendar freshness', () => {
     expect(JSON.stringify(harness.events)).not.toContain('EVENT-SENTINEL-5511')
   })
 
-  it('reports malformed as unreadable, not stale', async () => {
-    const harness = makeWatch({
-      calendarPath: () => 'C:\\cal\\flow.json',
-      readCalendar: async () => {
-        throw new CalendarFileError('no_events', 'not a calendar')
-      },
+  // Real-path classification: these polls run the production validated
+  // reader against real files (no readCalendar seam), so structural versus
+  // transient is decided by the same errors production raises.
+  describe('real calendar files', () => {
+    const flowJson = (generatedAt: number, subject = 'Planning'): string =>
+      JSON.stringify({
+        generatedAt: new Date(generatedAt).toISOString(),
+        events: [
+          {
+            subject,
+            start: new Date(1_060_000).toISOString(),
+            end: new Date(1_120_000).toISOString(),
+          },
+        ],
+      })
+
+    const realWatch = (): { harness: Harness; calendarFile: string } => {
+      const { dir } = fresh()
+      const calendarFile = join(dir, 'flow.json')
+      writeFileSync(calendarFile, flowJson(999_000))
+      const harness = makeWatch({
+        calendarPath: () => calendarFile,
+        readCalendar: undefined,
+      })
+      return { harness, calendarFile }
+    }
+
+    it('zero-byte after a good read is unreadable and does not overwrite last-good', async () => {
+      const { harness, calendarFile } = realWatch()
+      const good = await harness.watch.pollSource('calendar')
+      expect(good.state).toBe('fresh')
+      expect(good.lastReadAt).toBe(1_000_000)
+
+      harness.setNow(1_100_000)
+      writeFileSync(calendarFile, '')
+      const zero = await harness.watch.pollSource('calendar')
+      expect(zero.state).toBe('unreadable')
+      expect(zero.note).toBe('The calendar file could not be read.')
+      expect(zero.lastReadAt).toBe(1_000_000)
+      expect(harness.events.at(-1)?.detailCode).toBe('error=malformed')
+
+      // Proof the malformed read did not overwrite last-good: a truncated
+      // (transient) read now reports stale waiting with the original times.
+      writeFileSync(
+        calendarFile,
+        '{"generatedAt":"1970-01-01T00:00:00Z","events":[{"subject":"trun',
+      )
+      const truncated = await harness.watch.pollSource('calendar')
+      expect(truncated.state).toBe('stale')
+      expect(truncated.note).toContain('Waiting for sync')
+      expect(truncated.lastReadAt).toBe(1_000_000)
+      expect(truncated.sourceAt).toBe(999_000)
+
+      writeFileSync(calendarFile, flowJson(1_090_000))
+      const back = await harness.watch.pollSource('calendar')
+      expect(back.state).toBe('fresh')
+      expect(back.sourceAt).toBe(1_090_000)
     })
-    const row = await harness.watch.pollSource('calendar')
-    expect(row.state).toBe('unreadable')
+
+    it('wrong-shape flow JSON after a good read is unreadable, not stale', async () => {
+      const { harness, calendarFile } = realWatch()
+      await harness.watch.pollSource('calendar')
+      writeFileSync(calendarFile, JSON.stringify({ events: 'nope' }))
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('unreadable')
+      expect(harness.events.at(-1)?.detailCode).toBe('error=malformed')
+    })
+
+    it('non-calendar text after a good read is unreadable, not fresh zero events', async () => {
+      const { harness, calendarFile } = realWatch()
+      await harness.watch.pollSource('calendar')
+      writeFileSync(calendarFile, 'hello, this is not a calendar at all\n')
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('unreadable')
+      expect(harness.events.at(-1)?.detailCode).toBe('error=malformed')
+    })
+
+    it('VCALENDAR with no VEVENT after a good read is unreadable', async () => {
+      const { harness, calendarFile } = realWatch()
+      await harness.watch.pollSource('calendar')
+      writeFileSync(
+        calendarFile,
+        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\nEND:VCALENDAR\r\n',
+      )
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('unreadable')
+      expect(harness.events.at(-1)?.detailCode).toBe('error=malformed')
+    })
+
+    it('truncated flow JSON (mid-sync) after a good read is stale waiting, last-good kept', async () => {
+      const { harness, calendarFile } = realWatch()
+      await harness.watch.pollSource('calendar')
+      harness.setNow(1_200_000)
+      writeFileSync(calendarFile, '{"generatedAt":"1970-01-01T00:19:00.000Z","events":[{"subject":')
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('stale')
+      expect(row.note).toContain('Waiting for sync')
+      expect(row.lastReadAt).toBe(1_000_000)
+      expect(row.sourceAt).toBe(999_000)
+      expect(harness.events.at(-1)?.detailCode).toBe('error=unreadable')
+    })
+
+    it('a structurally valid ICS whose events are all past reads fresh with zero events', async () => {
+      const { harness, calendarFile } = realWatch()
+      writeFileSync(
+        calendarFile,
+        [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          'UID:past-1',
+          'SUMMARY:Long gone',
+          'DTSTART:19700101T000000Z',
+          'DTEND:19700101T000100Z',
+          'END:VEVENT',
+          'END:VCALENDAR',
+          '',
+        ].join('\r\n'),
+      )
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('fresh')
+      expect(harness.events.at(-1)?.detailCode).toBe('events=0')
+    })
+
+    it('missing real file after a good read is stale waiting', async () => {
+      const { harness, calendarFile } = realWatch()
+      await harness.watch.pollSource('calendar')
+      rmSync(calendarFile)
+      const row = await harness.watch.pollSource('calendar')
+      expect(row.state).toBe('stale')
+      expect(row.note).toContain('Waiting for sync')
+    })
   })
 
   it('reports stale when generatedAt is older than six hours', async () => {
@@ -511,6 +684,150 @@ describe('calendar freshness', () => {
     const changed = await harness.watch.pollSource('calendar')
     expect(changed.state).toBe('fresh')
     expect(changed.sourceAt).toBe(1_000_000 + CALENDAR_STALE_MS + 60_000)
+  })
+})
+
+describe('last-good keyed by resolved path', () => {
+  it('switching the data folder to an empty one drops the old workbook good', async () => {
+    const { database, dir } = fresh()
+    const folderB = join(dir, 'other-folder')
+    writeFileSync(
+      join(dir, 'workbook.csv'),
+      'id,text,amount_cents,updated_at\ninv-1,Keep,100,2026-03-01T00:00:00Z\n',
+    )
+    let folder = dir
+    const events: ActivityEventInput[] = []
+    const watch = new SourceWatch({
+      database,
+      dataSourcePath: () => folder,
+      mailStatus: () => emptyMailStatus(),
+      pollMail: async () => {},
+      tempDir: join(dir, 'shadow'),
+      clock: () => 2_000_000,
+      activity: {
+        record: (event) => {
+          events.push(event)
+        },
+      },
+      calendarPath: () => null,
+    })
+    const good = await watch.pollSource('workbook')
+    expect(good.state).toBe('fresh')
+
+    folder = folderB
+    const row = await watch.pollSource('workbook')
+    expect(row.state).toBe('missing')
+    expect(row.fileName).toBeNull()
+    expect(row.sourceAt).toBeNull()
+    expect(row.lastReadAt).toBeNull()
+  })
+
+  it('locked after a folder switch carries no times from the old folder', async () => {
+    const { database, dir } = fresh()
+    const folderB = join(dir, 'locked-folder')
+    writeFileSync(
+      join(dir, 'workbook.csv'),
+      'id,text,amount_cents,updated_at\ninv-1,Keep,100,2026-03-01T00:00:00Z\n',
+    )
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(folderB, { recursive: true })
+    writeFileSync(
+      join(folderB, 'workbook.csv'),
+      'id,text,amount_cents,updated_at\ninv-2,Other,100,2026-03-01T00:00:00Z\n',
+    )
+    let folder = dir
+    let locked = false
+    const watch = new SourceWatch({
+      database,
+      dataSourcePath: () => folder,
+      mailStatus: () => emptyMailStatus(),
+      pollMail: async () => {},
+      tempDir: join(dir, 'shadow'),
+      clock: () => 2_000_000,
+      calendarPath: () => null,
+      shadowCopy: async (source, tempDir, use, deps) => {
+        const { withShadowCopy } = await import('./workbook-shadow')
+        return withShadowCopy(
+          source,
+          tempDir,
+          use,
+          locked
+            ? {
+                sleep: async () => {},
+                copyFn: () => {
+                  throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+                },
+                ...deps,
+              }
+            : deps,
+        )
+      },
+    })
+    await watch.pollSource('workbook')
+    expect(byId(watch, 'workbook').state).toBe('fresh')
+    folder = folderB
+    locked = true
+    const row = await watch.pollSource('workbook')
+    expect(row.state).toBe('locked')
+    expect(row.fileName).toBe('workbook.csv')
+    expect(row.lastReadAt).toBeNull()
+    expect(row.sourceAt).toBeNull()
+    expect(row.note).toBe('Locked in another app.')
+  })
+
+  it('picking a new missing calendar file drops the old calendar good', async () => {
+    const { dir } = fresh()
+    const first = join(dir, 'first.json')
+    const second = join(dir, 'second.json')
+    writeFileSync(
+      first,
+      JSON.stringify({
+        generatedAt: new Date(999_000).toISOString(),
+        events: [
+          {
+            subject: 'Planning',
+            start: new Date(1_060_000).toISOString(),
+            end: new Date(1_120_000).toISOString(),
+          },
+        ],
+      }),
+    )
+    let chosen: string | null = first
+    const harness = makeWatch({
+      calendarPath: () => chosen,
+      readCalendar: undefined,
+    })
+    const good = await harness.watch.pollSource('calendar')
+    expect(good.state).toBe('fresh')
+
+    chosen = second
+    const row = await harness.watch.pollSource('calendar')
+    expect(row.state).toBe('missing')
+    expect(row.fileName).toBe('second.json')
+    expect(row.lastReadAt).toBeNull()
+    expect(row.sourceAt).toBeNull()
+  })
+
+  it('sweeps orphan shadow copies at startup and leaves other files alone', async () => {
+    const { dir } = fresh()
+    const shadowDir = join(dir, 'shadow')
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(shadowDir, { recursive: true })
+    writeFileSync(join(shadowDir, 'workbook-shadow-orphan-1'), 'stale copy')
+    writeFileSync(join(shadowDir, 'keep-me.txt'), 'not ours')
+    const sweepBox: { swept: string | null } = { swept: null }
+    const harness = makeWatch({
+      sweepShadow: (tempDir) => {
+        sweepBox.swept = tempDir
+      },
+    })
+    harness.watch.start()
+    expect(sweepBox.swept === null ? null : sweepBox.swept.endsWith('shadow')).toBe(true)
+    harness.watch.stop()
+
+    const { sweepShadowTempDir } = await import('./workbook-shadow')
+    sweepShadowTempDir(shadowDir)
+    expect(readdirSync(shadowDir)).toEqual(['keep-me.txt'])
   })
 })
 

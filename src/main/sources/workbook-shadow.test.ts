@@ -1,5 +1,13 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -9,6 +17,7 @@ import {
   isMissingFsError,
   SHADOW_COPY_ATTEMPTS,
   SHADOW_COPY_DELAY_MS,
+  sweepShadowTempDir,
   withShadowCopy,
 } from './workbook-shadow'
 
@@ -70,6 +79,33 @@ describe('workbook shadow copy', () => {
       }),
     ).rejects.toMatchObject({ code: 'EBUSY' })
     expect(calls).toBe(SHADOW_COPY_ATTEMPTS)
+  })
+
+  it('does not retry a non-lock copy error', async () => {
+    const dir = temp()
+    let calls = 0
+    await expect(
+      copyWithRetries(join(dir, 'live.csv'), join(dir, 'copy.csv'), {
+        sleep: async () => {},
+        copyFn: () => {
+          calls += 1
+          throw coded('ENOSPC')
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'ENOSPC' })
+    expect(calls).toBe(1)
+  })
+
+  it('sweeps only orphan shadow copies and tolerates a missing directory', () => {
+    const dir = temp()
+    const shadowDir = join(dir, 'shadow')
+    mkdirSync(shadowDir, { recursive: true })
+    writeFileSync(join(shadowDir, 'workbook-shadow-111'), 'a')
+    writeFileSync(join(shadowDir, 'workbook-shadow-222'), 'b')
+    writeFileSync(join(shadowDir, 'notes.txt'), 'keep')
+    sweepShadowTempDir(shadowDir)
+    expect(readdirSync(shadowDir)).toEqual(['notes.txt'])
+    expect(() => sweepShadowTempDir(join(dir, 'does-not-exist'))).not.toThrow()
   })
 
   it('does not retry a missing file', async () => {

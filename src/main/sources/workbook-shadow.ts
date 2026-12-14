@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
@@ -40,9 +40,11 @@ const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
- * Copies `source` to `dest`, retrying locked or busy failures with spacing.
- * Missing-file errors are not retried: waiting cannot bring a deleted file
- * back inside one poll. The last error is rethrown unchanged.
+ * Copies `source` to `dest`, retrying ONLY lock-class failures
+ * (`EPERM`/`EACCES`/`EBUSY`, the file held by Excel) with spacing. Every
+ * other error (missing file, ENOSPC, EINVAL, ...) fails fast on the first
+ * attempt so the watcher classifies it at once instead of burning the retry
+ * budget. The last lock error is rethrown unchanged after the final attempt.
  */
 export const copyWithRetries = async (
   source: string,
@@ -60,11 +62,46 @@ export const copyWithRetries = async (
       return
     } catch (error) {
       lastError = error
-      if (isMissingFsError(error)) throw error
+      if (!isLockedFsError(error)) throw error
       if (attempt < attempts) await sleep(delayMs)
     }
   }
   throw lastError
+}
+
+/** File-name prefix every shadow copy carries inside the temp folder. */
+export const SHADOW_FILE_PREFIX = 'workbook-shadow-'
+
+/**
+ * Startup sweep: deletes orphan shadow copies a crashed or killed previous
+ * run left in `tempDir`. Bounded and best-effort by construction: only
+ * top-level entries carrying the shadow prefix are removed, each removal is
+ * individually guarded, and a missing or unreadable directory is a no-op.
+ * Files the app did not create are never touched.
+ */
+export const sweepShadowTempDir = (
+  tempDir: string,
+  deps: {
+    readonly readdirFn?: ((path: string) => readonly string[]) | undefined
+    readonly rmFn?: ((path: string) => void) | undefined
+  } = {},
+): void => {
+  const readdirFn = deps.readdirFn ?? ((path: string) => readdirSync(path))
+  const rmFn = deps.rmFn ?? ((path: string) => rmSync(path, { force: true }))
+  let entries: readonly string[]
+  try {
+    entries = readdirFn(tempDir)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(SHADOW_FILE_PREFIX)) continue
+    try {
+      rmFn(join(tempDir, entry))
+    } catch {
+      // Best effort per file: one stubborn orphan must not stop the sweep.
+    }
+  }
 }
 
 /**
@@ -81,7 +118,7 @@ export const withShadowCopy = async <T>(
   const suffix =
     deps.uniqueSuffix?.() ??
     `${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1_000_000_000)}`
-  const dest = join(tempDir, `workbook-shadow-${suffix}`)
+  const dest = join(tempDir, `${SHADOW_FILE_PREFIX}${suffix}`)
   try {
     await copyWithRetries(source, dest, deps)
     return await use(dest)

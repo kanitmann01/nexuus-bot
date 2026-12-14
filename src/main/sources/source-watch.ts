@@ -1,5 +1,5 @@
 import { readFile, stat } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { basename, resolve as resolvePath } from 'node:path'
 import type { MailStatus } from '../../shared/mail'
 import {
   SOURCE_IDS,
@@ -11,7 +11,7 @@ import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import {
   type CalendarDocument,
   CalendarFileError,
-  readCalendarDocument,
+  readValidatedCalendarDocument,
 } from '../calendar/calendar-file'
 import { type CalendarDatabase, getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
@@ -24,7 +24,12 @@ import {
   resolveWorkbookSource,
   WorkbookDeltaError,
 } from '../workbook/workbook-delta-service'
-import { isLockedFsError, isMissingFsError, withShadowCopy } from './workbook-shadow'
+import {
+  isLockedFsError,
+  isMissingFsError,
+  sweepShadowTempDir,
+  withShadowCopy,
+} from './workbook-shadow'
 
 /** Workbook re-read cadence: hourly, on the main thread's budget once an hour. */
 export const WORKBOOK_POLL_INTERVAL_MS = 3_600_000
@@ -72,10 +77,22 @@ export interface SourceWatchOptions {
   readonly countWorkbookRows?: typeof countWorkbookRowsInBytes | undefined
   readonly calendarPath?: (() => string | null) | undefined
   readonly readCalendar?: ((path: string, now: number) => Promise<CalendarDocument>) | undefined
+  /** Startup sweep of orphan shadow copies; injectable for tests. */
+  readonly sweepShadow?: ((tempDir: string) => void) | undefined
 }
 
 interface LastGood {
   readonly fileName: string
+  /** The resolved source path this reading came from. Last-good is keyed by
+   * it: a poll resolving a different path drops it before classifying, so a
+   * switched data folder, workbook file or calendar file can never inherit
+   * the previous source's name, times or stale-good claims. The drop happens
+   * at the next poll for that source (interval or Read now); until then the
+   * panel still shows the previous source, which the PR body documents. */
+  readonly path: string
+  /** Workbook only: the data folder the reading came from, used when the
+   * current folder resolves no file at all (legacy names all missing). */
+  readonly folderPath?: string | undefined
   readonly sourceAt: number
   readonly lastReadAt: number
   readonly count: number
@@ -125,6 +142,12 @@ export class SourceWatch {
   /** Polls once now, then on each source interval, until stopped. */
   start(): void {
     if (this.timers.size > 0) return
+    // Bounded best-effort sweep of shadow copies a previous run orphaned.
+    try {
+      ;(this.options.sweepShadow ?? sweepShadowTempDir)(this.options.tempDir)
+    } catch {
+      // The sweep is hygiene only; it must never block startup polls.
+    }
     const setTimer = this.options.setTimer ?? ((fn, ms) => setInterval(fn, ms))
     const intervals: Record<SourceId, number> = {
       workbook: this.options.intervalsMs?.workbook ?? WORKBOOK_POLL_INTERVAL_MS,
@@ -323,6 +346,39 @@ export class SourceWatch {
     return this.mailRow()
   }
 
+  /**
+   * Drops the workbook last-good when this poll resolves a different source:
+   * a different resolved path (mapping or picker change), or no file at all
+   * in a different data folder (data-source switch to an empty folder). The
+   * same folder with every legacy name temporarily gone keeps its last-good,
+   * so a transient deletion still reads stale/waiting for that file. The row
+   * this poll then computes is bucket-checked by `pollSource` as usual, so a
+   * changed bucket fires `sources:changed`.
+   */
+  private dropWorkbookGoodIfSourceChanged(resolved: ResolvedWorkbookSource | null): void {
+    const good = this.lastGoodWorkbook
+    if (good === null) return
+    if (resolved !== null) {
+      if (resolved.path !== good.path) this.lastGoodWorkbook = null
+      return
+    }
+    const folder = this.options.dataSourcePath()
+    if (
+      folder !== null &&
+      good.folderPath !== undefined &&
+      resolvePath(folder) !== good.folderPath
+    ) {
+      this.lastGoodWorkbook = null
+    }
+  }
+
+  /** Drops the calendar last-good when the chosen file changed. */
+  private dropCalendarGoodIfPathChanged(path: string): void {
+    if (this.lastGoodCalendar !== null && this.lastGoodCalendar.path !== path) {
+      this.lastGoodCalendar = null
+    }
+  }
+
   private workbookMissingRow(fileName: string | null, code: string): SourceFreshnessRow {
     const good = this.lastGoodWorkbook
     if (good !== null) {
@@ -340,7 +396,9 @@ export class SourceWatch {
     return row({
       id: 'workbook',
       state: 'missing',
-      lastReadAt: this.options.clock(),
+      // lastReadAt is the last successful read time (see shared model): a
+      // source never successfully read reports null here, never attempt time.
+      lastReadAt: null,
       sourceAt: null,
       fileName,
       note: 'No workbook file was found.',
@@ -350,6 +408,7 @@ export class SourceWatch {
   private async pollWorkbook(): Promise<SourceFreshnessRow> {
     const now = this.options.clock()
     if (this.options.dataSourcePath() === null && this.options.resolveWorkbook === undefined) {
+      this.lastGoodWorkbook = null
       this.workbookState = row({
         id: 'workbook',
         state: 'not-configured',
@@ -367,6 +426,7 @@ export class SourceWatch {
     } catch {
       resolved = null
     }
+    this.dropWorkbookGoodIfSourceChanged(resolved)
     if (resolved === null) {
       this.workbookState = this.workbookMissingRow(null, 'not_found')
       return this.workbookState
@@ -384,13 +444,12 @@ export class SourceWatch {
         this.workbookState = this.workbookLockedRow(resolved.name)
         return this.workbookState
       }
-      this.workbookState = this.workbookUnreadableRow(resolved.name, now, 'unreadable')
+      this.workbookState = this.workbookUnreadableRow(resolved.name, 'unreadable')
       return this.workbookState
     }
     if (info.size > MAX_WORKBOOK_BYTES) {
       this.workbookState = this.workbookUnreadableRow(
         resolved.name,
-        now,
         'file_too_large',
         'The workbook file is too large.',
       )
@@ -404,8 +463,11 @@ export class SourceWatch {
         const data = await readBytes(copyPath)
         return countRows(resolved.name, data, resolved.mapping)
       })
+      const folder = this.options.dataSourcePath()
       this.lastGoodWorkbook = {
         fileName: resolved.name,
+        path: resolved.path,
+        folderPath: folder === null ? undefined : resolvePath(folder),
         sourceAt: Math.trunc(info.mtimeMs),
         lastReadAt: now,
         count,
@@ -429,9 +491,9 @@ export class SourceWatch {
       } else if (error instanceof WorkbookDeltaError && error.code === 'file_missing') {
         this.workbookState = this.workbookMissingRow(resolved.name, 'not_found')
       } else if (error instanceof WorkbookDeltaError) {
-        this.workbookState = this.workbookUnreadableRow(resolved.name, now, error.code)
+        this.workbookState = this.workbookUnreadableRow(resolved.name, error.code)
       } else {
-        this.workbookState = this.workbookUnreadableRow(resolved.name, now, 'unreadable')
+        this.workbookState = this.workbookUnreadableRow(resolved.name, 'unreadable')
       }
       return this.workbookState
     }
@@ -443,25 +505,32 @@ export class SourceWatch {
     return row({
       id: 'workbook',
       state: 'locked',
-      lastReadAt: good?.lastReadAt ?? this.options.clock(),
+      // Honest rule for every failure row: lastReadAt is the last successful
+      // read of this path, or null when there has never been one. A first-ever
+      // locked poll therefore shows Never read beside Locked, and only a
+      // last-good reading earns the kept-reading clause in the note.
+      lastReadAt: good?.lastReadAt ?? null,
       sourceAt: good?.sourceAt ?? null,
       fileName,
-      note: 'Locked in another app. The last good reading is kept.',
+      note:
+        good !== null
+          ? 'Locked in another app. The last good reading is kept.'
+          : 'Locked in another app.',
     })
   }
 
   private workbookUnreadableRow(
     fileName: string,
-    now: number,
     code: string,
     note = 'The workbook could not be read.',
   ): SourceFreshnessRow {
     this.recordFile(fileName, 'unreadable', `error=${code}`)
+    const good = this.lastGoodWorkbook
     return row({
       id: 'workbook',
       state: 'unreadable',
-      lastReadAt: now,
-      sourceAt: this.lastGoodWorkbook?.sourceAt ?? null,
+      lastReadAt: good?.lastReadAt ?? null,
+      sourceAt: good?.sourceAt ?? null,
       fileName,
       note,
     })
@@ -473,7 +542,7 @@ export class SourceWatch {
     return row({
       id: 'calendar',
       state: 'stale',
-      lastReadAt: good?.lastReadAt ?? this.options.clock(),
+      lastReadAt: good?.lastReadAt ?? null,
       sourceAt: good?.sourceAt ?? null,
       fileName,
       note,
@@ -497,53 +566,58 @@ export class SourceWatch {
       return this.calendarState
     }
     const fileName = baseName(path)
+    this.dropCalendarGoodIfPathChanged(path)
+    // The validated reader is the production path here, so classification is
+    // on real reader errors, never fabricated ones:
+    // - file_missing (transient): stale/waiting with last-good, else missing.
+    // - unreadable (transient candidate: flow JSON that does not parse at
+    //   all, i.e. a truncated mid-sync write, plus other read failures):
+    //   stale/waiting with last-good, else unreadable.
+    // - malformed (structural: parsed-but-wrong-shape flow JSON, ICS with
+    //   no VCALENDAR or no VEVENT, zero-byte, non-calendar text) and
+    //   file_too_large: unreadable even after a good read. The last-good is
+    //   kept internally unoverwritten (a later valid read restores fresh),
+    //   but the row says unreadable plainly and never claims waiting-for-sync.
+    // - success (validated, possibly zero in-window events): fresh or
+    //   stale-by-age, and the last-good is overwritten.
     const readCalendar =
       this.options.readCalendar ??
-      ((candidate: string, at: number) => readCalendarDocument({ path: candidate, now: at }))
+      ((candidate: string, at: number) =>
+        readValidatedCalendarDocument({ path: candidate, now: at }))
     let document: CalendarDocument
     try {
       document = await readCalendar(path, now)
     } catch (error) {
-      if (error instanceof CalendarFileError && error.code === 'file_missing') {
-        this.calendarState =
-          this.lastGoodCalendar !== null
-            ? this.calendarStaleRow(
-                fileName,
-                'not_found',
-                'Waiting for sync. The last good calendar is kept.',
-              )
-            : row({
-                id: 'calendar',
-                state: 'missing',
-                lastReadAt: now,
-                sourceAt: null,
-                fileName,
-                note: 'The calendar file was not found.',
-              })
-        if (this.lastGoodCalendar === null) this.recordFile(fileName, 'missing', 'error=not_found')
-        return this.calendarState
-      }
-      if (
-        error instanceof CalendarFileError &&
-        error.code === 'unreadable' &&
-        this.lastGoodCalendar !== null
-      ) {
-        // A mid-sync partial file is transient. A definitively wrong shape
-        // (no_events) still reports unreadable below, even after a good read.
-        this.calendarState = this.calendarStaleRow(
-          fileName,
-          'unreadable',
-          'Waiting for sync. The last good calendar is kept.',
-        )
-        return this.calendarState
-      }
       const code = error instanceof CalendarFileError ? error.code : 'unreadable'
+      if (code === 'file_missing' || code === 'unreadable') {
+        if (this.lastGoodCalendar !== null) {
+          this.calendarState = this.calendarStaleRow(
+            fileName,
+            code === 'file_missing' ? 'not_found' : code,
+            'Waiting for sync. The last good calendar is kept.',
+          )
+          return this.calendarState
+        }
+        if (code === 'file_missing') {
+          this.recordFile(fileName, 'missing', 'error=not_found')
+          this.calendarState = row({
+            id: 'calendar',
+            state: 'missing',
+            lastReadAt: null,
+            sourceAt: null,
+            fileName,
+            note: 'The calendar file was not found.',
+          })
+          return this.calendarState
+        }
+      }
       this.recordFile(fileName, 'unreadable', `error=${code}`)
+      const good = this.lastGoodCalendar
       this.calendarState = row({
         id: 'calendar',
         state: 'unreadable',
-        lastReadAt: now,
-        sourceAt: this.lastGoodCalendar?.sourceAt ?? null,
+        lastReadAt: good?.lastReadAt ?? null,
+        sourceAt: good?.sourceAt ?? null,
         fileName,
         note: 'The calendar file could not be read.',
       })
@@ -565,6 +639,7 @@ export class SourceWatch {
     }
     this.lastGoodCalendar = {
       fileName,
+      path,
       sourceAt,
       lastReadAt: now,
       count: document.events.length,
