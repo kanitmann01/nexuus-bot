@@ -130,3 +130,31 @@ export const resetStudioDrafts = (): void => {
   drafts.clear()
   refusalReasons.clear()
 }
+
+/**
+ * In-flight Studio writes, counted per key (a plugin id or a pending id). A
+ * Map, not a plain object: a valid id like "constructor" or "__proto__" must
+ * count and clear like any other key, where a Record would resolve
+ * Object.prototype members and wedge the count at NaN forever.
+ */
+export type BusyCounts = ReadonlyMap<string, number>
+
+/** Add or remove one in-flight write for a key; the key drops out at zero. */
+export const adjustBusy = (counts: BusyCounts, key: string, delta: number): BusyCounts => {
+  const nextCount = (counts.get(key) ?? 0) + delta
+  const next = new Map(counts)
+  if (nextCount <= 0) {
+    next.delete(key)
+  } else {
+    next.set(key, nextCount)
+  }
+  return next
+}
+
+/** Whether any counted write is still in flight. */
+export const hasInFlightBusy = (counts: BusyCounts): boolean => {
+  for (const count of counts.values()) {
+    if (count > 0) return true
+  }
+  return false
+}

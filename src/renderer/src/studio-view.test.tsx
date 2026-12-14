@@ -1,7 +1,6 @@
 // The Studio screen's states, each row naming the regression it pins. The
 // backend is mocked at the bridge: these tests own what the screen shows.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginRunResult } from '../../shared/plugins'
 import type { StudioPlugin } from '../../shared/studio'
@@ -64,19 +63,6 @@ const install = (desk: ReturnType<typeof bridge>): void => {
 }
 
 beforeEach(() => resetStudioDrafts())
-
-/** The App's rail shape: a destination button held while a Studio write is in flight. */
-function RailHarness() {
-  const [writing, setWriting] = useState(false)
-  return (
-    <div>
-      <button type="button" disabled={writing}>
-        Desk
-      </button>
-      <StudioView onWriteInFlightChange={setWriting} />
-    </div>
-  )
-}
 
 describe('StudioView', () => {
   // Pins: a typed list failure being swallowed, or Retry not re-reading both lists exactly once.
@@ -208,6 +194,31 @@ describe('StudioView', () => {
     const pointer = await screen.findByText(/This artifact is not installed on the desk/)
     expect(pointer).toHaveAttribute('data-error-code', 'PLUGIN_NOT_INSTALLED')
     expect(pointer).toHaveTextContent('This build cannot install a Studio draft yet.')
+  })
+
+  // Pins: a run silently executing an installed copy whose version is not the authored one.
+  it('names the installed version a run executed when it differs from the authored version', async () => {
+    install(
+      bridge({
+        listStudioPlugins: vi.fn(async () => ({
+          ok: true as const,
+          data: { plugins: [plugin({ version: '0.1.0' })] },
+        })),
+        runPlugin: vi.fn(async () => ({
+          ok: true as const,
+          data: runResult({ version: '2.0.0', elements: [{ kind: 'text', text: 'Run output' }] }),
+        })),
+      }),
+    )
+    render(<StudioView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Run in desk' }))
+
+    expect(
+      await screen.findByText(/Ran version 2\.0\.0, the installed copy for this id\./),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/differs from the authored version 0\.1\.0\./)).toBeInTheDocument()
+    expect(screen.getByText('Run output')).toBeInTheDocument()
   })
 
   // Pins: a stored timestamp that cannot be read rendering as a broken date.
@@ -350,7 +361,7 @@ describe('StudioView', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
 
-      expect(screen.getByRole('button', { name: action })).toHaveFocus()
+      await waitFor(() => expect(screen.getByRole('button', { name: action })).toHaveFocus())
     },
   )
 
@@ -373,7 +384,7 @@ describe('StudioView', () => {
     expect(within(editor).getByLabelText('Name')).toHaveValue('')
 
     fireEvent.click(within(editor).getByRole('button', { name: 'Back to plugins' }))
-    expect(screen.getByRole('button', { name: 'New plugin' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New plugin' })).toHaveFocus())
   })
 
   // Pins: Back (or a rail move) silently dropping a draft, or the row not marking it.
@@ -420,7 +431,7 @@ describe('StudioView', () => {
 
     expect(await screen.findByText('The record is at revision 4, not 2.')).toBeInTheDocument()
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus())
     fireEvent.click(screen.getByRole('button', { name: 'Refresh plugins' }))
     await waitFor(() => expect(desk.listStudioPlugins).toHaveBeenCalledTimes(3))
   })
@@ -475,7 +486,7 @@ describe('StudioView', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete plugin' }))
 
     await waitFor(() => expect(screen.queryByText('My plugin')).toBeNull())
-    expect(screen.getByRole('heading', { name: 'Your plugins' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your plugins' })).toHaveFocus())
   })
 
   // Pins: a changelog-only draft being dropped when the editor closes.
@@ -680,6 +691,9 @@ describe('StudioView', () => {
     await screen.findByText('Saved as revision 1.')
     fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
     await screen.findByText('My plugin')
+    // Pins P3-1: focus lands on the new row's Edit control after Back, once the
+    // refreshed list shows it (closeEditor reloads the list on the way out).
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus())
 
     expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(false)
     // The still-unsaved publish inputs moved to the record's own key.
@@ -722,37 +736,6 @@ describe('StudioView', () => {
 
     await screen.findByText('The record moved.')
     expect(hasStudioDraft(NEW_DRAFT_KEY)).toBe(true)
-  })
-
-  // Pins: the rail staying live during a Studio write, whose outcome is then lost.
-  it.each([
-    [
-      'a failure',
-      { ok: false as const, error: { code: 'STUDIO_REVISION_CONFLICT', message: 'stale' } },
-    ],
-    ['a success', { ok: true as const, data: { plugin: plugin({ revision: 3 }) } }],
-  ])('holds the rail during a save and releases it on %s', async (_name, outcome) => {
-    let settle: ((value: unknown) => void) | undefined
-    const pending = new Promise<unknown>((resolve) => {
-      settle = resolve
-    })
-    install(
-      bridge({
-        listStudioPlugins: vi.fn(async () => ({
-          ok: true as const,
-          data: { plugins: [plugin()] },
-        })),
-        updateStudioPlugin: vi.fn(() => pending),
-      }),
-    )
-    render(<RailHarness />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
-
-    expect(screen.getByRole('button', { name: 'Desk' })).toBeDisabled()
-    await act(async () => settle?.(outcome))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Desk' })).toBeEnabled())
   })
 
   // Pins: a delete-conflict reload that no longer lists the row leaving its draft orphaned.

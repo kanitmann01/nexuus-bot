@@ -50,25 +50,6 @@ const first = <T>(items: T[]): T => {
 }
 
 describe('mail watch', () => {
-  it('never ingests the drafts folder when the mail folder is its parent', async () => {
-    // pins: saved drafts under the data folder never come back as mail
-    const { database, data } = fresh()
-    const drafts = join(data, 'drafts')
-    mkdirSync(drafts, { recursive: true })
-    writeFileSync(join(drafts, 'draft.eml'), eml('A saved draft', 'd@x'))
-    const watcher = new MailWatch({
-      database,
-      dataDirectory: data,
-      clock: () => 1_000,
-      folderFallback: null,
-      env: {},
-      excludeDirectory: drafts,
-    })
-    const status = await watcher.setFolder(data)
-    expect(status.messages).toBe(0)
-    expect(listInboxItems(database)).toEqual([])
-  })
-
   it('reports unconfigured and files nothing without a folder', async () => {
     const { database, data } = fresh()
     const status = await watch(database, data).poll()

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
 
 /**
  * Header-only mail parsing, ported from the legacy mail core.
@@ -198,30 +198,9 @@ export const parseEml = (text: string): MailMessage => {
 
 const isMailFile = (name: string): boolean => name.toLowerCase().endsWith('.eml')
 
-/** A directory left out of the walk, compared by real path, never by name. */
-export interface MailFolderReadOptions {
-  readonly excludeDirectory?: string | undefined
-}
-
-const realPath = (path: string): string => {
-  try {
-    return realpathSync.native(path)
-  } catch {
-    return resolve(path)
-  }
-}
-
-const isSameDirectory = (left: string, right: string): boolean => {
-  const a = realPath(left)
-  const b = realPath(right)
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
 /** Every .eml under the folder, recursively, in a stable order. */
-const mailFiles = (folder: string, excludeDirectory?: string): string[] => {
+const mailFiles = (folder: string): string[] => {
   const found: string[] = []
-  // A mail folder that is the excluded directory itself has no mail in it.
-  if (excludeDirectory !== undefined && isSameDirectory(folder, excludeDirectory)) return found
   const walk = (directory: string, root: boolean): void => {
     let entries: Dirent[]
     try {
@@ -235,9 +214,7 @@ const mailFiles = (folder: string, excludeDirectory?: string): string[] => {
     for (const entry of entries) {
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name.startsWith('.')) continue
-        if (excludeDirectory !== undefined && isSameDirectory(path, excludeDirectory)) continue
-        walk(path, false)
+        if (!entry.name.startsWith('.')) walk(path, false)
         continue
       }
       if (!entry.isFile()) continue
@@ -263,16 +240,13 @@ export interface MailFolderRead {
  * non-directory folder raises a typed `MailFolderError` so the caller can show
  * the recovery sentence instead of a stack trace.
  */
-export const readMailFolderReported = (
-  folder: string,
-  options: MailFolderReadOptions = {},
-): MailFolderRead => {
+export const readMailFolderReported = (folder: string): MailFolderRead => {
   let files: string[]
   try {
     if (!statSync(folder).isDirectory()) {
       throw new MailFolderError('not_a_directory', MAIL_FOLDER_MESSAGES.not_a_directory)
     }
-    files = mailFiles(folder, options.excludeDirectory)
+    files = mailFiles(folder)
   } catch (error) {
     throw asMailFolderError(error)
   }

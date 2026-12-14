@@ -68,8 +68,9 @@ const view = (status: MailStatus): MailStateView => ({
 
 /**
  * The mail surface's main-process half: the folder watch, the Connect setup and
- * the periodic re-read. The renderer never learns a path or a URL it chooses
- * itself; it asks for a named operation and gets a typed result.
+ * the periodic re-read. The renderer receives the user-chosen folder path in
+ * the status view by design; beyond that it asks for a named operation and
+ * gets a typed result.
  */
 export const createMailService = (options: MailServiceOptions): MailService => {
   const watch = new MailWatch(options)

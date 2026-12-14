@@ -105,7 +105,7 @@ import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
-import { createAskService, type MailDrafts } from './ask/ask-service'
+import { createAskService } from './ask/ask-service'
 import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
 import type { CalendarConnectApi } from './calendar/calendar-connect'
@@ -230,13 +230,9 @@ export interface IpcHandlerOptions {
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly readStore?: StoreReader | undefined
-  readonly mailDrafts?: MailDrafts | undefined
+  readonly mailEnv?: NodeJS.ProcessEnv | undefined
   readonly confirm?:
-    | ((action: {
-        action: string
-        params: Readonly<Record<string, string>>
-        reply?: { to: string; subject: string } | undefined
-      }) => Promise<boolean>)
+    | ((action: { action: string; params: Readonly<Record<string, string>> }) => Promise<boolean>)
     | undefined
   readonly updater: Updater
   readonly mail?: MailService | undefined
@@ -1231,7 +1227,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     confirm: options.confirm,
     memory: options.memory,
     readStore: options.readStore,
-    mailDrafts: options.mailDrafts,
+    mailEnv: options.mailEnv,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
@@ -1263,15 +1259,6 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.actionDismiss, (event, payload: unknown) =>
     guardIpcHandler(() =>
       ask.dismiss({
-        sender: event.sender,
-        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
-        payload,
-      }),
-    ),
-  )
-  ipcMain.handle(IPC_CHANNELS.draftShow, (event, payload: unknown) =>
-    guardIpcHandler(() =>
-      ask.showDraft({
         sender: event.sender,
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
         payload,

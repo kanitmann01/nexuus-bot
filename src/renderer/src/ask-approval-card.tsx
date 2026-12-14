@@ -8,7 +8,6 @@ export type CardState =
   | 'idle'
   | 'pending'
   | 'executed'
-  | 'saved'
   | 'cancelled'
   | 'dismissed'
   | 'unavailable'
@@ -16,7 +15,6 @@ export type CardState =
   | 'unknown'
 
 const COPY: Record<Exclude<CardState, 'idle' | 'pending' | 'executed'>, string> = {
-  saved: 'Draft saved, but your mail app did not open',
   cancelled: 'Cancelled; nothing changed',
   dismissed: 'Dismissed; nothing changed',
   unavailable: 'This proposal is no longer available',
@@ -29,8 +27,8 @@ const executedCopy = (action: Proposal['action']): string => {
   if (action === 'commitment.add') return 'Commitment added'
   if (action === 'commitment.complete') return 'Commitment finished'
   if (action === 'commitment.dismiss') return 'Commitment set aside'
-  if (action === 'mail.send') return 'Draft opened in your mail app'
-  if (action === 'mail.reply') return 'Reply draft opened in your mail app'
+  if (action === 'mail.send') return 'Email ready to copy'
+  if (action === 'mail.reply') return 'Reply ready to copy'
   if (action === 'mail.file') return 'Filed as handled'
   return 'Marked as read'
 }
@@ -47,7 +45,7 @@ const ACTION_LABELS: Record<Proposal['action'], string> = {
   'commitment.add': 'Add a commitment',
   'commitment.complete': 'Finish a commitment',
   'commitment.dismiss': 'Set a commitment aside',
-  'mail.send': 'Draft an email',
+  'mail.send': 'Prepare an email',
   'mail.reply': 'Prepare a reply',
   'mail.file': 'File a thread as handled',
 }
@@ -70,7 +68,7 @@ const targetOf = (proposal: Proposal): Target => {
     case 'mail.send':
       return {
         kind: 'mail',
-        // The one bare address, exactly what the file and the compose link carry.
+        // The one bare address, exactly what the copied text carries.
         to: extractAddress(proposal.params.to) ?? proposal.params.to,
         subject: proposal.params.subject,
         body: proposal.params.body,
@@ -87,6 +85,33 @@ const previewOf = (body: string): string => {
   return points.length <= MAIL_PREVIEW_MAX ? body : `${points.slice(0, MAIL_PREVIEW_MAX).join('')}…`
 }
 
+/**
+ * Copies text to the clipboard: the async clipboard API first, then a hidden
+ * textarea with execCommand as the fallback. Throws when both fail, so the
+ * card can never report Copied for a copy that did not happen.
+ */
+const writeClipboard = async (text: string): Promise<void> => {
+  try {
+    await navigator.clipboard.writeText(text)
+    return
+  } catch {
+    // Fall through to the textarea path below.
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  try {
+    if (!document.execCommand('copy')) throw new Error('The copy command was refused.')
+  } finally {
+    textarea.remove()
+  }
+}
+
+type CopyOutcome = 'idle' | 'copied' | 'failed'
+
 /** The inbox title lookup: the ids are only a fallback when no lookup exists. */
 type TitleLookup =
   | { status: 'unavailable' }
@@ -102,9 +127,11 @@ const QUIET_BUTTON =
   'cursor-pointer rounded-lg border border-[var(--rule)] bg-transparent px-3 py-1.5 text-sm text-[var(--text-2)] disabled:cursor-not-allowed disabled:opacity-50'
 
 /**
- * One proposed action. The card is never authority: Approve only asks main for
- * its native confirmation, and Dismiss cancels the proposal. It performs no
- * effect on arrival or render, and every terminal state drops both controls.
+ * One proposed action. The card is never authority: Approve asks main to run
+ * it, and only mail.file (and the non-mail actions) reach a native confirmation
+ * in main; a send or reply needs none, because approving only reveals text to
+ * copy. Dismiss cancels the proposal. The card performs no effect on arrival
+ * or render, and every terminal state drops both controls.
  *
  * `state`/`onStateChange` let the owning conversation store keep the outcome
  * across a view switch; a standalone card falls back to local state.
@@ -119,7 +146,10 @@ export function AskApprovalCard({
   onStateChange?: (state: CardState) => void
 }): JSX.Element {
   const [localState, setLocalState] = useState<CardState>('idle')
-  const [draftMissed, setDraftMissed] = useState(false)
+  const [copyOutcomes, setCopyOutcomes] = useState<Record<'subject' | 'body', CopyOutcome>>({
+    subject: 'idle',
+    body: 'idle',
+  })
   const [titleLookup, setTitleLookup] = useState<TitleLookup>(() =>
     typeof window.desk?.listInbox === 'function'
       ? { status: 'loading' }
@@ -186,7 +216,14 @@ export function AskApprovalCard({
         return
       }
       setState(result.data.status)
-      if (result.data.status === 'executed') notifyInboxChanged()
+      // A send or reply changes nothing in the inbox (approving only reveals
+      // text to copy), so it must not reload it. Filing does change it.
+      if (
+        result.data.status === 'executed' &&
+        proposal.action !== 'mail.send' &&
+        proposal.action !== 'mail.reply'
+      )
+        notifyInboxChanged()
     } catch {
       setState('unknown')
     }
@@ -210,14 +247,30 @@ export function AskApprovalCard({
     }
   }
 
-  const showDraft = async (): Promise<void> => {
+  const copyText = async (kind: 'subject' | 'body', text: string): Promise<void> => {
     try {
-      const result = await window.desk.showDraft({ proposalId: proposal.proposalId })
-      setDraftMissed(!(result.ok && result.data.shown))
+      await writeClipboard(text)
+      setCopyOutcomes((previous) => ({ ...previous, [kind]: 'copied' }))
     } catch {
-      setDraftMissed(true)
+      setCopyOutcomes((previous) => ({ ...previous, [kind]: 'failed' }))
     }
   }
+
+  const copyButtonText = (kind: 'subject' | 'body'): string =>
+    copyOutcomes[kind] === 'copied'
+      ? 'Copied'
+      : copyOutcomes[kind] === 'failed'
+        ? 'Copy failed'
+        : 'Copy'
+
+  const showCopiedMail =
+    state === 'executed' && (proposal.action === 'mail.send' || proposal.action === 'mail.reply')
+  const copiedMail =
+    proposal.action === 'mail.send' && target.kind === 'mail'
+      ? { to: target.to, subject: target.subject, body: target.body }
+      : proposal.action === 'mail.reply'
+        ? { to: proposal.reply.to, subject: proposal.reply.subject, body: proposal.params.body }
+        : null
 
   return (
     <section aria-label="Proposed action" aria-busy={busy} className={CARD}>
@@ -226,7 +279,7 @@ export function AskApprovalCard({
       </p>
       {/* The protocol id and target id stay in the DOM as inert metadata: the #41
           locked contract pins them, while the human label above is what users read. */}
-      {target.kind === 'mail' ? (
+      {showCopiedMail ? null : target.kind === 'mail' ? (
         <div className="flex flex-col gap-1 text-sm text-[var(--text-2)]">
           <p className="m-0 break-words whitespace-pre-wrap">To: {target.to}</p>
           <p className="m-0 break-words whitespace-pre-wrap">Subject: {target.subject}</p>
@@ -258,7 +311,7 @@ export function AskApprovalCard({
           </span>
         </p>
       )}
-      {proposal.action === 'mail.reply' ? (
+      {proposal.action === 'mail.reply' && !showCopiedMail ? (
         <div className="flex flex-col gap-1 text-sm text-[var(--text-2)]">
           <p className="m-0 break-words whitespace-pre-wrap">To: {proposal.reply.to}</p>
           <p className="m-0 break-words whitespace-pre-wrap">Subject: {proposal.reply.subject}</p>
@@ -272,7 +325,9 @@ export function AskApprovalCard({
       ) : null}
       {busy ? (
         <p role="status" className="m-0 text-sm text-[var(--text-2)]">
-          Waiting for confirmation…
+          {proposal.action === 'mail.send' || proposal.action === 'mail.reply'
+            ? 'Approving…'
+            : 'Waiting for confirmation…'}
         </p>
       ) : null}
       {state === 'idle' || state === 'pending' ? (
@@ -294,24 +349,41 @@ export function AskApprovalCard({
           <p role="status" className="m-0 text-sm text-[var(--text-2)]">
             {copyFor(state, proposal.action)}
           </p>
-          {/* A path may be registered whatever the outcome (a failed receipt insert
-              still saved a draft, and a duplicate receipt reports unavailable),
-              so the button is offered after any approval attempt; showDraft
-              answers shown:false when nothing is registered. */}
-          {(state === 'executed' ||
-            state === 'saved' ||
-            state === 'failed' ||
-            state === 'unknown' ||
-            state === 'unavailable') &&
-          (proposal.action === 'mail.send' || proposal.action === 'mail.reply') ? (
-            <button type="button" className={QUIET_BUTTON} onClick={() => void showDraft()}>
-              Show draft
-            </button>
-          ) : null}
-          {draftMissed ? (
-            <p role="status" className="m-0 text-sm text-[var(--text-2)]">
-              The draft file could not be shown
-            </p>
+          {showCopiedMail && copiedMail !== null ? (
+            <div className="flex flex-col gap-2 text-sm text-[var(--text-2)]">
+              <p className="m-0 break-words whitespace-pre-wrap">To: {copiedMail.to}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="break-words whitespace-pre-wrap">
+                  Subject: {copiedMail.subject}
+                </span>
+                <button
+                  type="button"
+                  className={QUIET_BUTTON}
+                  aria-label="Copy subject"
+                  onClick={() => void copyText('subject', copiedMail.subject)}
+                >
+                  {copyButtonText('subject')}
+                </button>
+              </div>
+              <div className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-1)] px-3 py-2">
+                {copiedMail.body}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className={QUIET_BUTTON}
+                  aria-label={proposal.action === 'mail.reply' ? 'Copy reply' : 'Copy body'}
+                  onClick={() => void copyText('body', copiedMail.body)}
+                >
+                  {copyButtonText('body')}
+                </button>
+              </div>
+              {copyOutcomes.subject === 'failed' || copyOutcomes.body === 'failed' ? (
+                <p role="alert" className="m-0 text-sm text-[var(--text)]">
+                  Could not copy to the clipboard; select the text and copy it yourself.
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </>
       )}

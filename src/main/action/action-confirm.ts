@@ -1,12 +1,9 @@
-import { extractAddress } from '../../shared/action'
 import { MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
 
 /** What a native confirmation needs to display and decide one action. */
 export interface ConfirmableAction {
   readonly action: string
   readonly params: Readonly<Record<string, string>>
-  /** What main resolved for a reply: the real recipient and Re: subject. */
-  readonly reply?: { readonly to: string; readonly subject: string } | undefined
 }
 
 export interface MessageBoxOptions {
@@ -60,18 +57,6 @@ const describe = (action: ConfirmableAction): { message: string; detail: string 
       return {
         message: 'Set this commitment aside?',
         detail: `Commitment ID: ${action.params.commitmentId ?? ''}`,
-      }
-    case 'mail.send':
-      return {
-        message: 'Open this email in your mail app?',
-        detail: `To: ${extractAddress(action.params.to ?? '') ?? action.params.to ?? ''}\nSubject: ${action.params.subject ?? ''}\n\n${action.params.body ?? ''}`,
-      }
-    case 'mail.reply':
-      // The resolved target main put on the proposal: the real recipient and
-      // subject, not the thread's opaque id.
-      return {
-        message: 'Open this reply in your mail app?',
-        detail: `Reply to: ${action.reply?.to ?? threadName(action.params.itemId)}\nSubject: ${action.reply?.subject ?? ''}\n\n${action.params.body ?? ''}`,
       }
     case 'mail.file':
       return {

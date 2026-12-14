@@ -24,7 +24,7 @@ const isLowSurrogate = (unit: number): boolean => unit >= 0xdc00 && unit <= 0xdf
 /**
  * Whether every surrogate in the string is paired. A lone surrogate cannot be
  * encoded (encodeURIComponent throws; a UTF-8 write turns it into U+FFFD), so
- * it is refused where it enters, not discovered after a draft was saved.
+ * it is refused where it enters, not discovered after approval.
  */
 export const isWellFormed = (value: string): boolean => {
   const native = (value as { isWellFormed?: () => boolean }).isWellFormed
@@ -144,9 +144,9 @@ const mailReplyParamsSchema = z.strictObject({
 const mailFileParamsSchema = z.strictObject({ itemId: mailThreadItemIdSchema })
 
 /**
- * What main resolved for a reply when it published the proposal: the recipient,
- * the Re: subject and the message it answers. Main-owned, never model text, and
- * reused at execution so the approved target cannot change in between.
+ * What main resolved for a reply when it published the proposal: the recipient
+ * and the Re: subject. Main-owned, never model text, and reused at approval so
+ * the approved target cannot change in between.
  */
 export const mailReplyResolvedSchema = z.strictObject({
   to: mailToSchema,
@@ -157,11 +157,6 @@ export const mailReplyResolvedSchema = z.strictObject({
     .max(MAX_MAIL_SUBJECT + 4)
     .refine(isWellFormed)
     .refine((value) => !hasControl(value)),
-  inReplyTo: z
-    .string()
-    .max(4096)
-    .nullable()
-    .refine((value) => value === null || (isWellFormed(value) && !hasControl(value))),
 })
 
 export type MailReplyResolved = z.infer<typeof mailReplyResolvedSchema>
@@ -274,8 +269,7 @@ export type DismissActionRequest = z.infer<typeof dismissActionRequestSchema>
 
 export const approveActionDataSchema = z.strictObject({
   proposalId: proposalIdSchema,
-  /** `saved`: the local effect happened (a draft is on disk), the hand-off did not. */
-  status: z.enum(['executed', 'cancelled', 'saved']),
+  status: z.enum(['executed', 'cancelled']),
 })
 
 export type ApproveActionData = z.infer<typeof approveActionDataSchema>

@@ -1,6 +1,7 @@
-// #260: the approval card carries mail proposals in human words, and a draft
-// saved without opening the mail app is shown honestly with a way to the file.
-import { fireEvent, render, screen } from '@testing-library/react'
+// #260: mail proposals on the approval card in human words. Before approval a
+// bounded preview with Approve and Dismiss only; after approval of a send or
+// reply, the full subject and body with Copy buttons for pasting into Outlook.
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAIL_PREVIEW_MAX } from '../../shared/action'
 import type { InboxListResult } from '../../shared/ipc-contract'
@@ -14,13 +15,11 @@ const item = {
   receivedAt: 1_800_000_000_000,
   read: false,
 }
-
 const proposal = {
   proposalId: '00000000-0000-4000-8000-000000000002',
   requestId: '00000000-0000-4000-8000-000000000003',
   payloadHash: 'a'.repeat(64),
 }
-
 const sendProposal = (body: string) => ({
   ...proposal,
   action: 'mail.send' as const,
@@ -30,11 +29,7 @@ const replyProposal = (body: string) => ({
   ...proposal,
   action: 'mail.reply' as const,
   params: { itemId: item.id, body },
-  reply: {
-    to: 'Priya Sharma <priya@example.com>',
-    subject: 'Re: North contract',
-    inReplyTo: '<packaged-1@example.com>',
-  },
+  reply: { to: 'Priya Sharma <priya@example.com>', subject: 'Re: North contract' },
 })
 const fileProposal = () => ({
   ...proposal,
@@ -44,35 +39,43 @@ const fileProposal = () => ({
 
 const approveAction = vi.fn()
 const listInbox = vi.fn<() => Promise<InboxListResult>>()
-const showDraft = vi.fn(async () => ({ ok: true as const, data: { shown: true } }))
+const writeText = vi.fn(async (_text: string) => {})
 
 beforeEach(() => {
-  approveAction.mockReset()
+  approveAction.mockReset().mockResolvedValue({
+    ok: true,
+    data: { proposalId: proposal.proposalId, status: 'executed' },
+  })
   listInbox.mockReset().mockResolvedValue({ ok: true, data: [item] })
-  showDraft.mockClear()
+  writeText.mockClear().mockResolvedValue(undefined)
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
       listInbox,
       listCommitments: vi.fn(),
       approveAction,
-      dismissAction: vi.fn(),
-      showDraft,
+      dismissAction: vi.fn(async () => ({
+        ok: true as const,
+        data: { proposalId: proposal.proposalId, status: 'dismissed' as const },
+      })),
     },
   })
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
 })
 
+const approve = async (name: RegExp = /approve/i): Promise<void> => {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
 describe('AskApprovalCard with a mail proposal', () => {
-  it('names send, reply and file in human words and shows recipient, subject and a bounded body preview, never raw JSON', async () => {
-    // pins: informed consent without raw action JSON, and the preview stays bounded
+  it('names send, reply and file in human words with recipient, subject and a bounded preview, never raw JSON', async () => {
     const long = 'x'.repeat(MAIL_PREVIEW_MAX + 100)
+    const preview = `${'x'.repeat(MAIL_PREVIEW_MAX)}…`
     const first = render(<AskApprovalCard proposal={sendProposal(long)} />)
-    // Draft language only: this app never sends.
-    expect(screen.getByText('Draft an email')).toBeInTheDocument()
-    expect(screen.queryByText(/^Send/)).not.toBeInTheDocument()
+    expect(screen.getByText('Prepare an email')).toBeInTheDocument()
     expect(screen.getByText(/To: priya@example\.com/)).toBeInTheDocument()
     expect(screen.getByText(/Subject: Plan for Tuesday/)).toBeInTheDocument()
-    expect(screen.getByText(`${'x'.repeat(MAIL_PREVIEW_MAX)}…`)).toBeInTheDocument()
+    expect(screen.getByText(preview)).toBeInTheDocument()
     expect(screen.queryByText(long)).not.toBeInTheDocument()
     expect(first.container.textContent).not.toContain('mail.send')
     expect(first.container.textContent).not.toContain('{')
@@ -82,7 +85,7 @@ describe('AskApprovalCard with a mail proposal', () => {
     expect(screen.getByText('Prepare a reply')).toBeInTheDocument()
     expect(await screen.findByText('North contract')).toBeInTheDocument()
     // The real recipient and subject main resolved, not just the thread id.
-    expect(screen.getByText(/To: Priya Sharma <priya@example\.com>/)).toBeInTheDocument()
+    expect(screen.getByText(/To: Priya Sharma <priya@example.com>/)).toBeInTheDocument()
     expect(screen.getByText(/Subject: Re: North contract/)).toBeInTheDocument()
     expect(screen.getByText('Thanks for the update.')).toBeInTheDocument()
     expect(second.container.textContent).not.toContain('mail.reply')
@@ -97,88 +100,84 @@ describe('AskApprovalCard with a mail proposal', () => {
     expect(third.container.textContent).not.toContain('mail.file')
   })
 
-  it('says the draft was saved but not opened and offers Show draft when the hand-off failed', async () => {
-    // pins: a saved-but-not-opened draft is neither success nor silence, and the file is reachable
-    approveAction.mockResolvedValue({
-      ok: true,
-      data: { proposalId: proposal.proposalId, status: 'saved' },
-    })
+  it('shows no Copy buttons before approval', () => {
     render(<AskApprovalCard proposal={sendProposal('Body text')} />)
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
-    expect(
-      await screen.findByText('Draft saved, but your mail app did not open'),
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
-    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+    expect(screen.queryByRole('button', { name: 'Copy subject' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy body' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
   })
 
-  it('says so when the draft file could not be shown', async () => {
-    // pins: a failed reveal is not silent
-    approveAction.mockResolvedValue({
-      ok: true,
-      data: { proposalId: proposal.proposalId, status: 'saved' },
-    })
-    showDraft.mockResolvedValueOnce({ ok: true, data: { shown: false } })
-    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Show draft' }))
-    expect(await screen.findByText('The draft file could not be shown')).toBeInTheDocument()
+  it('after approval, copies the full subject and full body for a send and a reply', async () => {
+    const cases = [
+      {
+        build: sendProposal(`Line one. ${'x'.repeat(MAIL_PREVIEW_MAX + 100)}`),
+        status: 'Email ready to copy',
+        subject: 'Plan for Tuesday',
+        bodyLabel: 'Copy body',
+        to: /To: priya@example\.com/,
+      },
+      {
+        build: replyProposal(`Thanks. ${'y'.repeat(MAIL_PREVIEW_MAX + 50)}`),
+        status: 'Reply ready to copy',
+        subject: 'Re: North contract',
+        bodyLabel: 'Copy reply',
+        to: /To: Priya Sharma <priya@example\.com>/,
+      },
+    ]
+    for (const scenario of cases) {
+      writeText.mockClear()
+      const body = scenario.build.params.body
+      const view = render(<AskApprovalCard proposal={scenario.build} />)
+      await approve()
+      expect(await screen.findByText(scenario.status)).toBeInTheDocument()
+      expect(screen.getByText(scenario.to)).toBeInTheDocument()
+      // The full body replaces any truncated preview.
+      expect(screen.getByText(body)).toBeInTheDocument()
+      expect(screen.queryByText(`${'x'.repeat(MAIL_PREVIEW_MAX)}…`)).not.toBeInTheDocument()
+      const subjectButton = screen.getByRole('button', { name: 'Copy subject' })
+      fireEvent.click(subjectButton)
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(scenario.subject))
+      await waitFor(() => expect(subjectButton).toHaveTextContent('Copied'))
+      const bodyButton = screen.getByRole('button', { name: scenario.bodyLabel })
+      fireEvent.click(bodyButton)
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(body))
+      await waitFor(() => expect(bodyButton).toHaveTextContent('Copied'))
+      view.unmount()
+    }
   })
 
-  it('offers Show draft after an executed draft and calls the bridge on click', async () => {
-    // pins: the executed state keeps the file reachable
-    approveAction.mockResolvedValue({
-      ok: true,
-      data: { proposalId: proposal.proposalId, status: 'executed' },
-    })
-    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
-    expect(await screen.findByText('Draft opened in your mail app')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
-    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
+  it('never reports Copied when the clipboard refuses, and tells the owner to copy by hand', async () => {
+    writeText.mockRejectedValue(new Error('denied'))
+    const execCommand = vi.fn(() => false)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    try {
+      render(<AskApprovalCard proposal={sendProposal('Body text')} />)
+      await approve()
+      expect(await screen.findByText('Email ready to copy')).toBeInTheDocument()
+      const bodyButton = screen.getByRole('button', { name: 'Copy body' })
+      fireEvent.click(bodyButton)
+      await waitFor(() => expect(bodyButton).toHaveTextContent('Copy failed'))
+      expect(bodyButton).not.toHaveTextContent('Copied')
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Could not copy to the clipboard; select the text and copy it yourself.',
+      )
+    } finally {
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: undefined })
+    }
   })
 
-  it('offers Show draft when a duplicate receipt reports unavailable', async () => {
-    // pins: the path is registered before the receipt, so unavailable is not final
-    approveAction.mockResolvedValue({
-      ok: false,
-      error: { code: 'ACTION_UNAVAILABLE', message: 'This proposal is no longer available.' },
-    })
-    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
-    expect(await screen.findByText('This proposal is no longer available')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
-    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
-  })
-
-  it('offers Show draft after a failed approval, because the draft may already be saved', async () => {
-    // pins: a saved draft stays reachable whatever the reported outcome
-    approveAction.mockResolvedValue({
-      ok: false,
-      error: { code: 'INTERNAL', message: 'The app could not complete the request.' },
-    })
-    render(<AskApprovalCard proposal={sendProposal('Body text')} />)
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
-    expect(await screen.findByText('The action could not be completed')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Show draft' }))
-    expect(showDraft).toHaveBeenCalledWith({ proposalId: proposal.proposalId })
-  })
-
-  it('says Filed as handled and that the item leaves the inbox and will not come back', async () => {
-    // pins: the file consequence is stated before and after the approval
-    approveAction.mockResolvedValue({
-      ok: true,
-      data: { proposalId: proposal.proposalId, status: 'executed' },
-    })
+  it('says Filed as handled and that the item leaves the inbox and will not come back, with no Copy buttons', async () => {
     render(<AskApprovalCard proposal={fileProposal()} />)
     expect(
       screen.getByText('The item leaves your inbox and will not come back.'),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /approve/i }))
+    await approve()
     expect(await screen.findByText('Filed as handled')).toBeInTheDocument()
     expect(
       screen.getByText('The item leaves your inbox and will not come back.'),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show draft' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy subject' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy reply' })).not.toBeInTheDocument()
   })
 })
