@@ -190,6 +190,25 @@ describe('the sample desk', () => {
     expect(getSetting(database, MAIL_FOLDER_SETTING_KEY)).toBeNull()
   })
 
+  it('leaves the sample mail unwired while the default OneDrive folder holds only malformed messages', () => {
+    const oneDrive = join(directory, 'onedrive')
+    const fallback = join(oneDrive, 'Nexuus Mail')
+    mkdirSync(fallback, { recursive: true })
+    // No blank-line separator: the parser counts this file unparsed, with no
+    // messages at all. An unparsed-only folder is still a folder holding
+    // messages and must never be shadowed by the sample path.
+    writeFileSync(
+      join(fallback, 'broken.eml'),
+      'From: Real Sender <real@example.invalid>\nSubject: Real mail\nBody without a separator.\n',
+      'utf8',
+    )
+    expect(readMailFolderReported(fallback)).toEqual({ messages: [], unparsed: 1 })
+
+    create(() => now, { OneDrive: oneDrive }).use()
+
+    expect(getSetting(database, MAIL_FOLDER_SETTING_KEY)).toBeNull()
+  })
+
   it('wires the sample mail when the default OneDrive folder is empty', () => {
     const oneDrive = join(directory, 'onedrive')
     mkdirSync(join(oneDrive, 'Nexuus Mail'), { recursive: true })
@@ -224,6 +243,48 @@ describe('the sample desk', () => {
     expect(trail).not.toContain('SAMPLE-MAIL-BODY-SENTINEL-283')
     expect(trail).not.toContain('Sample mail:')
   })
+
+  it('refreshes the mail watch on clear, so the stale sample watching status never survives', async () => {
+    const watch = new MailWatch({
+      database,
+      dataDirectory: directory,
+      clock: () => now.getTime(),
+      folderFallback: null,
+      env: {},
+    })
+    const sample = createSampleDeskApi(
+      database,
+      directory,
+      dataSource,
+      () => now,
+      undefined,
+      {},
+      () => {
+        void watch.poll()
+      },
+    )
+    sample.use()
+    const polled = await watch.poll()
+    expect(polled.state).toBe('watching')
+
+    expect(sample.clear()).toEqual({ cleared: true })
+
+    // No further poll from the test: the clear itself refreshed the watch.
+    expect(watch.status().state).toBe('unconfigured')
+  })
+
+  it.skipIf(process.platform !== 'win32')(
+    'still treats a case-folded sample folder path as inside it on win32',
+    () => {
+      const sample = create()
+      const { path: folder } = sample.use()
+      setCalendarPath(database, join(folder.toUpperCase(), 'sample-calendar.json'))
+
+      expect(sample.clear()).toEqual({ cleared: true })
+
+      expect(getCalendarPath(database)).toBeNull()
+    },
+  )
 
   it('defaults its clock to now', () => {
     const sample = createSampleDeskApi(database, directory, dataSource, undefined, undefined, {})

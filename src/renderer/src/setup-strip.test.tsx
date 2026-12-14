@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { type JSX, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkSourceState } from '../../shared/work-view'
+import { notifyReadinessChanged } from './readiness-refresh'
 import { SetupStrip } from './setup-strip'
 
 const source = (
@@ -25,6 +26,7 @@ interface DeskMock {
   setDataSource: ReturnType<typeof vi.fn>
   activateSampleDesk: ReturnType<typeof vi.fn>
   clearSampleDesk: ReturnType<typeof vi.fn>
+  pollMail: ReturnType<typeof vi.fn>
 }
 
 const installDesk = (
@@ -87,6 +89,23 @@ const installDesk = (
       data: { path: 'C:/sample', active: true },
     })),
     clearSampleDesk: vi.fn(async () => ({ ok: true as const, data: { cleared: true } })),
+    pollMail: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        status: {
+          state: 'unconfigured',
+          folder: null,
+          checkedAt: null,
+          messages: 0,
+          unparsed: 0,
+          filed: 0,
+          lastError: '',
+        },
+        templateUrl: '',
+        importUrl: '',
+        signInUrl: '',
+      },
+    })),
   }
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk
@@ -204,6 +223,23 @@ describe('SetupStrip', () => {
     await waitFor(() => expect(desk.setDataSource).toHaveBeenCalledWith('C:/picked'))
   })
 
+  it('clears the sample unconditionally when choosing a folder, even when the last read said inactive', async () => {
+    // The mocked work view reports sampleActive false, so a conditional clear
+    // keyed on the last async read would skip the clear entirely. The sample
+    // may have been activated outside the strip since that read.
+    const desk = installDesk({ sample: false })
+    render(<Harness onOpenSettings={() => true} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose folder' }))
+
+    await waitFor(() => expect(desk.clearSampleDesk).toHaveBeenCalled())
+    // The mail watch is polled after the clear, before the strip re-reads.
+    await waitFor(() => expect(desk.pollMail).toHaveBeenCalled())
+    const clearOrder = desk.clearSampleDesk.mock.invocationCallOrder[0] ?? 0
+    const pollOrder = desk.pollMail.mock.invocationCallOrder[0] ?? 0
+    expect(pollOrder).toBeGreaterThan(clearOrder)
+  })
+
   it('never marks sample workbook or sample mail done, and offers Hide while sample is active', async () => {
     const desk = installDesk({ ...readyDesk, sample: true })
     render(<Harness onOpenSettings={() => true} />)
@@ -227,5 +263,61 @@ describe('SetupStrip', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Try sample data' }))
     await waitFor(() => expect(desk.activateSampleDesk).toHaveBeenCalled())
+  })
+
+  it('polls mail after hiding the sample, so stale sample mail never reads as done', async () => {
+    const desk = installDesk({ ...readyDesk, sample: true })
+    render(<Harness onOpenSettings={() => true} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide sample data' }))
+
+    await waitFor(() => expect(desk.clearSampleDesk).toHaveBeenCalled())
+    await waitFor(() => expect(desk.pollMail).toHaveBeenCalled())
+    const clearOrder = desk.clearSampleDesk.mock.invocationCallOrder[0] ?? 0
+    const pollOrder = desk.pollMail.mock.invocationCallOrder[0] ?? 0
+    expect(pollOrder).toBeGreaterThan(clearOrder)
+  })
+
+  it('hides the sample offer while a real mail folder sits in error', async () => {
+    installDesk({ mailState: 'error' })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Try sample data' })).toBeNull()
+  })
+
+  it('keeps a connected real calendar connected in the sample offer copy', async () => {
+    installDesk({
+      sources: [
+        source('workbook', {
+          status: 'unavailable',
+          note: 'No data folder is set.',
+          configured: false,
+        }),
+        source('calendar', { status: 'ready', count: 1, configured: true }),
+        source('mail'),
+      ],
+    })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByRole('button', { name: 'Try sample data' })).toBeTruthy()
+    expect(screen.getByText(/Your connected calendar stays connected/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('sample workbook, calendar and mail')
+  })
+
+  it('keeps the last good state when one read fails transiently', async () => {
+    const desk = installDesk({ aiStatus: 'ready' })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).toContain('AI: done')
+
+    desk.getAiReadiness.mockRejectedValueOnce(new Error('transient'))
+    notifyReadinessChanged()
+
+    await waitFor(() => expect(desk.getAiReadiness.mock.calls.length).toBeGreaterThan(1))
+    // The strip stays, with the prior AI value kept for the failed read.
+    expect(screen.queryByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).toContain('AI: done')
   })
 })

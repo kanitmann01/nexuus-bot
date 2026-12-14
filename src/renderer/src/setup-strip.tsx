@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { BUTTON } from './control-styles'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { notifyReadinessChanged, subscribeReadinessChanged } from './readiness-refresh'
@@ -20,34 +20,74 @@ interface SetupState {
   readonly workbookDone: boolean
   readonly mailDone: boolean
   readonly sampleActive: boolean
+  /** A real workbook is behind the work-view workbook source. */
+  readonly workbookPresent: boolean
+  /** A real calendar file is connected. */
+  readonly calendarConnected: boolean
+  /** The mail watch state as reported, kept apart from the done flag. */
+  readonly mailState: string
 }
 
-const readSetup = async (): Promise<SetupState | null> => {
-  try {
-    const [arrival, ai, workView, mail] = await Promise.all([
-      window.desk.getArrivalState(),
-      window.desk.getAiReadiness(),
-      window.desk.getWorkView(),
-      window.desk.getMailState(),
-    ])
-    if (!arrival.ok || !ai.ok || !workView.ok || !mail.ok) return null
-    const sampleActive = workView.data.sample === true
-    const workbook = workView.data.sources.find((source) => source.id === 'workbook')
-    const workbookDone =
-      !sampleActive &&
-      workbook !== undefined &&
-      workbook.configured !== false &&
-      workbook.status !== 'unavailable'
-    const mailDone = !sampleActive && mail.data.status.state === 'watching'
-    return {
-      arrivalCompleted: arrival.data.completed,
-      aiDone: ai.data.status === 'ready',
-      workbookDone,
-      mailDone,
-      sampleActive,
-    }
-  } catch {
+/**
+ * Reads each source independently. A failed read (a rejection or a not-ok
+ * result) keeps the last good value for that step instead of hiding the whole
+ * strip on one transient failure. Until the first fully successful read there
+ * is nothing known to keep, so the strip stays hidden and this returns null.
+ */
+const readSetup = async (previous: SetupState | null): Promise<SetupState | null> => {
+  const [arrival, ai, workView, mail] = await Promise.allSettled([
+    window.desk.getArrivalState(),
+    window.desk.getAiReadiness(),
+    window.desk.getWorkView(),
+    window.desk.getMailState(),
+  ])
+  const ok = <T,>(
+    settled: PromiseSettledResult<{ ok: true; data: T } | { ok: false; error: unknown }>,
+  ): T | null => (settled.status === 'fulfilled' && settled.value.ok ? settled.value.data : null)
+  const arrivalData = ok(arrival)
+  const aiData = ok(ai)
+  const workViewData = ok(workView)
+  const mailData = ok(mail)
+  if (
+    previous === null &&
+    (arrivalData === null || aiData === null || workViewData === null || mailData === null)
+  ) {
     return null
+  }
+  const sampleActive =
+    workViewData === null ? (previous?.sampleActive ?? false) : workViewData.sample === true
+  const workbook = workViewData?.sources.find((source) => source.id === 'workbook')
+  const calendar = workViewData?.sources.find((source) => source.id === 'calendar')
+  const workbookDone =
+    workViewData === null
+      ? (previous?.workbookDone ?? false)
+      : !sampleActive &&
+        workbook !== undefined &&
+        workbook.configured !== false &&
+        workbook.status !== 'unavailable'
+  const mailState =
+    mailData === null ? (previous?.mailState ?? 'unconfigured') : mailData.status.state
+  return {
+    arrivalCompleted: arrivalData?.completed ?? previous?.arrivalCompleted ?? false,
+    aiDone: aiData === null ? (previous?.aiDone ?? false) : aiData.status === 'ready',
+    workbookDone,
+    mailDone:
+      mailData === null
+        ? (previous?.mailDone ?? false)
+        : !sampleActive && mailData.status.state === 'watching',
+    sampleActive,
+    workbookPresent:
+      workViewData === null
+        ? (previous?.workbookPresent ?? false)
+        : !sampleActive && workbook !== undefined && workbook.configured !== false,
+    calendarConnected:
+      workViewData === null
+        ? (previous?.calendarConnected ?? false)
+        : !sampleActive &&
+          calendar !== undefined &&
+          (calendar.configured === true ||
+            (calendar.configured !== false && calendar.status !== 'unavailable')),
+    mailState,
   }
 }
 
@@ -77,6 +117,7 @@ export function SetupStrip({
   readonly onOpenSettings: (focus: SettingsFocusTarget) => boolean
 }): JSX.Element | null {
   const [state, setState] = useState<SetupState | null>(null)
+  const lastGoodState = useRef<SetupState | null>(null)
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -98,8 +139,10 @@ export function SetupStrip({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a signal bumps revision to re-read.
   useEffect(() => {
     let active = true
-    void readSetup().then((next) => {
-      if (active) setState(next)
+    void readSetup(lastGoodState.current).then((next) => {
+      if (!active) return
+      if (next !== null) lastGoodState.current = next
+      setState(next)
     })
     return () => {
       active = false
@@ -125,6 +168,21 @@ export function SetupStrip({
     [busy],
   )
 
+  // Clearing the sample deletes its mail folder setting, but the mail watch
+  // caches its last status until its next poll. Poll before the strip
+  // re-reads, so a stale sample `watching` status never reads as a real
+  // connected mail folder. The clear itself is idempotent (it reports
+  // cleared:false when no sample is active), so it runs unconditionally.
+  const clearSampleAndPollMail = useCallback(async (): Promise<string | null> => {
+    const cleared = await window.desk.clearSampleDesk()
+    if (!cleared.ok) return cleared.error.message
+    if (typeof window.desk.pollMail === 'function') {
+      const polled = await window.desk.pollMail()
+      if (!polled.ok) return polled.error.message
+    }
+    return null
+  }, [])
+
   const chooseWorkbookFolder = useCallback(
     () =>
       run(async () => {
@@ -135,13 +193,12 @@ export function SetupStrip({
         if (!stored.ok) return stored.error.message
         // Choosing a real folder over the sample clears the sample, exactly as
         // the desk recovery does; the just-stored folder is never restored over.
-        if (state?.sampleActive === true) {
-          const cleared = await window.desk.clearSampleDesk()
-          if (!cleared.ok) return cleared.error.message
-        }
-        return null
+        // Unconditional: the last read state can be stale (the sample may have
+        // been activated outside this strip), and clearing when inactive is a
+        // reported no-op.
+        return clearSampleAndPollMail()
       }),
-    [run, state?.sampleActive],
+    [run, clearSampleAndPollMail],
   )
 
   const trySample = useCallback(
@@ -154,12 +211,8 @@ export function SetupStrip({
   )
 
   const hideSample = useCallback(
-    () =>
-      run(async () => {
-        const cleared = await window.desk.clearSampleDesk()
-        return cleared.ok ? null : cleared.error.message
-      }),
-    [run],
+    () => run(async () => clearSampleAndPollMail()),
+    [run, clearSampleAndPollMail],
   )
 
   if (dismissed || state === null || !state.arrivalCompleted) return null
@@ -181,8 +234,13 @@ export function SetupStrip({
     else if (id === 'mail') onOpenSettings('mail')
     else void chooseWorkbookFolder()
   }
-  // The sample offer belongs to a desk with no real workbook and no real mail.
-  const showSampleOffer = !state.sampleActive && !state.workbookDone && !state.mailDone
+  // The sample offer belongs to a desk with no real workbook present and mail
+  // not configured at all. The mail watch state decides, not the done flag: a
+  // real mail folder in `error` is not done, but the sample must not be
+  // offered over it, because the mail wiring guard would refuse to overwrite
+  // the real folder and the sample would only partly apply.
+  const showSampleOffer =
+    !state.sampleActive && !state.workbookPresent && state.mailState === 'unconfigured'
 
   return (
     <section className={CARD} aria-label="Get started">
@@ -227,7 +285,9 @@ export function SetupStrip({
             Try sample data
           </button>
           <span className="text-xs text-[var(--muted)]">
-            Labelled sample workbook, calendar and mail. Nothing real is connected.
+            {state.calendarConnected
+              ? 'Labelled sample workbook and mail. Your connected calendar stays connected.'
+              : 'Labelled sample workbook, calendar and mail. Nothing real is connected.'}
           </span>
         </div>
       ) : null}

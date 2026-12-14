@@ -267,13 +267,6 @@ void app.whenReady().then(() => {
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const activity = createActivityRecorder({ database: opened })
   const inboxCards = createInboxCardsApi(opened, { activity })
-  const sampleDesk = createSampleDeskApi(
-    opened,
-    appDataDir,
-    dataSource,
-    () => new Date(),
-    inboxCards,
-  )
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -287,6 +280,20 @@ void app.whenReady().then(() => {
       }
     },
   })
+  const sampleDesk = createSampleDeskApi(
+    opened,
+    appDataDir,
+    dataSource,
+    () => new Date(),
+    inboxCards,
+    process.env,
+    () => {
+      // A clear removes the sample mail folder setting, but the watch caches
+      // its last status; poll now so no surface reads the stale sample
+      // `watching` status as a real connected mail folder.
+      void mail.poll()
+    },
+  )
   // Fresh sources: workbook (hourly, through a shadow copy), calendar and
   // mail (15 minutes) re-read on intervals with no settings toggles. The
   // watcher owns freshness only; it makes no model calls.

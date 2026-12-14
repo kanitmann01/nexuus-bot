@@ -325,20 +325,11 @@ export interface SampleDeskApi {
 }
 
 /**
- * The sample desk is a real folder with a real mapped workbook, a calendar
- * flow file and a mail folder, so every surface reads it through the ordinary
- * paths. It is only ever activated by an explicit choice, and it is labelled
- * everywhere it shows. Calendar and mail wiring happen only when the real
- * source is unset (never over a stored path, an env override, or a populated
- * default OneDrive folder); the workbook is an explicit choice that remembers
- * the folder it replaced.
- */
-/**
  * True only when the sample flag is set AND `path` is the folder it was set
- * for. The brief, the work view and the ask context all use this one answer.
- * Item 6 (mail filing) and item 11 (memory staging) read this same helper (via
- * the work view `sample` flag in the renderer) to stay quiet while sample is
- * active; no module duplicates the check.
+ * for. Main-process consumers (the brief, the work view, the ask context and
+ * the workbook connect flow) call this helper directly with the database and
+ * the candidate path; the renderer uses the work-view `sample` flag instead,
+ * which the work view composes from this same helper in the main process.
  */
 export const isSampleDataSource = (
   database: Pick<DatabaseHandle, 'orm'>,
@@ -348,6 +339,20 @@ export const isSampleDataSource = (
   return isSampleDataActive(database) && source !== null && resolve(source) === resolve(path)
 }
 
+/**
+ * The sample desk is a real folder with a real mapped workbook, a calendar
+ * flow file and a mail folder, so every surface reads it through the ordinary
+ * paths. It is only ever activated by an explicit choice, and it is labelled
+ * everywhere it shows. Calendar and mail wiring happen only when the real
+ * source is unset (never over a stored path, an env override, or a populated
+ * default OneDrive folder); the workbook is an explicit choice that remembers
+ * the folder it replaced.
+ *
+ * `onCleared`, when supplied, runs after a successful clear so the caller can
+ * refresh the mail watch: clearing deletes the sample mail folder setting,
+ * but the watch keeps its last status until its next poll, and that stale
+ * `watching` status would otherwise let sample mail satisfy a setup step.
+ */
 export const createSampleDeskApi = (
   database: DatabaseHandle,
   dataDirectory: string,
@@ -355,6 +360,7 @@ export const createSampleDeskApi = (
   now: () => Date = () => new Date(),
   inboxCards?: InboxCardsApi | undefined,
   env: NodeJS.ProcessEnv = process.env,
+  onCleared?: (() => void) | undefined,
 ): SampleDeskApi => {
   const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
   const workbookPath = join(folder, SAMPLE_WORKBOOK_FILE)
@@ -363,10 +369,17 @@ export const createSampleDeskApi = (
 
   const isActive = (): boolean => isSampleDataSource(database, dataSource.get().path)
 
-  /** True when a stored path sits inside the sample folder (case-insensitive on win32). */
+  /**
+   * True when a stored path sits inside the sample folder. Case folds only on
+   * win32, where folder names are case-insensitive; on a case-sensitive file
+   * system a distinct path that differs only by case is a different folder
+   * and must never be treated as the sample folder.
+   */
   const insideSampleFolder = (path: string): boolean => {
-    const target = resolve(path).toLowerCase()
-    const root = folder.toLowerCase()
+    const fold = (value: string): string =>
+      process.platform === 'win32' ? value.toLowerCase() : value
+    const target = fold(resolve(path))
+    const root = fold(folder)
     return target === root || target.startsWith(`${root}${sep}`)
   }
 
@@ -383,7 +396,8 @@ export const createSampleDeskApi = (
     const fallback = defaultMailFolder(env)
     if (fallback === null || !existsSync(fallback)) return true
     try {
-      return readMailFolderReported(fallback).messages.length === 0
+      const read = readMailFolderReported(fallback)
+      return read.messages.length === 0 && read.unparsed === 0
     } catch {
       return false
     }
@@ -466,10 +480,13 @@ export const createSampleDeskApi = (
           }
         }
       }
-      // Files leave before the database transaction: if removal fails the
-      // database is untouched and a retry re-runs the whole clear. The folder
-      // removal and the path clears below are idempotent, so a retry after a
-      // failed transaction redoes them harmlessly and then lands the rest.
+      // The recorded cards are already gone at this point (deleted above,
+      // outside the transaction below). Files leave next: if folder removal
+      // fails, the sample stays active with its cards gone, and the seeded
+      // flag still standing prevents a reseed between the failure and the
+      // retry. That inconsistency is transient and loses no real data: a
+      // retry of clear re-runs the whole clear, the card deletion and the
+      // folder removal are idempotent, and the retry then lands the rest.
       rmSync(folder, { recursive: true, force: true })
       const calendar = getCalendarPath(database)
       if (calendar !== null && insideSampleFolder(calendar)) clearCalendarPath(database)
@@ -503,6 +520,7 @@ export const createSampleDeskApi = (
         deleteSetting(transaction, SAMPLE_SOURCE_SETTING_KEY)
         deleteSetting(transaction, SAMPLE_PREVIOUS_SOURCE_SETTING_KEY)
       })
+      onCleared?.()
       return { cleared: true }
     },
     isActive,
