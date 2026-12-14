@@ -122,7 +122,7 @@ const REQUEST_PREFIX =
 const INTERROGATIVE =
   /^(what|why|how|when|where|who|whom|whose|which|can|could|would|should|is|are|was|were|do|does|did|have|has|may|might)\b/i
 const REQUEST_PHRASES =
-  /\b(can you|could you|would you|please|help me|i need you to|i want you to|tell me|show me|summarise|summarize)\b/i
+  /\b(can you|could you|would you|please|help me|i need you to|i want you to|i want to|i need to|tell me|show me|summarise|summarize)\b/i
 // Capture only ever receives the owner's own words, so assistant narration
 // cannot be inferred from change or find verbs in those words ("I found a new
 // dentist", "I currently live in Leeds" are durable owner facts). Only text
@@ -138,7 +138,8 @@ const GENERIC_DEFINITION =
 const DURABLE_PREFERENCE =
   /\b(i (like|love|prefer|hate|dislike|enjoy|always|usually|never|tend to)|my favourit|my favorit|prefer(s|red)?|allergic|vegetarian|vegan|favourite|favorite)\b/i
 const SNAPSHOT_PHRASE = /\b(right now|as of today)\b/i
-const GREETING_THANKS = /^\s*(hi|hello|hey)\b[\s\S]*\b(thank you|thanks)\b/i
+const GREETING_THANKS =
+  /^\s*(hi|hello|hey|good morning|good afternoon|good evening)\b[\s\S]*\b(thank you|thanks)\b/i
 const LEAD_INS = [
   /^\s*please remember (that)?\s*:?\s*/i,
   /^\s*remember (that)?\s*:?\s*/i,
@@ -332,10 +333,12 @@ const SENTENCE_START_WORDS = new Set([
 ])
 
 /**
- * Named tokens grounding a candidate: capitalised words (including a
- * sentence-initial one that is not a common sentence-start word), digits,
- * and number words. The same set serves eligibility and post-filter
- * grounding, so a paraphrase keeps the anchor either way round.
+ * Named tokens for eligibility (hasNamedAnchor) and card titles:
+ * capitalised words (including a sentence-initial one that is not a common
+ * sentence-start word), digits, and number words, with no position kept.
+ * Post-filter grounding is separate: sharesNamedGrounding uses
+ * tokenInfoByLower, which keeps position (non-initial and initial-proper)
+ * per token, so the two paths do not share one set.
  */
 const namedTokens = (text: string): Set<string> => {
   const tokens = new Set<string>()
@@ -398,8 +401,16 @@ const tokenInfoByLower = (text: string): Map<string, TokenInfo> => {
  * number word always grounds. A shared capitalised token grounds when it
  * appears non-initially in either text (so "My sister is Marta" grounds the
  * paraphrase "Marta is my sister"), or when it is a sentence-initial proper
- * token in both texts. A known sentence-start word (Their, Our, ...) that
- * only ever appears sentence-initially never grounds on its own.
+ * token in both texts. Exception: for a known sentence-start word (Their,
+ * Our, Will, ...), only owner-side non-initial use (or a digit or number)
+ * grounds; candidate-side non-initial capitalisation of such a word never
+ * grounds on its own, so "I work at Their Office in Tokyo" cannot ground on
+ * Their against owner-initial "Their office is in Leeds". Owner-side
+ * non-initial use still grounds a name that collides with a starter word
+ * ("My brother is Will" grounds "Will is my brother").
+ * Residual accepted risk: a capitalised common noun mid-sentence on both
+ * sides (Office in "The Office is in Leeds" vs "...Tokyo") still grounds,
+ * because grounding here is a capitalisation heuristic, not NLP.
  */
 const sharesNamedGrounding = (ownerText: string, candidateText: string): boolean => {
   const ownerInfo = tokenInfoByLower(ownerText)
@@ -408,6 +419,10 @@ const sharesNamedGrounding = (ownerText: string, candidateText: string): boolean
     const owner = ownerInfo.get(token)
     if (owner === undefined) continue
     if (owner.digitOrNumber || candidate.digitOrNumber) return true
+    if (SENTENCE_START_WORDS.has(token)) {
+      if (owner.nonInitial) return true
+      continue
+    }
     if (owner.nonInitial || candidate.nonInitial) return true
     if (owner.initialProper && candidate.initialProper) return true
   }
@@ -425,7 +440,7 @@ const hasNamedAnchor = (sentence: string): boolean => namedTokens(sentence).size
 // A finite verb at least: bare prepositions and number words do not make a
 // fragment such as "My dentist in Leeds" a statement.
 const VERBISH =
-  /\b(is|are|was|were|has|have|had|do|does|did|live|lives|lived|living|work|works|worked|use|uses|used|using|like|likes|liked|prefer|prefers|preferred|love|loves|loved|hate|hates|hated|enjoy|enjoys|own|owns|owned|called|named|found|bought|buy|buys|moved|move|moves|started|start|starts|joined|join|joins|met|got|get|gets|took|take|takes|visited|visit|visits|speak|speaks|spoke|know|knows|knew|play|plays|played|study|studies|studied|stayed|stay|stays|rent|rents|rented|drive|drives|drove|attend|attends|attended|want|wants|wanted|need|needs|needed|keep|keeps|kept|make|makes|made|run|runs|ran|teach|teaches|taught)\b/i
+  /\b(am|be|been|will|can|could|may|might|shall|should|would|must|is|are|was|were|has|have|had|do|does|did|live|lives|lived|living|work|works|worked|use|uses|used|using|like|likes|liked|prefer|prefers|preferred|love|loves|loved|hate|hates|hated|enjoy|enjoys|own|owns|owned|called|named|found|bought|buy|buys|moved|move|moves|started|start|starts|joined|join|joins|met|got|get|gets|took|take|takes|visited|visit|visits|speak|speaks|spoke|know|knows|knew|play|plays|played|study|studies|studied|stayed|stay|stays|rent|rents|rented|drive|drives|drove|attend|attends|attended|want|wants|wanted|need|needs|needed|keep|keeps|kept|make|makes|made|run|runs|ran|teach|teaches|taught)\b/i
 
 interface Eligible {
   readonly text: string

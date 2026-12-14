@@ -363,6 +363,32 @@ describe('memory capture deterministic eligibility regressions', () => {
     expect(cards.list().waiting[0]?.draft).toBe('I have fifteen cousins')
   })
 
+  it('reaches the model for I am from Leeds and stages the model reply', async () => {
+    extractorReply = JSON.stringify({ facts: [{ text: 'I am from Leeds', kind: 'fact' }] })
+    const result = await capture.capture('I am from Leeds.')
+    expect(result.staged).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(cards.list().waiting[0]?.draft).toBe('I am from Leeds')
+  })
+
+  it('reaches the model for I will be in Leeds', async () => {
+    extractorReply = JSON.stringify({ facts: [{ text: 'I will be in Leeds', kind: 'fact' }] })
+    const result = await capture.capture('I will be in Leeds.')
+    expect(result.staged).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(cards.list().waiting[0]?.draft).toBe('I will be in Leeds')
+  })
+
+  it.each([
+    ['I want to visit Marta tomorrow.', 'I want to visit Marta'],
+    ['I need to call Marta tomorrow.', 'I need to call Marta'],
+  ])('makes no model call for the want-to request %s', async (ownerText) => {
+    const result = await capture.capture(ownerText)
+    expect(result).toEqual({ staged: 0, proposed: 0, method: 'none' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(cards.list().waiting).toHaveLength(0)
+  })
+
   it('makes no model call for a right now snapshot statement', async () => {
     const result = await capture.capture('Right now I have 3 meetings.')
     expect(result).toEqual({ staged: 0, proposed: 0, method: 'none' })
@@ -430,6 +456,24 @@ describe('memory capture named grounding at sentence start', () => {
     const result = await capture.capture('Our team uses Python.')
     expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
     expect(cards.list().waiting).toHaveLength(0)
+  })
+
+  it('does not ground on Their capitalised non-initially only in the candidate', async () => {
+    // Their is a sentence-start word: candidate-side non-initial use alone
+    // must not ground (owner use is sentence-initial Their only).
+    extractorReply = JSON.stringify({
+      facts: [{ text: 'I work at Their Office in Tokyo', kind: 'fact' }],
+    })
+    const result = await capture.capture('Their office is in Leeds.')
+    expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
+    expect(cards.list().waiting).toHaveLength(0)
+  })
+
+  it('grounds Will is my brother on owner non-initial Will despite Will being a starter word', async () => {
+    extractorReply = JSON.stringify({ facts: [{ text: 'Will is my brother', kind: 'fact' }] })
+    const result = await capture.capture('My brother is Will.')
+    expect(result.staged).toBe(1)
+    expect(cards.list().waiting[0]?.draft).toBe('Will is my brother')
   })
 })
 
@@ -518,14 +562,48 @@ describe('memory capture post-filter gates', () => {
     expect(cards.list().waiting[0]?.meta.memKind).toBe('preference')
   })
 
-  it('drops a longer greeting with thanks sharing a named token', async () => {
-    extractorReply = JSON.stringify({
-      facts: [{ text: 'Hello Marta, thanks for your help today', kind: 'fact' }],
-    })
+  it.each([
+    'Hello Marta, thanks, I hope you are well',
+    'Good morning Marta, thanks, I hope you are well',
+  ])('drops a greeting with thanks and a finite verb sharing a named token: %s', async (text) => {
+    // Carries a finite verb (are) and the shared anchor Marta, so only the
+    // greeting gate can drop it (verified by a disable-and-rerun check).
+    extractorReply = JSON.stringify({ facts: [{ text, kind: 'fact' }] })
     const result = await capture.capture('My sister is Marta.')
     expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
     expect(cards.list().waiting).toHaveLength(0)
   })
+
+  it('drops a right now snapshot candidate sharing the digit 3 with the owner words', async () => {
+    // Owner sentence is a deterministic eligible fact (triggers the model);
+    // the candidate shares digit 3 and verb have, so only the snapshot
+    // phrase gate can drop it.
+    extractorReply = JSON.stringify({
+      facts: [{ text: 'Right now I have 3 meetings', kind: 'fact' }],
+    })
+    const result = await capture.capture('I have 3 patients with Dr Patel in Leeds.')
+    expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
+    expect(cards.list().waiting).toHaveLength(0)
+  })
+
+  it('drops a short I want Marta candidate below the word floor despite the shared anchor', async () => {
+    // Three words with verb want and shared anchor Marta, so only the word
+    // floor can drop it.
+    extractorReply = JSON.stringify({ facts: [{ text: 'I want Marta', kind: 'fact' }] })
+    const result = await capture.capture('I want tea with Marta in Leeds.')
+    expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
+    expect(cards.list().waiting).toHaveLength(0)
+  })
+
+  it.each(['I want to visit Marta', 'I need to call Marta'])(
+    'drops a want-to or need-to request candidate from the model: %s',
+    async (text) => {
+      extractorReply = JSON.stringify({ facts: [{ text, kind: 'fact' }] })
+      const result = await capture.capture('My dentist is Dr Patel in Leeds. My sister is Marta.')
+      expect(result).toEqual({ staged: 0, proposed: 0, method: 'model' })
+      expect(cards.list().waiting).toHaveLength(0)
+    },
+  )
 
   it('falls back to deterministic candidates when the only model fact is overlong', async () => {
     extractorReply = JSON.stringify({
