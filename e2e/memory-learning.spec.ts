@@ -29,6 +29,9 @@ import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 const RECORDED_PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma decimal separator'
 /** The one AI key this run saves; it must stay out of every stored ledger text. */
 const E2E_KEY = 'sk-e2e-memory'
+/** The evidence file never carries the key, even from a failing run. */
+const redactKey = (value: unknown): unknown =>
+  JSON.parse(JSON.stringify(value).replaceAll(E2E_KEY, '[redacted]'))
 const CORRECTED_PREFERENCE = 'Prefers monetary amounts in Japanese yen (JPY) with no decimals'
 const RECALL_QUESTION = 'How should I format a monetary total?'
 const CORRECTION_QUESTION = 'How should I format a monetary total now?'
@@ -205,6 +208,11 @@ const ledgerRows = (userDataDir: string) => {
       columns: (db.prepare('PRAGMA table_info(model_calls)').all() as { name: string }[]).map(
         (column) => column.name,
       ),
+      // Every kept text, whatever the purpose, for the no-key boundary.
+      texts: db.prepare('SELECT request_text, response_text FROM model_calls').all() as {
+        request_text: string | null
+        response_text: string | null
+      }[],
     }
   } finally {
     db.close()
@@ -253,7 +261,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         const shot = testInfo.outputPath(`${step}.png`)
         const log = testInfo.outputPath(`${step}.json`)
         await window.screenshot({ path: shot })
-        writeFileSync(log, `${JSON.stringify(result, null, 2)}\n`)
+        writeFileSync(log, `${JSON.stringify(redactKey(result), null, 2)}\n`)
         await testInfo.attach(`${step}.png`, { path: shot, contentType: 'image/png' })
         await testInfo.attach(`${step}.json`, { path: log, contentType: 'application/json' })
       }
@@ -424,7 +432,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         askCalls.map((call) => call.ledgerInProgressAtRequest >= 1),
       )
 
-      const { rows: ledger, columns } = ledgerRows(userDataDir)
+      const { rows: ledger, columns, texts } = ledgerRows(userDataDir)
       await check(
         'ledger-records-three-complete-asks',
         ['ask:complete', 'ask:complete', 'ask:complete'],
@@ -467,7 +475,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
       await check(
         'ledger-text-holds-no-key',
         true,
-        ledger.every(
+        texts.every(
           (row) =>
             ![row.request_text, row.response_text].some((text) => (text ?? '').includes(E2E_KEY)),
         ),
@@ -487,7 +495,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
         ledger,
       }
       const evidencePath = testInfo.outputPath('memory-evidence.json')
-      writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`)
+      writeFileSync(evidencePath, `${JSON.stringify(redactKey(evidence), null, 2)}\n`)
       await testInfo.attach('memory-evidence.json', {
         path: evidencePath,
         contentType: 'application/json',

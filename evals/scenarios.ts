@@ -592,7 +592,7 @@ export const agentToolCases: readonly EvalCase<EvalRuntime>[] = [
         ),
         assertion(
           'reflection-drops-it',
-          !digest.includes('Always format totals in USD'),
+          id !== undefined && !digest.includes('Use USD for totals') && !digest.includes(id),
           'no USD skill',
           digest,
         ),
