@@ -181,6 +181,32 @@ export const mailHandledThreads = sqliteTable('mail_handled_threads', {
   handledTs: real('handled_ts').notNull(),
 })
 
+/**
+ * One traced event that leaves no row in its own store (a file read, a mail
+ * poll, a settings save). `target` is a display name or id only (a file
+ * basename, a thread id, a setting key name, a memory id); `detailCode` is a
+ * machine code or count, never free text carrying content. There is no column
+ * for a path, a subject, a body, a value or a secret.
+ */
+export const activityEvents = sqliteTable(
+  'activity_events',
+  {
+    id: text('id').primaryKey(),
+    ts: integer('ts').notNull(),
+    kind: text('kind').notNull(),
+    action: text('action').notNull(),
+    target: text('target').notNull(),
+    status: text('status').notNull(),
+    detailCode: text('detail_code'),
+    routine: integer('routine', { mode: 'boolean' }).notNull().default(false),
+    modelCallId: text('model_call_id'),
+  },
+  (table) => [
+    index('activity_events_ts_idx').on(table.ts),
+    index('activity_events_kind_ts_idx').on(table.kind, table.ts),
+  ],
+)
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
@@ -190,3 +216,4 @@ export type NewSecretRow = typeof secrets.$inferInsert
 export type MemoryRow = typeof memories.$inferSelect
 export type FeedbackEventRow = typeof feedbackEvents.$inferSelect
 export type OnboardingEventRow = typeof onboardingEvents.$inferSelect
+export type ActivityEventRow = typeof activityEvents.$inferSelect

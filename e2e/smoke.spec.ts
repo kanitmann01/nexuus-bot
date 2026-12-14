@@ -32,7 +32,7 @@ test('the packaged desk shell opens and switches views', async () => {
         'Inbox',
         'Calendar',
         'Memory',
-        'Ledger',
+        'Activity',
         'Studio',
         'Settings',
       ])

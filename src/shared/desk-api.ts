@@ -8,6 +8,10 @@ import type {
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 
 import type {
+  ActivityExportRequest,
+  ActivityExportResult,
+  ActivityListRequest,
+  ActivityListResult,
   AiReadinessResult,
   AppGetVersionResult,
   ArrivalCompleteResult,
@@ -106,6 +110,8 @@ export interface DeskApi {
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
   getLedgerDetail(request: LedgerDetailRequest): Promise<LedgerDetailResult>
   clearLedger(): Promise<LedgerClearResult>
+  listActivity(request?: ActivityListRequest): Promise<ActivityListResult>
+  exportActivity(request?: ActivityExportRequest): Promise<ActivityExportResult>
   listSettings(): Promise<SettingsListResult>
   setSetting(request: SettingsSetRequest): Promise<SettingsSetResult>
   getDataSource(): Promise<DataSourceGetResult>
