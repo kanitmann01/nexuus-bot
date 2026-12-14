@@ -320,4 +320,93 @@ describe('SetupStrip', () => {
     expect(screen.queryByText('Get started')).toBeTruthy()
     expect(document.body.textContent).toContain('AI: done')
   })
+
+  it('tolerates an undefined bridge method without an unhandled rejection', async () => {
+    const desk = installDesk()
+    ;(desk as unknown as { getMailState: unknown }).getMailState = undefined
+    render(<Harness onOpenSettings={() => true} />)
+
+    // Arrival succeeded, so the strip shows with the mail step unknown (not done).
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Connect Outlook: done')
+    expect(screen.getByRole('button', { name: 'Connect Outlook' })).toBeTruthy()
+  })
+
+  it('tolerates a bridge method that throws synchronously without an unhandled rejection', async () => {
+    const desk = installDesk()
+    desk.getAiReadiness.mockImplementation(() => {
+      throw new Error('sync boom')
+    })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('AI: done')
+    expect(screen.getByRole('button', { name: 'Add AI key' })).toBeTruthy()
+  })
+
+  it('shows the strip on first load when arrival succeeds but the AI read rejects', async () => {
+    const desk = installDesk()
+    desk.getAiReadiness.mockRejectedValue(new Error('ai read failed'))
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('AI: done')
+    expect(screen.getByRole('button', { name: 'Add AI key' })).toBeTruthy()
+  })
+
+  it('stays hidden on first load when the arrival read itself rejects', async () => {
+    const desk = installDesk()
+    desk.getArrivalState.mockRejectedValue(new Error('arrival read failed'))
+    render(<Harness onOpenSettings={() => true} />)
+
+    await waitFor(() => expect(desk.getArrivalState).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByText('Get started')).toBeNull())
+  })
+
+  it('does not keep mail done when a fresh sample read arrives and the mail read fails', async () => {
+    const desk = installDesk({ mailState: 'watching' })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText('Get started')).toBeTruthy()
+    expect(document.body.textContent).toContain('Connect Outlook: done')
+
+    desk.getWorkView.mockResolvedValue({
+      ok: true as const,
+      data: {
+        generatedAt: 1,
+        note: '',
+        sources: [
+          source('workbook', { status: 'unavailable', configured: false }),
+          source('calendar', { status: 'unavailable', configured: false }),
+          source('mail'),
+        ],
+        items: [],
+        sample: true,
+      },
+    })
+    desk.getMailState.mockRejectedValueOnce(new Error('mail read failed'))
+    notifyReadinessChanged()
+
+    expect(await screen.findByText(/You are looking at sample data/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Connect Outlook: done')
+  })
+
+  it('reports success when the mail poll rejects after a successful clear', async () => {
+    const desk = installDesk({ ...readyDesk, sample: true })
+    render(<Harness onOpenSettings={() => true} />)
+
+    expect(await screen.findByText(/You are looking at sample data/)).toBeTruthy()
+    desk.pollMail.mockRejectedValue(new Error('poll failed'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide sample data' }))
+
+    await waitFor(() => expect(desk.pollMail).toHaveBeenCalled())
+    const clearOrder = desk.clearSampleDesk.mock.invocationCallOrder[0] ?? 0
+    const pollOrder = desk.pollMail.mock.invocationCallOrder[0] ?? 0
+    expect(pollOrder).toBeGreaterThan(clearOrder)
+    // The action completed (button no longer busy) with no error alert: the
+    // successful clear is not reported as failed because the poll failed.
+    expect(await screen.findByRole('button', { name: 'Hide sample data' })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

@@ -31,15 +31,18 @@ interface SetupState {
 /**
  * Reads each source independently. A failed read (a rejection or a not-ok
  * result) keeps the last good value for that step instead of hiding the whole
- * strip on one transient failure. Until the first fully successful read there
- * is nothing known to keep, so the strip stays hidden and this returns null.
+ * strip on one transient failure. Each bridge call runs inside a thunk so a
+ * missing or synchronously throwing method becomes a rejection that
+ * allSettled captures, never a synchronous escape. Until the arrival read
+ * itself succeeds there is nothing known to gate visibility on, so the strip
+ * stays hidden and this returns null; other steps default to not done.
  */
 const readSetup = async (previous: SetupState | null): Promise<SetupState | null> => {
   const [arrival, ai, workView, mail] = await Promise.allSettled([
-    window.desk.getArrivalState(),
-    window.desk.getAiReadiness(),
-    window.desk.getWorkView(),
-    window.desk.getMailState(),
+    Promise.resolve().then(() => window.desk.getArrivalState()),
+    Promise.resolve().then(() => window.desk.getAiReadiness()),
+    Promise.resolve().then(() => window.desk.getWorkView()),
+    Promise.resolve().then(() => window.desk.getMailState()),
   ])
   const ok = <T,>(
     settled: PromiseSettledResult<{ ok: true; data: T } | { ok: false; error: unknown }>,
@@ -48,10 +51,7 @@ const readSetup = async (previous: SetupState | null): Promise<SetupState | null
   const aiData = ok(ai)
   const workViewData = ok(workView)
   const mailData = ok(mail)
-  if (
-    previous === null &&
-    (arrivalData === null || aiData === null || workViewData === null || mailData === null)
-  ) {
+  if (previous === null && arrivalData === null) {
     return null
   }
   const sampleActive =
@@ -73,7 +73,7 @@ const readSetup = async (previous: SetupState | null): Promise<SetupState | null
     workbookDone,
     mailDone:
       mailData === null
-        ? (previous?.mailDone ?? false)
+        ? !sampleActive && (previous?.mailDone ?? false)
         : !sampleActive && mailData.status.state === 'watching',
     sampleActive,
     workbookPresent:
@@ -139,11 +139,16 @@ export function SetupStrip({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a signal bumps revision to re-read.
   useEffect(() => {
     let active = true
-    void readSetup(lastGoodState.current).then((next) => {
-      if (!active) return
-      if (next !== null) lastGoodState.current = next
-      setState(next)
-    })
+    void readSetup(lastGoodState.current)
+      .then((next) => {
+        if (!active) return
+        if (next !== null) lastGoodState.current = next
+        setState(next)
+      })
+      .catch(() => {
+        // Keep the last good state (or stay hidden); a failed read must never
+        // surface as an unhandled rejection.
+      })
     return () => {
       active = false
     }
@@ -176,9 +181,15 @@ export function SetupStrip({
   const clearSampleAndPollMail = useCallback(async (): Promise<string | null> => {
     const cleared = await window.desk.clearSampleDesk()
     if (!cleared.ok) return cleared.error.message
+    // A poll failure after a successful clear is not the action failing: the
+    // clear succeeded. The re-read and the main-process onCleared hook carry
+    // the refresh, so the poll result is deliberately not reported here.
     if (typeof window.desk.pollMail === 'function') {
-      const polled = await window.desk.pollMail()
-      if (!polled.ok) return polled.error.message
+      try {
+        await window.desk.pollMail()
+      } catch {
+        // Ignored for the action result, see above.
+      }
     }
     return null
   }, [])
