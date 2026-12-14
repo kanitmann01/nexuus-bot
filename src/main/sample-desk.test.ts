@@ -14,12 +14,18 @@ import {
   getSetting,
   isSampleDataActive,
   MAIL_FOLDER_SETTING_KEY,
+  MAIL_SELF_ADDRESS_SETTING_KEY,
   setSetting,
 } from './database/settings-repository'
 import { listSnapshots, saveSnapshotIfChanged } from './database/workbook-snapshot-repository'
+import { createDefaultCardHandlers, type InboxCardHandler } from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
+import { createMailCardFiler, createMailCardHandlers } from './mail/mail-card-handlers'
 import { readMailFolderReported } from './mail/mail-core'
 import { MailWatch } from './mail/mail-watch'
+import { createMemoryCapture } from './memory/memory-capture'
+import { createMemoryDraftHandler } from './memory/memory-card-handlers'
+import { createMemoryGate } from './memory/memory-gate'
 import { createSampleDeskApi } from './sample-desk'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
 import { getWorkbookMapping, setWorkbookMapping } from './workbook/workbook-mapping'
@@ -445,5 +451,130 @@ describe('the sample desk', () => {
     expect(brief.delta.added).toHaveLength(1)
     expect(brief.delta.changed).toHaveLength(1)
     expect(brief.delta.removed).toHaveLength(1)
+  })
+})
+
+describe('cross-item sample suppression against the seeded sample desk', () => {
+  // Items 6 (mail follow-through) and 11 (memory capture) merged after this
+  // ticket, so their quiet-while-sample behaviour is proven here against the
+  // real seeded sample (sample.use(), then sample.clear()), wired exactly as
+  // src/main/index.ts composes them: the mail filer and the live data-source
+  // path into MailWatch, and isSampleActive reading sampleDesk.isActive()
+  // into memory capture. No suppression logic lives in this file.
+  it('files no mail cards and stages no memory drafts while sample is active, then resumes after clear', async () => {
+    const HOUR = 3_600_000
+    const DAY = 24 * HOUR
+    const nowMs = now.getTime()
+    const eml = (spec: { from: string; subject: string; id: string; dateMs: number }): string =>
+      [
+        `From: ${spec.from}`,
+        'To: someone@example.com',
+        `Subject: ${spec.subject}`,
+        `Message-ID: <${spec.id}>`,
+        `Date: ${new Date(spec.dateMs).toUTCString()}`,
+        '',
+        'body',
+        '',
+      ].join('\n')
+    // The same digest- and follow-up-eligible fixtures the item 6 suite
+    // uses: an old incoming thread plus a sent copy from the owner.
+    const writeEligibleMail = (folder: string): void => {
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(
+        join(folder, 'w1.eml'),
+        eml({
+          from: 'Priya <priya@example.com>',
+          subject: 'Waiting thread',
+          id: 'w1@x',
+          dateMs: nowMs - 3 * DAY,
+        }),
+        'utf8',
+      )
+      writeFileSync(
+        join(folder, 's1.eml'),
+        eml({
+          from: 'Jane <jane@example.com>',
+          subject: 'Sent copy',
+          id: 's1@x',
+          dateMs: nowMs - 5 * HOUR,
+        }),
+        'utf8',
+      )
+    }
+
+    const activity = createActivityRecorder({ database })
+    const gate = createMemoryGate({ database, activity })
+    let watchRef: MailWatch
+    const cardHandlers = new Map<string, InboxCardHandler>([
+      ...createDefaultCardHandlers(),
+      ...createMailCardHandlers((ref) => watchRef.markThreadHandledRef(ref)),
+    ])
+    cardHandlers.set('memory_draft', createMemoryDraftHandler(gate))
+    const cards = createInboxCardsApi(database, {
+      activity,
+      handlers: cardHandlers,
+      now: () => now,
+    })
+    const chat = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        text: JSON.stringify({
+          facts: [{ text: 'My dentist is Dr Patel in Leeds', kind: 'fact' }],
+        }),
+        model: 'stub',
+      },
+    }))
+    const oneDrive = join(directory, 'onedrive')
+    mkdirSync(join(oneDrive, 'Nexuus Mail'), { recursive: true })
+    const sample = createSampleDeskApi(database, directory, dataSource, () => now, cards, {
+      OneDrive: oneDrive,
+    })
+    const capture = createMemoryCapture({
+      database,
+      model: { chat },
+      cards,
+      activity,
+      isSampleActive: () => sample.isActive(),
+    })
+    const { path: samplePath } = sample.use()
+    expect(sample.isActive()).toBe(true)
+    writeEligibleMail(sampleMailFolderOf(samplePath))
+    setSetting(database, MAIL_SELF_ADDRESS_SETTING_KEY, 'jane@example.com')
+
+    watchRef = new MailWatch({
+      database,
+      dataDirectory: directory,
+      clock: () => nowMs,
+      folderFallback: null,
+      env: {},
+      activity,
+      fileMailCards: createMailCardFiler(cards),
+      dataSourcePath: () => dataSource.get().path,
+    })
+    const cardRows = (kind: string): unknown[] =>
+      database.sqlite.prepare('SELECT * FROM inbox_cards WHERE kind = ?').all(kind) as unknown[]
+
+    await watchRef.poll()
+    expect(cardRows('mail_digest')).toHaveLength(0)
+    expect(cardRows('mail_follow_up')).toHaveLength(0)
+
+    const quiet = await capture.capture('My dentist is Dr Patel in Leeds.')
+    expect(quiet.staged).toBe(0)
+    expect(chat).not.toHaveBeenCalled()
+    expect(cardRows('memory_draft')).toHaveLength(0)
+
+    expect(sample.clear()).toEqual({ cleared: true })
+    expect(sample.isActive()).toBe(false)
+
+    const realMailFolder = join(directory, 'real-mail')
+    writeEligibleMail(realMailFolder)
+    setSetting(database, MAIL_FOLDER_SETTING_KEY, realMailFolder)
+    await watchRef.poll()
+    expect(cardRows('mail_digest')).toHaveLength(1)
+    expect(cardRows('mail_follow_up')).toHaveLength(1)
+
+    const resumed = await capture.capture('My dentist is Dr Patel in Leeds.')
+    expect(resumed.staged).toBe(1)
+    expect(cardRows('memory_draft')).toHaveLength(1)
   })
 })
