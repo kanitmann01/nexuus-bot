@@ -127,7 +127,14 @@ const receiptItems = (): string[] =>
       item_id: string
     }[]
   ).map((row) => row.item_id)
-const writeThreadMessage = (from: string, subject: string, name = 'one.eml'): void => {
+const writeThreadMessage = (
+  from: string,
+  subject: string,
+  name = 'one.eml',
+  messageId = '<packaged-1@example.com>',
+  date = 'Wed, 11 Nov 2026 12:00:00 GMT',
+  inReplyTo?: string,
+): void => {
   mkdirSync(mailFolder, { recursive: true })
   writeFileSync(
     join(mailFolder, name),
@@ -135,8 +142,9 @@ const writeThreadMessage = (from: string, subject: string, name = 'one.eml'): vo
       `From: ${from}`,
       'To: kanit@example.com',
       `Subject: ${subject}`,
-      'Message-ID: <packaged-1@example.com>',
-      'Date: Wed, 11 Nov 2026 12:00:00 GMT',
+      `Message-ID: ${messageId}`,
+      ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`] : []),
+      `Date: ${date}`,
       '',
       'Body text the app never reads.',
     ].join('\r\n'),
@@ -350,7 +358,14 @@ describe('mail approvals', () => {
       subject: 'Re: North contract',
     })
     // A newer message from a different sender lands before the approval.
-    writeThreadMessage('Eve Intruder <eve@example.com>', 'Re: North contract', 'two.eml')
+    writeThreadMessage(
+      'Eve Intruder <eve@example.com>',
+      'Re: North contract',
+      'two.eml',
+      '<packaged-2@example.com>',
+      'Thu, 12 Nov 2026 12:00:00 GMT',
+      '<packaged-1@example.com>',
+    )
     expect((await decide('approve', proposal)).data?.status).toBe('executed')
     expect(proposal.reply?.to).toBe('Priya Sharma <priya@example.com>')
     expect(receiptItems()).toEqual([THREAD_ID])
