@@ -48,7 +48,13 @@ function InboxCardRow({
           </span>
         ) : null}
       </div>
-      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{card.body}</p>
+      <p
+        className={`m-0 text-sm leading-[1.6] text-[var(--text-2)] ${
+          card.kind === 'mail_digest' || card.kind === 'mail_follow_up' ? 'whitespace-pre-line' : ''
+        }`}
+      >
+        {card.body}
+      </p>
       {card.draft ? (
         <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">Your draft: {card.draft}</p>
       ) : null}

@@ -43,9 +43,17 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
+import { createDefaultCardHandlers, type InboxCardHandler } from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
+import {
+  createMailCardFiler,
+  createMailCardHandlers,
+  type MailThreadRef,
+} from './mail/mail-card-handlers'
 import { createMailService } from './mail/mail-service'
+import { createMemoryCapture } from './memory/memory-capture'
+import { createMemoryDraftHandler } from './memory/memory-card-handlers'
 import { createMemoryGate } from './memory/memory-gate'
 import { createSettingsModelClient } from './model/model-settings'
 import { createOnboardingLog } from './onboarding/onboarding-store'
@@ -266,7 +274,17 @@ void app.whenReady().then(() => {
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const activity = createActivityRecorder({ database: opened })
-  const inboxCards = createInboxCardsApi(opened, { activity })
+  const memory = createMemoryGate({ database: opened, activity })
+  // Mail handlers need the mail watch's mark-by-thread, and the mail watch
+  // needs this card service to file: a late-bound mark (set below once the
+  // mail service exists) breaks the cycle without a circular import.
+  let markThreadHandledRef: (ref: MailThreadRef) => boolean = () => false
+  const cardHandlers = new Map<string, InboxCardHandler>([
+    ...createDefaultCardHandlers(),
+    ...createMailCardHandlers((ref) => markThreadHandledRef(ref)),
+  ])
+  cardHandlers.set('memory_draft', createMemoryDraftHandler(memory))
+  const inboxCards = createInboxCardsApi(opened, { activity, handlers: cardHandlers })
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -274,6 +292,8 @@ void app.whenReady().then(() => {
     activity,
     openExternal: (url) => shell.openExternal(url),
     prepareFlowPackage,
+    fileMailCards: createMailCardFiler(inboxCards),
+    dataSourcePath: () => dataSource.get().path,
     onChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
@@ -294,6 +314,7 @@ void app.whenReady().then(() => {
       void mail.poll()
     },
   )
+  markThreadHandledRef = (ref) => mail.markThreadHandledRef(ref)
   // Fresh sources: workbook (hourly, through a shadow copy), calendar and
   // mail (15 minutes) re-read on intervals with no settings toggles. The
   // watcher owns freshness only; it makes no model calls.
@@ -370,7 +391,14 @@ void app.whenReady().then(() => {
   })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
-  const memory = createMemoryGate({ database: opened, activity })
+  // Reviewed memory capture: owner Assistant words only, staged as cards.
+  const memoryCapture = createMemoryCapture({
+    database: opened,
+    model,
+    cards: inboxCards,
+    activity,
+    isSampleActive: () => sampleDesk.isActive(),
+  })
   // Today's key commitment: generation runs only when the Desk card is read
   // (first read or explicit refresh), through the ledgered model client. The
   // brief section below reads its cache and never calls this service's model.
@@ -416,6 +444,11 @@ void app.whenReady().then(() => {
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
     memory,
+    onOwnerTurn: async (ownerQuestion) => {
+      const result = await memoryCapture.capture(ownerQuestion)
+      if (result.staged > 0 && mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
+    },
     confirm: createActionConfirm({
       // Parent the native confirmation to the owning window so it is modal
       // rather than leaving the app interactive underneath it. D79 keeps the

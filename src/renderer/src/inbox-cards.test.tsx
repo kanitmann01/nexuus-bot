@@ -117,6 +117,61 @@ describe('InboxCardsSection', () => {
     expect(screen.getByText('Dismissed sample')).toBeInTheDocument()
   })
 
+  it('renders a mail digest body line per thread with no Edit and no dead link', async () => {
+    const mailCard: InboxCard = {
+      ...card,
+      id: 'mail-card-1',
+      kind: 'mail_digest',
+      origin: 'mail',
+      title: 'Mail digest: 2 threads active in the last 24 hours',
+      body: 'First thread · Priya <priya@example.com> · 2 messages · 1h ago\nSecond thread · Omar <omar@example.com> · 1 message · 3h ago',
+      actionLabel: 'Got it',
+      editable: false,
+      primaryHref: null,
+    }
+    listInboxCards.mockResolvedValue({
+      ok: true,
+      data: { waiting: [mailCard], dismissed: [], newSinceLooked: 0 },
+    })
+    render(<InboxCardsSection revision={0} />)
+    expect(await screen.findByText(mailCard.title)).toBeInTheDocument()
+    const article = screen.getByText(mailCard.title).closest('article')
+    const bodyLine = article?.querySelector('p.whitespace-pre-line')
+    expect(bodyLine?.textContent).toContain('First thread')
+    expect(bodyLine?.textContent).toContain('Second thread')
+    expect(screen.getByRole('button', { name: 'Got it' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument()
+  })
+
+  it('renders a mail follow-up body line per thread with no Edit control', async () => {
+    const followUpCard: InboxCard = {
+      ...card,
+      id: 'mail-followup-1',
+      kind: 'mail_follow_up',
+      origin: 'mail',
+      title: 'Waiting on you: Waiting thread',
+      body: 'Waiting thread\nPriya <priya@example.com> · 3d ago · 1 message',
+      actionLabel: 'Handled',
+      editable: false,
+      primaryHref: null,
+    }
+    listInboxCards.mockResolvedValue({
+      ok: true,
+      data: { waiting: [followUpCard], dismissed: [], newSinceLooked: 0 },
+    })
+    render(<InboxCardsSection revision={0} />)
+    expect(await screen.findByText(followUpCard.title)).toBeInTheDocument()
+    const article = screen.getByText(followUpCard.title).closest('article')
+    const bodyLine = article?.querySelector('p.whitespace-pre-line')
+    expect(bodyLine?.textContent).toContain('Waiting thread')
+    expect(bodyLine?.textContent).toContain('Priya <priya@example.com>')
+    expect(bodyLine?.textContent).toContain('3d ago')
+    expect(screen.getByRole('button', { name: 'Handled' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument()
+  })
+
   it('accepts through the bridge with the content-free id', async () => {
     render(<InboxCardsSection revision={0} />)
     await screen.findByText('Sample data: tidy the note')

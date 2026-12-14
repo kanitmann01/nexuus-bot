@@ -570,6 +570,7 @@ export const memoryEntrySchema = z.object({
   id: z.string(),
   kind: z.enum(['belief', 'fact', 'preference', 'skill']),
   content: z.string(),
+  reason: z.string(),
   status: z.enum(['active', 'corrected', 'forgotten']),
 })
 export type MemoryListRequest = z.infer<typeof memoryListRequestSchema>
@@ -651,6 +652,8 @@ export const mailStateViewSchema = z.object({
   templateUrl: z.string(),
   importUrl: z.string(),
   signInUrl: z.string(),
+  selfAddress: z.string(),
+  observedOutbound: z.boolean(),
 })
 
 export type MailStateViewIpc = z.infer<typeof mailStateViewSchema>

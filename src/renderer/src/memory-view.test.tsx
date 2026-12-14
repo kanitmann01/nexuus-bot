@@ -4,8 +4,20 @@ import type { IpcResult, MemoryEntry } from '../../shared/ipc-contract'
 import { MemoryView } from './memory-view'
 
 const entries: MemoryEntry[] = [
-  { id: 'm1', kind: 'preference', content: 'Prefers short answers', status: 'active' },
-  { id: 'm2', kind: 'fact', content: 'Works on Nexuus', status: 'active' },
+  {
+    id: 'm1',
+    kind: 'preference',
+    content: 'Prefers short answers',
+    reason: 'You stated a preference in your own words.',
+    status: 'active',
+  },
+  {
+    id: 'm2',
+    kind: 'fact',
+    content: 'Works on Nexuus',
+    reason: 'You stated this about a named thing in your own words.',
+    status: 'active',
+  },
 ]
 const saved = (entry: MemoryEntry): IpcResult<MemoryEntry> => ({ ok: true, data: entry })
 const listMemories = vi.fn(
@@ -49,6 +61,7 @@ describe('MemoryView', () => {
     expect(screen.getByText('Preference')).toBeInTheDocument()
     expect(screen.getByText('Fact')).toBeInTheDocument()
     expect(screen.getByText('Showing 2 things I remember about you.')).toBeInTheDocument()
+    expect(screen.getByText(/Why I kept it: You stated a preference/)).toBeInTheDocument()
     expect(listMemories).toHaveBeenCalledWith({})
     // Each row's actions are named for the memory they act on, never two identical buttons.
     const names = within(list)
@@ -62,8 +75,14 @@ describe('MemoryView', () => {
     listMemories.mockResolvedValueOnce({
       ok: true,
       data: [
-        { id: 'n1', kind: 'fact', content: `${prefix} likes coffee`, status: 'active' },
-        { id: 'n2', kind: 'fact', content: `${prefix} likes tea`, status: 'active' },
+        {
+          id: 'n1',
+          kind: 'fact',
+          content: `${prefix} likes coffee`,
+          reason: 'r',
+          status: 'active',
+        },
+        { id: 'n2', kind: 'fact', content: `${prefix} likes tea`, reason: 'r', status: 'active' },
       ],
     })
     render(<MemoryView />)
@@ -80,7 +99,7 @@ describe('MemoryView', () => {
     const token = 'A'.repeat(200)
     listMemories.mockResolvedValueOnce({
       ok: true,
-      data: [{ id: 'long', kind: 'fact', content: token, status: 'active' }],
+      data: [{ id: 'long', kind: 'fact', content: token, reason: 'r', status: 'active' }],
     })
     render(<MemoryView />)
 
