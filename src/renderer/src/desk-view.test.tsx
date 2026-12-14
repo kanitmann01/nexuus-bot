@@ -464,17 +464,19 @@ describe('DeskView pinned copy', () => {
     expect(text).not.toMatch(/less than 24 hours/i)
   })
 
-  it('ok-changes-uncovered leads with Since {timestamp} and "less than 24 hours", then the counts', async () => {
+  it('ok-changes-uncovered leads with Since {timestamp} (no 24h claim), then the counts', async () => {
     const { text } = await renderBrief(BRIEFS['ok-changes-uncovered'], 'ok-changes-uncovered')
 
+    // The fixture baseline sits 25.5 hours before the brief was generated:
+    // beyond the one-hour tolerance, so neither "last 24 hours" nor
+    // "less than 24 hours" may be claimed for it.
     const since = text.indexOf(normalize(`Since ${timestamp}`))
-    const lessThan = text.indexOf('less than 24 hours')
     const added = text.indexOf('2 added')
     const changed = text.indexOf('1 changed')
     const removed = text.indexOf('3 removed')
     expect(since).toBeGreaterThanOrEqual(0)
-    expect(lessThan).toBeGreaterThanOrEqual(0)
-    expect(added).toBeGreaterThan(Math.max(since, lessThan))
+    expect(text).not.toMatch(/less than 24 hours/i)
+    expect(added).toBeGreaterThan(since)
     expect(changed).toBeGreaterThan(added)
     expect(removed).toBeGreaterThan(changed)
     expect(text).not.toMatch(/in the last 24 hours/i)

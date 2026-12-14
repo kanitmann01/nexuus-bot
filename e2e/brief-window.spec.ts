@@ -102,16 +102,19 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
       ).run(Date.now() - 2 * DAY_MS)
     })
 
-    // Launch 4: the same V2, now against a baseline a full 24h old.
+    // Launch 4: the same V2, now against a baseline 48h old. That is beyond
+    // the one-hour tolerance past the 24h edge, so the brief must name the
+    // baseline time instead of claiming the last 24 hours (#277).
     writeFileSync(workbookA, WORKBOOK_V2)
     const covered = await launch(userDataDir)
     try {
       const window = await covered.firstWindow()
-      const root = await expectBrief(window, 'ok-changes-covered', [
-        'In the last 24 hours',
+      const root = await expectBrief(window, 'ok-changes-uncovered', [
+        'Since ',
         ...CHANGES,
         ...INBOX,
       ])
+      await expect(root).not.toContainText('In the last 24 hours')
       await expect(root).not.toContainText('less than 24 hours')
       const text = collapse((await root.textContent()) ?? '')
       const order = ['Edit row', 'New row', 'Gone row'].map((label) => text.lastIndexOf(label))
@@ -122,17 +125,18 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
       await covered.close()
     }
 
-    // Launch 5: V1 again is empty-but-covered. Then #104: another source has its own baseline.
+    // Launch 5: V1 again matches the 48h baseline, so empty but honestly not
+    // a covered 24h window (#277). Then #104: another source has its own baseline.
     writeFileSync(workbookA, WORKBOOK_V1)
     mkdirSync(sourceB, { recursive: true })
     writeFileSync(join(sourceB, 'workbook.csv'), WORKBOOK_V2)
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
-      await expectBrief(window, 'ok-empty-covered', [
+      await expectBrief(window, 'ok-empty-uncovered', ['Nothing changed since', ...INBOX])
+      await expect(window.locator('[data-brief-state]')).not.toContainText(
         'Nothing changed in the last 24 hours',
-        ...INBOX,
-      ])
+      )
 
       // Control, not a guarantee: this hook only sees the default session's renderer loads. CSP
       // blocks renderer egress before it fires and main-process Node fetch never reaches it.
@@ -156,10 +160,7 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
       await expectBrief(window, 'no-baseline', ['First look', ...INBOX])
       await switchSource(sourceA)
       await window.reload()
-      await expectBrief(window, 'ok-empty-covered', [
-        'Nothing changed in the last 24 hours',
-        ...INBOX,
-      ])
+      await expectBrief(window, 'ok-empty-uncovered', ['Nothing changed since', ...INBOX])
 
       const requests = await app.evaluate(
         () => (globalThis as { __requests?: string[] }).__requests ?? [],

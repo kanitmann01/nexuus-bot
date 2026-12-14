@@ -94,6 +94,9 @@ export const IPC_CHANNELS = {
   onboardingExport: 'onboarding:export',
   activityList: 'activity:list',
   activityExport: 'activity:export',
+  sourcesFreshness: 'sources:freshness',
+  sourcesReadNow: 'sources:read-now',
+  sourcesChanged: 'sources:changed',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

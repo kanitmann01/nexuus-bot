@@ -186,6 +186,14 @@ export const computeAnyDelta = (
   return { added: current, removed: baseline, changed: [] }
 }
 
+/**
+ * How far past the 24-hour edge a baseline may sit and still honestly be
+ * described as covering the last 24 hours: one hourly workbook poll cycle.
+ * A baseline older than that compares against a longer window than 24 hours,
+ * so the brief must name the baseline time instead of claiming the window.
+ */
+export const BASELINE_WINDOW_TOLERANCE_MS = 3_600_000
+
 /** State at the window edge is the newest capture at or before that instant. */
 export const selectBaseline = (
   snapshots: Snapshot[],
@@ -193,5 +201,7 @@ export const selectBaseline = (
 ): { snapshot: Snapshot | null; windowCovered: boolean } => {
   const sorted = snapshots.toSorted((a, b) => a.capturedAt - b.capturedAt)
   const baseline = sorted.findLast((snapshot) => snapshot.capturedAt <= now - DAY_MS)
-  return { snapshot: baseline ?? sorted[0] ?? null, windowCovered: baseline !== undefined }
+  const windowCovered =
+    baseline !== undefined && baseline.capturedAt >= now - DAY_MS - BASELINE_WINDOW_TOLERANCE_MS
+  return { snapshot: baseline ?? sorted[0] ?? null, windowCovered }
 }

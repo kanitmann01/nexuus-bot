@@ -17,6 +17,7 @@ import {
 import { modelErrorFieldSchema, modelReplySchema } from './model'
 import { onboardingRecordRequestSchema } from './onboarding'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
+import { sourceReadNowRequestSchema, sourcesFreshnessSchema } from './sources'
 import { workViewSchema } from './work-view'
 import { workbookDeltaResultSchema, workbookMappingSchema } from './workbook'
 
@@ -744,3 +745,16 @@ export const onboardingExportResultSchema = ipcResultSchema(
   }),
 )
 export type OnboardingExportResult = z.infer<typeof onboardingExportResultSchema>
+
+/**
+ * Source freshness: one bounded row per source, and a per-source Read now
+ * that forces an immediate poll in main. The changed event fires only when
+ * a state bucket changes, never per unchanged poll.
+ */
+export const sourcesFreshnessRequestSchema = z.strictObject({})
+export const sourcesFreshnessResultSchema = ipcResultSchema(sourcesFreshnessSchema)
+export type SourcesFreshnessResult = z.infer<typeof sourcesFreshnessResultSchema>
+export const sourcesReadNowResultSchema = ipcResultSchema(sourcesFreshnessSchema)
+export type SourcesReadNowResult = z.infer<typeof sourcesReadNowResultSchema>
+export { sourceReadNowRequestSchema }
+export type SourceReadNowRequest = z.infer<typeof sourceReadNowRequestSchema>

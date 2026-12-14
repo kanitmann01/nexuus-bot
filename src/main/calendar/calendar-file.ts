@@ -20,7 +20,17 @@ import {
 /** Maximum calendar file size in bytes; a calendar is small, so this is generous. */
 export const MAX_CALENDAR_FILE_BYTES = 5 * 1024 * 1024
 
-export type CalendarFileErrorCode = 'file_missing' | 'file_too_large' | 'no_events' | 'unreadable'
+export type CalendarFileErrorCode =
+  | 'file_missing'
+  | 'file_too_large'
+  | 'no_events'
+  | 'unreadable'
+  // Structural refusal from the validated reader the freshness watcher uses:
+  // the bytes parsed (or never were a calendar at all) and no later sync of
+  // the same file content can fix the shape. Distinct from 'unreadable',
+  // which the validated reader reserves for JSON parse errors (a truncated
+  // mid-sync write) and other transient read failures.
+  | 'malformed'
 
 export class CalendarFileError extends Error {
   constructor(
@@ -567,14 +577,8 @@ const flowHasReadableEvent = (content: string): boolean => {
  * empty on screen, but a file with no readable event block at all is refused:
  * nothing is persisted for either refusal.
  */
-export const validateCalendarFile = async (path: string): Promise<void> => {
-  const content = await readContent(path)
-  if (looksLikeFlow(content)) {
-    if (!flowHasReadableEvent(content)) {
-      throw new CalendarFileError('no_events', CALENDAR_FILE_INVALID_REASON)
-    }
-    return
-  }
+/** True when iCalendar text carries both a VCALENDAR and at least one VEVENT block. */
+const icsHasComponents = (content: string): boolean => {
   const lines = content
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
@@ -593,7 +597,63 @@ export const validateCalendarFile = async (path: string): Promise<void> => {
           .toUpperCase() === component
       )
     })
-  if (!hasComponent('VCALENDAR') || !hasComponent('VEVENT')) {
+  return hasComponent('VCALENDAR') && hasComponent('VEVENT')
+}
+
+export const validateCalendarFile = async (path: string): Promise<void> => {
+  const content = await readContent(path)
+  if (looksLikeFlow(content)) {
+    if (!flowHasReadableEvent(content)) {
+      throw new CalendarFileError('no_events', CALENDAR_FILE_INVALID_REASON)
+    }
+    return
+  }
+  if (!icsHasComponents(content)) {
     throw new CalendarFileError('no_events', CALENDAR_FILE_INVALID_REASON)
   }
+}
+
+/**
+ * The validated document read the freshness watcher polls with. Classification
+ * table, on real reader errors (the plain document reader above stays as is
+ * for the calendar page):
+ *
+ * - `malformed` (structural): flow JSON that parsed but has the wrong shape
+ *   (not an object, `events` not an array, or no readable event), and
+ *   iCalendar text with no `BEGIN:VCALENDAR` or no `BEGIN:VEVENT` (which
+ *   includes zero-byte and non-calendar text). A structurally sound calendar
+ *   whose events are all outside the window is NOT malformed: it validates
+ *   and reads as a legitimately empty document.
+ * - `unreadable` (transient candidate): flow JSON that does not parse at all
+ *   (a truncated mid-sync write is the expected cause) and other read
+ *   failures the plain reader already classifies unreadable.
+ * - `file_missing` / `file_too_large`: as the plain reader.
+ */
+export const readValidatedCalendarDocument = async (
+  options: CalendarReadOptions,
+): Promise<CalendarDocument> => {
+  const content = await readContent(options.path)
+  if (looksLikeFlow(content)) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(content.replace(/^\uFEFF/, ''))
+    } catch {
+      throw new CalendarFileError(
+        'unreadable',
+        'The calendar file could not be read as a calendar flow file.',
+      )
+    }
+    if (!isRecord(parsed) || !Array.isArray(parsed.events)) {
+      throw new CalendarFileError(
+        'malformed',
+        'The calendar file could not be read as a calendar flow file.',
+      )
+    }
+    if (!flowHasReadableEvent(content)) {
+      throw new CalendarFileError('malformed', CALENDAR_FILE_INVALID_REASON)
+    }
+  } else if (!icsHasComponents(content)) {
+    throw new CalendarFileError('malformed', CALENDAR_FILE_INVALID_REASON)
+  }
+  return parseCalendarDocumentText(content, boundsOf(options))
 }

@@ -146,7 +146,7 @@ describe('readWorkbookDelta: switching folders', () => {
     [
       'interleaved reads',
       ['A@0 v1', 'B@2 v1', 'A@26 v2', 'B@27 v2'],
-      [NB, NB, 'ok@0+ ~a1', 'ok@2+ ~b1'],
+      [NB, NB, 'ok@0- ~a1', 'ok@2+ ~b1'],
     ],
     // PK collision dropped B's snapshot, so B's next read was no-baseline.
     [
@@ -158,7 +158,7 @@ describe('readWorkbookDelta: switching folders', () => {
     [
       'prune A keeps B baseline',
       ['A@0 v1', 'B@1 v1', 'A@30 v2', 'A@60 v3', 'B@61 v1'],
-      [NB, NB, 'ok@0+ ~a1', 'ok@30+ ~a1', 'ok@1+'],
+      [NB, NB, 'ok@0- ~a1', 'ok@30- ~a1', 'ok@1-'],
     ],
   ])('%s', async (_name, steps, expected) => {
     const db = freshDb()

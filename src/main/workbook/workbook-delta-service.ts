@@ -316,6 +316,55 @@ const readMappedRows = async (
   return projected.rows
 }
 
+/** The workbook file the freshness watcher must shadow-copy, resolved exactly as a brief read resolves it. */
+export interface ResolvedWorkbookSource {
+  readonly name: string
+  readonly path: string
+  readonly mapping: StoredWorkbookMapping | null
+}
+
+/**
+ * Resolves the workbook file for a folder with exactly the brief read's rule,
+ * sharing its `isMapped` predicate and `resolveSourceFile` above: the
+ * picker-stored or mapped file only when a mapping with columns is saved
+ * (`isMapped`), otherwise the first accepted folder name that is a file.
+ * A picked-but-unmapped file (`columns: null`) is therefore ignored here
+ * exactly as `readWorkbookDelta` ignores it, so watcher and brief can never
+ * name different files. Null when no file exists and none is mapped.
+ */
+export const resolveWorkbookSource = (
+  db: SettingsDatabase,
+  dataSourcePath: string,
+): ResolvedWorkbookSource | null => {
+  const sourcePath = resolve(dataSourcePath)
+  const mapping = safeMapping(db, sourcePath)
+  const effective = isMapped(mapping) ? mapping : null
+  const file = resolveSourceFile(sourcePath, effective)
+  return file === null ? null : { name: file.name, path: file.path, mapping: effective }
+}
+
+/**
+ * Counts the rows in already-read workbook bytes, through the same parsers
+ * and mapping projection the delta read uses. The freshness watcher passes
+ * shadow-copy bytes here, never the live file. Throws WorkbookDeltaError
+ * with the same plain codes as a brief read.
+ */
+export const countWorkbookRowsInBytes = async (
+  name: string,
+  data: Buffer,
+  mapping: StoredWorkbookMapping | null,
+): Promise<number> => {
+  if (data.byteLength > MAX_WORKBOOK_BYTES)
+    throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+  if (mapping !== null && mapping.columns !== null) {
+    const grid = parseGridBytes(name, data, mapping.sheet ?? undefined)
+    const projected = projectMappedRows(grid, mapping.columns)
+    if (!projected.ok) throw new WorkbookDeltaError('mapping_invalid', projected.reason)
+    return projected.rows.length
+  }
+  return (await parseLegacyBytes(name, data)).length
+}
+
 /**
  * Reads and validates the first accepted workbook in `dataSourcePath`, in the
  * same precedence order and with the same error codes as the desk brief. It
