@@ -53,12 +53,12 @@ no run yet), **not proven** (no behavioural evidence yet).
 | --- | --- | --- | --- | --- |
 | 1 | **Arrival.** Install on a clean machine, launch, no Python anywhere; the desk asks only for the AI key and what data to read. | Partial | Packaged arrival e2e (`e2e/arrival.spec.ts`: only the key and data-source asks, no Python process); the Windows `smoke` job writes its screenshot and JSON, retained only on failure ([spec-38-interfaces.md](engagement/spec-38-interfaces.md) notes this); `.github/workflows/package.yml` builds unsigned installers on all three platforms. | Clean-machine install on all three platforms not established. Windows runtime evidence is the CI `smoke` and `real-install` jobs; macOS has only the package build. |
 | 2 | **It already knows.** On open, the agent says what changed and what matters, and writes that brief itself. | Not proven | The brief is model-written: `src/main/brief/agent-brief.ts` makes a ledgered `brief` model call over the deterministic data (`composeBrief`) and stored memory (D85). Tests use a stub model. | No recorded real-model run of agent-authored behaviour; `evals/brief.eval.ts` has no recorded run. A fresh install cannot reach a model (section 5). |
-| 3 | **One conversation.** The agent has tools, streams answers with sources, and proposes actions for approval. | Partial | Ask box, streaming answer with source names, approval card and outbound ledger are merged (D66, D72). Packaged `e2e/ask.spec.ts` streams an answer with a source, approves one action and dismisses another, against a stub model endpoint. | No real-model run, so agent-chosen tool use is not shown; no macOS run. |
+| 3 | **One conversation.** The agent has tools, streams answers with sources, and proposes actions for approval. | Partial | Ask box, streaming answer with source names, approval card and outbound ledger are merged (D66, D72). The agent can read its stores (inbox, mail headers, workbook delta, calendar) and edit or forget its own skills through the memory gate (#257). Send, reply and file actions arrive as approval cards: approving a send or a reply is one click and shows the full subject and body on the card with Copy buttons for the owner to paste into a mail client, filing keeps its native confirmation and then marks the thread handled locally, and the app never sends mail itself (#260). Packaged `e2e/ask.spec.ts` streams an answer with a source, approves one action and dismisses another, and `e2e/ask-tools.spec.ts` drives a two-round read-store ask, against a stub model endpoint. | No real-model run, so agent-chosen tool use is not shown; the new eval scenarios have not been run against a real model; no macOS run. |
 | 4 | **It remembers.** Memory is a tool used with a stated reason through the memory gate; correct and forget still work. | Partial | Gate and IPC tests (memory storage, D86); packaged `e2e/memory-learning.spec.ts` shows recall, correction and forgetting on a disposable profile against a stub model. | The agent capturing a preference through the gate is not proven end to end (the spec seeds the first memory); no real-model behavioural run. |
 | 5 | **It improves.** Weights never change; memory, beliefs and skills change from Kanit's interactions and the agent's own runs, and it can explain why. | Not proven | Eval scaffolding: `pnpm eval` runner and wiring, and accept/dismiss learning tools (`src/main/learning/learning.ts`), with plumbing and safety proof only (D88). | No recorded real-model run. D88: the criterion stays unmet until `pnpm eval` runs against an owner-configured endpoint. |
-| 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Partial | Packaged `e2e/statement-6.spec.ts`: workbook, calendar and mail on one shared subject appear in one view, an ask is answered from them, and one failed source is labelled; the Windows `smoke` job writes its screenshots and JSON, retained only on failure. Only the model endpoint is stubbed; the test places the calendar file itself (calendar store, D87). | No macOS or real-model run. The app cannot choose a calendar file (section 5), so a real profile cannot reach this. |
-| 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger, unconfigured-endpoint block (`MODEL_NOT_CONFIGURED`) and a source guard against unledgered egress (`src/main/model/model-egress.test.ts`) are merged and tested (D66, D72, D76, D80). | Full statement not proven end to end. No screen shows the ledger, and it records metadata (endpoint, byte counts), not what was sent, so "what was sent is visible" is unmet. A network observer cannot prove this (section 2). |
-| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). The Windows `real-install` job runs real installers of two throwaway builds. | No update of a shipped build: no feed is configured unless `NEXUUS_UPDATE_FEED_URL` is set. Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
+| 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Partial | Packaged `e2e/statement-6.spec.ts`: workbook, calendar and mail on one shared subject appear in one view, an ask is answered from them, and one failed source is labelled; the Windows `smoke` job writes its screenshots and JSON, retained only on failure. Only the model endpoint is stubbed; the test places the calendar file itself (calendar store, D87). Packaged `e2e/calendar-connect.spec.ts` proves a real profile can choose, refuse, persist and recover a calendar file. | No macOS or real-model run. |
+| 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger storing each call's request body and response text (bounded), the Ledger screen with lazy detail, Copy and Clear history, the unconfigured-endpoint block (`MODEL_NOT_CONFIGURED`) and a source guard against unledgered egress (`src/main/model/model-egress.test.ts`); the packaged statement-7 proof compares the screen byte for byte with the loopback stub's wire body and reply (#256). | What was sent is now visible and proven on packaged Windows. Cross-platform runs remain, and a network observer cannot prove absence of egress (section 2). |
+| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). Installed builds now bake their feed URL, and on a tag push the release workflow is set up to deploy the channel metadata to GitHub Pages (#259); `e2e/updater-unconfigured.spec.ts` shows unpacked builds are unconfigured with Check disabled on every platform. The Windows `real-install` job runs real installers of two throwaway builds. | No dogfood run of an update from the deployed feed yet (Pages must be enabled and a release deployed first). Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
 
 ## 4. The dogfood ritual
 
@@ -89,13 +89,13 @@ Run this on a fresh profile, in one sitting.
 Today most of this cannot be completed through the app alone. Settings has the
 endpoint editor (provider, base URL, model and key) with a `Test connection`
 action, so a fresh install can be configured in the app; a real-model run is
-still needed to exercise statements 2 to 5, and the log must say so. The
-app cannot choose a calendar file, so statement 6 needs a seeded profile. No
-screen shows the model-call ledger (statement 7), and installed builds now know
-their update feed, though the Pages site it points at is deployed only once it is
-enabled (statement 8). Statement 5 is about improvement over time
-and cannot be shown in one sitting. Record each of these as `blocked`, not
-`pass`.
+still needed to exercise statements 2 to 5, and the log must say so. The app
+can choose a calendar file, so statement 6 no longer needs a seeded profile.
+The Ledger shows what was sent and what came back (statement 7), and installed
+builds now know their update feed, though the Pages site it points at is
+deployed only once it is enabled (statement 8). Statement 5 is about
+improvement over time and cannot be shown in one sitting. Record each of these
+as `blocked`, not `pass`.
 
 ## 5. Known issues
 
@@ -116,9 +116,6 @@ to search it.
   only the package build. Linux has packaged end-to-end tests but no updater or
   install path, and the real Linux icon contract is a follow-up. The Linux points
   are recorded in [todos.md](engagement/todos.md).
-- **Calendar file selection gap.** The main process reads an iCalendar file, but
-  the app has no way to choose one yet, so only seeded or test profiles show
-  calendar events. It blocks part of statement 6.
 
 ## 6. How this document stays honest
 
