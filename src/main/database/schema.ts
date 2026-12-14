@@ -207,6 +207,56 @@ export const activityEvents = sqliteTable(
   ],
 )
 
+/**
+ * Suggestion cards waiting for the user, separate from the mail-owned inbox
+ * lines. Timestamps are plain epoch milliseconds. `meta` is a bounded JSON
+ * object (for example a more-info instruction); `draft` is the user's bounded
+ * edit. Ids are random and content-free: they land in feedback events and the
+ * activity trail, so they must never derive from title or body.
+ */
+export const inboxCards = sqliteTable(
+  'inbox_cards',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    origin: text('origin').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    actionLabel: text('action_label').notNull(),
+    status: text('status').notNull().default('waiting'),
+    createdAt: integer('created_at').notNull(),
+    windowHours: integer('window_hours').notNull().default(24),
+    notifiedAt: integer('notified_at'),
+    dismissedAt: integer('dismissed_at'),
+    acceptedAt: integer('accepted_at'),
+    draft: text('draft'),
+    snoozedUntil: integer('snoozed_until'),
+    dedupeKey: text('dedupe_key'),
+    meta: text('meta').notNull().default('{}'),
+  },
+  (table) => [
+    index('inbox_cards_status_created_idx').on(table.status, table.createdAt),
+    index('inbox_cards_dedupe_idx').on(table.dedupeKey),
+  ],
+)
+
+/**
+ * The notification budget ledger: one row per spend, per local day. A batch of
+ * cards marked New together is one digest row. This budgets notices only; it
+ * never hides cards from the inbox.
+ */
+export const inboxNotifications = sqliteTable(
+  'inbox_notifications',
+  {
+    id: text('id').primaryKey(),
+    day: text('day').notNull(),
+    notifiedAt: integer('notified_at').notNull(),
+    cardCount: integer('card_count').notNull(),
+    digest: integer('digest', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [index('inbox_notifications_day_idx').on(table.day)],
+)
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
@@ -217,3 +267,6 @@ export type MemoryRow = typeof memories.$inferSelect
 export type FeedbackEventRow = typeof feedbackEvents.$inferSelect
 export type OnboardingEventRow = typeof onboardingEvents.$inferSelect
 export type ActivityEventRow = typeof activityEvents.$inferSelect
+export type InboxCardRow = typeof inboxCards.$inferSelect
+export type NewInboxCardRow = typeof inboxCards.$inferInsert
+export type InboxNotificationRow = typeof inboxNotifications.$inferSelect

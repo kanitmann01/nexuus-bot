@@ -1,6 +1,7 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { IpcError } from '../../shared/ipc-contract'
 import { isMailThreadItemId } from '../../shared/mail'
+import { InboxCardsSection } from './inbox-cards'
 import { notifyInboxChanged, subscribeInboxChanged } from './inbox-refresh'
 import { useIpcResult } from './use-ipc-result'
 
@@ -54,12 +55,15 @@ export function InboxView(): JSX.Element {
 
   if (inbox.data.length === 0) {
     return (
-      <section className={CARD} aria-label="Inbox">
-        <h2 className="mt-0 mb-2 text-base font-semibold">Nothing waiting</h2>
-        <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
-          Messages and requests for me will appear here. The inbox is empty.
-        </p>
-      </section>
+      <>
+        <InboxCardsSection revision={revision} />
+        <section className={CARD} aria-label="Inbox">
+          <h2 className="mt-0 mb-2 text-base font-semibold">Nothing waiting</h2>
+          <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
+            Messages and requests for me will appear here. The inbox is empty.
+          </p>
+        </section>
+      </>
     )
   }
 
@@ -69,6 +73,7 @@ export function InboxView(): JSX.Element {
 
   return (
     <>
+      <InboxCardsSection revision={revision} />
       <p className="m-0 mb-3 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
         {`I see ${inbox.data.length} ${
           inbox.data.length === 1 ? 'message' : 'messages'

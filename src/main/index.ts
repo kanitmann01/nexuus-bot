@@ -33,6 +33,7 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
+import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
 import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
@@ -250,10 +251,17 @@ void app.whenReady().then(() => {
   const appDataDir = resolveDataDirectory()
   const onboarding = createOnboardingLog({ database: opened })
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
-  const sampleDesk = createSampleDeskApi(opened, appDataDir, dataSource)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const activity = createActivityRecorder({ database: opened })
+  const inboxCards = createInboxCardsApi(opened, { activity })
+  const sampleDesk = createSampleDeskApi(
+    opened,
+    appDataDir,
+    dataSource,
+    () => new Date(),
+    inboxCards,
+  )
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -352,6 +360,7 @@ void app.whenReady().then(() => {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
     listInbox: () => listInboxItems(opened),
+    inboxCards,
     dataSource,
     sampleDesk,
     gatherAskContext: () =>
