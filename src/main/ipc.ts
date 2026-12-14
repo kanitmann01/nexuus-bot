@@ -358,6 +358,8 @@ export interface IpcHandlerOptions {
   readonly saveActivityExport?: SaveActivityExport | undefined
   /** Recording seam for tests; production derives the recorder from `database`. */
   readonly activity?: ActivityRecorder | undefined
+  /** Reviewed memory capture hook: receives the owner question text only. */
+  readonly onOwnerTurn?: ((ownerQuestion: string) => void | Promise<unknown>) | undefined
 }
 
 export interface ListInboxInput {
@@ -1727,6 +1729,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     readStore: options.readStore,
     activityRecorder: activity,
     mailEnv: options.mailEnv,
+    onOwnerTurn: options.onOwnerTurn,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>

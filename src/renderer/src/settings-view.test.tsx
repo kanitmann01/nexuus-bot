@@ -75,7 +75,10 @@ describe('SettingsView', () => {
     // endpoint_enabled and llm_key are live rows; llm_base and llm_model live
     // inside the endpoint control and update_channel belongs to the Updates
     // panel. quiet_hours and daily_cap are the inbox suggestion budget rows.
-    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(4)
+    // memory_capture and memory_capture_assistant are the Memory section rows.
+    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(6)
+    expect(screen.getByRole('checkbox', { name: 'Memory capture' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Capture from the Assistant' })).toBeInTheDocument()
     expect(
       screen.getByRole('combobox', { name: 'Daily cap for suggestion notices' }),
     ).toBeInTheDocument()

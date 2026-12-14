@@ -570,6 +570,7 @@ export const memoryEntrySchema = z.object({
   id: z.string(),
   kind: z.enum(['belief', 'fact', 'preference', 'skill']),
   content: z.string(),
+  reason: z.string(),
   status: z.enum(['active', 'corrected', 'forgotten']),
 })
 export type MemoryListRequest = z.infer<typeof memoryListRequestSchema>

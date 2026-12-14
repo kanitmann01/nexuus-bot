@@ -399,6 +399,8 @@ export function SettingsView({
   const keyEntry = read('llm_key')
   const quietHours = read('quiet_hours')
   const dailyCap = read('daily_cap')
+  const memoryCapture = read('memory_capture')
+  const memoryCaptureAssistant = read('memory_capture_assistant')
   const parentOff = endpointEnabled?.value === false
 
   return (
@@ -509,6 +511,23 @@ export function SettingsView({
         <div className="flex flex-col gap-4">
           {quietHours ? <ToggleRow entry={quietHours} disabled={false} onSave={save} /> : null}
           {dailyCap ? <ChoiceRow entry={dailyCap} disabled={false} onSave={save} /> : null}
+        </div>
+      </section>
+
+      <section className={CARD} aria-label="Memory">
+        <h3 className="mt-0 mb-3 text-sm font-semibold">Memory</h3>
+        <p className="m-0 mb-3 text-xs leading-relaxed text-[var(--muted)]">
+          Durable things you tell the Assistant are proposed as cards in your inbox. Nothing is
+          stored until you save a card, and you can correct or forget what is kept from the Memory
+          page.
+        </p>
+        <div className="flex flex-col gap-4">
+          {memoryCapture ? (
+            <ToggleRow entry={memoryCapture} disabled={false} onSave={save} />
+          ) : null}
+          {memoryCaptureAssistant ? (
+            <ToggleRow entry={memoryCaptureAssistant} disabled={false} onSave={save} />
+          ) : null}
         </div>
       </section>
 

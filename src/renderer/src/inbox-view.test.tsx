@@ -139,11 +139,13 @@ describe('InboxView', () => {
 
 describe('InboxView sample labelling', () => {
   it('shows one banner and a per-row chip for sample mail', async () => {
+    const firstItem = items[0]
+    if (!firstItem) throw new Error('expected at least one inbox item')
     listInbox.mockResolvedValueOnce({
       ok: true,
       data: [
         {
-          ...items[0]!,
+          ...firstItem,
           id: 'sample-inbox-renewal',
           title: 'Sample renewal',
           source: 'Sample',

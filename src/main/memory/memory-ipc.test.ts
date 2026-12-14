@@ -110,6 +110,30 @@ describe('memory read IPC', () => {
     expect(db.sqlite.prepare('SELECT * FROM memories').all()).toEqual(before)
   })
 
+  it('returns the stored reason through memory:list and strips evidence', () => {
+    const evidenceId = evidence()
+    const saved = record(
+      gate.request({
+        op: 'remember',
+        actor: 'agent',
+        kind: 'belief',
+        content: 'the meeting is Tuesday',
+        reason: 'he said so',
+        evidence: [evidenceId],
+      }),
+    )
+    const result = call('list', {})
+    expect(result).toMatchObject({
+      ok: true,
+      data: [
+        { id: saved.id, content: 'the meeting is Tuesday', reason: 'he said so', status: 'active' },
+      ],
+    })
+    if (!result.ok || !Array.isArray(result.data)) throw new Error('expected a memory list')
+    expect(result.data[0]).not.toHaveProperty('evidence')
+    expect(JSON.stringify(result)).not.toContain(evidenceId)
+  })
+
   it('rejects a read payload that tries to widen the operation', () => {
     // pins: a payload choosing a mutation through the read channel
     expect(call('list', { op: 'forget', id: OTHER })).toMatchObject({
