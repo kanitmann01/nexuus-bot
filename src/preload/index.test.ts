@@ -145,3 +145,40 @@ describe('preload desk API: calendar', () => {
     expect(electron.invoke.mock.calls).toEqual([['calendar:pick-file'], ['calendar:disconnect']])
   })
 })
+
+describe('preload desk API: key commitment and owner actions', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('invokes only the typed commitment channels with the request as payload', async () => {
+    interface CommitmentDesk {
+      getKeyCommitment(refresh?: boolean): Promise<unknown>
+      setKeyCommitmentCheck(request: unknown): Promise<unknown>
+      addCommitment(request: unknown): Promise<unknown>
+      editCommitment(request: unknown): Promise<unknown>
+      setCommitmentStatus(request: unknown): Promise<unknown>
+      reopenCommitment(request: unknown): Promise<unknown>
+    }
+    const desk = electron.exposed.desk as CommitmentDesk
+    await desk.getKeyCommitment()
+    await desk.getKeyCommitment(true)
+    await desk.setKeyCommitmentCheck({ eventId: 'evt-1', idx: 0, checked: true })
+    await desk.addCommitment({ text: 'Book it' })
+    await desk.editCommitment({ id: 'x', text: 'Edited' })
+    await desk.setCommitmentStatus({ id: 'x', status: 'done' })
+    await desk.reopenCommitment({ id: 'x' })
+
+    expect(electron.invoke.mock.calls).toEqual([
+      ['calendar:commitment', { refresh: false }],
+      ['calendar:commitment', { refresh: true }],
+      ['calendar:commitment-check', { eventId: 'evt-1', idx: 0, checked: true }],
+      ['commitment:add', { text: 'Book it' }],
+      ['commitment:edit', { id: 'x', text: 'Edited' }],
+      ['commitment:set-status', { id: 'x', status: 'done' }],
+      ['commitment:reopen', { id: 'x' }],
+    ])
+  })
+})

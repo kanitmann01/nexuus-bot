@@ -1,7 +1,14 @@
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type CalendarView, calendarViewSchema } from '../shared/calendar'
-import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
+import {
+  type Commitment,
+  commitmentAddRequestSchema,
+  commitmentEditRequestSchema,
+  commitmentListRequestSchema,
+  commitmentReopenRequestSchema,
+  commitmentSetStatusRequestSchema,
+} from '../shared/commitment'
 import {
   type AiReadinessResult,
   type AppGetVersionResult,
@@ -41,6 +48,8 @@ import {
   type IpcErrorCode,
   type IpcResult,
   inboxListRequestSchema,
+  type KeyCommitmentCheckResult,
+  type KeyCommitmentGetResult,
   type LedgerClearResult,
   type LedgerDetailResult,
   type LedgerListResult,
@@ -100,6 +109,12 @@ import {
   workbookDeltaRequestSchema,
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
+import {
+  type KeyCommitment,
+  keyCommitmentCheckRequestSchema,
+  keyCommitmentGetRequestSchema,
+  keyCommitmentSchema,
+} from '../shared/key-commitment'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
@@ -227,6 +242,29 @@ export interface IpcHandlerOptions {
         | Promise<{ text: string; sources: { name: string }[] }>)
     | undefined
   readonly listCommitments: () => IpcResult<Commitment[]>
+  /** Direct owner commitment actions: the owner's own clicks, no proposal. */
+  readonly ownerCommitments?:
+    | {
+        readonly add: (text: string) => IpcResult<Commitment>
+        readonly edit: (input: { id: string; text: string }) => IpcResult<Commitment>
+        readonly setStatus: (input: {
+          id: string
+          status: 'done' | 'dismissed'
+        }) => IpcResult<Commitment>
+        readonly reopen: (id: string) => IpcResult<Commitment>
+      }
+    | undefined
+  /** Today's key commitment read model and its tracked check toggle. */
+  readonly keyCommitment?:
+    | {
+        readonly read: (refresh: boolean) => Promise<KeyCommitment>
+        readonly toggleCheck: (input: {
+          eventId: string
+          idx: number
+          checked: boolean
+        }) => boolean | Promise<boolean>
+      }
+    | undefined
   readonly database?: DatabaseHandle | undefined
   readonly memory?: MemoryGate | undefined
   readonly readStore?: StoreReader | undefined
@@ -1030,6 +1068,87 @@ export const handleCommitmentListRequest = (input: {
   return input.listCommitments()
 }
 
+type OwnerCommitmentOp = 'add' | 'edit' | 'set-status' | 'reopen'
+
+/**
+ * Trust and validate before a direct owner commitment action. These run as
+ * the owner (their own click on the Desk card), never through the agent
+ * proposal path, so no approval card is involved.
+ */
+export const handleOwnerCommitmentRequest = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly op: OwnerCommitmentOp
+  readonly actions?: IpcHandlerOptions['ownerCommitments']
+}): IpcResult<Commitment> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const actions = input.actions
+  if (!actions) return failure('INTERNAL', 'Commitment actions are unavailable.')
+  const invalid = () => failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  if (input.op === 'add') {
+    const parsed = commitmentAddRequestSchema.safeParse(input.payload)
+    return parsed.success ? actions.add(parsed.data.text) : invalid()
+  }
+  if (input.op === 'edit') {
+    const parsed = commitmentEditRequestSchema.safeParse(input.payload)
+    return parsed.success ? actions.edit(parsed.data) : invalid()
+  }
+  if (input.op === 'set-status') {
+    const parsed = commitmentSetStatusRequestSchema.safeParse(input.payload)
+    return parsed.success ? actions.setStatus(parsed.data) : invalid()
+  }
+  const parsed = commitmentReopenRequestSchema.safeParse(input.payload)
+  return parsed.success ? actions.reopen(parsed.data.id) : invalid()
+}
+
+/** Trust and validate before reading today's key commitment card model. */
+export const handleKeyCommitmentRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly keyCommitment?: IpcHandlerOptions['keyCommitment']
+}): Promise<KeyCommitmentGetResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = keyCommitmentGetRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  if (!input.keyCommitment) return failure('INTERNAL', 'The key commitment is unavailable.')
+  try {
+    return {
+      ok: true,
+      data: keyCommitmentSchema.parse(await input.keyCommitment.read(parsed.data.refresh ?? false)),
+    }
+  } catch (error) {
+    if (!(error instanceof CalendarFileError)) throw error
+    return failure('CALENDAR_UNAVAILABLE', error.message)
+  }
+}
+
+/** Trust and validate before persisting one tracked calendar check. */
+export const handleKeyCommitmentCheckRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly keyCommitment?: IpcHandlerOptions['keyCommitment']
+}): Promise<KeyCommitmentCheckResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = keyCommitmentCheckRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  if (!input.keyCommitment) return failure('INTERNAL', 'The key commitment is unavailable.')
+  return (await input.keyCommitment.toggleCheck(parsed.data))
+    ? { ok: true, data: { saved: true } }
+    : failure(
+        'CALENDAR_UNAVAILABLE',
+        'Those steps are not tracked, so there is nothing to check off.',
+      )
+}
+
 type UpdateAction =
   | 'state'
   | 'check'
@@ -1367,6 +1486,45 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         listCommitments: options.listCommitments,
+      }),
+    ),
+  )
+  const ownerOps = [
+    [IPC_CHANNELS.commitmentAdd, 'add'],
+    [IPC_CHANNELS.commitmentEdit, 'edit'],
+    [IPC_CHANNELS.commitmentSetStatus, 'set-status'],
+    [IPC_CHANNELS.commitmentReopen, 'reopen'],
+  ] as const
+  for (const [channel, op] of ownerOps) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleOwnerCommitmentRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          op,
+          actions: options.ownerCommitments,
+        }),
+      ),
+    )
+  }
+  ipcMain.handle(IPC_CHANNELS.keyCommitmentGet, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleKeyCommitmentRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        keyCommitment: options.keyCommitment,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.keyCommitmentCheck, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleKeyCommitmentCheckRequest({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        keyCommitment: options.keyCommitment,
       }),
     ),
   )

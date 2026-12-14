@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import type { Brief } from '../../shared/brief'
+import type { Brief, BriefCommitment } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { WorkbookDeltaError, type WorkbookDeltaErrorCode } from '../workbook/workbook-delta-service'
@@ -16,6 +16,11 @@ export interface ComposeBriefInput {
   hadBaseline?: boolean
   /** The desk is showing labelled sample data instead of the user's workbook. */
   sample?: boolean
+  /**
+   * Cache-only key commitment section, built by the caller from an already
+   * cached breakdown. Absent sections stay absent: the brief never generates.
+   */
+  commitment?: BriefCommitment
   now: number
 }
 
@@ -131,5 +136,6 @@ export const composeBrief = (input: ComposeBriefInput): Brief => {
     ...(input.sample ? { sample: true } : {}),
     workbook: workbookSection(input),
     inbox: { unreadCount: unread.length, items },
+    ...(input.commitment ? { commitment: input.commitment } : {}),
   }
 }
