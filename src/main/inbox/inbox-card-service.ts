@@ -47,6 +47,17 @@ export type AddCardResult =
 
 export interface InboxCardsApi {
   list(): InboxCardsData
+  /** Advances the last-looked watermark after a new-since count was displayed. */
+  acknowledgeLooked(): void
+  /**
+   * Inserts a batch and runs `recordIds` inside the same transaction, so the
+   * recorded ids and any flags the caller writes there commit or roll back
+   * together with the cards. Used by the sample producer.
+   */
+  seedBatch(
+    inputs: readonly NewInboxCard[],
+    recordIds: (ids: readonly string[]) => void,
+  ): readonly InboxCard[]
   add(input: NewInboxCard): AddCardResult
   addBatch(inputs: readonly NewInboxCard[]): readonly InboxCard[]
   accept(id: string): InboxCardActionData
@@ -195,7 +206,9 @@ export const createInboxCardsApi = (
           )
           .get(lastSeen) as { readonly count: number }
         newSinceLooked = Math.min(row.count, NEW_SINCE_CAP)
-        markLookedAt(sqlite, nowMs)
+        // The watermark is NOT advanced here: the read path must stay
+        // idempotent so a discarded first read cannot consume the count.
+        // The renderer acknowledges through acknowledgeLooked once shown.
         waiting = listWaitingCards(sqlite, nowMs)
         dismissed = listDismissedCards(sqlite)
       })()
@@ -253,6 +266,44 @@ export const createInboxCardsApi = (
           added.push(insertCard(sqlite, input, at.getTime()))
         }
         notifyPending(at)
+      })()
+      const views: InboxCard[] = []
+      for (const card of added) {
+        const refreshed = findCard(sqlite, card.id) ?? card
+        views.push(view(refreshed))
+        recordActivity('card-added', refreshed, 'waiting', false, at.getTime())
+      }
+      return views
+    },
+
+    acknowledgeLooked: () => {
+      const at = now()
+      sqlite.transaction(() => {
+        markLookedAt(sqlite, at.getTime())
+      })()
+    },
+
+    seedBatch: (inputs, recordIds) => {
+      const at = now()
+      const added: InboxCardRecord[] = []
+      sqlite.transaction(() => {
+        for (const input of inputs) {
+          const problem = cardBoundsProblem(input)
+          // Strict: one unstorable card rolls the whole seed back, ids included.
+          if (problem !== null) throw new Error(problem)
+          if (input.dedupeKey) {
+            const found = findByDedupeKey(sqlite, input.dedupeKey)
+            if (found !== null) {
+              if (!added.some((card) => card.id === found.id)) added.push(found)
+              continue
+            }
+          }
+          added.push(insertCard(sqlite, input, at.getTime()))
+        }
+        notifyPending(at)
+        // Inside the same transaction: the recording writes commit or roll
+        // back together with the inserts above.
+        recordIds(added.map((card) => card.id))
       })()
       const views: InboxCard[] = []
       for (const card of added) {

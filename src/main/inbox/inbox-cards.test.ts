@@ -138,6 +138,33 @@ describe('card store lifecycle', () => {
     expect(keptRow.status).toBe('accepted')
   })
 
+  it('restore window runs from dismissal, not creation: old card dismissed recently restores', () => {
+    const api = makeApi()
+    const added = api.add(cardInput())
+    if (added.outcome !== 'added') throw new Error('expected added')
+    // Created long ago; only the dismissal time starts the 30 day window.
+    clock = new Date(clock.getTime() + 40 * 24 * 60 * 60_000)
+    expect(api.dismiss(added.card.id).outcome).toBe('decided')
+    clock = new Date(clock.getTime() + 29 * 24 * 60 * 60_000)
+    const restored = api.restore(added.card.id)
+    expect(restored.outcome).toBe('restored')
+    expect(restored.card?.status).toBe('waiting')
+  })
+
+  it('restore window runs from dismissal: recently created card dismissed long ago is gone', () => {
+    const api = makeApi()
+    const added = api.add(cardInput())
+    if (added.outcome !== 'added') throw new Error('expected added')
+    expect(api.dismiss(added.card.id).outcome).toBe('decided')
+    // No list in between: restore itself prunes and reports gone plainly.
+    clock = new Date(clock.getTime() + 31 * 24 * 60 * 60_000)
+    expect(api.restore(added.card.id)).toMatchObject({ outcome: 'gone', card: null })
+    const row = database.sqlite
+      .prepare('SELECT id FROM inbox_cards WHERE id = ?')
+      .get(added.card.id)
+    expect(row).toBeUndefined()
+  })
+
   it('saves a bounded draft that stays waiting and refuses an over-cap draft', () => {
     const api = makeApi()
     const added = api.add(cardInput())
@@ -309,6 +336,23 @@ describe('notification budget with a fake clock', () => {
     expect(ledgerRows()).toEqual([{ day: '2026-12-13', card_count: 3, digest: 1 }])
   })
 
+  it('quiet hours end at 08:00: 07:59 still waits, 08:00 is notified on the next read', () => {
+    const api = makeApi()
+    clock = new Date(2026, 11, 13, 7, 59, 0, 0)
+    const added = api.add(cardInput())
+    if (added.outcome !== 'added') throw new Error('expected added')
+    expect(added.card.isNew).toBe(false)
+    expect(added.card.notifiedAt).toBeNull()
+    expect(ledgerRows()).toHaveLength(0)
+
+    clock = new Date(2026, 11, 13, 8, 0, 0, 0)
+    const listed = api.list()
+    const nowNotified = listed.waiting.find((c) => c.id === added.card.id)
+    expect(nowNotified?.isNew).toBe(true)
+    expect(nowNotified?.notifiedAt).toBe(clock.getTime())
+    expect(ledgerRows()).toHaveLength(1)
+  })
+
   it('quiet hours can be turned off in settings', () => {
     setSetting(database, 'quiet_hours', '0')
     const api = makeApi()
@@ -318,14 +362,17 @@ describe('notification budget with a fake clock', () => {
     expect(added.card.isNew).toBe(true)
   })
 
-  it('counts new since you last looked once, then settles; the New marker stays', () => {
+  it('the read does not consume new-since; only acknowledgement after display settles it', () => {
     const api = makeApi()
     const added = api.add(cardInput())
     if (added.outcome !== 'added') throw new Error('expected added')
+    // A discarded first read (StrictMode double effect) reports the same count.
     expect(api.list().newSinceLooked).toBe(1)
-    const second = api.list()
-    expect(second.newSinceLooked).toBe(0)
-    expect(second.waiting[0]?.isNew).toBe(true)
+    expect(api.list().newSinceLooked).toBe(1)
+    api.acknowledgeLooked()
+    const settled = api.list()
+    expect(settled.newSinceLooked).toBe(0)
+    expect(settled.waiting[0]?.isNew).toBe(true)
   })
 })
 
@@ -349,5 +396,31 @@ describe('sample suggestion cards', () => {
     expect(sample.clear()).toEqual({ cleared: true })
     const remaining = api.list().waiting
     expect(remaining.map((c) => c.id)).toEqual([real.card.id])
+  })
+
+  it('seedBatch rolls the recorded ids back with the inserts when recording fails', () => {
+    const api = makeApi()
+    expect(() =>
+      api.seedBatch([cardInput(), cardInput()], (ids) => {
+        setSetting(database, 'sample_card_ids', JSON.stringify(ids))
+        setSetting(database, 'sample_cards_seeded', '1')
+        throw new Error('simulated crash mid-seed')
+      }),
+    ).toThrow('simulated crash')
+    expect(api.list().waiting).toHaveLength(0)
+    expect(getSetting(database, 'sample_card_ids')).toBeNull()
+    expect(getSetting(database, 'sample_cards_seeded')).toBeNull()
+    expect(ledgerRows()).toHaveLength(0)
+  })
+
+  it('seedBatch records exactly the inserted ids on success', () => {
+    const api = makeApi()
+    const recorded: string[] = []
+    const seeded = api.seedBatch([cardInput(), cardInput()], (ids) => {
+      recorded.push(...ids)
+      setSetting(database, 'sample_card_ids', JSON.stringify(ids))
+    })
+    expect(seeded.map((c) => c.id)).toEqual(recorded)
+    expect(JSON.parse(getSetting(database, 'sample_card_ids') ?? '[]')).toEqual(recorded)
   })
 })

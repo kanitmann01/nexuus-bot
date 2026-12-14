@@ -171,6 +171,7 @@ import {
   handleInboxCardEdit,
   handleInboxCardMoreInfo,
   handleInboxCardRestore,
+  handleInboxCardSeen,
   handleInboxCardSnooze,
   handleInboxCards,
 } from './inbox/inbox-cards-ipc'
@@ -2098,6 +2099,16 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   ipcMain.handle(IPC_CHANNELS.inboxCards, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleInboxCards({
+        senderUrl: event.senderFrame?.url ?? null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        cards: options.inboxCards,
+      }),
+    ),
+  )
+  ipcMain.handle(IPC_CHANNELS.inboxCardSeen, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleInboxCardSeen({
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,

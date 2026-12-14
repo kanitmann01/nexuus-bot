@@ -225,12 +225,15 @@ export const createSampleDeskApi = (
         setSetting(transaction, DATA_SOURCE_SETTING_KEY, folder)
         setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '1')
       })
-      // The three sample suggestion cards seed once through the ordinary store;
-      // their random ids are recorded so clearing removes exactly them.
+      // The three sample suggestion cards seed once through the ordinary store.
+      // seedBatch records their random ids and the seeded flag inside the same
+      // transaction as the inserts, so a crash mid-seed leaves neither cards
+      // nor a record behind; clearing later removes exactly the recorded ids.
       if (inboxCards && getSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY) !== '1') {
-        const seeded = inboxCards.addBatch(sampleSuggestionCards())
-        setSetting(database, SAMPLE_CARD_IDS_SETTING_KEY, JSON.stringify(seeded.map((c) => c.id)))
-        setSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY, '1')
+        inboxCards.seedBatch(sampleSuggestionCards(), (ids) => {
+          setSetting(database, SAMPLE_CARD_IDS_SETTING_KEY, JSON.stringify(ids))
+          setSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY, '1')
+        })
       }
       return { path: folder, active: true }
     },

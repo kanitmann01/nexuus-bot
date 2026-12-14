@@ -17,6 +17,7 @@ import type {
   InboxCardEditRequest,
   InboxCardIdRequest,
   InboxCardMoreInfoRequest,
+  InboxCardSeenResult,
   InboxCardSnoozeRequest,
   InboxCardsResult,
 } from './inbox-cards'
@@ -134,6 +135,7 @@ export interface DeskApi {
   getAiReadiness(): Promise<AiReadinessResult>
   listInbox(): Promise<InboxListResult>
   listInboxCards(): Promise<InboxCardsResult>
+  markInboxCardsSeen(): Promise<InboxCardSeenResult>
   acceptInboxCard(request: InboxCardIdRequest): Promise<InboxCardActionResult>
   dismissInboxCard(request: InboxCardIdRequest): Promise<InboxCardActionResult>
   editInboxCard(request: InboxCardEditRequest): Promise<InboxCardActionResult>

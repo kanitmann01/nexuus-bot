@@ -34,6 +34,7 @@ const deskApi: DeskApi = {
   getVersion: () => ipcRenderer.invoke(IPC_CHANNELS.appGetVersion),
   listInbox: () => ipcRenderer.invoke(IPC_CHANNELS.inboxList),
   listInboxCards: () => ipcRenderer.invoke(IPC_CHANNELS.inboxCards),
+  markInboxCardsSeen: () => ipcRenderer.invoke(IPC_CHANNELS.inboxCardSeen),
   acceptInboxCard: (request) => ipcRenderer.invoke(IPC_CHANNELS.inboxCardAccept, request),
   dismissInboxCard: (request) => ipcRenderer.invoke(IPC_CHANNELS.inboxCardDismiss, request),
   editInboxCard: (request) => ipcRenderer.invoke(IPC_CHANNELS.inboxCardEdit, request),

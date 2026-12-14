@@ -8,12 +8,14 @@ const failure = (code: IpcError['code'], message: string): { ok: false; error: I
 
 import {
   type InboxCardActionResult,
+  type InboxCardSeenResult,
   type InboxCardsResult,
   inboxCardActionDataSchema,
   inboxCardActionResultSchema,
   inboxCardEditRequestSchema,
   inboxCardIdRequestSchema,
   inboxCardMoreInfoRequestSchema,
+  inboxCardSeenRequestSchema,
   inboxCardSnoozeRequestSchema,
   inboxCardsDataSchema,
   inboxCardsRequestSchema,
@@ -44,6 +46,18 @@ export const handleInboxCards = (input: CardInput): InboxCardsResult => {
   }
   if (!input.cards) return failure('INTERNAL', 'Suggestion cards are unavailable.')
   return { ok: true, data: inboxCardsDataSchema.parse(input.cards.list()) }
+}
+
+/** `inbox:card-seen`: advance the last-looked watermark after a count was shown. */
+export const handleInboxCardSeen = (input: CardInput): InboxCardSeenResult => {
+  if (!trusted(input))
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  if (!inboxCardSeenRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.cards) return failure('INTERNAL', 'Suggestion cards are unavailable.')
+  input.cards.acknowledgeLooked()
+  return { ok: true, data: { acknowledged: true } }
 }
 
 const decide = (

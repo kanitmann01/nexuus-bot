@@ -12,6 +12,7 @@ import {
   handleInboxCardEdit,
   handleInboxCardMoreInfo,
   handleInboxCardRestore,
+  handleInboxCardSeen,
   handleInboxCardSnooze,
   handleInboxCards,
 } from './inbox-cards-ipc'
@@ -92,6 +93,14 @@ describe('inbox card IPC', () => {
 
     const restored = handleInboxCardRestore(input({ id: cardId }))
     expect(restored.ok && restored.data.outcome).toBe('restored')
+    expect(handleInboxCardSeen(input(undefined))).toEqual({
+      ok: true,
+      data: { acknowledged: true },
+    })
+    expect(handleInboxCardSeen(input({ unexpected: true })).ok).toBe(false)
+    expect(handleInboxCardSeen(input(undefined, { senderUrl: 'https://evil.example' })).ok).toBe(
+      false,
+    )
     expect(handleInboxCardRestore(input({ id: 'missing-card' }))).toMatchObject({
       ok: true,
       data: { outcome: 'gone', card: null },

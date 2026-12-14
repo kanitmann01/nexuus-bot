@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { InboxCard, InboxCardActionResult } from '../../shared/inbox-cards'
 import { notifyInboxChanged } from './inbox-refresh'
 import { useIpcResult } from './use-ipc-result'
@@ -204,6 +204,21 @@ export function InboxCardsSection({ revision }: { revision: number }): JSX.Eleme
   }, [revision])
   const cards = useIpcResult(load)
   const hasBridge = typeof window.desk.listInboxCards === 'function'
+  // The new-since watermark advances only once a count has actually been
+  // displayed, through the dedicated seen acknowledgement. The read itself
+  // never consumes it, so a discarded first read (StrictMode double effect
+  // in development) cannot hide the count from the read that survives.
+  const ackedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (cards.status !== 'success' || cards.data.newSinceLooked <= 0) return
+    if (typeof window.desk.markInboxCardsSeen !== 'function') return
+    const key = `${revision}:${cards.data.waiting.map((card) => card.id).join(',')}`
+    if (ackedFor.current === key) return
+    ackedFor.current = key
+    void window.desk.markInboxCardsSeen().catch(() => {
+      // The count simply shows again next time; never break the rail for it.
+    })
+  }, [cards, revision])
   if (!hasBridge) return null
 
   const runAction = (cardId: string, run: CardAction): void => {

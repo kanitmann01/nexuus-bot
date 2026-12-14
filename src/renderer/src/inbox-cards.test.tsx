@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   InboxCard,
@@ -45,6 +46,7 @@ const editInboxCard = vi.fn()
 const snoozeInboxCard = vi.fn()
 const moreInfoInboxCard = vi.fn()
 const restoreInboxCard = vi.fn()
+const markInboxCardsSeen = vi.fn()
 
 const decided = (outcome: InboxCardActionData['outcome']): InboxCardActionResult => ({
   ok: true,
@@ -67,6 +69,10 @@ beforeEach(() => {
       snoozeInboxCard: snoozeInboxCard.mockResolvedValue(decided('snoozed')),
       moreInfoInboxCard: moreInfoInboxCard.mockResolvedValue(decided('more-info')),
       restoreInboxCard: restoreInboxCard.mockResolvedValue(decided('restored')),
+      markInboxCardsSeen: markInboxCardsSeen.mockResolvedValue({
+        ok: true,
+        data: { acknowledged: true },
+      }),
     },
   })
 })
@@ -109,6 +115,18 @@ describe('InboxCardsSection', () => {
     await screen.findByText('Dismissed sample')
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
     await waitFor(() => expect(restoreInboxCard).toHaveBeenCalledWith({ id: 'card-2' }))
+  })
+
+  it('keeps the new-since count under StrictMode double-effect mount', async () => {
+    render(
+      <StrictMode>
+        <InboxCardsSection revision={0} />
+      </StrictMode>,
+    )
+    // The read never consumes the watermark, so whichever effect pass
+    // survives still sees (and then acknowledges) the count.
+    expect(await screen.findByText('1 new since you last looked.')).toBeInTheDocument()
+    await waitFor(() => expect(markInboxCardsSeen).toHaveBeenCalled())
   })
 
   it('shows a replay refusal reason in plain words', async () => {

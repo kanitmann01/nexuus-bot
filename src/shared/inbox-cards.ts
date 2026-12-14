@@ -79,6 +79,16 @@ export type InboxCardsResult = z.infer<typeof inboxCardsResultSchema>
 /** `inbox:cards` takes no arguments; the read itself returns due snoozes and may spend the budget. */
 export const inboxCardsRequestSchema = z.void()
 
+/**
+ * `inbox:card-seen` takes no arguments. The renderer acknowledges a displayed
+ * new-since count through this dedicated path, never as a side effect of the
+ * read: a discarded first read (StrictMode double effect in development)
+ * must not consume the watermark before its result is actually shown.
+ */
+export const inboxCardSeenRequestSchema = z.void()
+export const inboxCardSeenResultSchema = ipcResultSchema(z.object({ acknowledged: z.boolean() }))
+export type InboxCardSeenResult = z.infer<typeof inboxCardSeenResultSchema>
+
 export const inboxCardIdRequestSchema = z.strictObject({
   id: z.string().trim().min(1).max(INBOX_CARD_ID_MAX),
 })

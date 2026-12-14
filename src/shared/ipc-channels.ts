@@ -6,6 +6,7 @@ export const IPC_CHANNELS = {
   appGetVersion: 'app:get-version',
   inboxList: 'inbox:list',
   inboxCards: 'inbox:cards',
+  inboxCardSeen: 'inbox:card-seen',
   inboxCardAccept: 'inbox:card-accept',
   inboxCardDismiss: 'inbox:card-dismiss',
   inboxCardEdit: 'inbox:card-edit',
