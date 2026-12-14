@@ -113,6 +113,17 @@ const deskApi: DeskApi = {
       active = false
     }
   },
+  getLoopStatus: () => ipcRenderer.invoke(IPC_CHANNELS.loopStatus, {}),
+  runLoopNow: () => ipcRenderer.invoke(IPC_CHANNELS.loopRunNow, {}),
+  onLoopChanged: (listener) => {
+    const wrapper = (): void => listener()
+    ipcRenderer.on(IPC_CHANNELS.loopChanged, wrapper)
+    let active = true
+    return () => {
+      if (active) ipcRenderer.removeListener(IPC_CHANNELS.loopChanged, wrapper)
+      active = false
+    }
+  },
   listPlugins: () => ipcRenderer.invoke(IPC_CHANNELS.pluginList),
   runPlugin: (request) => ipcRenderer.invoke(IPC_CHANNELS.pluginRun, request),
   listMarketplace: () => ipcRenderer.invoke(IPC_CHANNELS.marketplaceList),

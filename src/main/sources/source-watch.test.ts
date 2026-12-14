@@ -261,6 +261,30 @@ describe('source watch intervals and lifecycle', () => {
     expect(calls).toBe(1)
   })
 
+  it('pollAll joins a poll already running instead of starting a second', async () => {
+    let calls = 0
+    const gate: { release: (() => void) | null } = { release: null }
+    const harness = makeWatch({
+      calendarPath: () => 'C:\\cal\\calendar.json',
+      readCalendar: async () => {
+        calls++
+        await new Promise<void>((resolve) => {
+          gate.release = resolve
+        })
+        return calendarDoc(999_000)
+      },
+    })
+    const single = harness.watch.pollSource('calendar')
+    const all = harness.watch.pollAll()
+    expect(calls).toBe(1)
+    gate.release?.()
+    const rows = await all
+    await single
+    expect(rows).toHaveLength(3)
+    expect(rows.find((row) => row.id === 'calendar')?.state).toBe('fresh')
+    expect(calls).toBe(1)
+  })
+
   it('fires onChanged only when a state bucket changes', async () => {
     const harness = makeWatch({
       calendarPath: () => 'C:\\cal\\calendar.json',

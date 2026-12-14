@@ -1,5 +1,14 @@
 import { basename } from 'node:path'
 import type { IpcMain } from 'electron'
+import {
+  type LoopRunNowResult,
+  type LoopStatus,
+  type LoopStatusResult,
+  loopRunNowDataSchema,
+  loopRunNowRequestSchema,
+  loopStatusRequestSchema,
+  loopStatusSchema,
+} from '../shared/agent-loop'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type CalendarView, calendarViewSchema } from '../shared/calendar'
 import {
@@ -283,6 +292,12 @@ export interface SourceWatchLike {
   pollSource(id: SourceFreshnessRow['id']): Promise<SourceFreshnessRow>
 }
 
+/** The loop surface the IPC layer needs, without depending on the loop class. */
+export interface AgentLoopLike {
+  status(): LoopStatus
+  runNow(): boolean
+}
+
 export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
@@ -302,6 +317,7 @@ export interface IpcHandlerOptions {
   readonly calendar?: CalendarConnectApi | undefined
   readonly workbook?: WorkbookConnectApi | undefined
   readonly sources?: SourceWatchLike | undefined
+  readonly agentLoop?: AgentLoopLike | undefined
   readonly gatherAskContext?:
     | (() =>
         | { text: string; sources: { name: string }[] }
@@ -1398,6 +1414,40 @@ export const handleSourcesReadNow = async (input: {
   return { ok: true, data: sourcesFreshnessSchema.parse(input.sources.snapshot()) }
 }
 
+/** Trust and validate before answering the loop status. */
+export const handleLoopStatus = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly agentLoop?: AgentLoopLike | undefined
+}): LoopStatusResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!loopStatusRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.agentLoop) return failure('INTERNAL', 'The agent loop is unavailable.')
+  return { ok: true, data: loopStatusSchema.parse(input.agentLoop.status()) }
+}
+
+/** Trust and validate before starting one pass; started is false while one runs. */
+export const handleLoopRunNow = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly agentLoop?: AgentLoopLike | undefined
+}): LoopRunNowResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!loopRunNowRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.agentLoop) return failure('INTERNAL', 'The agent loop is unavailable.')
+  return { ok: true, data: loopRunNowDataSchema.parse({ started: input.agentLoop.runNow() }) }
+}
+
 /** Trust and validate before reading the commitments. */
 export const handleCommitmentListRequest = (input: {
   readonly senderUrl: string | null
@@ -1896,6 +1946,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           payload,
           navigationTargets: options.navigationTargets,
           sources,
+        }),
+      ),
+    )
+  }
+  const agentLoop = options.agentLoop
+  if (agentLoop) {
+    ipcMain.handle(IPC_CHANNELS.loopStatus, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleLoopStatus({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          agentLoop,
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.loopRunNow, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleLoopRunNow({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          agentLoop,
         }),
       ),
     )

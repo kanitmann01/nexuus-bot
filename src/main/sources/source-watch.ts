@@ -189,6 +189,15 @@ export class SourceWatch {
     return Promise.all(SOURCE_IDS.map((id) => this.pollSource(id)))
   }
 
+  /**
+   * Polls every source now for one loop pass. Joins a poll already running
+   * instead of starting a second; a down source resolves to its own honest
+   * freshness row, never a rejected pass.
+   */
+  pollAll(): Promise<SourceFreshnessRow[]> {
+    return Promise.all(SOURCE_IDS.map((id) => this.pollSource(id)))
+  }
+
   /** One pass for one source; concurrent callers share the running pass. */
   pollSource(id: SourceId): Promise<SourceFreshnessRow> {
     const running = this.inFlight.get(id)

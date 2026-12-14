@@ -75,8 +75,9 @@ describe('SettingsView', () => {
     // endpoint_enabled and llm_key are live rows; llm_base and llm_model live
     // inside the endpoint control and update_channel belongs to the Updates
     // panel. quiet_hours and daily_cap are the inbox suggestion budget rows.
+    // agent_loop_minutes is the Agent card row.
     // memory_capture and memory_capture_assistant are the Memory section rows.
-    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(6)
+    expect(container.querySelectorAll('[data-setting-key]')).toHaveLength(7)
     expect(screen.getByRole('checkbox', { name: 'Memory capture' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Capture from the Assistant' })).toBeInTheDocument()
     expect(
@@ -96,6 +97,87 @@ describe('SettingsView', () => {
     // The Updates panel owns that region name; a second region called Updates
     // makes the settings surface ambiguous to a screen reader and to e2e.
     expect(container.querySelector('[aria-label="Updates"]')).toBeNull()
+  })
+
+  it('renders the Agent card with interval, last pass lines and steps', async () => {
+    const loopEntry: SettingEntry = {
+      key: 'agent_loop_minutes',
+      kind: 'choice',
+      value: 60,
+      options: [60, 30, 240, 0],
+    }
+    const getLoopStatus = vi.fn(async () => ({
+      ok: true,
+      data: {
+        enabled: true,
+        intervalMinutes: 60,
+        lastRunTs: 1_700_000_000_000,
+        nextRunTs: 1_700_000_000_000 + 3_600_000,
+        running: false,
+        currentStep: null,
+        lastOk: true,
+        lastSteps: [
+          { name: 'sources', ok: true, ms: 12, note: 'sources 3' },
+          { name: 'recommend', ok: true, ms: 8, note: 'briefs 1' },
+        ],
+      },
+    }))
+    const runLoopNow = vi.fn(async () => ({ ok: true, data: { started: true } }))
+    install({
+      listSettings: vi.fn(async () => ({ ok: true, data: [...entries, loopEntry] })),
+      setSetting: vi.fn(async ({ key, value }: { key: string; value: unknown }) => ({
+        ok: true,
+        data: { ...loopEntry, key, value },
+      })),
+      getLoopStatus,
+      runLoopNow,
+      onLoopChanged: vi.fn(() => () => {}),
+    })
+    render(<SettingsView />)
+
+    const agent = await screen.findByRole('region', { name: 'Agent' })
+    const interval = within(agent).getByRole('combobox', {
+      name: 'Agent loop interval (minutes)',
+    })
+    expect(interval).toHaveValue('60')
+    expect(await within(agent).findByText(/Last pass:/)).toBeInTheDocument()
+    expect(within(agent).getByText(/Next pass:/)).toBeInTheDocument()
+    expect(within(agent).getByText('sources: ok 12ms (sources 3)')).toBeInTheDocument()
+    expect(within(agent).getByText('recommend: ok 8ms (briefs 1)')).toBeInTheDocument()
+
+    fireEvent.change(interval, { target: { value: '30' } })
+    await waitFor(() =>
+      expect(
+        (window.desk as unknown as { setSetting: ReturnType<typeof vi.fn> }).setSetting,
+      ).toHaveBeenCalledWith({ key: 'agent_loop_minutes', value: 30 }),
+    )
+
+    fireEvent.click(within(agent).getByRole('button', { name: 'Run now' }))
+    expect(await within(agent).findByText('Agent pass started.')).toBeInTheDocument()
+    expect(runLoopNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the empty state in the Agent card before the first pass', async () => {
+    install({
+      getLoopStatus: vi.fn(async () => ({
+        ok: true,
+        data: {
+          enabled: true,
+          intervalMinutes: 60,
+          lastRunTs: null,
+          nextRunTs: 1_700_000_000_000,
+          running: false,
+          currentStep: null,
+          lastOk: null,
+          lastSteps: [],
+        },
+      })),
+      onLoopChanged: vi.fn(() => () => {}),
+    })
+    render(<SettingsView />)
+
+    const agent = await screen.findByRole('region', { name: 'Agent' })
+    expect(within(agent).getByText('No pass has run yet.')).toBeInTheDocument()
   })
 
   it('saves a toggle at once and shows what the main process stored', async () => {
