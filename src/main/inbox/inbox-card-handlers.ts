@@ -4,14 +4,19 @@ export type BeforeAcceptResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: string }
 
+/** A before-decision gate result; accept and dismiss share the one shape. */
+export type BeforeDecisionResult = BeforeAcceptResult
+
 /**
- * The per-kind lifecycle hooks. `beforeAccept` runs before any status change,
- * so a refusal leaves the card waiting with a plain reason and no effect is
- * skipped by an accepted card. The after hooks run only after the decision
- * transaction has committed. Defaults are no-ops.
+ * The per-kind lifecycle hooks. `beforeAccept` (and its dismiss twin
+ * `beforeDismiss`) runs before any status change, so a refusal leaves the
+ * card waiting with a plain reason and no effect is skipped by a decided
+ * card. The after hooks run only after the decision transaction has
+ * committed. Defaults are no-ops.
  */
 export interface InboxCardHandler {
-  readonly beforeAccept?: ((card: InboxCardRecord) => BeforeAcceptResult) | undefined
+  readonly beforeAccept?: ((card: InboxCardRecord) => BeforeDecisionResult) | undefined
+  readonly beforeDismiss?: ((card: InboxCardRecord) => BeforeDecisionResult) | undefined
   readonly afterAccept?: ((card: InboxCardRecord) => void) | undefined
   readonly afterDismiss?: ((card: InboxCardRecord) => void) | undefined
   readonly editable: boolean

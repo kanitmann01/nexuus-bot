@@ -13,6 +13,9 @@ export const DATA_SOURCE_SETTING_KEY = 'data_source_path'
  */
 export const MAIL_FOLDER_SETTING_KEY = 'mail_folder'
 
+/** The user's own email address, used only to tell their mail from incoming mail. */
+export const MAIL_SELF_ADDRESS_SETTING_KEY = 'mail_self_address'
+
 /** The fixed folder under OneDrive that the bundled flow writes to. */
 export const MAIL_FOLDER_NAME = 'Nexuus Mail'
 
@@ -86,6 +89,10 @@ export const getSetting = (database: SettingsDatabase, key: string): string | nu
   const row = database.orm.select({ value: meta.value }).from(meta).where(eq(meta.key, key)).get()
   return row?.value ?? null
 }
+
+/** The stored own address, or '' when never set (waiting-on-you detection off). */
+export const getMailSelfAddress = (database: SettingsDatabase): string =>
+  getSetting(database, MAIL_SELF_ADDRESS_SETTING_KEY) ?? ''
 
 /** Creates or replaces one setting. The timestamp is injectable for tests. */
 export const setSetting = (

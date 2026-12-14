@@ -651,6 +651,8 @@ export const mailStateViewSchema = z.object({
   templateUrl: z.string(),
   importUrl: z.string(),
   signInUrl: z.string(),
+  selfAddress: z.string(),
+  observedOutbound: z.boolean(),
 })
 
 export type MailStateViewIpc = z.infer<typeof mailStateViewSchema>

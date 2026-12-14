@@ -21,6 +21,8 @@ const unconfigured: MailStateViewIpc = {
   templateUrl: '',
   importUrl: 'https://make.powerautomate.com/',
   signInUrl: 'https://make.powerautomate.com/',
+  selfAddress: '',
+  observedOutbound: false,
 }
 
 const watching: MailStateViewIpc = {
@@ -140,6 +142,93 @@ describe('MailSettings', () => {
     expect(screen.getByText(/1 file could not be read/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Change folder' }))
     await waitFor(() => expect(pickMailFolder).toHaveBeenCalledTimes(1))
+  })
+
+  it('says detection is off when no self address is set', async () => {
+    render(<MailSettings />)
+    expect(await screen.findByText(/detection is off/)).toBeInTheDocument()
+  })
+
+  it('says the flow is saving only incoming mail when self is set but no outbound was observed', async () => {
+    getMailState.mockResolvedValue({
+      ok: true,
+      data: { ...watching, selfAddress: 'jane@example.com', observedOutbound: false },
+    })
+    render(<MailSettings />)
+    expect(await screen.findByText(/saving only incoming mail/)).toBeInTheDocument()
+    expect(screen.getByText(/cannot tell whether you replied/)).toBeInTheDocument()
+  })
+
+  it('instructs importing both flows into the same folder', async () => {
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    expect(document.body.textContent).toContain('Import both flows')
+    expect(document.body.textContent).toContain('Sent Items flow')
+    expect(document.body.textContent).toContain('same folder')
+  })
+
+  it('saves the self address through the settings bridge', async () => {
+    const setSetting = vi.fn(async () => ({
+      ok: true as const,
+      data: { key: 'mail_self_address', kind: 'text' as const, value: 'jane@example.com' },
+    }))
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: {
+        getMailState,
+        connectMail,
+        downloadMailFlow,
+        pickMailFolder,
+        setSetting,
+        onMailChanged: () => () => {},
+      },
+    })
+    render(<MailSettings />)
+    await screen.findByText(/Waiting for OneDrive/)
+    fireEvent.change(screen.getByLabelText(/Your email address/), {
+      target: { value: 'jane@example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save address' }))
+    await waitFor(() =>
+      expect(setSetting).toHaveBeenCalledWith({
+        key: 'mail_self_address',
+        value: 'jane@example.com',
+      }),
+    )
+    expect(await screen.findByText('Your email address was saved.')).toBeInTheDocument()
+  })
+
+  it('rechecks outbound mail right after saving the address, so the gate copy is fresh', async () => {
+    const setSetting = vi.fn(async () => ({
+      ok: true as const,
+      data: { key: 'mail_self_address', kind: 'text' as const, value: 'jane@example.com' },
+    }))
+    const pollMail = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...watching, selfAddress: 'jane@example.com', observedOutbound: true },
+    }))
+    getMailState.mockResolvedValue({ ok: true, data: watching })
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: {
+        getMailState,
+        connectMail,
+        downloadMailFlow,
+        pickMailFolder,
+        setSetting,
+        pollMail,
+        onMailChanged: () => () => {},
+      },
+    })
+    render(<MailSettings />)
+    expect(await screen.findByText(/detection is off/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Your email address/), {
+      target: { value: 'jane@example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save address' }))
+    await waitFor(() => expect(pollMail).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/detection is on/)).toBeInTheDocument()
+    expect(screen.queryByText(/saving only incoming mail/)).not.toBeInTheDocument()
   })
 
   it('shows a typed envelope error from the bridge', async () => {

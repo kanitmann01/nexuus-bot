@@ -45,6 +45,8 @@ const getMailState = vi.fn(async () => ({
     templateUrl: '',
     importUrl: '',
     signInUrl: '',
+    selfAddress: '',
+    observedOutbound: false,
   },
 }))
 const getCalendar = vi.fn(async () => ({
