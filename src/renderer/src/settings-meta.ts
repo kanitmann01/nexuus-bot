@@ -13,6 +13,7 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = {
   daily_cap: 'Daily cap for suggestion notices',
   memory_capture: 'Memory capture',
   memory_capture_assistant: 'Capture from the Assistant',
+  agent_loop_minutes: 'Agent loop interval (minutes)',
 }
 
 export const SETTING_HINTS: Readonly<Record<string, string>> = {
@@ -29,4 +30,6 @@ export const SETTING_HINTS: Readonly<Record<string, string>> = {
     'When on, durable things you say to the Assistant are proposed as cards for you to review. Nothing is stored until you save a card.',
   memory_capture_assistant:
     'Propose memory cards from your own Assistant questions. Answers, mail and workbook text are never captured.',
+  agent_loop_minutes:
+    'How often the scheduled agent pass runs while the app is open. 0 turns scheduled passes off; Run now still works.',
 }

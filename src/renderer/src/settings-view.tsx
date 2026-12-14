@@ -1,4 +1,5 @@
 import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { type LoopStatus, loopStatusSchema } from '../../shared/agent-loop'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { type EndpointTestResult, EndpointView } from './endpoint-view'
@@ -172,6 +173,126 @@ function SecretRow({
       </div>
       <Hint setting={entry.key} />
     </div>
+  )
+}
+
+const formatPassTime = (ts: number): string => new Date(ts).toLocaleString()
+
+/**
+ * The supervised loop's card: its interval, a manual Run now, and the last
+ * pass main remembers. Status refreshes when main pushes loop:changed
+ * after a pass completes. A bridge without the loop surface (older test
+ * doubles) simply shows the empty state.
+ */
+function AgentLoopCard({
+  entry,
+  disabled,
+  onSave,
+}: {
+  entry: SettingEntry | undefined
+  disabled: boolean
+  onSave: SaveValue
+}): JSX.Element {
+  const [status, setStatus] = useState<LoopStatus | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [runningNow, setRunningNow] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const load = async (): Promise<void> => {
+      if (typeof window.desk.getLoopStatus !== 'function') return
+      try {
+        const result = await window.desk.getLoopStatus()
+        if (!active || !result.ok) return
+        const parsed = loopStatusSchema.safeParse(result.data)
+        if (parsed.success) setStatus(parsed.data)
+      } catch {
+        // The empty state below stays honest when status cannot be read.
+      }
+    }
+    void load()
+    const unsubscribe =
+      typeof window.desk.onLoopChanged === 'function'
+        ? window.desk.onLoopChanged(() => void load())
+        : undefined
+    return () => {
+      active = false
+      unsubscribe?.()
+    }
+  }, [])
+
+  const runNow = async (): Promise<void> => {
+    if (typeof window.desk.runLoopNow !== 'function') return
+    setRunningNow(true)
+    setNotice(null)
+    try {
+      const result = await window.desk.runLoopNow()
+      setNotice(
+        result.ok
+          ? result.data.started
+            ? 'Agent pass started.'
+            : 'A pass is already running.'
+          : result.error.message,
+      )
+    } catch {
+      setNotice('The main process did not respond.')
+    } finally {
+      setRunningNow(false)
+    }
+  }
+
+  const running = status?.running ?? false
+  return (
+    <section className={CARD} aria-label="Agent">
+      <h3 className="mt-0 mb-3 text-sm font-semibold">Agent</h3>
+      <p className="m-0 mb-3 text-xs leading-relaxed text-[var(--muted)]">
+        While the app is open, the agent loop refreshes your sources and files a brief card before
+        meetings that need one. It makes no model calls.
+      </p>
+      <div className="flex flex-col gap-4">
+        {entry ? <ChoiceRow entry={entry} disabled={disabled} onSave={onSave} /> : null}
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            className={`${BUTTON} w-fit`}
+            disabled={disabled || running || runningNow}
+            onClick={() => void runNow()}
+          >
+            Run now
+          </button>
+          {notice ? (
+            <p role="status" className="m-0 text-xs text-[var(--accent-text)]">
+              {notice}
+            </p>
+          ) : null}
+        </div>
+        {status === null ? (
+          <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">No pass has run yet.</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+              {status.running
+                ? `Running now${status.currentStep ? `: ${status.currentStep}` : ''}.`
+                : `Last pass: ${status.lastRunTs === null ? 'never' : formatPassTime(status.lastRunTs)}. Next pass: ${status.nextRunTs === null ? 'off' : formatPassTime(status.nextRunTs)}.`}
+            </p>
+            {status.lastSteps.length === 0 ? (
+              <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+                No pass has run yet.
+              </p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {status.lastSteps.map((step) => (
+                  <li key={step.name} className="text-xs text-[var(--muted)]">
+                    {step.name}: {step.ok ? 'ok' : 'failed'} {step.ms}ms
+                    {step.note ? ` (${step.note})` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -399,6 +520,7 @@ export function SettingsView({
   const keyEntry = read('llm_key')
   const quietHours = read('quiet_hours')
   const dailyCap = read('daily_cap')
+  const agentLoopMinutes = read('agent_loop_minutes')
   const memoryCapture = read('memory_capture')
   const memoryCaptureAssistant = read('memory_capture_assistant')
   const parentOff = endpointEnabled?.value === false
@@ -513,6 +635,8 @@ export function SettingsView({
           {dailyCap ? <ChoiceRow entry={dailyCap} disabled={false} onSave={save} /> : null}
         </div>
       </section>
+
+      <AgentLoopCard entry={agentLoopMinutes} disabled={false} onSave={save} />
 
       <section className={CARD} aria-label="Memory">
         <h3 className="mt-0 mb-3 text-sm font-semibold">Memory</h3>

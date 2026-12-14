@@ -97,6 +97,9 @@ export const IPC_CHANNELS = {
   sourcesFreshness: 'sources:freshness',
   sourcesReadNow: 'sources:read-now',
   sourcesChanged: 'sources:changed',
+  loopStatus: 'loop:status',
+  loopRunNow: 'loop:run-now',
+  loopChanged: 'loop:changed',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]

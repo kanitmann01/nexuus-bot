@@ -43,9 +43,16 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
-import { createDefaultCardHandlers, type InboxCardHandler } from './inbox/inbox-card-handlers'
+import {
+  createDefaultCardHandlers,
+  type InboxCardHandler,
+  plainSuggestionHandler,
+} from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
+import { AgentLoop } from './loop/agent-loop'
+import { createRecommendStep } from './loop/recommend-step'
+import { createSourcesStep } from './loop/sources-step'
 import {
   createMailCardFiler,
   createMailCardHandlers,
@@ -190,6 +197,7 @@ const prepareFlowPackage = async (): Promise<string | null> => {
 let mainWindow: BrowserWindow | null = null
 let stopMailPolling: (() => void) | null = null
 let stopSourceWatching: (() => void) | null = null
+let stopAgentLoop: (() => void) | null = null
 
 const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
@@ -284,6 +292,10 @@ void app.whenReady().then(() => {
     ...createMailCardHandlers((ref) => markThreadHandledRef(ref)),
   ])
   cardHandlers.set('memory_draft', createMemoryDraftHandler(memory))
+  // Brief cards are plain editable suggestions until a kind handler exists;
+  // the default registry fallback already resolves that way, registered here
+  // so the kind's controls never depend on fallback behaviour.
+  cardHandlers.set('brief', plainSuggestionHandler)
   const inboxCards = createInboxCardsApi(opened, { activity, handlers: cardHandlers })
   const mail = createMailService({
     database: opened,
@@ -334,6 +346,27 @@ void app.whenReady().then(() => {
   })
   powerMonitor.on('resume', () => {
     void sources.resume()
+  })
+  // The supervised loop: fresh sources first, then pre-meeting briefs. It
+  // reads the interval setting at every due evaluation and makes no model
+  // calls; brief filing is suppressed while the sample desk is active.
+  const agentLoop = new AgentLoop({
+    database: opened,
+    activity,
+    clock: Date.now,
+    steps: [
+      createSourcesStep({ pollAll: () => sources.pollAll() }),
+      createRecommendStep({
+        database: opened,
+        cards: inboxCards,
+        isSampleActive: () => sampleDesk.isActive(),
+      }),
+    ],
+    onPassComplete: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.loopChanged)
+      }
+    },
   })
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
@@ -517,6 +550,7 @@ void app.whenReady().then(() => {
     readWorkView: () => readWorkView(),
     readCalendarView: () => composeCalendarView({ database: opened, now: Date.now() }),
     sources,
+    agentLoop,
     calendar: createCalendarConnectApi({ database: opened, pickFile: pickCalendarFile }),
     workbook: createWorkbookConnectApi({
       database: opened,
@@ -582,6 +616,8 @@ void app.whenReady().then(() => {
     saveActivityExport,
   })
   sources.start()
+  agentLoop.start()
+  stopAgentLoop = () => agentLoop.stop()
   stopSourceWatching = () => sources.stop()
   stopMailPolling = () => mail.stop()
   // The upgraded-from version becomes last known good only once a window loads.
@@ -595,6 +631,8 @@ void app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
+  stopAgentLoop?.()
+  stopAgentLoop = null
   stopSourceWatching?.()
   stopSourceWatching = null
   stopMailPolling?.()

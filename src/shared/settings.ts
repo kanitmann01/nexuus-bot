@@ -130,4 +130,5 @@ export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
   'memory_capture',
   'memory_capture_assistant',
   'mail_self_address',
+  'agent_loop_minutes',
 ])

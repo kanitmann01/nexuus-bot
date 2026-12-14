@@ -5,6 +5,7 @@ import type {
   DismissActionRequest,
   Proposal,
 } from './action'
+import type { LoopRunNowResult, LoopStatusResult } from './agent-loop'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 import type {
   CommitmentAddRequest,
@@ -199,6 +200,9 @@ export interface DeskApi {
   getSourceFreshness(): Promise<SourcesFreshnessResult>
   readSourceNow(request: SourceReadNowRequest): Promise<SourcesReadNowResult>
   onSourcesChanged(listener: () => void): () => void
+  getLoopStatus(): Promise<LoopStatusResult>
+  runLoopNow(): Promise<LoopRunNowResult>
+  onLoopChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
   listMarketplace(): Promise<MarketplaceListIpcResult>
