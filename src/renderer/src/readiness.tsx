@@ -139,6 +139,9 @@ export const useReadiness = (): Readiness => {
     if (typeof window.desk.onMailChanged === 'function') {
       unsubscribers.push(window.desk.onMailChanged(bump))
     }
+    if (typeof window.desk.onSourcesChanged === 'function') {
+      unsubscribers.push(window.desk.onSourcesChanged(bump))
+    }
     return () => {
       for (const unsubscribe of unsubscribers) unsubscribe()
     }

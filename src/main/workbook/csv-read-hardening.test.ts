@@ -470,7 +470,8 @@ describe('a briefing read parses each stored snapshot at most once and the delta
     expect(await ctx.at(T0 + 100 * HOUR_MS)).toEqual({
       status: 'ok',
       baselineCapturedAt: T0 + 4 * HOUR_MS,
-      windowCovered: true,
+      // 96 hours old: beyond the tolerance, so the 24h window is not claimed.
+      windowCovered: false,
       delta: {
         added: [row('z', 9)],
         removed: [row('a', 10), row('b', 2), row('d', 4), row('e', 5)],

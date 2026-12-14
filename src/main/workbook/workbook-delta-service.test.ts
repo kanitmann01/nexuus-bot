@@ -356,7 +356,8 @@ describe('readWorkbookDelta: later calls', () => {
     expect(result).toEqual({
       status: 'ok',
       baselineCapturedAt: T0,
-      windowCovered: true,
+      // 30 hours old is beyond the tolerance: honestly not a 24h window.
+      windowCovered: false,
       delta: emptyDelta,
     })
   })
@@ -529,7 +530,8 @@ describe('readWorkbookDelta: retention', () => {
 
     // Baseline for `now` is the newest snapshot <= now - 24h = T0 + 76h, i.e. the one at T0 + 60h.
     expect(result.baselineCapturedAt).toBe(T0 + 60 * HOUR_MS)
-    expect(result.windowCovered).toBe(true)
+    // Baseline is 40 hours old at `now`: beyond tolerance, not covered.
+    expect(result.windowCovered).toBe(false)
     expect(result.delta.changed).toEqual([
       {
         before: r('a', 'v2', '1', '2026-03-01T00:00:00Z'),

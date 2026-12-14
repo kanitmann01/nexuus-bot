@@ -97,12 +97,15 @@ import {
   type SecretSetResult,
   type SettingsListResult,
   type SettingsSetResult,
+  type SourcesFreshnessResult,
+  type SourcesReadNowResult,
   sampleDeskClearRequestSchema,
   sampleDeskUseRequestSchema,
   secretNameRequestSchema,
   secretSetRequestSchema,
   settingsListRequestSchema,
   settingsSetRequestSchema,
+  sourcesFreshnessRequestSchema,
   type UpdateChannel,
   type UpdateFeed,
   type UpdateStateResult,
@@ -137,6 +140,12 @@ import {
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
+import {
+  type SourceFreshnessRow,
+  type SourcesFreshness,
+  sourceReadNowRequestSchema,
+  sourcesFreshnessSchema,
+} from '../shared/sources'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import {
   type WorkbookDeltaResult,
@@ -257,6 +266,12 @@ export const handleGetVersion = (input: GetVersionInput): AppGetVersionResult =>
   return { ok: true, data: appInfo }
 }
 
+/** The freshness surface the IPC layer needs, without depending on the watcher class. */
+export interface SourceWatchLike {
+  snapshot(): SourcesFreshness
+  pollSource(id: SourceFreshnessRow['id']): Promise<SourceFreshnessRow>
+}
+
 export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
@@ -274,6 +289,7 @@ export interface IpcHandlerOptions {
   readonly readCalendarView: () => Promise<CalendarView>
   readonly calendar?: CalendarConnectApi | undefined
   readonly workbook?: WorkbookConnectApi | undefined
+  readonly sources?: SourceWatchLike | undefined
   readonly gatherAskContext?:
     | (() =>
         | { text: string; sources: { name: string }[] }
@@ -1334,6 +1350,40 @@ export const handleWorkViewRequest = async (input: {
   return { ok: true, data: workViewSchema.parse(await input.readWorkView()) }
 }
 
+/** Trust and validate before answering the bounded freshness rows. */
+export const handleSourcesFreshness = (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly sources: SourceWatchLike
+}): SourcesFreshnessResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!sourcesFreshnessRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  return { ok: true, data: sourcesFreshnessSchema.parse(input.sources.snapshot()) }
+}
+
+/** Trust and validate before forcing one source to re-read now. */
+export const handleSourcesReadNow = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly sources: SourceWatchLike
+}): Promise<SourcesReadNowResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = sourceReadNowRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  await input.sources.pollSource(request.data.source)
+  return { ok: true, data: sourcesFreshnessSchema.parse(input.sources.snapshot()) }
+}
+
 /** Trust and validate before reading the commitments. */
 export const handleCommitmentListRequest = (input: {
   readonly senderUrl: string | null
@@ -1812,6 +1862,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const sources = options.sources
+  if (sources) {
+    ipcMain.handle(IPC_CHANNELS.sourcesFreshness, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleSourcesFreshness({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          sources,
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.sourcesReadNow, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleSourcesReadNow({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          sources,
+        }),
+      ),
+    )
+  }
   ipcMain.handle(IPC_CHANNELS.calendarGet, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleCalendarViewRequest({

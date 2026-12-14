@@ -76,6 +76,9 @@ import type {
   SettingsListResult,
   SettingsSetRequest,
   SettingsSetResult,
+  SourceReadNowRequest,
+  SourcesFreshnessResult,
+  SourcesReadNowResult,
   UpdateChannel,
   UpdateChannelResult,
   UpdateFeedResult,
@@ -176,6 +179,9 @@ export interface DeskApi {
   openProviderConsole(request: ProviderOpenConsoleRequest): Promise<ProviderOpenConsoleResult>
   downloadMailFlow(): Promise<MailDownloadFlowResult>
   onMailChanged(listener: () => void): () => void
+  getSourceFreshness(): Promise<SourcesFreshnessResult>
+  readSourceNow(request: SourceReadNowRequest): Promise<SourcesReadNowResult>
+  onSourcesChanged(listener: () => void): () => void
   listPlugins(): Promise<PluginListIpcResult>
   runPlugin(request: PluginRunRequest): Promise<PluginRunIpcResult>
   listMarketplace(): Promise<MarketplaceListIpcResult>

@@ -6,6 +6,7 @@ import { CommitmentCard } from './commitment-card'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
 import { useFaceWait } from './face/useFaceWait'
+import { SourceFreshnessPanel } from './freshness-panel'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { recordOnboardingEvent } from './onboarding-events'
 import { notifyReadinessChanged } from './readiness-refresh'
@@ -104,7 +105,13 @@ const announcement = (state: State): string => {
   return suffix ? `${base} ${suffix}` : base
 }
 
-function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Element | null {
+function WorkbookSection({
+  workbook,
+  generatedAt,
+}: {
+  workbook: Brief['workbook']
+  generatedAt: number
+}): JSX.Element | null {
   if (workbook.status === 'missing') {
     if (workbook.hadBaseline)
       return <p>I had read it before, so check the data folder and try again.</p>
@@ -146,7 +153,9 @@ function WorkbookSection({ workbook }: { workbook: Brief['workbook'] }): JSX.Ele
         >
           {workbook.windowCovered
             ? 'In the last 24 hours'
-            : `Since ${timestamp} (less than 24 hours)`}
+            : generatedAt - workbook.baselineCapturedAt < 86_400_000
+              ? `Since ${timestamp} (less than 24 hours)`
+              : `Since ${timestamp}`}
           : {added} added, {changed} changed, {removed} removed
         </p>
       )}
@@ -551,7 +560,8 @@ export function DeskView({
               </span>
             ) : null}
           </h2>
-          <WorkbookSection workbook={state.data.workbook} />
+          <WorkbookSection workbook={state.data.workbook} generatedAt={state.data.generatedAt} />
+          <SourceFreshnessPanel />
           {(state.data.workbook.status === 'missing' && !state.data.workbook.hadBaseline) ||
           state.data.workbook.status === 'invalid' ? (
             <DeskDataRecovery onChanged={retry} />
