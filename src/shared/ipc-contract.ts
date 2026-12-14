@@ -189,6 +189,81 @@ export const ledgerClearResultSchema = ipcResultSchema(
 )
 export type LedgerClearResult = z.infer<typeof ledgerClearResultSchema>
 
+/**
+ * One row of the activity trail. Metadata only: a target is a display name or
+ * an id, never a path, a subject, a body, a value or a secret; prompt and
+ * answer text stay behind `ledger:get-detail` for Model call rows.
+ */
+export const activityKindSchema = z.enum([
+  'Decision',
+  'Memory',
+  'Model call',
+  'File',
+  'Mail',
+  'Settings',
+  'Agent',
+])
+export type ActivityKind = z.infer<typeof activityKindSchema>
+
+export const activityEntrySchema = z.object({
+  id: z.string(),
+  ts: z.number(),
+  kind: activityKindSchema,
+  action: z.string(),
+  target: z.string(),
+  status: z.string(),
+  detailCode: z.string().nullable(),
+  routine: z.boolean(),
+  modelCallId: z.string().nullable(),
+  modelOrPurpose: z.string().nullable(),
+  durationMs: z.number().nullable(),
+  requestBytes: z.number().nullable(),
+  responseBytes: z.number().nullable(),
+})
+export type ActivityEntry = z.infer<typeof activityEntrySchema>
+
+/** A bounded trail page; routine rows are excluded unless asked for. */
+export const activityListRequestSchema = z
+  .object({
+    kind: activityKindSchema.optional(),
+    search: z.string().trim().max(200).optional(),
+    showRoutine: z.boolean().optional(),
+    offset: z.number().int().min(0).max(1_000_000).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  })
+  .strict()
+  .optional()
+export type ActivityListRequest = z.infer<typeof activityListRequestSchema>
+
+export const activityListDataSchema = z.object({
+  rows: z.array(activityEntrySchema),
+  total: z.number().int().nonnegative(),
+  routineHidden: z.number().int().nonnegative(),
+  counts: z.array(z.object({ kind: activityKindSchema, count: z.number().int().nonnegative() })),
+})
+export type ActivityListData = z.infer<typeof activityListDataSchema>
+export const activityListResultSchema = ipcResultSchema(activityListDataSchema)
+export type ActivityListResult = z.infer<typeof activityListResultSchema>
+
+/** Export the rows matching the same filters; main owns the save dialog. */
+export const activityExportRequestSchema = z
+  .object({
+    kind: activityKindSchema.optional(),
+    search: z.string().trim().max(200).optional(),
+    showRoutine: z.boolean().optional(),
+  })
+  .strict()
+  .optional()
+export type ActivityExportRequest = z.infer<typeof activityExportRequestSchema>
+export const activityExportResultSchema = ipcResultSchema(
+  z.object({
+    saved: z.boolean(),
+    path: z.string().optional(),
+    count: z.number().int().nonnegative(),
+  }),
+)
+export type ActivityExportResult = z.infer<typeof activityExportResultSchema>
+
 /** One v0.1.2 setting with its effective value; secret values never cross. */
 export const settingEntrySchema = z.object({
   key: z.string(),

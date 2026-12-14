@@ -1,6 +1,10 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { Commitment } from '../../shared/commitment'
-import { KEY_COMMITMENT_FALLBACK_LABEL, type KeyCommitment } from '../../shared/key-commitment'
+import {
+  KEY_COMMITMENT_FALLBACK_LABEL,
+  type KeyCommitment,
+  type KeyCommitmentMode,
+} from '../../shared/key-commitment'
 import { BUTTON } from './control-styles'
 
 type State =
@@ -34,11 +38,11 @@ export function CommitmentCard(): JSX.Element | null {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const load = useCallback(async (refresh: boolean) => {
+  const load = useCallback(async (mode: KeyCommitmentMode) => {
     if (typeof window.desk.getKeyCommitment !== 'function') return
     setState((previous) => (previous.status === 'ready' ? previous : { status: 'loading' }))
     try {
-      const result = await window.desk.getKeyCommitment(refresh)
+      const result = await window.desk.getKeyCommitment(mode)
       if (!result.ok) {
         setState({ status: 'error', message: result.error.message })
         return
@@ -49,8 +53,9 @@ export function CommitmentCard(): JSX.Element | null {
     }
   }, [])
 
+  // First read is the one mount-time generation point besides Refresh.
   useEffect(() => {
-    void load(false)
+    void load('ensure')
   }, [load])
 
   if (typeof window.desk.getKeyCommitment !== 'function') return null
@@ -65,7 +70,9 @@ export function CommitmentCard(): JSX.Element | null {
         setActionError('That change could not be saved. Nothing was changed.')
         return
       }
-      await load(false)
+      // Post-action reloads are cache-only: an owner click never triggers
+      // another model call, even when the breakdown is an uncached fallback.
+      await load('cache-only')
     } catch {
       setActionError('The main process did not respond.')
     } finally {
@@ -95,11 +102,11 @@ export function CommitmentCard(): JSX.Element | null {
       const result = await window.desk.setKeyCommitmentCheck({ eventId, idx, checked })
       if (!result.ok) {
         setActionError(result.error.message)
-        await load(false)
+        await load('cache-only')
       }
     } catch {
       setActionError('The main process did not respond.')
-      await load(false)
+      await load('cache-only')
     }
   }
 
@@ -221,7 +228,7 @@ export function CommitmentCard(): JSX.Element | null {
           type="button"
           className={SMALL_BUTTON}
           disabled={busy || state.status === 'loading'}
-          onClick={() => void load(true)}
+          onClick={() => void load('refresh')}
         >
           Refresh
         </button>
@@ -235,7 +242,7 @@ export function CommitmentCard(): JSX.Element | null {
       {state.status === 'error' ? (
         <>
           <p role="alert">Today&apos;s key commitment could not be loaded. {state.message}</p>
-          <button type="button" className={BUTTON} onClick={() => void load(false)}>
+          <button type="button" className={BUTTON} onClick={() => void load('ensure')}>
             Retry
           </button>
         </>
@@ -252,7 +259,6 @@ export function CommitmentCard(): JSX.Element | null {
                 {state.data.meeting.summary}{' '}
                 <span className="text-[var(--muted)]">({meetingLine(state.data.meeting)})</span>
               </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">Calendar · tracked checks</p>
               {state.data.breakdown?.fallback ? (
                 <>
                   <p className="mt-2 mb-1 text-sm text-[var(--muted)]">
@@ -266,6 +272,7 @@ export function CommitmentCard(): JSX.Element | null {
                 </>
               ) : (
                 <>
+                  <p className="mt-1 text-xs text-[var(--muted)]">Calendar · tracked checks</p>
                   <ul className="m-0 pl-5">
                     {state.data.subtaskChecks.map((item) => (
                       <li key={item.idx}>
@@ -306,8 +313,12 @@ export function CommitmentCard(): JSX.Element | null {
           <h3 className="mt-4 mb-1 text-sm font-semibold">
             Your commitments <span className="text-[var(--muted)]">· owner</span>
           </h3>
-          {state.data.ownerCommitments.length === 0 &&
-          state.data.setAsideCommitments.length === 0 ? (
+          {state.data.ownerError ? (
+            <p role="alert" className="m-0 text-[var(--bad)]">
+              Your commitments could not be read ({state.data.ownerError}). Nothing was changed.
+            </p>
+          ) : state.data.ownerCommitments.length === 0 &&
+            state.data.setAsideCommitments.length === 0 ? (
             <p className="m-0 text-[var(--muted)]">No owner commitments yet.</p>
           ) : (
             <ul className="m-0 pl-2">

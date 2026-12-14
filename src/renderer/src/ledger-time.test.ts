@@ -40,6 +40,7 @@ describe('purposeLabel', () => {
     expect(purposeLabel('model_chat')).toBe('Model chat')
     expect(purposeLabel('memory')).toBe('Memory')
     expect(purposeLabel('brief')).toBe('Brief')
+    expect(purposeLabel('calendar')).toBe('Calendar')
     expect(purposeLabel('new-purpose')).toBe('new-purpose')
   })
 })

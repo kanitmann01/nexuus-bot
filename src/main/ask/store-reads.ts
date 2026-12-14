@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import Database from 'better-sqlite3'
+import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
@@ -58,6 +59,8 @@ export interface StoreReaderOptions {
   readonly now?: (() => number) | undefined
   /** The environment the OneDrive mail default is read from; tests pass {} to stay hermetic. */
   readonly env?: NodeJS.ProcessEnv | undefined
+  /** Trail recorder: file names and counts only, never cell values or event text. */
+  readonly activity?: ActivityRecorder | undefined
 }
 
 /** One bounded line: whitespace collapsed, cut by code point at the byte ceiling. */
@@ -177,11 +180,22 @@ export const createStoreReader = ({
   dataSourcePath,
   now = Date.now,
   env = process.env,
+  activity,
 }: StoreReaderOptions): StoreReader => {
+  const traceRead = (target: string, status: string, detailCode?: string): void =>
+    recordSafely(activity, { kind: 'File', action: 'read', target, status, detailCode })
   const readInbox = (unreadOnly: boolean): StoreReadResult => {
     const all = listInboxItems(database)
     const eligible = unreadOnly ? all.filter((item) => !item.read) : all
     const selected = eligible.slice(0, MAX_INBOX_ITEMS)
+    // Counts only: inbox titles and bodies never reach the trail.
+    recordSafely(activity, {
+      kind: 'File',
+      action: 'read',
+      target: 'inbox',
+      status: 'ok',
+      detailCode: `items=${all.length},unread=${all.filter((item) => !item.read).length}`,
+    })
     return format(
       (shown) =>
         `inbox: ${eligible.length} ${unreadOnly ? 'unread ' : ''}items total, showing newest ${shown}`,
@@ -205,6 +219,13 @@ export const createStoreReader = ({
     )
     const selected = threads.slice(0, MAX_MAIL_THREADS)
     const name = basename(folder) || 'Mail'
+    recordSafely(activity, {
+      kind: 'Mail',
+      action: 'read',
+      target: name,
+      status: 'ok',
+      detailCode: `threads=${threads.length}`,
+    })
     return format(
       (shown) =>
         `mail: ${threads.length} threads total${
@@ -240,11 +261,17 @@ export const createStoreReader = ({
         ),
       ]
       const name = basename(workbookPath(path))
+      traceRead(
+        name,
+        'ok',
+        `added=${workbook.delta.added.length},removed=${workbook.delta.removed.length},changed=${workbook.delta.changed.length}`,
+      )
       return format(
         (shown) => `workbook: ${lines.length} changed rows total, showing ${shown}`,
         lines.slice(0, MAX_WORKBOOK_LINES).map((line) => ({ line: entry(line), source: { name } })),
       )
     } catch (error) {
+      traceRead(basename(workbookPath(path)) || 'workbook', 'failed')
       if (error instanceof WorkbookDeltaError) return refusal(error.message)
       if (error instanceof Database.SqliteError)
         return refusal('The workbook store could not be read.')
@@ -261,6 +288,7 @@ export const createStoreReader = ({
         signal,
       )
       const name = basename(path) || 'Calendar'
+      traceRead(name, 'ok', `events=${events.length}`)
       return format(
         (shown) =>
           `calendar: ${
@@ -275,6 +303,7 @@ export const createStoreReader = ({
         })),
       )
     } catch (error) {
+      traceRead(basename(path) || 'calendar', 'failed')
       if (error instanceof CalendarFileError) return refusal(error.message)
       throw error
     }

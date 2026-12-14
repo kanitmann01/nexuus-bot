@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, sql } from 'drizzle-orm'
+import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import type { DatabaseHandle } from '../database/database'
 import { feedbackEvents, type MemoryRow, memories } from '../database/schema'
 
@@ -55,7 +56,13 @@ const storedEvidence = (value: string | null): readonly string[] => {
 }
 
 /** The sole memory reader and writer: stated reasons, origin-scoped writes, settled tombstones. */
-export const createMemoryGate = ({ database }: { readonly database: DatabaseHandle }) => {
+export const createMemoryGate = ({
+  database,
+  activity,
+}: {
+  readonly database: DatabaseHandle
+  readonly activity?: ActivityRecorder | undefined
+}) => {
   const { orm, sqlite } = database
   const find = (id: string): MemoryRecord | undefined =>
     orm.select().from(memories).where(eq(memories.id, id)).get()
@@ -187,16 +194,30 @@ export const createMemoryGate = ({ database }: { readonly database: DatabaseHand
     if (input.actor === 'user' && input.op === 'remember')
       return failure('USER_DENIED', 'The user origin may only correct or forget memory.')
     const now = Date.now()
-    if (input.op === 'forget') return forget(input.id, reason, now)
+    // Recorded after the gate transaction commits, with the memory id and
+    // kind only: content and reason never reach the trail, and a recorder
+    // failure cannot fail or roll back the memory change.
+    const traced = (result: MemoryResult, action: string): MemoryResult => {
+      if (result.ok && 'id' in result.data)
+        recordSafely(activity, {
+          kind: 'Memory',
+          action,
+          target: result.data.id,
+          status: 'ok',
+          detailCode: result.data.kind,
+        })
+      return result
+    }
+    if (input.op === 'forget') return traced(forget(input.id, reason, now), 'forget')
     if (input.op === 'remember') {
       const text = bounded(input.content, 2000)
       if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
-      return remember(input.kind, text, reason, now, input.evidence)
+      return traced(remember(input.kind, text, reason, now, input.evidence), 'remember')
     }
     if (input.op === 'correct') {
       const text = bounded(input.content, 2000)
       if (!text) return failure('INVALID_REQUEST', 'Memory content must be 1-2000 characters.')
-      return correct(input.id, text, reason, now, input.evidence)
+      return traced(correct(input.id, text, reason, now, input.evidence), 'correct')
     }
     return failure('INVALID_REQUEST', 'Unknown memory operation.')
   }

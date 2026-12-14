@@ -155,7 +155,7 @@ describe('preload desk API: key commitment and owner actions', () => {
 
   it('invokes only the typed commitment channels with the request as payload', async () => {
     interface CommitmentDesk {
-      getKeyCommitment(refresh?: boolean): Promise<unknown>
+      getKeyCommitment(mode?: string): Promise<unknown>
       setKeyCommitmentCheck(request: unknown): Promise<unknown>
       addCommitment(request: unknown): Promise<unknown>
       editCommitment(request: unknown): Promise<unknown>
@@ -164,7 +164,8 @@ describe('preload desk API: key commitment and owner actions', () => {
     }
     const desk = electron.exposed.desk as CommitmentDesk
     await desk.getKeyCommitment()
-    await desk.getKeyCommitment(true)
+    await desk.getKeyCommitment('refresh')
+    await desk.getKeyCommitment('cache-only')
     await desk.setKeyCommitmentCheck({ eventId: 'evt-1', idx: 0, checked: true })
     await desk.addCommitment({ text: 'Book it' })
     await desk.editCommitment({ id: 'x', text: 'Edited' })
@@ -172,8 +173,9 @@ describe('preload desk API: key commitment and owner actions', () => {
     await desk.reopenCommitment({ id: 'x' })
 
     expect(electron.invoke.mock.calls).toEqual([
-      ['calendar:commitment', { refresh: false }],
-      ['calendar:commitment', { refresh: true }],
+      ['calendar:commitment', { mode: 'ensure' }],
+      ['calendar:commitment', { mode: 'refresh' }],
+      ['calendar:commitment', { mode: 'cache-only' }],
       ['calendar:commitment-check', { eventId: 'evt-1', idx: 0, checked: true }],
       ['commitment:add', { text: 'Book it' }],
       ['commitment:edit', { id: 'x', text: 'Edited' }],

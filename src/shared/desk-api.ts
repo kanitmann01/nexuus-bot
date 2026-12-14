@@ -13,6 +13,10 @@ import type {
   CommitmentSetStatusRequest,
 } from './commitment'
 import type {
+  ActivityExportRequest,
+  ActivityExportResult,
+  ActivityListRequest,
+  ActivityListResult,
   AiReadinessResult,
   AppGetVersionResult,
   ArrivalCompleteResult,
@@ -79,7 +83,7 @@ import type {
   WorkbookDeltaIpcResult,
   WorkViewIpcResult,
 } from './ipc-contract'
-import type { KeyCommitmentCheckRequest } from './key-commitment'
+import type { KeyCommitmentCheckRequest, KeyCommitmentMode } from './key-commitment'
 import type { ModelChatRequest } from './model'
 import type {
   MarketplaceInstallRequest,
@@ -118,6 +122,8 @@ export interface DeskApi {
   listLedger(page?: LedgerListRequest): Promise<LedgerListResult>
   getLedgerDetail(request: LedgerDetailRequest): Promise<LedgerDetailResult>
   clearLedger(): Promise<LedgerClearResult>
+  listActivity(request?: ActivityListRequest): Promise<ActivityListResult>
+  exportActivity(request?: ActivityExportRequest): Promise<ActivityExportResult>
   listSettings(): Promise<SettingsListResult>
   setSetting(request: SettingsSetRequest): Promise<SettingsSetResult>
   getDataSource(): Promise<DataSourceGetResult>
@@ -179,7 +185,7 @@ export interface DeskApi {
   editCommitment(request: CommitmentEditRequest): Promise<CommitmentEditResult>
   setCommitmentStatus(request: CommitmentSetStatusRequest): Promise<CommitmentSetStatusResult>
   reopenCommitment(request: CommitmentReopenRequest): Promise<CommitmentReopenResult>
-  getKeyCommitment(refresh?: boolean): Promise<KeyCommitmentGetResult>
+  getKeyCommitment(mode?: KeyCommitmentMode): Promise<KeyCommitmentGetResult>
   setKeyCommitmentCheck(request: KeyCommitmentCheckRequest): Promise<KeyCommitmentCheckResult>
   recordOnboardingEvent(request: OnboardingRecordRequest): Promise<OnboardingRecordResult>
   exportOnboardingLog(): Promise<OnboardingExportResult>

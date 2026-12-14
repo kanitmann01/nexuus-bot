@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type CalendarView, calendarViewSchema } from '../shared/calendar'
@@ -10,11 +11,16 @@ import {
   commitmentSetStatusRequestSchema,
 } from '../shared/commitment'
 import {
+  type ActivityExportResult,
+  type ActivityListResult,
   type AiReadinessResult,
   type AppGetVersionResult,
   type AppInfo,
   type ArrivalCompleteResult,
   type ArrivalGetResult,
+  activityExportRequestSchema,
+  activityListDataSchema,
+  activityListRequestSchema,
   aiReadinessRequestSchema,
   appGetVersionRequestSchema,
   arrivalCompleteRequestSchema,
@@ -111,6 +117,7 @@ import {
 } from '../shared/ipc-contract'
 import {
   type KeyCommitment,
+  type KeyCommitmentMode,
   keyCommitmentCheckRequestSchema,
   keyCommitmentGetRequestSchema,
   keyCommitmentSchema,
@@ -120,11 +127,20 @@ import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
+import {
+  type ActivityRecorder,
+  buildActivityCsv,
+  createActivityRecorder,
+  listActivity,
+  listActivityForExport,
+  recordSafely,
+} from './activity/activity-store'
 import { createAskService } from './ask/ask-service'
 import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
 import type { CalendarConnectApi } from './calendar/calendar-connect'
 import { CalendarFileError } from './calendar/calendar-file'
+import { getCalendarPath } from './calendar/calendar-store'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import {
@@ -159,6 +175,7 @@ import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
+import { workbookPath } from './workbook/workbook-files'
 
 const failure = (
   code: IpcErrorCode,
@@ -257,7 +274,7 @@ export interface IpcHandlerOptions {
   /** Today's key commitment read model and its tracked check toggle. */
   readonly keyCommitment?:
     | {
-        readonly read: (refresh: boolean) => Promise<KeyCommitment>
+        readonly read: (mode: KeyCommitmentMode) => Promise<KeyCommitment>
         readonly toggleCheck: (input: {
           eventId: string
           idx: number
@@ -288,6 +305,10 @@ export interface IpcHandlerOptions {
   readonly studio?: StudioStore | undefined
   readonly onboarding?: OnboardingLog | undefined
   readonly saveOnboardingExport?: SaveOnboardingExport | undefined
+  /** Writes the activity CSV where the user chooses; main owns the dialog. */
+  readonly saveActivityExport?: SaveActivityExport | undefined
+  /** Recording seam for tests; production derives the recorder from `database`. */
+  readonly activity?: ActivityRecorder | undefined
 }
 
 export interface ListInboxInput {
@@ -371,6 +392,72 @@ export const handleLedgerClear = (input: {
   return { ok: true, data: { cleared: clearModelCalls(input.database) } }
 }
 
+export interface ActivityListInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'sqlite'> | undefined
+}
+
+/** Trust and validate before reading one bounded page of the activity trail. */
+export const handleActivityList = (input: ActivityListInput): ActivityListResult => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = activityListRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'The activity trail is unavailable.')
+  return {
+    ok: true,
+    data: activityListDataSchema.parse(listActivity(input.database.sqlite, request.data)),
+  }
+}
+
+export interface ActivityExportOutcome {
+  readonly saved: boolean
+  readonly path?: string
+}
+
+/** Main owns the save dialog and the file write; the renderer only sees the outcome. */
+export type SaveActivityExport = (csv: string) => Promise<ActivityExportOutcome>
+
+export interface ActivityExportInput {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly database?: Pick<DatabaseHandle, 'sqlite'> | undefined
+  readonly saveExport?: SaveActivityExport | undefined
+}
+
+/**
+ * Handler for `activity:export`: trust, validate, build the fixed-column CSV
+ * from the same trail the screen lists, then let main write it where the user
+ * chooses. A cancelled dialog saved nothing; a failed write is a typed error.
+ */
+export const handleActivityExport = async (
+  input: ActivityExportInput,
+): Promise<ActivityExportResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const request = activityExportRequestSchema.safeParse(input.payload)
+  if (!request.success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  if (!input.database) return failure('INTERNAL', 'The activity trail is unavailable.')
+  if (!input.saveExport) return failure('INTERNAL', 'The export destination is unavailable.')
+  try {
+    const rows = listActivityForExport(input.database.sqlite, request.data ?? {})
+    const csv = buildActivityCsv(rows)
+    const outcome = await input.saveExport(csv)
+    return { ok: true, data: { ...outcome, count: rows.length } }
+  } catch {
+    return failure('INTERNAL', 'The activity trail could not be saved.')
+  }
+}
+
 export interface SettingsListInput {
   readonly senderUrl: string | null
   readonly payload: unknown
@@ -396,6 +483,7 @@ export interface SettingsSetInput {
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly database?: Pick<DatabaseHandle, 'orm'> | undefined
+  readonly activity?: ActivityRecorder | undefined
 }
 
 /** Trust and validate, then store one value; the next read sees it at once. */
@@ -412,7 +500,16 @@ export const handleSettingsSet = (input: SettingsSetInput): SettingsSetResult =>
   }
   if (!input.database) return failure('INTERNAL', 'Settings are unavailable.')
   const write = setSettingEntry(input.database, request.data.key, request.data.value)
-  return write.ok ? { ok: true, data: write.entry } : failure('INVALID_PAYLOAD', write.message)
+  if (!write.ok) return failure('INVALID_PAYLOAD', write.message)
+  // Key name and outcome only: a value (above all llm_base or a secret value) is never recorded.
+  recordSafely(input.activity, {
+    kind: 'Settings',
+    action: 'set',
+    target: request.data.key,
+    status: 'saved',
+    detailCode: write.entry.kind,
+  })
+  return { ok: true, data: write.entry }
 }
 
 export interface AiReadinessInput {
@@ -549,6 +646,7 @@ export interface SetSecretInput {
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly secrets: SecretStore
+  readonly activity?: ActivityRecorder | undefined
 }
 
 /** Pure handler for `secret:set`: trust the sender, validate, then encrypt and store. */
@@ -565,10 +663,19 @@ export const handleSetSecret = (input: SetSecretInput): SecretSetResult => {
   }
 
   const { name, value } = request.data
-  return runSecretOperation(() => {
+  const result = runSecretOperation(() => {
     secrets.set(name, value)
     return { name }
   })
+  // The secret NAME only: never the value, a hint, or the ciphertext.
+  if (result.ok)
+    recordSafely(input.activity, {
+      kind: 'Settings',
+      action: 'secret-set',
+      target: name,
+      status: 'saved',
+    })
+  return result
 }
 
 export interface SecretNameInput {
@@ -576,6 +683,7 @@ export interface SecretNameInput {
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly secrets: SecretStore
+  readonly activity?: ActivityRecorder | undefined
 }
 
 /** Pure handler for `secret:get`. Returns a null value when the name is unknown. */
@@ -626,7 +734,14 @@ export const handleDeleteSecret = (input: SecretNameInput): SecretDeleteResult =
   }
 
   const { name } = request.data
-  return { ok: true, data: { name, deleted: secrets.delete(name) } }
+  const deleted = secrets.delete(name)
+  recordSafely(input.activity, {
+    kind: 'Settings',
+    action: 'secret-delete',
+    target: name,
+    status: deleted ? 'deleted' : 'not-found',
+  })
+  return { ok: true, data: { name, deleted } }
 }
 
 export interface ArrivalInput {
@@ -831,6 +946,9 @@ export interface WorkbookDeltaInput {
   readonly readWorkbookDelta: (
     options: WorkbookReadOptions,
   ) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
+  readonly activity?: ActivityRecorder | undefined
+  /** Display name only (a basename main resolved); never a path. */
+  readonly workbookName?: string | undefined
 }
 
 /** Trust and validate before touching the local workbook. */
@@ -845,12 +963,27 @@ export const handleWorkbookDelta = async (
   }
   try {
     // An inspection must never advance the baseline the opening brief is meant to show.
-    return {
-      ok: true,
-      data: workbookDeltaResultSchema.parse(await input.readWorkbookDelta({ readOnly: true })),
-    }
+    const data = workbookDeltaResultSchema.parse(await input.readWorkbookDelta({ readOnly: true }))
+    // File name and counts only; cell values never reach the trail.
+    recordSafely(input.activity, {
+      kind: 'File',
+      action: 'read',
+      target: input.workbookName ?? 'workbook',
+      status: data.status,
+      detailCode: `added=${data.delta.added.length},removed=${data.delta.removed.length},changed=${data.delta.changed.length}`,
+      routine: true,
+    })
+    return { ok: true, data }
   } catch (error) {
     if (!(error instanceof WorkbookDeltaError)) throw error
+    recordSafely(input.activity, {
+      kind: 'File',
+      action: 'read',
+      target: input.workbookName ?? 'workbook',
+      status: 'failed',
+      detailCode: error.code,
+      routine: true,
+    })
     const codes = {
       no_data_source: 'WORKBOOK_NO_DATA_SOURCE',
       file_missing: 'WORKBOOK_FILE_MISSING',
@@ -984,7 +1117,11 @@ export const handleCalendarViewRequest = async (input: {
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly readCalendarView: () => Promise<CalendarView>
+  readonly activity?: ActivityRecorder | undefined
+  /** Display name only (a basename main resolved); never a path. */
+  readonly calendarName?: (() => string | undefined) | undefined
 }): Promise<CalendarViewResult> => {
+  const calendarTarget = (): string => input.calendarName?.() ?? 'calendar'
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
@@ -992,9 +1129,27 @@ export const handleCalendarViewRequest = async (input: {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   try {
-    return { ok: true, data: calendarViewSchema.parse(await input.readCalendarView()) }
+    const data = calendarViewSchema.parse(await input.readCalendarView())
+    // Event count only; event text never reaches the trail.
+    recordSafely(input.activity, {
+      kind: 'File',
+      action: 'read',
+      target: calendarTarget(),
+      status: data.connected ? 'ok' : 'not-connected',
+      detailCode: `events=${data.events.length}`,
+      routine: true,
+    })
+    return { ok: true, data }
   } catch (error) {
     if (!(error instanceof CalendarFileError)) throw error
+    recordSafely(input.activity, {
+      kind: 'File',
+      action: 'read',
+      target: calendarTarget(),
+      status: 'failed',
+      detailCode: 'calendar-unavailable',
+      routine: true,
+    })
     return failure('CALENDAR_UNAVAILABLE', error.message)
   }
 }
@@ -1081,6 +1236,7 @@ export const handleOwnerCommitmentRequest = (input: {
   readonly navigationTargets: NavigationTargets
   readonly op: OwnerCommitmentOp
   readonly actions?: IpcHandlerOptions['ownerCommitments']
+  readonly activity?: ActivityRecorder | undefined
 }): IpcResult<Commitment> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -1088,20 +1244,41 @@ export const handleOwnerCommitmentRequest = (input: {
   const actions = input.actions
   if (!actions) return failure('INTERNAL', 'Commitment actions are unavailable.')
   const invalid = () => failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  let result: IpcResult<Commitment>
+  let actionName: string
   if (input.op === 'add') {
     const parsed = commitmentAddRequestSchema.safeParse(input.payload)
-    return parsed.success ? actions.add(parsed.data.text) : invalid()
-  }
-  if (input.op === 'edit') {
+    if (!parsed.success) return invalid()
+    result = actions.add(parsed.data.text)
+    actionName = 'commitment-add'
+  } else if (input.op === 'edit') {
     const parsed = commitmentEditRequestSchema.safeParse(input.payload)
-    return parsed.success ? actions.edit(parsed.data) : invalid()
-  }
-  if (input.op === 'set-status') {
+    if (!parsed.success) return invalid()
+    result = actions.edit(parsed.data)
+    actionName = 'commitment-edit'
+  } else if (input.op === 'set-status') {
     const parsed = commitmentSetStatusRequestSchema.safeParse(input.payload)
-    return parsed.success ? actions.setStatus(parsed.data) : invalid()
+    if (!parsed.success) return invalid()
+    result = actions.setStatus(parsed.data)
+    actionName = parsed.data.status === 'done' ? 'commitment-done' : 'commitment-set-aside'
+  } else {
+    const parsed = commitmentReopenRequestSchema.safeParse(input.payload)
+    if (!parsed.success) return invalid()
+    result = actions.reopen(parsed.data.id)
+    actionName = 'commitment-reopen'
   }
-  const parsed = commitmentReopenRequestSchema.safeParse(input.payload)
-  return parsed.success ? actions.reopen(parsed.data.id) : invalid()
+  // After the write succeeds, with the commitment id and kind only: the text
+  // never reaches the trail, and a recorder failure cannot fail the action.
+  if (result.ok) {
+    recordSafely(input.activity, {
+      kind: 'Decision',
+      action: actionName,
+      target: result.data.id,
+      status: 'ok',
+      detailCode: result.data.status,
+    })
+  }
+  return result
 }
 
 /** Trust and validate before reading today's key commitment card model. */
@@ -1120,7 +1297,7 @@ export const handleKeyCommitmentRequest = async (input: {
   try {
     return {
       ok: true,
-      data: keyCommitmentSchema.parse(await input.keyCommitment.read(parsed.data.refresh ?? false)),
+      data: keyCommitmentSchema.parse(await input.keyCommitment.read(parsed.data.mode ?? 'ensure')),
     }
   } catch (error) {
     if (!(error instanceof CalendarFileError)) throw error
@@ -1134,6 +1311,7 @@ export const handleKeyCommitmentCheckRequest = async (input: {
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly keyCommitment?: IpcHandlerOptions['keyCommitment']
+  readonly activity?: ActivityRecorder | undefined
 }): Promise<KeyCommitmentCheckResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -1141,12 +1319,21 @@ export const handleKeyCommitmentCheckRequest = async (input: {
   const parsed = keyCommitmentCheckRequestSchema.safeParse(input.payload)
   if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   if (!input.keyCommitment) return failure('INTERNAL', 'The key commitment is unavailable.')
-  return (await input.keyCommitment.toggleCheck(parsed.data))
-    ? { ok: true, data: { saved: true } }
-    : failure(
-        'CALENDAR_UNAVAILABLE',
-        'Those steps are not tracked, so there is nothing to check off.',
-      )
+  if (!(await input.keyCommitment.toggleCheck(parsed.data))) {
+    return failure(
+      'CALENDAR_UNAVAILABLE',
+      'Those steps are not tracked, so there is nothing to check off.',
+    )
+  }
+  // Event id and position only: no subject, text, or attendee reaches the trail.
+  recordSafely(input.activity, {
+    kind: 'Decision',
+    action: 'commitment-check',
+    target: parsed.data.eventId,
+    status: parsed.data.checked ? 'checked' : 'unchecked',
+    detailCode: `idx:${parsed.data.idx}`,
+  })
+  return { ok: true, data: { saved: true } }
 }
 
 type UpdateAction =
@@ -1338,6 +1525,9 @@ export const handleProviderConsoleRequest = async (
 }
 
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
+  const activity =
+    options.activity ??
+    (options.database ? createActivityRecorder({ database: options.database }) : undefined)
   const ask = createAskService({
     provider: options.model,
     navigationTargets: options.navigationTargets,
@@ -1346,6 +1536,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     confirm: options.confirm,
     memory: options.memory,
     readStore: options.readStore,
+    activityRecorder: activity,
     mailEnv: options.mailEnv,
   })
   ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
@@ -1391,6 +1582,8 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readWorkbookDelta: options.readWorkbookDelta,
+        activity,
+        workbookName: basename(workbookPath(options.dataSource.get().path)),
       }),
     ),
   )
@@ -1453,6 +1646,12 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         readCalendarView: options.readCalendarView,
+        activity,
+        calendarName: () => {
+          if (!options.database) return undefined
+          const chosen = getCalendarPath(options.database)
+          return chosen ? basename(chosen) : undefined
+        },
       }),
     ),
   )
@@ -1504,6 +1703,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           navigationTargets: options.navigationTargets,
           op,
           actions: options.ownerCommitments,
+          activity,
         }),
       ),
     )
@@ -1525,6 +1725,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         keyCommitment: options.keyCommitment,
+        activity,
       }),
     ),
   )
@@ -1743,6 +1944,29 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
+  ipcMain.handle(IPC_CHANNELS.activityList, (event, payload: unknown) =>
+    guardIpcHandler(() =>
+      handleActivityList({
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+      }),
+    ),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.activityExport, (event, payload: unknown) =>
+    guardIpcHandlerAsync(() =>
+      handleActivityExport({
+        senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+        payload,
+        navigationTargets: options.navigationTargets,
+        database: options.database,
+        saveExport: options.saveActivityExport,
+      }),
+    ),
+  )
+
   ipcMain.handle(IPC_CHANNELS.settingsList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSettingsList({
@@ -1762,6 +1986,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         database: options.database,
+        activity,
       }),
     ),
   )
@@ -1829,6 +2054,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         secrets: options.secrets,
+        activity,
       }),
     ),
   )
@@ -1862,6 +2088,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         payload,
         navigationTargets: options.navigationTargets,
         secrets: options.secrets,
+        activity,
       }),
     ),
   )

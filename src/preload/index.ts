@@ -36,6 +36,8 @@ const deskApi: DeskApi = {
   listLedger: (page) => ipcRenderer.invoke(IPC_CHANNELS.ledgerList, page),
   getLedgerDetail: (request) => ipcRenderer.invoke(IPC_CHANNELS.ledgerGetDetail, request),
   clearLedger: () => ipcRenderer.invoke(IPC_CHANNELS.ledgerClear),
+  listActivity: (request) => ipcRenderer.invoke(IPC_CHANNELS.activityList, request),
+  exportActivity: (request) => ipcRenderer.invoke(IPC_CHANNELS.activityExport, request),
   listSettings: () => ipcRenderer.invoke(IPC_CHANNELS.settingsList),
   setSetting: (request) => ipcRenderer.invoke(IPC_CHANNELS.settingsSet, request),
   getDataSource: () => ipcRenderer.invoke(IPC_CHANNELS.dataSourceGet),
@@ -109,8 +111,8 @@ const deskApi: DeskApi = {
   editCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentEdit, request),
   setCommitmentStatus: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentSetStatus, request),
   reopenCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentReopen, request),
-  getKeyCommitment: (refresh = false) =>
-    ipcRenderer.invoke(IPC_CHANNELS.keyCommitmentGet, { refresh }),
+  getKeyCommitment: (mode = 'ensure') =>
+    ipcRenderer.invoke(IPC_CHANNELS.keyCommitmentGet, { mode }),
   setKeyCommitmentCheck: (request) => ipcRenderer.invoke(IPC_CHANNELS.keyCommitmentCheck, request),
   recordOnboardingEvent: (request) => ipcRenderer.invoke(IPC_CHANNELS.onboardingRecord, request),
   exportOnboardingLog: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingExport),

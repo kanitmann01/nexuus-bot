@@ -1,6 +1,18 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { IpcResult } from '../../shared/ipc-contract'
 import type { KeyCommitment } from '../../shared/key-commitment'
+import {
+  buildActivityCsv,
+  createActivityRecorder,
+  listActivity,
+  listActivityForExport,
+} from '../activity/activity-store'
+import { addCommitment, type CommitmentsResult } from '../commitment/commitments-store'
+import { type DatabaseHandle, openDatabase } from '../database/database'
 import {
   handleKeyCommitmentCheckRequest,
   handleKeyCommitmentRequest,
@@ -20,6 +32,7 @@ const readModel: KeyCommitment = {
   entries: [{ source: 'calendar', idx: 0, text: 'Read the pack', checked: false }],
   ownerCommitments: [],
   setAsideCommitments: [],
+  ownerError: null,
 }
 
 describe('handleKeyCommitmentRequest', () => {
@@ -27,12 +40,12 @@ describe('handleKeyCommitmentRequest', () => {
     const read = vi.fn(async () => readModel)
     const result = await handleKeyCommitmentRequest({
       senderUrl: APP_URL,
-      payload: { refresh: true },
+      payload: { mode: 'refresh' },
       navigationTargets,
       keyCommitment: { read, toggleCheck: () => true },
     })
     expect(result).toEqual({ ok: true, data: readModel })
-    expect(read).toHaveBeenCalledWith(true)
+    expect(read).toHaveBeenCalledWith('refresh')
     const wire = JSON.stringify(result)
     expect(wire).not.toContain('attendeeNames')
     expect(wire).not.toContain('location')
@@ -52,7 +65,7 @@ describe('handleKeyCommitmentRequest', () => {
     expect(
       await handleKeyCommitmentRequest({
         senderUrl: APP_URL,
-        payload: { refresh: 'yes' },
+        payload: { mode: 'yes' },
         navigationTargets,
         keyCommitment,
       }),
@@ -175,5 +188,66 @@ describe('handleOwnerCommitmentRequest (direct owner actions)', () => {
       }),
     ).toEqual({ ok: false, error: { code: 'UNTRUSTED_SENDER', message: expect.any(String) } })
     expect(add).not.toHaveBeenCalled()
+  })
+})
+
+describe('activity recording for owner commitment actions', () => {
+  const directories: string[] = []
+  const handles: DatabaseHandle[] = []
+  afterEach(() => {
+    for (const handle of handles.splice(0)) handle.close()
+    for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('records id and kind only; the commitment text sentinel never reaches the trail or CSV', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-commitment-activity-'))
+    directories.push(dir)
+    const db = openDatabase(dir)
+    handles.push(db)
+    const activity = createActivityRecorder({ database: db })
+    const envelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
+      result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
+    const sentinel = 'SENTINEL-TEXT-DO-NOT-RECORD'
+    const result = handleOwnerCommitmentRequest({
+      senderUrl: APP_URL,
+      payload: { text: sentinel },
+      navigationTargets,
+      op: 'add',
+      actions: {
+        add: (text) => envelope(addCommitment(db, { text, id: ID, now: 1_772_611_200_000 })),
+        edit: () => envelope({ ok: false, error: { code: 'COMMITMENT_NOT_FOUND', message: 'x' } }),
+        setStatus: () =>
+          envelope({ ok: false, error: { code: 'COMMITMENT_NOT_FOUND', message: 'x' } }),
+        reopen: () =>
+          envelope({ ok: false, error: { code: 'COMMITMENT_NOT_FOUND', message: 'x' } }),
+      },
+      activity,
+    })
+    expect(result.ok).toBe(true)
+
+    const listed = listActivity(db.sqlite)
+    const row = listed.rows.find((entry) => entry.action === 'commitment-add')
+    expect(row).toMatchObject({ kind: 'Decision', target: ID, status: 'ok' })
+    expect(JSON.stringify(listed.rows)).not.toContain(sentinel)
+    const csv = buildActivityCsv(listActivityForExport(db.sqlite, {}))
+    expect(csv).toContain('commitment-add')
+    expect(csv).not.toContain(sentinel)
+
+    const checked = await handleKeyCommitmentCheckRequest({
+      senderUrl: APP_URL,
+      payload: { eventId: 'evt-1', idx: 0, checked: true },
+      navigationTargets,
+      keyCommitment: { read: async () => readModel, toggleCheck: () => true },
+      activity,
+    })
+    expect(checked.ok).toBe(true)
+    const afterCheck = listActivity(db.sqlite)
+    expect(
+      afterCheck.rows.some(
+        (entry) => entry.action === 'commitment-check' && entry.target === 'evt-1',
+      ),
+    ).toBe(true)
+    expect(JSON.stringify(afterCheck.rows)).not.toContain(sentinel)
+    expect(JSON.stringify(afterCheck.rows)).not.toContain('Budget review')
   })
 })

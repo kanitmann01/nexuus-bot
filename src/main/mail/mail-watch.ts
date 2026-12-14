@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { mailStatusSchema } from '../../shared/ipc-contract'
 import type { MailStatus } from '../../shared/mail'
 import { emptyMailStatus, isMailThreadItemId, MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
+import { type ActivityRecorder, hashedThreadId, recordSafely } from '../activity/activity-store'
 import type { DatabaseHandle } from '../database/database'
 import {
   type ActionExecution,
@@ -106,6 +107,8 @@ export interface MailWatchOptions {
   readonly folderFallback?: string | null | undefined
   /** The environment the folder default is read from; injectable for tests. */
   readonly env?: NodeJS.ProcessEnv | undefined
+  /** Trail recorder: counts and opaque thread digests only, never a subject or body. */
+  readonly activity?: ActivityRecorder | undefined
 }
 
 /**
@@ -178,6 +181,12 @@ export class MailWatch {
     markHandled(this.options.database, item.source, () => Math.floor(this.options.clock() / 1000))
     markInboxItemRead(this.options.database, item.id)
     deleteInboxItem(this.options.database, item.id)
+    recordSafely(this.options.activity, {
+      kind: 'Mail',
+      action: 'handled',
+      target: hashedThreadId(item.source),
+      status: 'ok',
+    })
     return true
   }
 
@@ -265,6 +274,16 @@ export class MailWatch {
     } catch {
       // A status write failure must never turn a pass into a crash.
     }
+    // One routine poll row per pass: counts only, and never the folder path,
+    // a subject, a sender or a body. Filings ride along as the filed count.
+    recordSafely(this.options.activity, {
+      kind: 'Mail',
+      action: 'poll',
+      target: 'mail folder',
+      status: status.state,
+      detailCode: `messages=${status.messages},filed=${status.filed},unparsed=${status.unparsed}`,
+      routine: true,
+    })
     this.options.onChanged?.()
     return status
   }

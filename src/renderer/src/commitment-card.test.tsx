@@ -32,6 +32,7 @@ const tracked = (overrides: Partial<KeyCommitment> = {}): KeyCommitment => ({
   entries: [],
   ownerCommitments: [owner()],
   setAsideCommitments: [],
+  ownerError: null,
   ...overrides,
 })
 
@@ -98,6 +99,8 @@ describe('CommitmentCard', () => {
     expect(screen.getByText('Generic step one')).toBeTruthy()
     expect(screen.queryByLabelText('Generic step one')).toBeNull()
     expect(screen.queryByRole('checkbox', { name: 'Generic step one' })).toBeNull()
+    // No tracked-checks wording anywhere in the fallback state.
+    expect(screen.queryByText(/tracked checks/)).toBeNull()
     // The owner item still gets its own checkbox.
     expect(screen.getByLabelText('Book the review room')).toBeTruthy()
   })
@@ -139,7 +142,37 @@ describe('CommitmentCard', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    expect(desk.getKeyCommitment).toHaveBeenCalledWith(true)
+    expect(desk.getKeyCommitment).toHaveBeenCalledWith('refresh')
+  })
+
+  it('post-action reloads are cache-only, never a generation trigger', async () => {
+    render(<CommitmentCard />)
+    await screen.findByText('Book the review room')
+    desk.getKeyCommitment.mockClear()
+    fireEvent.change(screen.getByLabelText('New commitment'), {
+      target: { value: 'Another thing' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add commitment' }))
+    await vi.waitFor(() => expect(desk.addCommitment).toHaveBeenCalled())
+    await vi.waitFor(() => expect(desk.getKeyCommitment).toHaveBeenCalled())
+    expect(desk.getKeyCommitment).toHaveBeenCalledWith('cache-only')
+    expect(desk.getKeyCommitment).not.toHaveBeenCalledWith('ensure')
+    expect(desk.getKeyCommitment).not.toHaveBeenCalledWith('refresh')
+  })
+
+  it('shows the owner read failure instead of an empty list', async () => {
+    desk.getKeyCommitment.mockResolvedValue({
+      ok: true,
+      data: tracked({
+        ownerCommitments: [],
+        setAsideCommitments: [],
+        ownerError: 'COMMITMENTS_UNAVAILABLE',
+      }),
+    })
+    render(<CommitmentCard />)
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByText(/could not be read/)).toBeTruthy()
+    expect(screen.queryByText('No owner commitments yet.')).toBeNull()
   })
 
   it('shows an honest empty state when no calendar is connected', async () => {

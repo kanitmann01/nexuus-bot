@@ -4,16 +4,19 @@ import {
   breakdownSchema,
   type KeyCommitment,
   type KeyCommitmentEntry,
+  type KeyCommitmentMode,
   MAX_BREAKDOWN_LINE,
   MAX_FOLLOWUP_DEADLINE,
 } from '../../shared/key-commitment'
 import { listCommitments } from '../commitment/commitments-store'
 import type { ModelClient } from '../model/model-client'
-import type { CalendarEvent } from './calendar-file'
+import { type CalendarEvent, readCalendarDocument } from './calendar-file'
 import {
   type CalendarDatabase,
   cachedBreakdown,
+  getCalendarPath,
   getChecks,
+  pruneBreakdowns,
   saveBreakdown,
   setCheck,
 } from './calendar-store'
@@ -164,12 +167,33 @@ const readCached = (database: CalendarDatabase, cacheKey: string): Breakdown | n
   return parsed.success && !parsed.data.fallback ? parsed.data : null
 }
 
+/**
+ * Read the events for the commitment surfaces (card, brief section, check
+ * toggle) with the grace period as a lookback. The calendar reader drops
+ * events at its own `now`, so reading at the real now would delete a meeting
+ * the moment it ends and the picker's grace would be dead in production.
+ * Reading at `now - grace` keeps just-ended meetings alive for the picker,
+ * which still judges against the real now. The Calendar page keeps its own
+ * read at the real now and is unchanged.
+ */
+export const readCommitmentEvents = async (input: {
+  readonly database: CalendarDatabase
+  readonly now: number
+}): Promise<{ readonly connected: boolean; readonly events: readonly CalendarEvent[] }> => {
+  const path = getCalendarPath(input.database)
+  if (path === null) return { connected: false, events: [] }
+  const document = await readCalendarDocument({ path, now: input.now - GRACE_MS })
+  return { connected: true, events: document.events }
+}
+
 export interface KeyCommitmentService {
-  /** Compose the card read model from already-read events. */
+  /** Compose the card read model from already-read events. `mode` gates egress. */
   read(input: {
     readonly connected: boolean
     readonly events: readonly CalendarEvent[]
     readonly now: number
+    /** Absent means `ensure`; the IPC layer always passes a mode explicitly. */
+    readonly mode?: KeyCommitmentMode
   }): Promise<KeyCommitment>
   /** The brief section, read from the cache only. Never calls the model. */
   briefSection(input: {
@@ -220,26 +244,42 @@ export const createKeyCommitmentService = (input: {
 
   const ensureBreakdown = async (
     event: CalendarEvent,
+    mode: KeyCommitmentMode,
   ): Promise<{ breakdown: Breakdown; tracked: boolean }> => {
     const cacheKey = cacheKeyFor(event)
     const cached = readCached(input.database, cacheKey)
-    if (cached) return { breakdown: cached, tracked: true }
+    if (mode === 'cache-only') {
+      // Post-action reloads and any no-egress read: serve the cache (or the
+      // labelled fallback on a miss) without ever calling the model.
+      return cached
+        ? { breakdown: cached, tracked: true }
+        : { breakdown: fallbackBreakdown(), tracked: false }
+    }
+    if (mode === 'ensure' && cached) return { breakdown: cached, tracked: true }
     const breakdown = await generate(event, cacheKey)
-    return { breakdown, tracked: !breakdown.fallback }
+    if (!breakdown.fallback) return { breakdown, tracked: true }
+    // A failed refresh keeps an earlier real breakdown tracked rather than
+    // replacing it with untracked generic steps.
+    if (mode === 'refresh' && cached) return { breakdown: cached, tracked: true }
+    return { breakdown, tracked: false }
   }
 
   const ownerLists = () => {
     const listed = listCommitments(input.database)
-    const all = listed.ok ? listed.data : []
-    const newestFirst = [...all].reverse()
+    if (!listed.ok) {
+      return { active: [], setAside: [], error: listed.error.code as string | null }
+    }
+    const newestFirst = [...listed.data].reverse()
     return {
       active: newestFirst.filter((row) => row.status === 'active'),
       setAside: newestFirst.filter((row) => row.status !== 'active'),
+      error: null,
     }
   }
 
   return {
-    async read({ connected, events, now }) {
+    async read({ connected, events, now, mode = 'ensure' }) {
+      pruneBreakdowns(input.database, now)
       const owners = ownerLists()
       const key = connected ? pickKeyEvent(events, now) : null
       if (!key) {
@@ -256,9 +296,10 @@ export const createKeyCommitmentService = (input: {
           })),
           ownerCommitments: owners.active,
           setAsideCommitments: owners.setAside,
+          ownerError: owners.error,
         }
       }
-      const { breakdown, tracked } = await ensureBreakdown(key)
+      const { breakdown, tracked } = await ensureBreakdown(key, mode)
       const checks = tracked ? getChecks(input.database, key.uid) : new Map()
       const subtaskChecks = breakdown.subtasks.map((text, position) => ({
         idx: position,
@@ -310,10 +351,12 @@ export const createKeyCommitmentService = (input: {
         ],
         ownerCommitments: owners.active,
         setAsideCommitments: owners.setAside,
+        ownerError: owners.error,
       }
     },
 
     briefSection({ events, now }) {
+      pruneBreakdowns(input.database, now)
       const key = pickKeyEvent(events, now)
       if (!key) return undefined
       const cached = readCached(input.database, cacheKeyFor(key))
@@ -330,9 +373,10 @@ export const createKeyCommitmentService = (input: {
         .slice(0, 5)
         .map((item) => item.text)
       const listed = listCommitments(input.database)
-      const ownerOpenCount = listed.ok
-        ? listed.data.filter((row) => row.status === 'active').length
-        : 0
+      // An unreadable owner list omits the whole section rather than showing
+      // a count of 0 that was never read.
+      if (!listed.ok) return undefined
+      const ownerOpenCount = listed.data.filter((row) => row.status === 'active').length
       return {
         meetingUid: key.uid,
         meetingSummary: key.summary,
@@ -346,7 +390,14 @@ export const createKeyCommitmentService = (input: {
     toggleCheck({ eventId, idx, checked, now, events }) {
       const key = pickKeyEvent(events, now)
       if (!key || key.uid !== eventId) return false
-      if (!readCached(input.database, cacheKeyFor(key))) return false
+      const cached = readCached(input.database, cacheKeyFor(key))
+      if (!cached) return false
+      // The server owns the allowed positions: subtasks occupy 0..n-1 and
+      // follow-ups 3..3+m-1 of the cached breakdown. Anything else refuses.
+      const allowed =
+        (idx >= 0 && idx < cached.subtasks.length) ||
+        (idx >= 3 && idx < 3 + cached.followups.length)
+      if (!allowed) return false
       setCheck(input.database, eventId, idx, checked)
       return true
     },

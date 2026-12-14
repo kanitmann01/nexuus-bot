@@ -10,7 +10,7 @@ import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { useFaceActivity } from './face/useFaceActivity'
 import { InboxView } from './inbox-view'
-import { LedgerView } from './ledger-view'
+import { ActivityView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
 import { MemoryView } from './memory-view'
@@ -30,7 +30,7 @@ const VIEWS = {
   inbox: { label: 'Inbox', hint: 'Messages and requests' },
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
-  ledger: { label: 'Ledger', hint: 'Model call history' },
+  ledger: { label: 'Activity', hint: 'One trail of decisions, reads and calls' },
   studio: { label: 'Studio', hint: 'Author plugins for this desk' },
   settings: { label: 'Settings', hint: 'Endpoints, local data and models' },
 } as const
@@ -230,7 +230,7 @@ export function App(): JSX.Element {
             <InboxView />
           </div>
         ) : active === 'ledger' ? (
-          <LedgerView />
+          <ActivityView />
         ) : active === 'studio' ? (
           <StudioView onWriteInFlightChange={setStudioWriteInFlight} />
         ) : active === 'memory' ? (

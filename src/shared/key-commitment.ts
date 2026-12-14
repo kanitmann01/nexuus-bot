@@ -98,12 +98,27 @@ export const keyCommitmentSchema = z.strictObject({
   ownerCommitments: z.array(commitmentSchema),
   /** Finished or set-aside owner commitments, newest first, for reopening. */
   setAsideCommitments: z.array(commitmentSchema),
+  /**
+   * Typed refusal code when the owner commitments could not be read, so the
+   * card shows an error instead of an empty list and counts never read as 0.
+   */
+  ownerError: z.string().nullable(),
 })
 export type KeyCommitment = z.infer<typeof keyCommitmentSchema>
 
-/** Reading the key commitment takes an optional explicit refresh flag. */
+/**
+ * How a read may treat the model. Generation (egress) happens only for
+ * `ensure` (the card's first read) and `refresh` (the explicit Refresh
+ * button). `cache-only` serves the cached breakdown or the labelled fallback
+ * and never calls the model; the card uses it for post-action reloads so an
+ * owner action can never trigger unlisted egress.
+ */
+export const keyCommitmentModeSchema = z.enum(['ensure', 'refresh', 'cache-only'])
+export type KeyCommitmentMode = z.infer<typeof keyCommitmentModeSchema>
+
+/** Reading the key commitment takes a generation mode; absent means `ensure`. */
 export const keyCommitmentGetRequestSchema = z.strictObject({
-  refresh: z.boolean().optional(),
+  mode: keyCommitmentModeSchema.optional(),
 })
 
 /** Toggling one tracked check: position 0-4 against the key event id. */

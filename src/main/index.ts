@@ -8,6 +8,8 @@ import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
+import { createActivityRecorder, pruneActivity } from './activity/activity-store'
+import { createSaveActivityExport } from './activity/save-activity-export'
 import { gatherAskContext } from './ask/ask-context'
 import { createStoreReader } from './ask/store-reads'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
@@ -18,10 +20,9 @@ import {
   composeBrief,
 } from './brief/compose-brief'
 import { createCalendarConnectApi } from './calendar/calendar-connect'
-import { type CalendarEvent, readCalendarDocument } from './calendar/calendar-file'
-import { getCalendarPath } from './calendar/calendar-store'
+import type { CalendarEvent } from './calendar/calendar-file'
 import { composeCalendarView } from './calendar/calendar-view'
-import { createKeyCommitmentService } from './calendar/commitment'
+import { createKeyCommitmentService, readCommitmentEvents } from './calendar/commitment'
 import {
   addCommitment,
   type CommitmentsResult,
@@ -106,6 +107,16 @@ const pickCalendarFile = async (): Promise<string | null> => {
       : await dialog.showOpenDialog(options)
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
+
+/** Writes the activity CSV where the user chooses (see save-activity-export). */
+const saveActivityExport = createSaveActivityExport({
+  showSaveDialog: (options) =>
+    mainWindow && !mainWindow.isDestroyed()
+      ? dialog.showSaveDialog(mainWindow, options)
+      : dialog.showSaveDialog(options),
+  writeFile: (path, contents) => writeFileSync(path, contents, 'utf8'),
+  defaultPath: join(app.getPath('downloads'), 'activity-trail.csv'),
+})
 
 /**
  * Writes the onboarding log where the user chooses. Main owns both the native
@@ -221,6 +232,11 @@ void app.whenReady().then(() => {
   }
   // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
   const previousRun = recordRunningVersion(opened, app.getVersion())
+  try {
+    pruneActivity(opened.sqlite)
+  } catch (error) {
+    console.error('Failed to prune the activity trail', error)
+  }
 
   const appDataDir = resolveDataDirectory()
   const onboarding = createOnboardingLog({ database: opened })
@@ -228,10 +244,12 @@ void app.whenReady().then(() => {
   const sampleDesk = createSampleDeskApi(opened, appDataDir, dataSource)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
+  const activity = createActivityRecorder({ database: opened })
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
     clock: Date.now,
+    activity,
     openExternal: (url) => shell.openExternal(url),
     prepareFlowPackage,
     onChanged: () => {
@@ -296,20 +314,17 @@ void app.whenReady().then(() => {
   })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
-  const memory = createMemoryGate({ database: opened })
+  const memory = createMemoryGate({ database: opened, activity })
   // Today's key commitment: generation runs only when the Desk card is read
   // (first read or explicit refresh), through the ledgered model client. The
   // brief section below reads its cache and never calls this service's model.
   const keyCommitmentService = createKeyCommitmentService({ database: opened, model })
-  const readCalendarEvents = async (): Promise<{
+  // Commitment reads use the lookback reader so a just-ended meeting stays
+  // selectable inside its grace window; the Calendar page reads separately.
+  const readCalendarEvents = (): Promise<{
     connected: boolean
     events: readonly CalendarEvent[]
-  }> => {
-    const path = getCalendarPath(opened)
-    if (path === null) return { connected: false, events: [] }
-    const document = await readCalendarDocument({ path, now: Date.now() })
-    return { connected: true, events: document.events }
-  }
+  }> => readCommitmentEvents({ database: opened, now: Date.now() })
   const briefSnapshots = new Map<
     number,
     { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }
@@ -331,6 +346,7 @@ void app.whenReady().then(() => {
   const readStore = createStoreReader({
     database: opened,
     dataSourcePath: () => dataSource.get().path,
+    activity,
   })
 
   registerIpcHandlers(ipcMain, {
@@ -423,12 +439,13 @@ void app.whenReady().then(() => {
       reopen: (id) => commitmentEnvelope(reopenCommitment(opened, { id, now: Date.now() })),
     },
     keyCommitment: {
-      read: async () => {
+      read: async (mode) => {
         const calendar = await readCalendarEvents()
         return keyCommitmentService.read({
           connected: calendar.connected,
           events: calendar.events,
           now: Date.now(),
+          mode,
         })
       },
       toggleCheck: async ({ eventId, idx, checked }) => {
@@ -466,6 +483,7 @@ void app.whenReady().then(() => {
     setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
     onboarding,
     saveOnboardingExport,
+    saveActivityExport,
   })
   mail.start()
   stopMailPolling = () => mail.stop()

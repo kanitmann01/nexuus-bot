@@ -80,6 +80,8 @@ export const IPC_CHANNELS = {
   keyCommitmentCheck: 'calendar:commitment-check',
   onboardingRecord: 'onboarding:record',
   onboardingExport: 'onboarding:export',
+  activityList: 'activity:list',
+  activityExport: 'activity:export',
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
