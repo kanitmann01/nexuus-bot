@@ -7,6 +7,12 @@ import type {
 } from './action'
 import type { AskCancelRequest, AskCancelResult, AskEvent, AskRequest, AskStartResult } from './ask'
 import type {
+  CommitmentAddRequest,
+  CommitmentEditRequest,
+  CommitmentReopenRequest,
+  CommitmentSetStatusRequest,
+} from './commitment'
+import type {
   InboxCardActionResult,
   InboxCardEditRequest,
   InboxCardIdRequest,
@@ -28,13 +34,19 @@ import type {
   CalendarDisconnectResult,
   CalendarPickFileResult,
   CalendarViewResult,
+  CommitmentAddResult,
+  CommitmentEditResult,
   CommitmentListResult,
+  CommitmentReopenResult,
+  CommitmentSetStatusResult,
   DataSourceCheckResult,
   DataSourceGetResult,
   DataSourcePickResult,
   DataSourceSetResult,
   InboxListResult,
   IpcResult,
+  KeyCommitmentCheckResult,
+  KeyCommitmentGetResult,
   LedgerClearResult,
   LedgerDetailRequest,
   LedgerDetailResult,
@@ -85,6 +97,7 @@ import type {
   WorkbookSetMappingResult,
   WorkViewIpcResult,
 } from './ipc-contract'
+import type { KeyCommitmentCheckRequest, KeyCommitmentMode } from './key-commitment'
 import type { ModelChatRequest } from './model'
 import type {
   MarketplaceInstallRequest,
@@ -193,6 +206,12 @@ export interface DeskApi {
   getStudioPublication(request: StudioPublicationIdRequest): Promise<StudioPublicationResult>
   decideStudioPublication(request: StudioPublicationDecideRequest): Promise<StudioPublicationResult>
   listCommitments(): Promise<CommitmentListResult>
+  addCommitment(request: CommitmentAddRequest): Promise<CommitmentAddResult>
+  editCommitment(request: CommitmentEditRequest): Promise<CommitmentEditResult>
+  setCommitmentStatus(request: CommitmentSetStatusRequest): Promise<CommitmentSetStatusResult>
+  reopenCommitment(request: CommitmentReopenRequest): Promise<CommitmentReopenResult>
+  getKeyCommitment(mode?: KeyCommitmentMode): Promise<KeyCommitmentGetResult>
+  setKeyCommitmentCheck(request: KeyCommitmentCheckRequest): Promise<KeyCommitmentCheckResult>
   recordOnboardingEvent(request: OnboardingRecordRequest): Promise<OnboardingRecordResult>
   exportOnboardingLog(): Promise<OnboardingExportResult>
 }

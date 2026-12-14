@@ -212,6 +212,7 @@ interface RawEvent {
   starts: string | null
   ends: string | null
   location: string | null
+  status: string | null
   /** One entry per ATTENDEE line: its CN name, or '' when it carried none. */
   attendees: string[]
 }
@@ -286,6 +287,8 @@ const parseIcsDocument = (
       endsAt = nextLocalMidnight(startsAt)
     }
     const effectiveEnd = endsAt ?? startsAt
+    // A cancelled meeting is not a meeting: it never reaches any surface.
+    if (event.status?.trim().toUpperCase() === 'CANCELLED') return
     if (effectiveEnd < now || startsAt > horizonEnd) return
     const summary = event.summary?.trim() || 'Untitled event'
     events.push({
@@ -314,6 +317,7 @@ const parseIcsDocument = (
           starts: null,
           ends: null,
           location: null,
+          status: null,
           attendees: [],
         }
       } else if (current) {
@@ -350,6 +354,9 @@ const parseIcsDocument = (
         break
       case 'LOCATION':
         current.location = decodeText(value)
+        break
+      case 'STATUS':
+        current.status = value
         break
       case 'ATTENDEE':
         current.attendees = [...current.attendees, attendeeName(params)]

@@ -118,6 +118,13 @@ const deskApi: DeskApi = {
   decideStudioPublication: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.studioPublicationDecide, request),
   listCommitments: () => ipcRenderer.invoke(IPC_CHANNELS.commitmentList, {}),
+  addCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentAdd, request),
+  editCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentEdit, request),
+  setCommitmentStatus: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentSetStatus, request),
+  reopenCommitment: (request) => ipcRenderer.invoke(IPC_CHANNELS.commitmentReopen, request),
+  getKeyCommitment: (mode = 'ensure') =>
+    ipcRenderer.invoke(IPC_CHANNELS.keyCommitmentGet, { mode }),
+  setKeyCommitmentCheck: (request) => ipcRenderer.invoke(IPC_CHANNELS.keyCommitmentCheck, request),
   recordOnboardingEvent: (request) => ipcRenderer.invoke(IPC_CHANNELS.onboardingRecord, request),
   exportOnboardingLog: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingExport),
 }

@@ -95,12 +95,31 @@ export const briefNarrativeSchema = z.discriminatedUnion('status', [
   }),
 ])
 
+/**
+ * The bounded commitment section: today's key meeting when a real breakdown
+ * is already cached, its still-open tracked items, and how many owner
+ * commitments are open. Absent when no cached breakdown exists, so a generic
+ * fallback can never appear in the brief or its counts. The brief reads the
+ * cache only and never makes a model call for this section.
+ */
+export const briefCommitmentSchema = z.strictObject({
+  meetingUid: z.string(),
+  meetingSummary: z.string(),
+  /** Epoch milliseconds. */
+  meetingStartsAt: z.number().int().safe(),
+  tracked: z.literal(true),
+  openItems: z.array(z.string()).max(5),
+  ownerOpenCount: z.number().int().nonnegative(),
+})
+export type BriefCommitment = z.infer<typeof briefCommitmentSchema>
+
 export const briefSchema = z.strictObject({
   generatedAt: z.number().int().safe(),
   /** True when the desk is the labelled sample, never the user's own workbook. */
   sample: z.boolean().optional(),
   workbook: briefWorkbookSchema,
   inbox: briefInboxSchema,
+  commitment: briefCommitmentSchema.optional(),
   narrative: briefNarrativeSchema.optional(),
 })
 export type Brief = z.infer<typeof briefSchema>

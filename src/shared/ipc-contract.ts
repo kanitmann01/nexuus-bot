@@ -1,7 +1,19 @@
 import { z } from 'zod'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { calendarViewSchema } from './calendar'
-import { commitmentErrorCodes, commitmentSchema } from './commitment'
+import {
+  commitmentAddRequestSchema,
+  commitmentEditRequestSchema,
+  commitmentErrorCodes,
+  commitmentReopenRequestSchema,
+  commitmentSchema,
+  commitmentSetStatusRequestSchema,
+} from './commitment'
+import {
+  keyCommitmentCheckRequestSchema,
+  keyCommitmentGetRequestSchema,
+  keyCommitmentSchema,
+} from './key-commitment'
 import { modelErrorFieldSchema, modelReplySchema } from './model'
 import { onboardingRecordRequestSchema } from './onboarding'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
@@ -595,6 +607,33 @@ export type WorkViewIpcResult = z.infer<typeof workViewIpcResultSchema>
 /** The commitments on this desk, read-only: the agent proposes any change. */
 export const commitmentListResultSchema = ipcResultSchema(z.array(commitmentSchema))
 export type CommitmentListResult = z.infer<typeof commitmentListResultSchema>
+
+/** Direct owner commitment actions from the Desk card (no approval card). */
+export const commitmentAddResultSchema = ipcResultSchema(commitmentSchema)
+export type CommitmentAddResult = z.infer<typeof commitmentAddResultSchema>
+export const commitmentEditResultSchema = ipcResultSchema(commitmentSchema)
+export type CommitmentEditResult = z.infer<typeof commitmentEditResultSchema>
+export const commitmentSetStatusResultSchema = ipcResultSchema(commitmentSchema)
+export type CommitmentSetStatusResult = z.infer<typeof commitmentSetStatusResultSchema>
+export const commitmentReopenResultSchema = ipcResultSchema(commitmentSchema)
+export type CommitmentReopenResult = z.infer<typeof commitmentReopenResultSchema>
+
+/** Today's key commitment read model and its tracked check toggle. */
+export const keyCommitmentGetResultSchema = ipcResultSchema(keyCommitmentSchema)
+export type KeyCommitmentGetResult = z.infer<typeof keyCommitmentGetResultSchema>
+export const keyCommitmentCheckResultSchema = ipcResultSchema(
+  z.strictObject({ saved: z.literal(true) }),
+)
+export type KeyCommitmentCheckResult = z.infer<typeof keyCommitmentCheckResultSchema>
+
+export {
+  commitmentAddRequestSchema,
+  commitmentEditRequestSchema,
+  commitmentReopenRequestSchema,
+  commitmentSetStatusRequestSchema,
+  keyCommitmentCheckRequestSchema,
+  keyCommitmentGetRequestSchema,
+}
 /** One mail check's outcome, as the Mail card and Inbox render it. */
 export const mailStatusSchema = z.object({
   state: z.enum(['unconfigured', 'watching', 'error']),

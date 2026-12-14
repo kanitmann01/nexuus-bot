@@ -49,6 +49,7 @@ const PURPOSE_WORDS: Readonly<Record<string, string>> = {
   model_chat: 'Model chat',
   memory: 'Memory',
   brief: 'Brief',
+  calendar: 'Calendar',
 }
 
 /** A short purpose word, with an unknown stored value shown as it is. */

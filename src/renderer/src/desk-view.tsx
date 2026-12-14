@@ -2,6 +2,7 @@ import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Brief, BriefNarrativeCause } from '../../shared/brief'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
+import { CommitmentCard } from './commitment-card'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
 import { useFaceWait } from './face/useFaceWait'
@@ -585,6 +586,25 @@ export function DeskView({
               ) : null}
             </>
           )}
+          {state.data.commitment ? (
+            <div data-brief-commitment="true">
+              <h2 className="mb-2 mt-5 text-base font-semibold">Key commitment</h2>
+              <p className="m-0">
+                {state.data.commitment.meetingSummary} at{' '}
+                {formatTimestamp(state.data.commitment.meetingStartsAt)} (tracked)
+              </p>
+              {state.data.commitment.openItems.length > 0 ? (
+                <ul>
+                  {state.data.commitment.openItems.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>Every tracked item is checked off.</p>
+              )}
+              <p>{state.data.commitment.ownerOpenCount} owner commitments open</p>
+            </div>
+          ) : null}
           {state.narrativePending || state.data.narrative ? (
             <>
               {state.narrativePending ? <p>I'm writing the summary…</p> : null}
@@ -597,6 +617,7 @@ export function DeskView({
               ) : null}
             </>
           ) : null}
+          <CommitmentCard />
         </>
       )}
     </section>
