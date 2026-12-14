@@ -806,3 +806,112 @@ describe('DeskView sample clearing', () => {
     await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
   })
 })
+
+describe('DeskView daily digest', () => {
+  const dayKeyOf = (date: Date): string =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const hhmmOf = (ts: number): string => {
+    const date = new Date(ts)
+    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  }
+  const TEXT =
+    'Desk digest for today. Pass: sources ok. Inbox: 1 waiting. Changes since the last digest: 1 (file).'
+
+  const withDigest = (digest: Brief['digest']): Brief => ({
+    ...briefWith({ status: 'no-baseline' }),
+    digest,
+  })
+
+  it('renders the digest section with its stamp and the trail control navigates', async () => {
+    const writtenAt = GENERATED_AT
+    const today = dayKeyOf(new Date())
+    getBrief.mockResolvedValue(ok(withDigest({ day: today, writtenAt, text: TEXT })))
+    const onOpenActivity = vi.fn()
+    render(<DeskView onOpenActivity={onOpenActivity} />)
+
+    expect(await screen.findByText('Daily digest')).toBeTruthy()
+    expect(screen.getByText(`${today} ${hhmmOf(writtenAt)}`)).toBeTruthy()
+    expect(screen.getByText(TEXT)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open the activity trail' }))
+    expect(onOpenActivity).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no digest section when the brief has none', async () => {
+    getBrief.mockResolvedValue(ok(briefWith({ status: 'no-baseline' })))
+    render(<DeskView onOpenActivity={() => {}} />)
+
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Daily digest')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open the activity trail' })).toBeNull()
+  })
+
+  it('marks a digest from yesterday as stale', async () => {
+    const nowDate = new Date()
+    const yesterday = new Date(
+      nowDate.getFullYear(),
+      nowDate.getMonth(),
+      nowDate.getDate() - 1,
+      9,
+      5,
+    )
+    getBrief.mockResolvedValue(
+      ok(
+        withDigest({
+          day: dayKeyOf(yesterday),
+          writtenAt: yesterday.getTime(),
+          text: TEXT,
+        }),
+      ),
+    )
+    render(<DeskView onOpenActivity={() => {}} />)
+
+    expect(
+      await screen.findByText(`Yesterday's digest (${dayKeyOf(yesterday)} 09:05)`),
+    ).toBeTruthy()
+  })
+
+  it('expands long digest text on demand', async () => {
+    const longText = `Desk digest. ${'line '.repeat(60)}`
+    getBrief.mockResolvedValue(
+      ok(withDigest({ day: dayKeyOf(new Date()), writtenAt: GENERATED_AT, text: longText })),
+    )
+    render(<DeskView onOpenActivity={() => {}} />)
+
+    expect(await screen.findByText('Daily digest')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy()
+  })
+
+  it('refetches the brief when a completed pass pushes loop:changed', async () => {
+    let listener: (() => void) | null = null
+    let unsubscribed = false
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: {
+        getBrief,
+        setDataSource,
+        pickDataSource,
+        clearSampleDesk,
+        onLoopChanged: (fn: () => void) => {
+          listener = fn
+          return () => {
+            unsubscribed = true
+          }
+        },
+      },
+    })
+    getBrief.mockResolvedValue(ok(briefWith({ status: 'no-baseline' })))
+    const { unmount } = render(<DeskView />)
+
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(1))
+    expect(listener).not.toBeNull()
+    act(() => {
+      listener?.()
+    })
+    await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
+
+    unmount()
+    expect(unsubscribed).toBe(true)
+  })
+})

@@ -33,6 +33,7 @@ import {
 } from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
+import { getLatestDigest } from './database/digest-repository'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import {
@@ -51,6 +52,7 @@ import {
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
 import { AgentLoop } from './loop/agent-loop'
+import { createDigestStep } from './loop/digest-step'
 import { createRecommendStep } from './loop/recommend-step'
 import { createSourcesStep } from './loop/sources-step'
 import {
@@ -361,6 +363,11 @@ void app.whenReady().then(() => {
         cards: inboxCards,
         isSampleActive: () => sampleDesk.isActive(),
       }),
+      createDigestStep({
+        database: opened,
+        isSampleActive: () => sampleDesk.isActive(),
+        lastSteps: () => agentLoop.status().lastSteps,
+      }),
     ],
     onPassComplete: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -515,6 +522,18 @@ void app.whenReady().then(() => {
       } catch {
         commitmentSection = undefined
       }
+      // Digest section: the latest stored row only, omitted on any failure
+      // or when nothing has been written yet. This read never writes.
+      let digestSection: ReturnType<typeof getLatestDigest>
+      try {
+        const stored = getLatestDigest(opened.sqlite)
+        digestSection =
+          stored !== null && stored.text.length <= 1200
+            ? { day: stored.day, writtenAt: stored.writtenAt, text: stored.text }
+            : null
+      } catch {
+        digestSection = null
+      }
       const input = {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
@@ -524,6 +543,7 @@ void app.whenReady().then(() => {
         hadBaseline: hasSnapshots(opened, resolve(dataSourcePath)),
         sample: sampleDesk.isActive(),
         ...(commitmentSection ? { commitment: commitmentSection } : {}),
+        ...(digestSection ? { digest: digestSection } : {}),
         now,
       }
       const brief = composeBrief(input)

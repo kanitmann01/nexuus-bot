@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import type { Brief, BriefCommitment } from '../../shared/brief'
+import type { Brief, BriefCommitment, BriefDigest } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
 import {
   decimalToCents,
@@ -29,6 +29,11 @@ export interface ComposeBriefInput {
    * cached breakdown. Absent sections stay absent: the brief never generates.
    */
   commitment?: BriefCommitment
+  /**
+   * The latest stored digest, read by the caller from the digest store.
+   * Absent before the first digest exists; reads never write one.
+   */
+  digest?: BriefDigest
   now: number
 }
 
@@ -222,5 +227,6 @@ export const composeBrief = (input: ComposeBriefInput): Brief => {
     workbook: workbookSection(input),
     inbox: { unreadCount: unread.length, items },
     ...(input.commitment ? { commitment: input.commitment } : {}),
+    ...(input.digest ? { digest: input.digest } : {}),
   }
 }

@@ -127,7 +127,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(15)
+      expect(migrationCount(upgraded)).toBe(16)
     } finally {
       upgraded.close()
     }
@@ -170,7 +170,7 @@ describe('openDatabase', () => {
         request_truncated: 0,
         response_truncated: 0,
       })
-      expect(migrationCount(upgraded)).toBe(15)
+      expect(migrationCount(upgraded)).toBe(16)
     } finally {
       upgraded.close()
     }
@@ -203,7 +203,49 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT title FROM inbox_items WHERE id='keep-me'").get(),
       ).toEqual({ title: 'Keep' })
-      expect(migrationCount(upgraded)).toBe(15)
+      expect(migrationCount(upgraded)).toBe(16)
+    } finally {
+      upgraded.close()
+    }
+  })
+
+  // pins: migration 0015 is additive, so cards and settings survive untouched
+  it('upgrades a 0014 database to the digest table without losing cards or settings', () => {
+    const directory = freshDirectory()
+    const old = databaseThrough(directory, '0014_nervous_mulholland_black')
+    old
+      .prepare(
+        `INSERT INTO inbox_cards (id, kind, origin, title, body, action_label, created_at)
+         VALUES ('keep-card', 'brief', 'loop', 'Keep', 'Body', 'Got it', 123)`,
+      )
+      .run()
+    old
+      .prepare("INSERT INTO meta (key, value, updated_at) VALUES ('data_source_path','/x',1)")
+      .run()
+    expect(
+      old.prepare("SELECT name FROM sqlite_master WHERE name='agent_digest'").get(),
+    ).toBeUndefined()
+    old.close()
+
+    const upgraded = openDatabase(directory)
+    try {
+      expect(
+        upgraded.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='agent_digest'").get(),
+      ).toEqual({ name: 'agent_digest' })
+      expect(
+        (
+          upgraded.sqlite.prepare('SELECT count(*) AS count FROM agent_digest').get() as {
+            count: number
+          }
+        ).count,
+      ).toBe(0)
+      expect(
+        upgraded.sqlite.prepare("SELECT title FROM inbox_cards WHERE id='keep-card'").get(),
+      ).toEqual({ title: 'Keep' })
+      expect(
+        upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
+      ).toEqual({ value: '/x' })
+      expect(migrationCount(upgraded)).toBe(16)
     } finally {
       upgraded.close()
     }
