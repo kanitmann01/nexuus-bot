@@ -147,6 +147,8 @@ describe('createCalendarConnectApi', () => {
       connected: false,
       path: null,
       events: [],
+      generatedAt: null,
+      sourceKind: null,
     })
     expect(getCalendarPath(database)).toBeNull()
   })
@@ -187,6 +189,78 @@ describe('createCalendarConnectApi', () => {
     })
 
     await expect(api.pickFile()).rejects.toMatchObject({ code: 'file_missing' })
+    expect(getCalendarPath(database)).toBe(first)
+  })
+
+  it('stores a picked flow file and returns its connected flow view', async () => {
+    const database = fresh()
+    const directory = mkdtempSync(join(tmpdir(), 'nexuus-calendar-connect-flow-'))
+    directories.push(directory)
+    const path = join(directory, 'calendar_sync.json')
+    writeFileSync(
+      path,
+      JSON.stringify({
+        generatedAt: '2026-04-01T08:00:00Z',
+        events: [
+          {
+            id: 'flow-one',
+            subject: 'Flow sync',
+            start: '2026-04-01T12:00:00Z',
+            attendees: ['Ada Lovelace'],
+          },
+        ],
+      }),
+    )
+    const api = createCalendarConnectApi({
+      database,
+      pickFile: vi.fn(async () => path),
+      now: () => NOW,
+    })
+
+    const result = await api.pickFile()
+
+    expect(getCalendarPath(database)).toBe(path)
+    expect(result).toMatchObject({
+      changed: true,
+      view: {
+        connected: true,
+        path,
+        sourceKind: 'flow',
+        generatedAt: Date.UTC(2026, 3, 1, 8),
+        events: [
+          {
+            uid: 'flow-one',
+            attendees: 1,
+            attendeeNames: ['Ada Lovelace'],
+            prep: [
+              'Confirm with Ada Lovelace',
+              'Review the agenda so you walk in knowing the point',
+              'Note the one decision you need from this meeting',
+              'Decide what you will offer to own afterwards',
+            ],
+          },
+        ],
+      },
+    })
+  })
+
+  // Negative control: a malformed flow pick persists nothing and keeps any
+  // previous working connection, exactly like a refused .ics pick.
+  it('persists nothing for a malformed flow pick and keeps the old connection', async () => {
+    const database = fresh()
+    const first = validCalendar()
+    setCalendarPath(database, first)
+    const directory = mkdtempSync(join(tmpdir(), 'nexuus-calendar-connect-badflow-'))
+    directories.push(directory)
+    const bad = join(directory, 'calendar_sync.json')
+    writeFileSync(bad, '{not json')
+    const api = createCalendarConnectApi({
+      database,
+      pickFile: vi.fn(async () => bad),
+      now: () => NOW,
+    })
+
+    await expect(api.pickFile()).rejects.toMatchObject({ code: 'no_events' })
     expect(getCalendarPath(database)).toBe(first)
   })
 

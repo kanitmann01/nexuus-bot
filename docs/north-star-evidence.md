@@ -23,9 +23,19 @@ does not upload its results. A green job is therefore not a retained proof.
    `evals/brief.eval.ts` is part of `pnpm eval`, not run by any CI job; it has
    no CI artifact. Agent-authored prioritisation is not established.
 3. **One conversation:** `e2e/ask.spec.ts` runs on all three packaged jobs and
-   writes `ask-approve.png`, `ask-dismiss.png` and `ask-evidence.json`. The
-   endpoint is stubbed; this does not establish real-model tool choices or all
-   the statement's tools and limits.
+   writes `ask-approve.png`, `ask-dismiss.png` and `ask-evidence.json`.
+   `e2e/ask-tools.spec.ts` drives a two-round ask against the stub: the first
+   reply calls `read-store` for the inbox, the second answer names the item it
+   read, and the run records two `ask` rows in `model_calls`.
+   `e2e/ask-mail.spec.ts` drives a reply proposed from the fence that is
+   copied from the approved card and pasted, never handed to a mail client,
+   and a file that retires the thread. The spec patches the shell to record
+   any hand-off call and asserts none was made. The app never sends mail, no
+   real mail client was exercised, and no real model has proposed these
+   actions. The new eval scenarios for the agent tools are wired into
+   `pnpm eval` but have not been run against a real model. The endpoint is
+   stubbed; this does not establish real-model tool choices or all the
+   statement's tools and limits.
 4. **It remembers:** `e2e/memory-learning.spec.ts` runs on all three packaged
    jobs and writes step screenshots and JSON plus `memory-evidence.json`.
    The endpoint is stubbed and the first memory is seeded, so autonomous capture
@@ -37,8 +47,9 @@ does not upload its results. A green job is therefore not a retained proof.
    per-platform screenshot and JSON proof. Learning remains unproven.
 6. **Interconnected:** `e2e/statement-6.spec.ts` runs on all three packaged jobs
    and writes `statement-6*.png` and `statement-6*.json`. The model is stubbed
-   and the calendar file is placed by the test; the app cannot yet choose it.
-   Real-model and real-profile behaviour remain unproven.
+   and the spec places the calendar file itself. `e2e/calendar-connect.spec.ts`
+   proves a real profile can choose, refuse, persist and recover a calendar
+   file. Real-model behaviour remains unproven.
 7. **Nothing leaves:** `e2e/ledger.spec.ts` runs on all three packaged jobs and
    writes `statement-7-ledger.png` and `statement-7-ledger.json`. It exercises
    a stub endpoint, blocked unconfigured calls and the visible ledger, which
@@ -49,6 +60,10 @@ does not upload its results. A green job is therefore not a retained proof.
    `smoke`, writing `statement-8*.png` and `statement-8*.json`; it skips on
    macOS and Linux and also skips without OpenSSL. Its final install launch is
    stubbed. Windows `real-install` separately exercises real NSIS installs and
-   rollback of throwaway builds, without retaining its results.
-   There is no shipped-build update proof; macOS install is disabled until
-   signing and Linux has no updater path.
+   rollback of throwaway builds, without retaining its results. Installed
+   builds now bake their update feed URL and the release workflow is set up to
+   deploy the channel metadata to GitHub Pages, but the deploy job has not run
+   on a real tag push and Pages is not enabled yet.
+   `e2e/updater-unconfigured.spec.ts` shows an unpacked build has no feed and a
+   disabled Check on every platform. There is still no shipped-build update
+   proof; macOS install is disabled until signing and Linux has no updater path.

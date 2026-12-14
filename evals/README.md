@@ -46,15 +46,12 @@ and nothing is spent. The JSON report goes to
 The report records the non-secret run configuration (endpoint, model,
 temperature) alongside each assertion, so a claim is auditable.
 
-## Known endpoint limitation: OpenCode inference
+## OpenCode Go gateway
 
-The fallback endpoint `https://opencode.ai/inference/go/openai/v1` requires an
-`x-opencode-session` request header. The app's model client sends only
-`Content-Type` and `Authorization`, and this work deliberately does not add a
-header the primary endpoint must never receive, so an eval against OpenCode
-fails with an HTTP error rather than a model answer. Use a plain
-OpenAI-compatible endpoint instead, or send the request through a proxy that
-adds the header outside this repository.
+The OpenCode Go gateway (`https://opencode.ai/inference/go/v1`) requires an
+`x-opencode-session` request header. Both the one-shot and streaming model
+paths send it for `opencode.ai` hosts on a `/go/vN` path
+(`src/main/model/gateway-session.ts`), and it is sent to no other host or path.
 
 ## What the report means
 
