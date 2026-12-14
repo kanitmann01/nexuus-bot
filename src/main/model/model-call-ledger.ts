@@ -130,7 +130,7 @@ export interface ModelCallRequestText {
   requestTruncated?: boolean | undefined
 }
 
-export type ModelCallPurpose = 'ask' | 'model_chat' | 'memory' | 'brief'
+export type ModelCallPurpose = 'ask' | 'model_chat' | 'memory' | 'brief' | 'calendar'
 
 export interface ModelCallLedger {
   begin(

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,8 +20,17 @@ import {
   composeBrief,
 } from './brief/compose-brief'
 import { createCalendarConnectApi } from './calendar/calendar-connect'
+import type { CalendarEvent } from './calendar/calendar-file'
 import { composeCalendarView } from './calendar/calendar-view'
-import { type CommitmentsResult, listCommitments } from './commitment/commitments-store'
+import { createKeyCommitmentService, readCommitmentEvents } from './calendar/commitment'
+import {
+  addCommitment,
+  type CommitmentsResult,
+  editCommitmentText,
+  listCommitments,
+  reopenCommitment,
+  setCommitmentStatus,
+} from './commitment/commitments-store'
 import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
@@ -324,6 +334,16 @@ void app.whenReady().then(() => {
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
   const memory = createMemoryGate({ database: opened, activity })
+  // Today's key commitment: generation runs only when the Desk card is read
+  // (first read or explicit refresh), through the ledgered model client. The
+  // brief section below reads its cache and never calls this service's model.
+  const keyCommitmentService = createKeyCommitmentService({ database: opened, model })
+  // Commitment reads use the lookback reader so a just-ended meeting stays
+  // selectable inside its grace window; the Calendar page reads separately.
+  const readCalendarEvents = (): Promise<{
+    connected: boolean
+    events: readonly CalendarEvent[]
+  }> => readCommitmentEvents({ database: opened, now: Date.now() })
   const briefSnapshots = new Map<
     number,
     { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }
@@ -380,6 +400,17 @@ void app.whenReady().then(() => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now
       const dataSourcePath = dataSource.get().path
+      // Cache-only commitment section: a calendar failure must not break the
+      // brief, and this read never makes a model call.
+      let commitmentSection: ReturnType<(typeof keyCommitmentService)['briefSection']>
+      try {
+        const calendar = await readCalendarEvents()
+        commitmentSection = calendar.connected
+          ? keyCommitmentService.briefSection({ events: calendar.events, now })
+          : undefined
+      } catch {
+        commitmentSection = undefined
+      }
       const input = {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
@@ -388,6 +419,7 @@ void app.whenReady().then(() => {
         dataSourcePath,
         hadBaseline: hasSnapshots(opened, resolve(dataSourcePath)),
         sample: sampleDesk.isActive(),
+        ...(commitmentSection ? { commitment: commitmentSection } : {}),
         now,
       }
       const brief = composeBrief(input)
@@ -420,6 +452,37 @@ void app.whenReady().then(() => {
       pickFile: pickWorkbookFile,
     }),
     listCommitments: () => commitmentEnvelope(listCommitments(opened)),
+    // Direct owner actions: the owner's own clicks, recorded in no proposal.
+    ownerCommitments: {
+      add: (text) =>
+        commitmentEnvelope(addCommitment(opened, { text, id: randomUUID(), now: Date.now() })),
+      edit: ({ id, text }) =>
+        commitmentEnvelope(editCommitmentText(opened, { id, text, now: Date.now() })),
+      setStatus: ({ id, status }) =>
+        commitmentEnvelope(setCommitmentStatus(opened, { id, status, now: Date.now() })),
+      reopen: (id) => commitmentEnvelope(reopenCommitment(opened, { id, now: Date.now() })),
+    },
+    keyCommitment: {
+      read: async (mode) => {
+        const calendar = await readCalendarEvents()
+        return keyCommitmentService.read({
+          connected: calendar.connected,
+          events: calendar.events,
+          now: Date.now(),
+          mode,
+        })
+      },
+      toggleCheck: async ({ eventId, idx, checked }) => {
+        const calendar = await readCalendarEvents()
+        return keyCommitmentService.toggleCheck({
+          eventId,
+          idx,
+          checked,
+          now: Date.now(),
+          events: calendar.events,
+        })
+      },
+    },
     secrets: createSecretStore(opened, electronSecretCipher),
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),

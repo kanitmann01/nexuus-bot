@@ -43,6 +43,29 @@ export type Commitment = z.infer<typeof commitmentSchema>
 export const commitmentListRequestSchema = z.strictObject({})
 
 /**
+ * Direct owner actions on the Desk card. These are the owner's own clicks,
+ * never agent proposals, so they need no approval card; the agent proposal
+ * path for commitments is unchanged and separate.
+ */
+export const commitmentAddRequestSchema = z.strictObject({ text: commitmentTextSchema })
+export type CommitmentAddRequest = z.infer<typeof commitmentAddRequestSchema>
+
+export const commitmentEditRequestSchema = z.strictObject({
+  id: z.string().uuid(),
+  text: commitmentTextSchema,
+})
+export type CommitmentEditRequest = z.infer<typeof commitmentEditRequestSchema>
+
+export const commitmentSetStatusRequestSchema = z.strictObject({
+  id: z.string().uuid(),
+  status: z.enum(['done', 'dismissed']),
+})
+export type CommitmentSetStatusRequest = z.infer<typeof commitmentSetStatusRequestSchema>
+
+export const commitmentReopenRequestSchema = z.strictObject({ id: z.string().uuid() })
+export type CommitmentReopenRequest = z.infer<typeof commitmentReopenRequestSchema>
+
+/**
  * The typed refusals of the commitment store, appended to the IPC error enum.
  * Declared here so the store and the shared contract cannot drift apart.
  */

@@ -60,6 +60,7 @@ export const briefManifest = (
       )
     : []),
   ...brief.inbox.items.map((item) => `brief:inbox:item:${item.id}`),
+  ...(brief.commitment ? [`brief:commitment:${brief.commitment.meetingUid}`] : []),
   ...knowledge.map((entry) => `brief:memory:${entry.id}`),
   ...commitments
     .filter((commitment) => commitment.status === 'active')

@@ -125,6 +125,37 @@ export const saveBreakdown = (
     .run()
 }
 
+/** Breakdown cache retention: rows whose meeting start is this far past go. */
+export const BREAKDOWN_RETENTION_MS = 30 * 24 * 60 * 60_000
+
+/**
+ * Prune stale breakdown rows. The start instant rides inside the cache key
+ * (`<uid>:<startIso>:<subject>`), so rows for meetings that started more than
+ * the retention window ago are dropped; future meetings and rows whose key
+ * does not parse are always kept. Called on the commitment write and read
+ * paths, never on a timer.
+ */
+export const pruneBreakdowns = (
+  database: CalendarDatabase,
+  now: number,
+  retentionMs: number = BREAKDOWN_RETENTION_MS,
+): void => {
+  const cutoff = now - retentionMs
+  const rows = database.orm
+    .select({ cacheKey: calendarBreakdowns.cacheKey })
+    .from(calendarBreakdowns)
+    .all()
+  for (const row of rows) {
+    // The ISO start itself contains colons, so match it as a whole segment
+    // after the uid rather than splitting on the next colon.
+    const match = /^[^:]+:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z):/.exec(row.cacheKey)
+    if (!match?.[1]) continue
+    const start = Date.parse(match[1])
+    if (Number.isNaN(start) || start >= cutoff) continue
+    database.sqlite.prepare('DELETE FROM calendar_breakdowns WHERE cache_key = ?').run(row.cacheKey)
+  }
+}
+
 /** Write one value into the calendar key/value table, replacing an earlier one. */
 export const setFlag = (database: CalendarDatabase, key: string, value: string): void => {
   database.orm
