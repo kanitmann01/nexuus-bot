@@ -1,5 +1,6 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { IpcError, MailStateViewIpc } from '../../shared/ipc-contract'
+import type { SettingsFocusTarget } from './settings-focus'
 
 const CARD =
   'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
@@ -25,12 +26,30 @@ const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 
 /** The Mail card's setup actions and the status of the folder watch. */
-export function MailSettings(): JSX.Element {
+export function MailSettings({
+  focusTarget = null,
+  onFocusTargetHandled,
+}: {
+  focusTarget?: SettingsFocusTarget | null
+  onFocusTargetHandled?: (() => void) | undefined
+} = {}): JSX.Element {
   const [mail, setMail] = useState<MailStateViewIpc | null>(null)
   const [error, setError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const connectButton = useRef<HTMLButtonElement>(null)
   const [selfDraft, setSelfDraft] = useState('')
+
+  // A caller that arrived for Outlook (the setup strip) lands on Connect, the
+  // one action that starts the existing Power Automate mail flow. The handoff
+  // is deliberate, so draw the ring even from a mouse click.
+  useEffect(() => {
+    if (focusTarget !== 'mail') return
+    const target = connectButton.current
+    target?.focus({ focusVisible: true })
+    target?.scrollIntoView?.({ block: 'center' })
+    onFocusTargetHandled?.()
+  }, [focusTarget, onFocusTargetHandled])
 
   const storedSelf = mail?.selfAddress ?? ''
   useEffect(() => {
@@ -186,6 +205,7 @@ export function MailSettings(): JSX.Element {
       <div className="mt-4 flex flex-wrap gap-2">
         <button
           type="button"
+          ref={connectButton}
           className={PRIMARY}
           disabled={busy}
           onClick={() => {

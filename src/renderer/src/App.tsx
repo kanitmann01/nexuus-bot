@@ -17,6 +17,7 @@ import { MemoryView } from './memory-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
+import { SetupStrip } from './setup-strip'
 import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
@@ -87,6 +88,10 @@ export function App(): JSX.Element {
     return () => conversation.stop()
   }, [conversation])
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
+  // "Not now" on the setup strip hides it for this session only: this state
+  // lives in App (never persisted), so a relaunch shows the strip again while
+  // setup is incomplete.
+  const [setupDismissed, setSetupDismissed] = useState(false)
   // The desk's health outlives the Desk tab, because the rail face does.
   const [deskHealth, setDeskHealth] = useState<DeskHealth>({ status: 'unknown' })
   useFaceActivity({
@@ -221,6 +226,11 @@ export function App(): JSX.Element {
         {active === 'desk' ? (
           <>
             <DeskView onHealthChange={setDeskHealth} />
+            <SetupStrip
+              dismissed={setupDismissed}
+              onDismiss={() => setSetupDismissed(true)}
+              onOpenSettings={openSettingsAt}
+            />
             {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
@@ -241,7 +251,7 @@ export function App(): JSX.Element {
         ) : (
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
-            <MailSettings />
+            <MailSettings focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <CalendarSettings />
             <WorkbookSettings />
             <UpdatePanel

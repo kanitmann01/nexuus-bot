@@ -285,13 +285,6 @@ void app.whenReady().then(() => {
   ])
   cardHandlers.set('memory_draft', createMemoryDraftHandler(memory))
   const inboxCards = createInboxCardsApi(opened, { activity, handlers: cardHandlers })
-  const sampleDesk = createSampleDeskApi(
-    opened,
-    appDataDir,
-    dataSource,
-    () => new Date(),
-    inboxCards,
-  )
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
@@ -307,6 +300,20 @@ void app.whenReady().then(() => {
       }
     },
   })
+  const sampleDesk = createSampleDeskApi(
+    opened,
+    appDataDir,
+    dataSource,
+    () => new Date(),
+    inboxCards,
+    process.env,
+    () => {
+      // A clear removes the sample mail folder setting, but the watch caches
+      // its last status; poll now so no surface reads the stale sample
+      // `watching` status as a real connected mail folder.
+      void mail.poll()
+    },
+  )
   markThreadHandledRef = (ref) => mail.markThreadHandledRef(ref)
   // Fresh sources: workbook (hourly, through a shadow copy), calendar and
   // mail (15 minutes) re-read on intervals with no settings toggles. The

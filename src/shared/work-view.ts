@@ -44,5 +44,12 @@ export const workViewSchema = z.strictObject({
   note: z.string(),
   sources: z.array(workSourceStateSchema).length(3),
   items: z.array(workItemSchema).max(20),
+  /**
+   * True while the desk reads the labelled sample folder. Optional so older
+   * fixtures stay valid; omitted means not sample. The setup strip and the
+   * readiness pill both read this one flag: sample sources never count as set
+   * up. Composed in main from `isSampleDataSource`.
+   */
+  sample: z.boolean().optional(),
 })
 export type WorkView = z.infer<typeof workViewSchema>

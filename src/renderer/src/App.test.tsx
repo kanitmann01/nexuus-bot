@@ -127,6 +127,29 @@ beforeEach(() => {
       onAskEvent,
       getWorkView,
       getAiReadiness,
+      // The mock is meant to stand in for the full desk bridge, so it answers
+      // the reads the setup strip makes. Arrival not completed keeps the
+      // strip hidden in these shell tests, as before.
+      getArrivalState: vi.fn(async () => ({ ok: true as const, data: { completed: false } })),
+      getMailState: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          status: {
+            state: 'unconfigured' as const,
+            folder: null,
+            checkedAt: null,
+            messages: 0,
+            unparsed: 0,
+            filed: 0,
+            lastError: '',
+          },
+          templateUrl: '',
+          importUrl: '',
+          signInUrl: '',
+          selfAddress: '',
+          observedOutbound: false,
+        },
+      })),
       listMemories: vi.fn(async () => ({ ok: true as const, data: [] })),
       correctMemory: vi.fn(),
       forgetMemory: vi.fn(),

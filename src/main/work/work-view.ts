@@ -9,6 +9,7 @@ import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
 import { hasSnapshots } from '../database/workbook-snapshot-repository'
 import { handled } from '../mail/mail-store'
+import { isSampleDataSource } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 import { getWorkbookMapping } from '../workbook/workbook-mapping'
@@ -390,5 +391,14 @@ export const composeWorkView = async ({
   const clause = `${names} ${missing.length === 1 ? 'is' : 'are'} not available, so this is partial.`
   const partial = missing.length === 0 ? '' : ` ${clause[0]?.toUpperCase()}${clause.slice(1)}`
   const note = `${lead}${partial}`
-  return { generatedAt: now, note, sources, items }
+  // The one sample flag every surface reads: set only when the stored sample
+  // folder is the folder this view actually read (never the flag alone). A
+  // broken settings read degrades to "not sample", matching sourceConfigured.
+  let sample = false
+  try {
+    sample = isSampleDataSource(database, dataSourcePath)
+  } catch {
+    sample = false
+  }
+  return { generatedAt: now, note, sources, items, sample }
 }
