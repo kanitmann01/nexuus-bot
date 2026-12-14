@@ -25,8 +25,12 @@ const CENTRAL_DIRECTORY_ENTRY = 0x02014b50
 const LOCAL_FILE_HEADER = 0x04034b50
 const STORED = 0
 const DEFLATED = 8
-/** Excel's own column ceiling (XFD); a larger reference is a malformed workbook, not a 300M array. */
-const MAX_COLUMNS = 16_384
+/**
+ * Excel's own column ceiling (XFD); a larger reference is a malformed
+ * workbook, not a 300M array. Exported as the one column bound shared with
+ * the CSV mapped reader.
+ */
+export const MAX_COLUMNS = 16_384
 
 interface ZipEntry {
   readonly method: number

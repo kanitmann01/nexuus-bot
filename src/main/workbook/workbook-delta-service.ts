@@ -183,19 +183,31 @@ const MAPPED_CELL_OVERHEAD = 48
 const LEGACY_ROW_OVERHEAD = 64
 const ROW_OVERHEAD = 4
 /**
- * The JSON length of one string, upper-bounded without building it: plain
- * characters count 1, while quote, backslash and control characters count
- * at their worst-case escaped width (2 for quote/backslash, 6 for a control
- * character as \u00XX). Summing this over every field makes the snapshot
- * estimate a conservative upper bound (actual JSON is never longer) without
- * punishing plain text: a 20 MB file of ordinary characters estimates at
- * roughly its true size, not six times it.
+ * The byte length of one string as JSON, upper-bounded without building it,
+ * counted per UTF-16 code unit:
+ *  - lone surrogates (D800-DFFF) count 6: JSON.stringify escapes each as
+ *    \ud800. (A valid astral pair counts 12 here but stringifies raw as
+ *    4 UTF-8 bytes, so the bound stays conservative.)
+ *  - quote and backslash count 2 (their two-character escapes);
+ *  - control characters count 6 (worst case \u00XX);
+ *  - everything else counts its UTF-8 byte length (1 below 0x80, 2 below
+ *    0x800, else 3).
+ * Summing this over every field plus the ASCII overhead constants makes the
+ * estimate a true upper bound in BOTH metrics: it is never below
+ * Buffer.byteLength(JSON.stringify(rows), 'utf8') and never below
+ * JSON.stringify(rows).length, for every input. Plain ASCII text still
+ * estimates at roughly its true size, so a 20 MB ordinary file is unaffected.
  */
 const jsonTextLength = (text: string): number => {
   let length = 0
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index)
-    length += code < 0x20 ? 6 : code === 0x22 || code === 0x5c ? 2 : 1
+    if (code >= 0xd800 && code <= 0xdfff) length += 6
+    else if (code < 0x20) length += 6
+    else if (code === 0x22 || code === 0x5c) length += 2
+    else if (code < 0x80) length += 1
+    else if (code < 0x800) length += 2
+    else length += 3
   }
   return length
 }
@@ -216,10 +228,11 @@ const rowTextLength = (row: SnapshotRow): number =>
       LEGACY_ROW_OVERHEAD
 
 /**
- * A conservative upper bound on the stored JSON size of these rows, computed
- * by walking lengths only: no string is built, so amplified rows (the same
- * long string referenced by many rows) refuse BEFORE any stringify could
- * allocate gigabytes. Stops counting as soon as the bound is exceeded.
+ * A conservative upper bound, in bytes, on the stored JSON of these rows,
+ * computed by walking lengths only: no string is built, so amplified rows
+ * (the same long string referenced by many rows) refuse BEFORE any stringify
+ * could allocate gigabytes. Stops counting as soon as the bound is exceeded.
+ * The threshold it feeds (MAX_SNAPSHOT_BYTES) is genuinely bytes.
  */
 export const estimateSnapshotBytes = (
   rows: readonly SnapshotRow[],

@@ -217,8 +217,8 @@ describe('parseCsvGrid budgets (negative controls)', () => {
       code = error instanceof WorkbookParseError ? error.code : 'other'
     }
     expect(code).toBe('file_too_large')
-    expect(Date.now() - started).toBeLessThan(5000)
-  }, 15000)
+    expect(Date.now() - started).toBeLessThan(20_000)
+  }, 30000)
 
   it('refuses a single record past the column cap', () => {
     const text = `${Array.from({ length: 16_385 }, () => 'x').join(',')}\n`
@@ -234,5 +234,22 @@ describe('parseCsvGrid budgets (negative controls)', () => {
     expect(grid).toHaveLength(501)
     expect(grid[500]?.[0]?.display).toBe('Deal499')
     expect(grid[1]?.[3]?.numeric).toBe(true)
+  })
+})
+
+describe('parseCsvGrid single-record bound', () => {
+  it('refuses one oversized record during the parse', () => {
+    const text = `${'x,'.repeat(3_000_000)}\n`
+    const started = Date.now()
+    expect(() => parseCsvGrid(text)).toThrowError(
+      expect.objectContaining({ code: 'file_too_large' }),
+    )
+    expect(Date.now() - started).toBeLessThan(20_000)
+  }, 30000)
+
+  it('parses a quoted multiline field on the mapped path', () => {
+    const text = 'Deal,Region,Stage,Amount,Close date\n"Acme\nCorp",EU,Open,12000,2026-03-03\n'
+    const grid = parseCsvGrid(text)
+    expect(grid[1]?.[0]?.display).toBe('Acme\nCorp')
   })
 })

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from './database'
+import { workbookSnapshots } from './schema'
 import {
   listSnapshots,
   pruneSnapshots,
@@ -306,5 +307,23 @@ describe('workbook snapshot repository: pruneSnapshots', () => {
     pruneSnapshots(database, NOW, source)
 
     expect(listSnapshots(database, source)).toEqual([{ capturedAt: NOW - 2 * DAY_MS, rows }])
+  })
+})
+
+describe('pre-cap legacy snapshots (migration edge)', () => {
+  it('loads a stored row whose amount exceeds the intake digit cap', () => {
+    const database = freshDatabase()
+    // Written before the 128-digit intake cap existed: storage reads use the
+    // looser stored-row schema, so history loads instead of failing parse.
+    const huge = '9'.repeat(400)
+    const stored = [{ id: 'a', text: 'old', amountCents: huge, updatedAt: '2026-03-01T00:00:00Z' }]
+    database.orm
+      .insert(workbookSnapshots)
+      .values({ sourcePath: source, capturedAt: 1000, rows: JSON.stringify(stored) })
+      .run()
+
+    const [snapshot] = listSnapshots(database, source)
+    const first = snapshot?.rows[0] as WorkbookRow | undefined
+    expect(first?.amountCents).toBe(huge)
   })
 })

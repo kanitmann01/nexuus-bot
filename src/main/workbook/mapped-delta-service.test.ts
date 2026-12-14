@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { isMappedDeltaResult, isMappedRow, type WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots, saveSnapshotIfChanged } from '../database/workbook-snapshot-repository'
-import { xlsxOf } from './__fixtures__/xlsx-builder'
+import { xlsxOf, zipOf } from './__fixtures__/xlsx-builder'
 import { computeAnyDelta, computeMappedDelta, mappedRowKey } from './delta'
 import {
   chooseWorkbookFile,
@@ -630,4 +630,90 @@ describe('snapshot size estimator (negative controls)', () => {
     expect(delta.added).toHaveLength(1)
     expect(delta.removed).toHaveLength(1)
   })
+})
+
+describe('snapshot estimator byte bound (negative controls)', () => {
+  const cell = (display: string) => ({ display, canonical: display })
+
+  it('bounds lone surrogates at their escaped width, in chars and bytes', () => {
+    // Negative control by construction: the previous counter charged 1 per
+    // code unit, so this row estimated far below both actual measures and
+    // the byte cap could be exceeded ~8x in stored JSON before refusing.
+    const lone = String.fromCodePoint(0xd800).repeat(100)
+    const rows = [
+      {
+        deal: cell(lone),
+        region: cell('EU'),
+        stage: cell('Open'),
+        amount: cell('12000'),
+        close: cell('2026-03-03'),
+      },
+      {
+        deal: cell('emoji \u{1F600} pair'),
+        region: cell('EU'),
+        stage: cell('Open'),
+        amount: cell('12000'),
+        close: cell('2026-03-03'),
+      },
+    ]
+    const json = JSON.stringify(rows)
+    const estimate = estimateSnapshotBytes(rows)
+    expect(estimate).toBeGreaterThanOrEqual(json.length)
+    expect(estimate).toBeGreaterThanOrEqual(Buffer.byteLength(json, 'utf8'))
+  })
+
+  it('refuses an amplified surrogate capture by estimate, not by stringify', async () => {
+    const db = freshDatabase()
+    // One shared string of 4096 lone-surrogate entities (&#xD800;), referenced
+    // by 4000 rows. Cell length is exactly at the 4096 mapped cap, so the
+    // read itself is legitimate; only the snapshot needs refusing. The old
+    // counter charged 1 per unit (~33MB estimate, under cap) and then
+    // stringified hundreds of MB of \ud800 escapes.
+    const entities = '&#xD800;'.repeat(4096)
+    const header =
+      '<row r="1">' +
+      ['Deal', 'Region', 'Stage', 'Amount', 'Close date']
+        .map((name, i) => `<c r="${'ABCDE'[i]}1" t="inlineStr"><is><t>${name}</t></is></c>`)
+        .join('') +
+      '</row>'
+    const dataRow = (n: number): string =>
+      `<row r="${n}">` +
+      `<c r="A${n}" t="s"><v>0</v></c>` +
+      `<c r="B${n}" t="inlineStr"><is><t>EU</t></is></c>` +
+      `<c r="C${n}" t="inlineStr"><is><t>Open</t></is></c>` +
+      `<c r="D${n}"><v>12000</v></c>` +
+      `<c r="E${n}" t="inlineStr"><is><t>2026-03-03</t></is></c>` +
+      '</row>'
+    const sheet =
+      '<worksheet><sheetData>' +
+      header +
+      Array.from({ length: 4000 }, (_, i) => dataRow(i + 2)).join('') +
+      '</sheetData></worksheet>'
+    const data = zipOf([
+      { name: 'xl/worksheets/sheet1.xml', content: sheet },
+      {
+        name: 'xl/sharedStrings.xml',
+        content: `<sst><si><t>${entities}</t></si></sst>`,
+      },
+      {
+        name: 'xl/workbook.xml',
+        content:
+          '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Pipeline" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content:
+          '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+      },
+    ])
+    const folder = sourceWith('sales.xlsx', data)
+    await saveMapping(db, folder)
+    const error = await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 }).catch(
+      (caught: unknown) => caught,
+    )
+    expect(error).toBeInstanceOf(WorkbookDeltaError)
+    expect((error as WorkbookDeltaError).code).toBe('file_too_large')
+    expect(error).not.toBeInstanceOf(RangeError)
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  }, 60000)
 })

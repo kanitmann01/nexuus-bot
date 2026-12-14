@@ -15,6 +15,22 @@ export const workbookRowSchema = z.object({
 export type WorkbookRow = z.infer<typeof workbookRowSchema>
 
 /**
+ * The shape of a legacy row AS STORED in a snapshot, which is deliberately
+ * looser than the intake schema above: snapshots written before the
+ * 128-digit cap may carry longer amount strings, and reading history must
+ * not fail on them. Intake (the CSV/XLSX parse path) stays capped at 128;
+ * display conversion guards separately (the brief shows canonical text for
+ * over-cap amounts instead of expanding them).
+ */
+export const storedWorkbookRowSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  amountCents: z.string().regex(/^-?\d+$/),
+  updatedAt: z.iso.datetime(),
+})
+export type StoredWorkbookRow = z.infer<typeof storedWorkbookRowSchema>
+
+/**
  * One cell of a mapped sales row. `display` is what the user sees in the
  * workbook (a percent cell reads 45%, a date cell reads as an ISO date) and
  * is what the delta compares. `canonical` is the stored value kept for later
@@ -72,7 +88,7 @@ export type MappedRow = z.infer<typeof mappedRowSchema>
  * share the snapshot table; the shapes never overlap, so a stored row parses
  * as exactly one of them and old snapshots upgrade by being read as legacy.
  */
-export const snapshotRowSchema = z.union([workbookRowSchema, mappedRowSchema])
+export const snapshotRowSchema = z.union([storedWorkbookRowSchema, mappedRowSchema])
 export type SnapshotRow = z.infer<typeof snapshotRowSchema>
 
 export const isMappedRow = (row: SnapshotRow): row is MappedRow =>

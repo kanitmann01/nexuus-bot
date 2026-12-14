@@ -19,7 +19,13 @@ import {
   setSetting,
 } from '../database/settings-repository'
 import { WorkbookParseError } from './workbook-row'
-import { emptyGridCell, type GridCell, MAX_SHEET_CELLS, MAX_SHEET_ROWS } from './xlsx-workbook'
+import {
+  emptyGridCell,
+  type GridCell,
+  MAX_COLUMNS,
+  MAX_SHEET_CELLS,
+  MAX_SHEET_ROWS,
+} from './xlsx-workbook'
 
 /**
  * The saved sales mapping for a data source folder, kept in the meta table
@@ -87,13 +93,17 @@ const NUMERIC_TEXT = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
 /**
  * The CSV grid budgets: the same constants as the XLSX sheet parser
- * (MAX_SHEET_CELLS / MAX_SHEET_ROWS, defined in xlsx-workbook.ts), enforced
- * DURING the parse via csv-parse's on_record hook. A file of tiny records
- * (" ,\n" repeated, millions of lines in a few MB) refuses as file_too_large
- * the moment a budget trips, before any unbounded grid is materialised.
- * Columns per record cap at 16,384, the same ceiling the XLSX reader uses.
+ * (MAX_SHEET_CELLS / MAX_SHEET_ROWS / MAX_COLUMNS, defined in
+ * xlsx-workbook.ts and imported here as the single source), enforced DURING
+ * the parse via csv-parse's on_record hook plus its max_record_size bound.
+ * A file of tiny records (" ,\n" repeated, millions of lines in a few MB)
+ * refuses as file_too_large the moment a budget trips, before any unbounded
+ * grid is materialised; a single record over 4 MiB refuses during the parse
+ * instead of assembling millions of fields first. The 4 MiB record bound is
+ * generous against the mapped cell cap (4096 chars) times the column cap:
+ * a legitimate wide sales record is orders of magnitude smaller.
  */
-export const MAX_CSV_COLUMNS = 16_384
+export const MAX_CSV_RECORD_BYTES = 4 * 1024 * 1024
 
 class CsvBudgetExceeded extends Error {}
 
@@ -106,20 +116,25 @@ export const parseCsvGrid = (text: string): GridCell[][] => {
       bom: true,
       skip_empty_lines: true,
       relax_column_count: true,
+      max_record_size: MAX_CSV_RECORD_BYTES,
       on_record: (record: string[]) => {
         recordsSeen += 1
         slots += record.length
-        if (
-          recordsSeen > MAX_SHEET_ROWS ||
-          slots > MAX_SHEET_CELLS ||
-          record.length > MAX_CSV_COLUMNS
-        )
+        if (recordsSeen > MAX_SHEET_ROWS || slots > MAX_SHEET_CELLS || record.length > MAX_COLUMNS)
           throw new CsvBudgetExceeded()
         return record
       },
     }) as string[][]
   } catch (error) {
     if (error instanceof CsvBudgetExceeded) throw new WorkbookParseError('file_too_large')
+    // csv-parse's own bound: same plain refusal, raised during the parse.
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      typeof error.code === 'string' &&
+      error.code.includes('CSV_MAX_RECORD_SIZE')
+    )
+      throw new WorkbookParseError('file_too_large')
     throw new WorkbookParseError('malformed_csv')
   }
   return records
