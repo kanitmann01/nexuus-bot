@@ -204,6 +204,25 @@ export const findByDedupeKey = (
 }
 
 /**
+ * Any card carrying this dedupe key, whatever its status. Mail kinds file
+ * against this: a dismissed or accepted card must suppress a refile just as
+ * a waiting one does, or the next poll mints a twin.
+ */
+export const findByDedupeKeyAnyStatus = (
+  sqlite: InboxCardSqlite,
+  dedupeKey: string,
+): InboxCardRecord | null => {
+  const row = sqlite
+    .prepare(
+      `SELECT ${COLUMNS} FROM inbox_cards
+       WHERE dedupe_key = ?
+       ORDER BY created_at ASC, id ASC LIMIT 1`,
+    )
+    .get(dedupeKey) as CardRow | undefined
+  return row === undefined ? null : toCardRecord(row)
+}
+
+/**
  * Deletes dismissed cards older than the 30 day restore window. Returns how
  * many went. Accepted cards are kept forever by this prune.
  */

@@ -26,6 +26,7 @@ import {
   deleteCardsByIds,
   draftBoundsProblem,
   findByDedupeKey,
+  findByDedupeKeyAnyStatus,
   findCard,
   type InboxCardRecord,
   type InboxCardSqlite,
@@ -60,6 +61,8 @@ export interface InboxCardsApi {
   ): readonly InboxCard[]
   add(input: NewInboxCard): AddCardResult
   addBatch(inputs: readonly NewInboxCard[]): readonly InboxCard[]
+  /** Any card with this dedupe key, dismissed and accepted included, if any. */
+  findByDedupeKeyAnyStatus(dedupeKey: string): InboxCard | null
   accept(id: string): InboxCardActionData
   dismiss(id: string): InboxCardActionData
   edit(id: string, draft: string): InboxCardActionData
@@ -276,6 +279,11 @@ export const createInboxCardsApi = (
       return views
     },
 
+    findByDedupeKeyAnyStatus: (dedupeKey) => {
+      const found = findByDedupeKeyAnyStatus(sqlite, dedupeKey)
+      return found === null ? null : view(found)
+    },
+
     acknowledgeLooked: () => {
       const at = now()
       sqlite.transaction(() => {
@@ -375,6 +383,11 @@ export const createInboxCardsApi = (
             view(card),
             'That suggestion has already been decided.',
           )
+          return
+        }
+        const gate = resolveCardHandler(handlers, card.kind).beforeDismiss?.(card)
+        if (gate !== undefined && !gate.ok) {
+          result = outcome('refused', view(card), gate.reason)
           return
         }
         sqlite

@@ -5,6 +5,7 @@ import {
   POWER_AUTOMATE_SIGN_IN_URL,
   POWER_AUTOMATE_TEMPLATE_URL,
 } from '../../shared/mail'
+import type { MailThreadRef } from './mail-card-handlers'
 import { MailWatch, type MailWatchOptions } from './mail-watch'
 
 /** How often a running app re-reads the folder. The flow writes every few minutes. */
@@ -53,18 +54,15 @@ export interface MailService {
   setFolder(path: string | null): Promise<MailStateView>
   poll(): Promise<MailStateView>
   markHandled(itemId: string): boolean
+  /** Marks a thread handled by name (the follow-up card effect); idempotent. */
+  markThreadHandled(thread: string): boolean
+  /** Marks the thread a follow-up card names, by thread key and/or its hash. */
+  markThreadHandledRef(ref: MailThreadRef): boolean
   connect(): Promise<MailConnectOutcome>
   downloadFlow(): Promise<{ saved: boolean; path: string | null }>
   start(): void
   stop(): void
 }
-
-const view = (status: MailStatus): MailStateView => ({
-  status,
-  templateUrl: POWER_AUTOMATE_TEMPLATE_URL,
-  importUrl: POWER_AUTOMATE_IMPORT_URL,
-  signInUrl: POWER_AUTOMATE_SIGN_IN_URL,
-})
 
 /**
  * The mail surface's main-process half: the folder watch, the Connect setup and
@@ -76,6 +74,18 @@ export const createMailService = (options: MailServiceOptions): MailService => {
   const watch = new MailWatch(options)
   let timer: ReturnType<typeof setInterval> | null = null
 
+  const view = (status: MailStatus): MailStateView => {
+    const gate = watch.followUpState()
+    return {
+      status,
+      templateUrl: POWER_AUTOMATE_TEMPLATE_URL,
+      importUrl: POWER_AUTOMATE_IMPORT_URL,
+      signInUrl: POWER_AUTOMATE_SIGN_IN_URL,
+      selfAddress: gate.selfAddress,
+      observedOutbound: gate.observedOutbound,
+    }
+  }
+
   const poll = async (): Promise<MailStateView> => view(await watch.poll())
 
   return {
@@ -83,6 +93,8 @@ export const createMailService = (options: MailServiceOptions): MailService => {
     setFolder: async (path) => view(await watch.setFolder(path)),
     poll,
     markHandled: (itemId) => watch.markHandled(itemId),
+    markThreadHandled: (thread) => watch.markThreadHandled(thread),
+    markThreadHandledRef: (ref) => watch.markThreadHandledRef(ref),
     downloadFlow: async () => {
       const path = options.prepareFlowPackage ? await options.prepareFlowPackage() : null
       return { saved: path !== null, path }
