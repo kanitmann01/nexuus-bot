@@ -69,7 +69,7 @@ describe('calendar store: migration', () => {
     ])
     // A fresh folder records the whole journal: thirteen migrations today.
     expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 13,
+      n: 14,
     })
   })
 
@@ -106,7 +106,7 @@ describe('calendar store: migration', () => {
     // Thirteen migrations: 0000-0005, 0007, 0006 (appended by #43), 0008, 0009, 0010, 0011 and 0012.
     expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
       {
-        n: 13,
+        n: 14,
       },
     )
     expect(

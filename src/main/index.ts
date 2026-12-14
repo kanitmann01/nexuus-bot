@@ -7,6 +7,7 @@ import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
+import { createActivityRecorder, pruneActivity } from './activity/activity-store'
 import { gatherAskContext } from './ask/ask-context'
 import { createStoreReader } from './ask/store-reads'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
@@ -100,6 +101,25 @@ const pickCalendarFile = async (): Promise<string | null> => {
  * Writes the onboarding log where the user chooses. Main owns both the native
  * dialog and the write, so a cancelled dialog can never look like a saved file.
  */
+/**
+ * Writes the activity CSV where the user chooses. Main owns both the native
+ * dialog and the write, so a cancelled dialog can never look like a saved file.
+ */
+const saveActivityExport = async (csv: string): Promise<{ saved: boolean; path?: string }> => {
+  const options = {
+    title: 'Export activity trail',
+    defaultPath: join(app.getPath('downloads'), 'activity-trail.csv'),
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+  }
+  const result =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showSaveDialog(mainWindow, options)
+      : await dialog.showSaveDialog(options)
+  if (result.canceled || !result.filePath) return { saved: false }
+  writeFileSync(result.filePath, csv, 'utf8')
+  return { saved: true, path: result.filePath }
+}
+
 const saveOnboardingExport = async (json: string): Promise<{ saved: boolean; path?: string }> => {
   const options = {
     title: 'Export onboarding log',
@@ -210,6 +230,11 @@ void app.whenReady().then(() => {
   }
   // Bookkeeping only: outside the fatal path so a bad meta row cannot stop startup.
   const previousRun = recordRunningVersion(opened, app.getVersion())
+  try {
+    pruneActivity(opened.sqlite)
+  } catch (error) {
+    console.error('Failed to prune the activity trail', error)
+  }
 
   const appDataDir = resolveDataDirectory()
   const onboarding = createOnboardingLog({ database: opened })
@@ -217,10 +242,12 @@ void app.whenReady().then(() => {
   const sampleDesk = createSampleDeskApi(opened, appDataDir, dataSource)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
+  const activity = createActivityRecorder({ database: opened })
   const mail = createMailService({
     database: opened,
     dataDirectory: appDataDir,
     clock: Date.now,
+    activity,
     openExternal: (url) => shell.openExternal(url),
     prepareFlowPackage,
     onChanged: () => {
@@ -285,7 +312,7 @@ void app.whenReady().then(() => {
   })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
-  const memory = createMemoryGate({ database: opened })
+  const memory = createMemoryGate({ database: opened, activity })
   const briefSnapshots = new Map<
     number,
     { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }
@@ -307,6 +334,7 @@ void app.whenReady().then(() => {
   const readStore = createStoreReader({
     database: opened,
     dataSourcePath: () => dataSource.get().path,
+    activity,
   })
 
   registerIpcHandlers(ipcMain, {
@@ -399,6 +427,7 @@ void app.whenReady().then(() => {
     setPluginEnabled: (pluginId, enabled) => marketplace.setEnabled(pluginId, enabled),
     onboarding,
     saveOnboardingExport,
+    saveActivityExport,
   })
   mail.start()
   stopMailPolling = () => mail.stop()

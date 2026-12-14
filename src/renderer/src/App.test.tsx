@@ -110,6 +110,11 @@ beforeEach(() => {
         data: { connected: false, path: null, events: [] },
       })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listActivity: vi.fn(async () => ({
+        ok: true as const,
+        data: { rows: [], total: 0, routineHidden: 0, counts: [] },
+      })),
+      exportActivity: vi.fn(async () => ({ ok: true as const, data: { saved: false, count: 0 } })),
       getUpdateChannel: vi.fn(async () => ({ ok: true, data: { channel: 'alpha' } })),
       getUpdateState: vi.fn(async () => ({
         ok: true,
@@ -286,7 +291,7 @@ describe('desk shell', () => {
       ['Inbox', /The inbox is empty/],
       ['Calendar', 'No calendar connected'],
       ['Memory', 'Memory is not available yet'],
-      ['Ledger', 'No model calls have been recorded.'],
+      ['Activity', 'No activity has been recorded yet.'],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: view }))
       await screen.findByText(settled)
@@ -420,7 +425,7 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Settings'] as const
+  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Activity', 'Settings'] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform

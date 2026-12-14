@@ -40,9 +40,9 @@ test('packaged ledger shows each call text and blocks unconfigured calls', async
       await expect(window.getByLabel(/^AI key/)).toBeFocused()
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
-        .getByRole('button', { name: 'Ledger' })
+        .getByRole('button', { name: 'Activity' })
         .click()
-      await expect(window.getByText('No model calls have been recorded.')).toBeVisible()
+      await expect(window.getByRole('heading', { name: 'Activity' })).toBeVisible()
       await expect(window.locator('[data-ledger-row]')).toHaveCount(0)
     } finally {
       await blockedApp.close()
@@ -77,9 +77,9 @@ test('packaged ledger shows each call text and blocks unconfigured calls', async
       await expect(answer.getByRole('button', { name: 'Add AI key' })).toBeVisible()
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
-        .getByRole('button', { name: 'Ledger' })
+        .getByRole('button', { name: 'Activity' })
         .click()
-      await expect(window.getByText('No model calls have been recorded.')).toBeVisible()
+      await expect(window.getByRole('heading', { name: 'Activity' })).toBeVisible()
       await expect(window.locator('[data-ledger-row]')).toHaveCount(0)
     } finally {
       await noKeyApp.close()
@@ -137,22 +137,23 @@ test('packaged ledger shows each call text and blocks unconfigured calls', async
       expect(record.request_bytes).toBe(askCalls[0]?.requestBytes)
       await window
         .getByRole('navigation', { name: 'Desk navigation' })
-        .getByRole('button', { name: 'Ledger' })
+        .getByRole('button', { name: 'Activity' })
         .click()
-      const row = window
-        .locator('[data-ledger-row]')
-        .filter({ has: window.locator('[data-ledger-purpose]', { hasText: 'Ask' }) })
+      const row = window.locator('[data-ledger-row]').filter({
+        has: window.locator(
+          `[data-activity-time][datetime="${new Date(record.started_at).toISOString()}"]`,
+        ),
+      })
       await expect(row).toHaveCount(1)
-      await expect(row.locator('[data-ledger-endpoint]')).toHaveText(record.endpoint)
-      await expect(row.locator('[data-ledger-time]')).toHaveAttribute(
+      await expect(row.locator('[data-activity-target]')).toHaveText(record.endpoint)
+      await expect(row.locator('[data-activity-time]')).toHaveAttribute(
         'datetime',
         new Date(record.started_at).toISOString(),
       )
-      await expect(row.locator('[data-ledger-time]')).not.toBeEmpty()
-      await expect(row.locator('[data-ledger-purpose]')).toHaveText('Ask')
+      await expect(row.locator('[data-activity-time]')).not.toBeEmpty()
       await expect(row).toContainText('Complete')
       await row.getByRole('button').click()
-      const detail = window.getByRole('region', { name: 'Ledger detail' })
+      const detail = window.getByRole('region', { name: 'Model call detail' })
       const fields: [string, string][] = [
         ['Call', `${record.id.slice(0, 8)}…`],
         ['Endpoint', record.endpoint],

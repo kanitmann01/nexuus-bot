@@ -27,6 +27,7 @@ import {
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
 import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/action-proposal'
+import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import {
   addCommitment,
   listCommitments,
@@ -206,6 +207,7 @@ export const createAskService = ({
   confirm,
   memory,
   readStore,
+  activityRecorder,
 }: {
   provider: ModelClient
   navigationTargets: NavigationTargets
@@ -220,6 +222,8 @@ export const createAskService = ({
     | undefined
   memory?: MemoryGate | undefined
   readStore?: StoreReader | undefined
+  /** Trail recorder: tool names and outcomes only, never tool content. */
+  activityRecorder?: ActivityRecorder | undefined
 }) => {
   const documents = new Map<Sender, DocumentState>()
   const proposals = new Map<string, PendingProposal>()
@@ -543,6 +547,13 @@ export const createAskService = ({
     } catch {
       /* a destroyed renderer cannot receive an end */
     }
+    recordSafely(activityRecorder, {
+      kind: 'Agent',
+      action: 'pass',
+      target: 'agent pass',
+      status: reason,
+      detailCode: `tools=${job.toolReceipts.length}`,
+    })
     if (doc.active === job) doc.active = undefined
     else doc.jobs = doc.jobs.filter((item) => item !== job)
     job.resolve({ ok: true, data: { requestId: job.id } })
@@ -716,21 +727,33 @@ export const createAskService = ({
           // A cancelled or overall-timed-out ask keeps no prior-task evidence
           // (doc.previous is only set on complete), so this receipt is recorded
           // on the job but never shown later. It still says what happened.
-          if (result.startsWith(STORE_REFUSED_PREFIX))
+          if (result.startsWith(STORE_REFUSED_PREFIX)) {
             job.toolReceipts.push({ tool: tool.tool, outcome: 'refused' })
+            recordSafely(activityRecorder, {
+              kind: 'Agent',
+              action: 'tool-refused',
+              target: tool.tool,
+              status: 'refused',
+            })
+          }
           return
         }
         activity()
-        job.toolReceipts.push({
-          tool: tool.tool,
-          outcome: result.startsWith(STORE_REFUSED_PREFIX)
-            ? 'refused'
-            : result.startsWith('Skill rejected:') || result.startsWith('Belief rejected:')
-              ? 'rejected'
-              : result.startsWith('No stored ')
-                ? 'not found'
-                : 'complete',
-        })
+        const receiptOutcome = result.startsWith(STORE_REFUSED_PREFIX)
+          ? 'refused'
+          : result.startsWith('Skill rejected:') || result.startsWith('Belief rejected:')
+            ? 'rejected'
+            : result.startsWith('No stored ')
+              ? 'not found'
+              : 'complete'
+        job.toolReceipts.push({ tool: tool.tool, outcome: receiptOutcome })
+        if (receiptOutcome === 'refused')
+          recordSafely(activityRecorder, {
+            kind: 'Agent',
+            action: 'tool-refused',
+            target: tool.tool,
+            status: 'refused',
+          })
         job.question = `${job.question}\n\nYour previous reply:\n${call}\n\nTool ${tool.tool} result:\n${result}\n\nContinue.`
         resetRound()
         rounds += 1
