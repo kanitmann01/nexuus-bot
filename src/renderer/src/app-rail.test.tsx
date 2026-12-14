@@ -183,7 +183,7 @@ describe('the rest of the rail is unchanged', () => {
       'Inbox',
       'Calendar',
       'Memory',
-      'Ledger',
+      'Activity',
       'Studio',
       'Settings',
     ])

@@ -143,6 +143,11 @@ beforeEach(() => {
         data: { connected: false, path: null, events: [], generatedAt: null, sourceKind: null },
       })),
       listLedger: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listActivity: vi.fn(async () => ({
+        ok: true as const,
+        data: { rows: [], total: 0, routineHidden: 0, counts: [] },
+      })),
+      exportActivity: vi.fn(async () => ({ ok: true as const, data: { saved: false, count: 0 } })),
       listStudioPlugins: vi.fn(async () => ({ ok: true as const, data: { plugins: [] } })),
       listStudioPublications: vi.fn(async () => ({
         ok: true as const,
@@ -326,7 +331,7 @@ describe('desk shell', () => {
       ['Inbox', /The inbox is empty/],
       ['Calendar', 'No calendar connected'],
       ['Memory', 'Memory is not available yet'],
-      ['Ledger', 'No model calls have been recorded.'],
+      ['Activity', 'No activity has been recorded yet.'],
       ['Studio', /Nothing is authored here yet/],
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: view }))
@@ -474,7 +479,7 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Ledger', 'Studio', 'Settings'] as const
+  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Activity', 'Studio', 'Settings'] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform

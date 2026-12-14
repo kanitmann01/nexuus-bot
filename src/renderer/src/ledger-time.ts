@@ -26,10 +26,19 @@ export const ledgerTime = (value: number, now: number): string => {
 
 const OUTCOME_WORDS: Readonly<Record<string, string>> = {
   complete: 'Complete',
+  ok: 'OK',
+  saved: 'Saved',
   error: 'Error',
+  failed: 'Failed',
+  refused: 'Refused',
   cancelled: 'Cancelled',
   interrupted: 'Interrupted',
   in_progress: 'In progress',
+  watching: 'Watching',
+  deleted: 'Deleted',
+  'not-found': 'Not found',
+  'no-baseline': 'No baseline',
+  'not-connected': 'Not connected',
 }
 
 /** A short outcome word, with an unknown stored value shown as it is. */
