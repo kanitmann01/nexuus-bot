@@ -43,8 +43,10 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
+import { createDefaultCardHandlers, type InboxCardHandler } from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
+import { createMailCardFiler, createMailCardHandlers } from './mail/mail-card-handlers'
 import { createMailService } from './mail/mail-service'
 import { createMemoryGate } from './memory/memory-gate'
 import { createSettingsModelClient } from './model/model-settings'
@@ -266,7 +268,15 @@ void app.whenReady().then(() => {
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const activity = createActivityRecorder({ database: opened })
-  const inboxCards = createInboxCardsApi(opened, { activity })
+  // Mail handlers need the mail watch's mark-by-thread, and the mail watch
+  // needs this card service to file: a late-bound mark (set below once the
+  // mail service exists) breaks the cycle without a circular import.
+  let markThreadHandledByName: (thread: string) => boolean = () => false
+  const cardHandlers: ReadonlyMap<string, InboxCardHandler> = new Map([
+    ...createDefaultCardHandlers(),
+    ...createMailCardHandlers((thread) => markThreadHandledByName(thread)),
+  ])
+  const inboxCards = createInboxCardsApi(opened, { activity, handlers: cardHandlers })
   const sampleDesk = createSampleDeskApi(
     opened,
     appDataDir,
@@ -281,12 +291,15 @@ void app.whenReady().then(() => {
     activity,
     openExternal: (url) => shell.openExternal(url),
     prepareFlowPackage,
+    fileMailCards: createMailCardFiler(inboxCards),
+    dataSourcePath: () => dataSource.get().path,
     onChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
       }
     },
   })
+  markThreadHandledByName = (thread) => mail.markThreadHandled(thread)
   // Fresh sources: workbook (hourly, through a shadow copy), calendar and
   // mail (15 minutes) re-read on intervals with no settings toggles. The
   // watcher owns freshness only; it makes no model calls.

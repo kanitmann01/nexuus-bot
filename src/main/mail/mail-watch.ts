@@ -17,10 +17,12 @@ import {
 } from '../database/inbox-repository'
 import {
   getMailFolder,
+  getMailSelfAddress,
   hasMailFolderChoice,
   MAIL_FOLDER_SETTING_KEY,
   setSetting,
 } from '../database/settings-repository'
+import { isSampleDataSource } from '../sample-desk'
 import {
   asMailFolderError,
   latestByThread,
@@ -28,7 +30,8 @@ import {
   readMailFolderReported,
   withThreads,
 } from './mail-core'
-import { handled, markHandled } from './mail-store'
+import { buildMailCardInputs, hasObservedOutbound, type MailCardFiler } from './mail-follow-through'
+import { handled, isHandled, markHandled } from './mail-store'
 
 /** Only the ORM and the synchronous connection are needed. */
 export type MailDatabase = Pick<DatabaseHandle, 'orm' | 'sqlite'>
@@ -109,6 +112,19 @@ export interface MailWatchOptions {
   readonly env?: NodeJS.ProcessEnv | undefined
   /** Trail recorder: counts and opaque thread digests only, never a subject or body. */
   readonly activity?: ActivityRecorder | undefined
+  /** Files digest/follow-up cards after a poll; absent means mail lines only. */
+  readonly fileMailCards?: MailCardFiler | undefined
+  /**
+   * The folder the desk currently reads, so sample suppression can ask the
+   * existing `isSampleDataSource` check with the real path at filing time.
+   */
+  readonly dataSourcePath?: (() => string | null | undefined) | undefined
+}
+
+/** What Mail Settings needs to state the waiting-on-you gate honestly. */
+export interface MailFollowUpState {
+  readonly selfAddress: string
+  readonly observedOutbound: boolean
 }
 
 /**
@@ -123,6 +139,7 @@ export class MailWatch {
   private readonly statusPath: string
   private inFlight: Promise<MailStatus> | null = null
   private lastStatus: MailStatus
+  private lastObservedOutbound = false
 
   constructor(private readonly options: MailWatchOptions) {
     this.statusPath = join(options.dataDirectory, MAIL_STATUS_FILE)
@@ -169,6 +186,59 @@ export class MailWatch {
   }
 
   /**
+   * Marks one thread handled by name and retires its inbox line, for the
+   * follow-up card's before-effects. Idempotent: an already-handled thread
+   * is a success with no second marker and no second activity row, so a
+   * decision replayed after a restart still ends the nagging exactly once.
+   */
+  markThreadHandled(thread: string): boolean {
+    const key = threadKey(thread)
+    try {
+      if (isHandled(this.options.database, key) || isHandled(this.options.database, thread)) {
+        return true
+      }
+      markHandled(this.options.database, key, () => Math.floor(this.options.clock() / 1000))
+      for (const id of new Set([mailThreadItemId(key), mailThreadItemId(thread)])) {
+        const item = findInboxItem(this.options.database, id)
+        if (item !== null) {
+          markInboxItemRead(this.options.database, item.id)
+          deleteInboxItem(this.options.database, item.id)
+        }
+      }
+      recordSafely(this.options.activity, {
+        kind: 'Mail',
+        action: 'handled',
+        target: hashedThreadId(key),
+        status: 'ok',
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** The current gate inputs: the stored self address and the last poll's outbound sighting. */
+  followUpState(): MailFollowUpState {
+    let selfAddress = ''
+    try {
+      selfAddress = getMailSelfAddress(this.options.database)
+    } catch {
+      selfAddress = ''
+    }
+    return { selfAddress, observedOutbound: this.lastObservedOutbound }
+  }
+
+  private isSampleDesk(): boolean {
+    const path = this.options.dataSourcePath?.()
+    if (path === null || path === undefined || path === '') return false
+    try {
+      return isSampleDataSource(this.options.database, path)
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * Marks one mail thread handled and retires its inbox line.
    *
    * The marker is deliberately durable - one small row per thread the user ever
@@ -200,6 +270,7 @@ export class MailWatch {
     const checkedAt = this.options.clock()
 
     if (folder === null) {
+      this.lastObservedOutbound = false
       return this.record({
         ...emptyMailStatus(),
         checkedAt,
@@ -239,6 +310,24 @@ export class MailWatch {
         new Set([...latest.keys()].map((thread) => mailThreadItemId(thread))),
         MAIL_THREAD_ITEM_PREFIX,
       )
+      // Follow-through cards ride this poll (SourceWatch owns the cadence; no
+      // second timer). A card failure must never turn a good mail pass into
+      // an error state: the next poll retries against the same dedupe keys.
+      const selfAddress = this.followUpState().selfAddress
+      this.lastObservedOutbound = hasObservedOutbound(threaded, selfAddress)
+      if (this.options.fileMailCards && !this.isSampleDesk()) {
+        try {
+          const inputs = buildMailCardInputs({
+            messages: threaded,
+            handledThreads,
+            nowMs: checkedAt,
+            selfAddress,
+          })
+          if (inputs.length > 0) this.options.fileMailCards.fileCards(inputs)
+        } catch {
+          // Retried next poll; mail lines and status already landed above.
+        }
+      }
       return this.record({
         state: 'watching',
         folder,
@@ -249,6 +338,7 @@ export class MailWatch {
         lastError: '',
       })
     } catch (error) {
+      this.lastObservedOutbound = false
       const mailError = asMailFolderError(error)
       // The OneDrive default may simply not exist yet: that is the waiting
       // state, not a red error. A folder the user chose must be readable.

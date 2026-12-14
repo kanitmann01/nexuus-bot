@@ -66,6 +66,10 @@ export interface MailStateView {
   readonly templateUrl: string
   readonly importUrl: string
   readonly signInUrl: string
+  /** The configured own address as stored ('' when detection is off). */
+  readonly selfAddress: string
+  /** Whether the last poll saw at least one outbound .eml from that address. */
+  readonly observedOutbound: boolean
 }
 
 export const emptyMailStatus = (): MailStatus => ({

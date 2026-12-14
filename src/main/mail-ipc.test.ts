@@ -25,6 +25,8 @@ const state: MailStateView = {
   templateUrl: '',
   importUrl: 'https://make.powerautomate.com/import',
   signInUrl: 'https://make.powerautomate.com/',
+  selfAddress: '',
+  observedOutbound: false,
 }
 
 const fakeMail = (overrides: Partial<MailService> = {}): MailService => ({
@@ -32,6 +34,7 @@ const fakeMail = (overrides: Partial<MailService> = {}): MailService => ({
   setFolder: vi.fn(async () => state),
   poll: vi.fn(async () => state),
   markHandled: vi.fn(() => true),
+  markThreadHandled: vi.fn(() => true),
   connect: vi.fn(async () => ({ opened: true, packagePath: null })),
   downloadFlow: vi.fn(async () => ({ saved: true, path: 'C:/Downloads/flow.zip' })),
   start: () => {},

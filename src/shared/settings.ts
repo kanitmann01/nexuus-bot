@@ -127,4 +127,5 @@ export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
   'update_channel',
   'quiet_hours',
   'daily_cap',
+  'mail_self_address',
 ])

@@ -7,6 +7,14 @@ const BUTTON =
   'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
 const PRIMARY =
   'cursor-pointer rounded-[var(--r-field)] border border-transparent bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
+const FIELD =
+  'w-full max-w-[320px] rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
+
+/** A stored self value counts as set only when an address survives normalization. */
+const selfAddressSet = (raw: string): boolean => {
+  const match = /<([^<>]+)>/.exec(raw)
+  return (match ? (match[1] as string) : raw).trim().length > 0
+}
 
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
@@ -22,6 +30,12 @@ export function MailSettings(): JSX.Element {
   const [error, setError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [selfDraft, setSelfDraft] = useState('')
+
+  const storedSelf = mail?.selfAddress ?? ''
+  useEffect(() => {
+    setSelfDraft(storedSelf)
+  }, [storedSelf])
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -85,7 +99,7 @@ export function MailSettings(): JSX.Element {
       const browserLine = opened
         ? hasTemplate
           ? 'Power Automate is open on the template.'
-          : 'Power Automate is open in your browser; in My flows choose Import, then Import Package, and pick the flow package from Downloads.'
+          : 'Power Automate is open in your browser; in My flows choose Import, then Import Package, and pick the flow packages (both flows) from Downloads.'
         : 'Power Automate could not be opened in your browser.'
       if (opened && (hasTemplate || packagePath !== null)) {
         setNotice(hasTemplate ? browserLine : `${packageLine} ${browserLine}`)
@@ -120,8 +134,23 @@ export function MailSettings(): JSX.Element {
       return result
     }, 'The flow package was saved to Downloads.')
 
+  const saveSelfAddress = (): void => {
+    void run(
+      () => window.desk.setSetting({ key: 'mail_self_address', value: selfDraft }),
+      'Your email address was saved.',
+    )
+  }
+
   const status = mail?.status
   const folder = status?.folder ?? null
+  const gateCopy =
+    mail === null
+      ? null
+      : !selfAddressSet(mail.selfAddress)
+        ? 'Waiting-on-you detection is off: add your own email address so Nexuus can tell incoming mail from mail you sent.'
+        : !mail.observedOutbound
+          ? 'The flow is saving only incoming mail, so Nexuus cannot tell whether you replied. Import the Sent Items flow into the same folder too (step 2 covers both flows).'
+          : 'Waiting-on-you detection is on: a thread whose latest message is incoming for over 2 days gets one card.'
 
   return (
     <section className={CARD} aria-label="Mail">
@@ -163,11 +192,42 @@ export function MailSettings(): JSX.Element {
       </div>
 
       <ol className="mt-3 mb-0 list-decimal pl-5 text-xs leading-relaxed text-[var(--muted)]">
-        <li>Download the flow.</li>
-        <li>Import it in Power Automate: My flows → Import → Import Package.</li>
+        <li>Download the flows.</li>
+        <li>
+          Import both flows in Power Automate: My flows → Import → Import Package (the incoming-mail
+          flow and the Sent Items flow; both write into the same folder).
+        </li>
         <li>Sign in to Outlook and OneDrive when asked.</li>
-        <li>Turn the flow on.</li>
+        <li>Turn both flows on.</li>
       </ol>
+
+      <div className="mt-4">
+        <label htmlFor="mail-self-address" className="text-sm text-[var(--text-2)]">
+          Your email address (for waiting-on-you cards)
+        </label>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <input
+            id="mail-self-address"
+            className={FIELD}
+            type="email"
+            placeholder="you@example.com"
+            value={selfDraft}
+            disabled={busy}
+            onChange={(event) => setSelfDraft(event.target.value)}
+          />
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy || selfDraft === storedSelf}
+            onClick={saveSelfAddress}
+          >
+            Save address
+          </button>
+        </div>
+        {gateCopy ? (
+          <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--muted)]">{gateCopy}</p>
+        ) : null}
+      </div>
 
       <p className="mt-4 mb-0 text-xs leading-relaxed text-[var(--muted)]">
         The flow keeps a full copy of each message in OneDrive, and Nexuus reads only the headers.
