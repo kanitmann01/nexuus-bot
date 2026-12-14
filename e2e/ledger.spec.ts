@@ -16,7 +16,7 @@ const ledgerRowCount = (dir: string): number => {
 }
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires destructured fixtures.
-test('packaged ledger shows each call text and blocks unconfigured calls', async ({}, testInfo) => {
+test('packaged activity trail shows each call text and blocks unconfigured calls', async ({}, testInfo) => {
   const configured = makeUserDataDir()
   const unconfigured = makeUserDataDir()
   const missingKey = makeUserDataDir()
@@ -185,13 +185,13 @@ test('packaged ledger shows each call text and blocks unconfigured calls', async
       // The screen shows byte for byte what crossed the wire, both ways.
       expect(shownRequest).toBe(askCalls[0]?.raw)
       expect(shownResponse).toBe(stubReply)
-      const screenshot = testInfo.outputPath('statement-7-ledger.png')
+      const screenshot = testInfo.outputPath('statement-7-activity.png')
       await window.screenshot({ path: screenshot })
-      await testInfo.attach('statement-7-ledger.png', {
+      await testInfo.attach('statement-7-activity.png', {
         path: screenshot,
         contentType: 'image/png',
       })
-      const evidence = testInfo.outputPath('statement-7-ledger.json')
+      const evidence = testInfo.outputPath('statement-7-activity.json')
       writeFileSync(
         evidence,
         `${JSON.stringify(
@@ -214,7 +214,7 @@ test('packaged ledger shows each call text and blocks unconfigured calls', async
           2,
         )}\n`,
       )
-      await testInfo.attach('statement-7-ledger.json', {
+      await testInfo.attach('statement-7-activity.json', {
         path: evidence,
         contentType: 'application/json',
       })

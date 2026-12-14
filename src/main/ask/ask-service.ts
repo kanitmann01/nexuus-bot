@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { z } from 'zod'
 import {
@@ -26,11 +26,12 @@ import {
   type IpcErrorCode,
   type IpcResult,
 } from '../../shared/ipc-contract'
+import { MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
 import { type ModelErrorKind, modelErrorSchema } from '../../shared/model'
 import { actionPayloadHash } from '../action/action-payload'
 import { ACTION_FENCE, findActionOpener, parseActionProposal } from '../action/action-proposal'
-import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import { executeMailPrepare, resolveReplyTarget } from '../action/mail-reply'
+import { type ActivityRecorder, recordSafely } from '../activity/activity-store'
 import {
   addCommitment,
   listCommitments,
@@ -248,12 +249,55 @@ export const createAskService = ({
   // What Kanit decided is durable; a decided action is never proposed again.
   const feedback = database ? createFeedbackLedger({ database }) : undefined
   const learning = database && memory ? createLearning({ database, memory }) : undefined
+  /**
+   * The identity stored with a decision. `proposalTarget` is right for
+   * equality (learning matches a re-proposal by it) but wrong to persist raw
+   * for text-bearing actions: a commitment's text, a mail draft's
+   * recipient/subject/body, and a mail-thread item id (which embeds the
+   * subject) would sit in feedback_events and leak into any read model over
+   * it. So commitment.add stores its proposal id, whole-content draft actions
+   * store a digest of the same target, and a mail-thread item id stores a
+   * digest of itself. Plain ids (commitment ids, non-mail inbox items) are
+   * already identities and stay raw.
+   */
+  const digestOf = (value: string): string =>
+    `v1:${createHash('sha256').update(value).digest('hex')}`
+  const storedTargetId = (payload: ActionPayload, proposalId: string): string => {
+    switch (payload.action) {
+      case 'commitment.add':
+        return proposalId
+      case 'mail.send':
+      case 'mail.reply':
+        return digestOf(`${payload.action}\0${proposalTarget(payload)}`)
+      case 'inbox.mark_read':
+      case 'mail.file':
+        return payload.params.itemId.startsWith(MAIL_THREAD_ITEM_PREFIX)
+          ? digestOf(`${payload.action}\0${payload.params.itemId}`)
+          : payload.params.itemId
+      default:
+        return payload.params.commitmentId
+    }
+  }
+  /**
+   * Whether this exact action was already decided, under either identity a
+   * feedback row may carry: the safe stored form above, or the raw legacy
+   * target rows written before it (so an old dismissal still blocks).
+   * commitment.add stays exempt: its text is not an identity, as before.
+   */
+  const wasDecidedFor = (action: ActionPayload): boolean => {
+    if (!feedback || action.action === 'commitment.add') return false
+    const stored = storedTargetId(action, '')
+    return (
+      feedback.wasDecided(action.action, stored) ||
+      feedback.wasDecided(action.action, proposalTarget(action))
+    )
+  }
   /** Records the owner's decision; never changes the action result. */
   const settle = (kind: 'accepted' | 'dismissed', pending: PendingProposal): void => {
     try {
       feedback?.record(kind, {
         action: pending.action,
-        itemId: proposalTarget(pending),
+        itemId: storedTargetId(pending, pending.proposalId),
         proposalId: pending.proposalId,
       })
     } catch (error) {
@@ -533,19 +577,15 @@ export const createAskService = ({
    * not an identity (rows are never deleted and the same words can be asked for
    * again), so only that action is exempt.
    */
-  const durableTarget = (action: ActionPayload): string | null =>
-    action.action === 'commitment.add' ? null : proposalTarget(action)
   const proposable = (action: ActionPayload): boolean => {
     if (!actionable(action)) return false
-    const target = durableTarget(action)
-    return target === null || !feedback?.wasDecided(action.action, target)
+    return !wasDecidedFor(action)
   }
   /** Why a parsed action was not proposed, in one honest sentence; empty when it will be. */
   const refusalNotice = (action: ActionPayload): string => {
     if (!actionable(action))
       return '\n\nThis action is no longer available, so it was not proposed.'
-    const target = durableTarget(action)
-    if (target !== null && feedback?.wasDecided(action.action, target))
+    if (wasDecidedFor(action))
       return '\n\nYou already decided this action, so it was not proposed again.'
     return ''
   }

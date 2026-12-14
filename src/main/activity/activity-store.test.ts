@@ -320,6 +320,217 @@ describe('recorder', () => {
   })
 })
 
+describe('decision target masking (legacy rows)', () => {
+  const TEXT = 'SENTINEL-COMMITMENT-TEXT'
+  const SUBJECT = 'SENTINEL-LEGACY-SUBJECT'
+  const BODY = 'SENTINEL-LEGACY-BODY'
+
+  const seeded = (): Database.Database => {
+    const sqlite = trailDatabase()
+    const insert = sqlite.prepare('INSERT INTO feedback_events VALUES (?, ?, ?, ?, ?, ?)')
+    // commitment.add: item_id was the free text itself.
+    insert.run('fb-commit', 'dismissed', 'commitment.add', TEXT, 'prop-commit', 10)
+    // mail.send / mail.reply: item_id was a JSON array of to/subject/body.
+    insert.run(
+      'fb-send',
+      'accepted',
+      'mail.send',
+      JSON.stringify(['priya@example.com', SUBJECT, BODY]),
+      'prop-send',
+      11,
+    )
+    insert.run(
+      'fb-reply',
+      'accepted',
+      'mail.reply',
+      JSON.stringify([`mail-thread:${SUBJECT}`, BODY]),
+      'prop-reply',
+      12,
+    )
+    // inbox.mark_read / mail.file on a mail thread: item_id embeds the subject.
+    insert.run('fb-read', 'accepted', 'inbox.mark_read', `mail-thread:${SUBJECT}`, 'prop-read', 13)
+    insert.run('fb-file', 'dismissed', 'mail.file', `mail-thread:${SUBJECT}`, 'prop-file', 14)
+    // Plain ids are safe and must pass through untouched.
+    insert.run('fb-plain', 'accepted', 'inbox.mark_read', 'plain-item-1', 'prop-plain', 15)
+    insert.run('fb-done', 'accepted', 'commitment.complete', 'commitment-uuid-1', 'prop-done', 16)
+    // New rows store digests (v1:...) instead of raw targets.
+    insert.run('fb-new', 'accepted', 'inbox.mark_read', 'v1:abc123digest', 'prop-new', 17)
+    return sqlite
+  }
+
+  // pins: every text-bearing legacy class is masked to a proposal id or a legacy marker
+  it('masks each text-bearing legacy class and keeps plain ids', () => {
+    const sqlite = seeded()
+    const byAction = new Map(listActivity(sqlite).rows.map((row) => [row.id, row]))
+    expect(byAction.get('decision:fb-commit')).toMatchObject({ target: 'prop-commit' })
+    expect(byAction.get('decision:fb-send')).toMatchObject({ target: 'prop-send' })
+    expect(byAction.get('decision:fb-reply')).toMatchObject({ target: 'prop-reply' })
+    expect(byAction.get('decision:fb-read')?.target).toMatch(/^mail-thread:legacy-prop-rea$/)
+    expect(byAction.get('decision:fb-file')?.target).toMatch(/^mail-thread:legacy-prop-fil$/)
+    expect(byAction.get('decision:fb-plain')).toMatchObject({ target: 'plain-item-1' })
+    expect(byAction.get('decision:fb-done')).toMatchObject({ target: 'commitment-uuid-1' })
+    expect(byAction.get('decision:fb-new')).toMatchObject({ target: 'v1:abc123digest' })
+  })
+
+  // pins: no sentinel is findable by search or present in the CSV, legacy rows included
+  it.each([TEXT, SUBJECT, BODY])('keeps legacy sentinel %s out of search and CSV', (sentinel) => {
+    const sqlite = seeded()
+    expect(listActivity(sqlite, { search: sentinel }).rows).toEqual([])
+    expect(buildActivityCsv(listActivityForExport(sqlite, {}))).not.toContain(sentinel)
+    expect(JSON.stringify(listActivity(sqlite))).not.toContain(sentinel)
+  })
+})
+
+describe('routine totals and chip counts', () => {
+  // pins: total follows the same routine visibility as the page; chips match the visible list
+  it('counts only visible rows in total and chips while routine stays hidden', () => {
+    const sqlite = trailDatabase()
+    const record = recorderFor(sqlite)
+    record.record({ kind: 'File', action: 'read', target: 'plan.csv', status: 'ok', ts: 1 })
+    record.record({
+      kind: 'Mail',
+      action: 'poll',
+      target: 'mail folder',
+      status: 'watching',
+      routine: true,
+      ts: 2,
+    })
+    const hidden = listActivity(sqlite)
+    expect(hidden.rows).toHaveLength(1)
+    expect(hidden.total).toBe(1)
+    expect(hidden.routineHidden).toBe(1)
+    expect(hidden.counts).toEqual([{ kind: 'File', count: 1 }])
+    const shown = listActivity(sqlite, { showRoutine: true })
+    expect(shown.total).toBe(2)
+    expect(shown.counts).toEqual(
+      expect.arrayContaining([
+        { kind: 'File', count: 1 },
+        { kind: 'Mail', count: 1 },
+      ]),
+    )
+    const filtered = listActivity(sqlite, { kind: 'Mail' })
+    expect(filtered.rows).toEqual([])
+    expect(filtered.total).toBe(0)
+    expect(filtered.routineHidden).toBe(1)
+  })
+})
+
+describe('missing model_calls join guard', () => {
+  // pins: without model_calls the events branch still lists, with a null purpose
+  it('lists activity events with no purpose when model_calls is absent', () => {
+    const sqlite = new Database(':memory:')
+    databases.push(sqlite)
+    sqlite.exec(`
+      CREATE TABLE feedback_events (id TEXT PRIMARY KEY, kind TEXT, action TEXT, item_id TEXT,
+        proposal_id TEXT, created_at INTEGER);
+      CREATE TABLE activity_events (id TEXT PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+        action TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, detail_code TEXT,
+        routine INTEGER NOT NULL DEFAULT 0, model_call_id TEXT);
+    `)
+    recorderFor(sqlite).record({
+      kind: 'Agent',
+      action: 'pass',
+      target: 'agent pass',
+      status: 'complete',
+      modelCallId: 'some-call',
+      ts: 3,
+    })
+    const rows = listActivity(sqlite).rows
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: 'Agent', modelCallId: 'some-call', modelOrPurpose: null })
+  })
+})
+
+describe('cleanTarget ordering', () => {
+  const targetOf = (sqlite: Database.Database): string =>
+    (sqlite.prepare('SELECT target FROM activity_events').get() as { target: string }).target
+
+  // pins: segmentation happens before the cap, so a long path keeps its final segment whole
+  it('keeps the final segment of a 300-char path intact', () => {
+    const sqlite = trailDatabase()
+    recorderFor(sqlite).record({
+      kind: 'File',
+      action: 'read',
+      target: `${'folder\\'.repeat(40)}plan.csv`,
+      status: 'ok',
+    })
+    expect(targetOf(sqlite)).toBe('plan.csv')
+  })
+
+  // pins: a single over-long segment is capped at 200 chars
+  it('caps a single 300-char segment at 200', () => {
+    const sqlite = trailDatabase()
+    recorderFor(sqlite).record({
+      kind: 'File',
+      action: 'read',
+      target: `${'a'.repeat(300)}.csv`,
+      status: 'ok',
+    })
+    expect(targetOf(sqlite)).toHaveLength(200)
+  })
+
+  // pins: a drive-relative remnant loses its drive prefix
+  it('strips the drive prefix from C:secret.txt', () => {
+    const sqlite = trailDatabase()
+    recorderFor(sqlite).record({
+      kind: 'File',
+      action: 'read',
+      target: 'C:secret.txt',
+      status: 'ok',
+    })
+    expect(targetOf(sqlite)).toBe('secret.txt')
+  })
+})
+
+describe('prune specifics', () => {
+  // pins: pruning touches activity_events only, never the read-model sources
+  it('leaves model_calls and feedback_events untouched', () => {
+    const sqlite = trailDatabase()
+    sqlite
+      .prepare(
+        "INSERT INTO model_calls (id, endpoint, started_at, purpose, outcome) VALUES ('c1', 'https://e.test', 1, 'ask', 'complete')",
+      )
+      .run()
+    sqlite
+      .prepare('INSERT INTO feedback_events VALUES (?, ?, ?, ?, ?, ?)')
+      .run('fb1', 'accepted', 'inbox.mark_read', 'item-1', 'prop-1', 1)
+    const insert = sqlite.prepare(
+      `INSERT INTO activity_events (id, ts, kind, action, target, status, routine)
+       VALUES (?, ?, 'File', 'read', 'f.csv', 'ok', 0)`,
+    )
+    for (let i = 0; i < 6; i++) insert.run(`evt-${i}`, i)
+    pruneActivity(sqlite, 3)
+    expect((sqlite.prepare('SELECT count(*) AS n FROM model_calls').get() as { n: number }).n).toBe(
+      1,
+    )
+    expect(
+      (sqlite.prepare('SELECT count(*) AS n FROM feedback_events').get() as { n: number }).n,
+    ).toBe(1)
+    expect(
+      (sqlite.prepare('SELECT count(*) AS n FROM activity_events').get() as { n: number }).n,
+    ).toBe(3)
+  })
+
+  // pins: equal timestamps keep the higher rowid (later insert wins)
+  it('keeps later inserts on an equal-ts tie', () => {
+    const sqlite = trailDatabase()
+    const insert = sqlite.prepare(
+      `INSERT INTO activity_events (id, ts, kind, action, target, status, routine)
+       VALUES (?, 5, 'File', 'read', ?, 'ok', 0)`,
+    )
+    insert.run('first', 'first.csv')
+    insert.run('second', 'second.csv')
+    insert.run('third', 'third.csv')
+    pruneActivity(sqlite, 2)
+    const targets = (
+      sqlite.prepare('SELECT target FROM activity_events ORDER BY rowid').all() as {
+        target: string
+      }[]
+    ).map((row) => row.target)
+    expect(targets).toEqual(['second.csv', 'third.csv'])
+  })
+})
+
 describe('csvCell formula escaping', () => {
   // pins: every formula prefix char is neutralised with a leading apostrophe
   // (a CR-leading cell is also RFC-quoted, so its escaped form sits inside quotes)

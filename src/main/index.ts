@@ -8,6 +8,7 @@ import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { createActivityRecorder, pruneActivity } from './activity/activity-store'
+import { createSaveActivityExport } from './activity/save-activity-export'
 import { gatherAskContext } from './ask/ask-context'
 import { createStoreReader } from './ask/store-reads'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
@@ -97,29 +98,20 @@ const pickCalendarFile = async (): Promise<string | null> => {
   return result.canceled ? null : (result.filePaths[0] ?? null)
 }
 
+/** Writes the activity CSV where the user chooses (see save-activity-export). */
+const saveActivityExport = createSaveActivityExport({
+  showSaveDialog: (options) =>
+    mainWindow && !mainWindow.isDestroyed()
+      ? dialog.showSaveDialog(mainWindow, options)
+      : dialog.showSaveDialog(options),
+  writeFile: (path, contents) => writeFileSync(path, contents, 'utf8'),
+  defaultPath: join(app.getPath('downloads'), 'activity-trail.csv'),
+})
+
 /**
  * Writes the onboarding log where the user chooses. Main owns both the native
  * dialog and the write, so a cancelled dialog can never look like a saved file.
  */
-/**
- * Writes the activity CSV where the user chooses. Main owns both the native
- * dialog and the write, so a cancelled dialog can never look like a saved file.
- */
-const saveActivityExport = async (csv: string): Promise<{ saved: boolean; path?: string }> => {
-  const options = {
-    title: 'Export activity trail',
-    defaultPath: join(app.getPath('downloads'), 'activity-trail.csv'),
-    filters: [{ name: 'CSV', extensions: ['csv'] }],
-  }
-  const result =
-    mainWindow && !mainWindow.isDestroyed()
-      ? await dialog.showSaveDialog(mainWindow, options)
-      : await dialog.showSaveDialog(options)
-  if (result.canceled || !result.filePath) return { saved: false }
-  writeFileSync(result.filePath, csv, 'utf8')
-  return { saved: true, path: result.filePath }
-}
-
 const saveOnboardingExport = async (json: string): Promise<{ saved: boolean; path?: string }> => {
   const options = {
     title: 'Export onboarding log',

@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import type { IpcMain } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type CalendarView, calendarViewSchema } from '../shared/calendar'
@@ -123,6 +124,7 @@ import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
 import type { CalendarConnectApi } from './calendar/calendar-connect'
 import { CalendarFileError } from './calendar/calendar-file'
+import { getCalendarPath } from './calendar/calendar-store'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import {
@@ -157,6 +159,7 @@ import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
+import { workbookPath } from './workbook/workbook-files'
 
 const failure = (
   code: IpcErrorCode,
@@ -406,9 +409,9 @@ export const handleActivityExport = async (
   }
   if (!input.database) return failure('INTERNAL', 'The activity trail is unavailable.')
   if (!input.saveExport) return failure('INTERNAL', 'The export destination is unavailable.')
-  const rows = listActivityForExport(input.database.sqlite, request.data ?? {})
-  const csv = buildActivityCsv(rows)
   try {
+    const rows = listActivityForExport(input.database.sqlite, request.data ?? {})
+    const csv = buildActivityCsv(rows)
     const outcome = await input.saveExport(csv)
     return { ok: true, data: { ...outcome, count: rows.length } }
   } catch {
@@ -1076,7 +1079,10 @@ export const handleCalendarViewRequest = async (input: {
   readonly navigationTargets: NavigationTargets
   readonly readCalendarView: () => Promise<CalendarView>
   readonly activity?: ActivityRecorder | undefined
+  /** Display name only (a basename main resolved); never a path. */
+  readonly calendarName?: (() => string | undefined) | undefined
 }): Promise<CalendarViewResult> => {
+  const calendarTarget = (): string => input.calendarName?.() ?? 'calendar'
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   }
@@ -1089,7 +1095,7 @@ export const handleCalendarViewRequest = async (input: {
     recordSafely(input.activity, {
       kind: 'File',
       action: 'read',
-      target: 'calendar',
+      target: calendarTarget(),
       status: data.connected ? 'ok' : 'not-connected',
       detailCode: `events=${data.events.length}`,
       routine: true,
@@ -1100,7 +1106,7 @@ export const handleCalendarViewRequest = async (input: {
     recordSafely(input.activity, {
       kind: 'File',
       action: 'read',
-      target: 'calendar',
+      target: calendarTarget(),
       status: 'failed',
       detailCode: 'calendar-unavailable',
       routine: true,
@@ -1425,6 +1431,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         navigationTargets: options.navigationTargets,
         readWorkbookDelta: options.readWorkbookDelta,
         activity,
+        workbookName: basename(workbookPath(options.dataSource.get().path)),
       }),
     ),
   )
@@ -1488,6 +1495,11 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
         navigationTargets: options.navigationTargets,
         readCalendarView: options.readCalendarView,
         activity,
+        calendarName: () => {
+          if (!options.database) return undefined
+          const chosen = getCalendarPath(options.database)
+          return chosen ? basename(chosen) : undefined
+        },
       }),
     ),
   )

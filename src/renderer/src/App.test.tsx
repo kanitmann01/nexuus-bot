@@ -479,15 +479,7 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = [
-    'Desk',
-    'Inbox',
-    'Calendar',
-    'Memory',
-    'Activity',
-    'Studio',
-    'Settings',
-  ] as const
+  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Activity', 'Studio', 'Settings'] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform

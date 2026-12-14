@@ -146,6 +146,29 @@ describe('ActivityView', () => {
     expect(screen.getByText('This call is no longer recorded; its detail is gone.')).toBeVisible()
   })
 
+  // pins: a masked decision row renders its safe target (proposal id), nothing else
+  it('renders a decision row by its masked target only', async () => {
+    const decision: ActivityEntry = {
+      id: 'decision:fb1',
+      ts: TS,
+      kind: 'Decision',
+      action: 'commitment.add',
+      target: 'prop-123',
+      status: 'dismissed',
+      detailCode: null,
+      routine: false,
+      modelCallId: null,
+      modelOrPurpose: null,
+      durationMs: null,
+      requestBytes: null,
+      responseBytes: null,
+    }
+    install(async () => page([decision]))
+    render(<ActivityView />)
+    expect(await screen.findByText('prop-123')).toBeVisible()
+    expect(screen.getByText('commitment.add')).toBeVisible()
+  })
+
   // pins: kind chips filter on the server
   it('filters by kind chip through the server', async () => {
     const desk = install(async () => page([fileEntry()]))
@@ -185,7 +208,8 @@ describe('ActivityView', () => {
     render(<ActivityView />)
     await screen.findByText('plan.csv')
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
-    expect(await screen.findByText('Saved 1 rows to the file you chose.')).toBeVisible()
+    expect(await screen.findByText(/Saved 1 rows to the file you chose\./)).toBeVisible()
+    expect(screen.getAllByText(/newest 10,000 rows across all sources/).length).toBeGreaterThan(0)
     expect(desk.exportActivity).toHaveBeenCalledTimes(1)
   })
 

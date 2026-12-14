@@ -156,6 +156,21 @@ describe('handleActivityExport', () => {
     expect(captured).toContain(',Settings,set,llm_base,saved,')
   })
 
+  // pins: a write failure (or a failing save seam) is a typed INTERNAL, never a throw
+  it('answers INTERNAL when the save seam fails', async () => {
+    const database = openTempDatabase()
+    const result = await handleActivityExport({
+      senderUrl: appFileUrl,
+      payload: undefined,
+      navigationTargets,
+      database,
+      saveExport: async () => {
+        throw new Error('disk full')
+      },
+    })
+    expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } })
+  })
+
   // pins: a cancelled dialog is a successful call that saved nothing
   it('reports a cancelled save honestly', async () => {
     const database = openTempDatabase()

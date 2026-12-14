@@ -2,11 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mailStatusSchema } from '../../shared/ipc-contract'
 import type { MailStatus } from '../../shared/mail'
-import {
-  emptyMailStatus,
-  isMailThreadItemId,
-  MAIL_THREAD_ITEM_PREFIX,
-} from '../../shared/mail'
+import { emptyMailStatus, isMailThreadItemId, MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
 import { type ActivityRecorder, hashedThreadId, recordSafely } from '../activity/activity-store'
 import type { DatabaseHandle } from '../database/database'
 import {

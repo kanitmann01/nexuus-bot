@@ -188,6 +188,14 @@ export const createStoreReader = ({
     const all = listInboxItems(database)
     const eligible = unreadOnly ? all.filter((item) => !item.read) : all
     const selected = eligible.slice(0, MAX_INBOX_ITEMS)
+    // Counts only: inbox titles and bodies never reach the trail.
+    recordSafely(activity, {
+      kind: 'File',
+      action: 'read',
+      target: 'inbox',
+      status: 'ok',
+      detailCode: `items=${all.length},unread=${all.filter((item) => !item.read).length}`,
+    })
     return format(
       (shown) =>
         `inbox: ${eligible.length} ${unreadOnly ? 'unread ' : ''}items total, showing newest ${shown}`,
@@ -263,7 +271,7 @@ export const createStoreReader = ({
         lines.slice(0, MAX_WORKBOOK_LINES).map((line) => ({ line: entry(line), source: { name } })),
       )
     } catch (error) {
-      traceRead(basename(path) || 'workbook', 'failed')
+      traceRead(basename(workbookPath(path)) || 'workbook', 'failed')
       if (error instanceof WorkbookDeltaError) return refusal(error.message)
       if (error instanceof Database.SqliteError)
         return refusal('The workbook store could not be read.')

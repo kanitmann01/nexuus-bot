@@ -89,13 +89,24 @@ const clean = (value: string, max: number): string =>
     .slice(0, max)
 
 /**
- * A target is a display name or an id, never a path: keep only the final
- * segment if a caller handed over something path-shaped.
+ * A target is a display name or an id, never a path. Order matters: strip
+ * control characters first, then keep only the final path segment, then cap
+ * at MAX_TARGET (capping first could cut a path mid-segment and keep a
+ * directory fragment). A drive-relative remnant (`C:secret.txt`, a drive
+ * letter and colon followed by a non-separator) loses its drive prefix, so
+ * the recorded name is just `secret.txt`.
  */
 const cleanTarget = (value: string): string => {
-  const cleaned = clean(value, MAX_TARGET)
-  const parts = cleaned.split(/[\\/]/).filter((part) => part.length > 0)
-  return parts.length > 0 ? (parts[parts.length - 1] as string) : cleaned
+  const stripped = value
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+  const parts = stripped.split(/[\\/]/).filter((part) => part.trim().length > 0)
+  const last = parts.length > 0 ? (parts[parts.length - 1] as string) : stripped
+  return last
+    .replace(/^[A-Za-z]:(?![\\/])/, '')
+    .trim()
+    .slice(0, MAX_TARGET)
 }
 
 /** An opaque thread id: the thread key is a subject line, so only a digest may be recorded. */
@@ -195,10 +206,25 @@ interface UnionRow {
  * memory content, mail subjects and bodies are never read here, so search
  * cannot find them either. A source whose table is absent (an older database
  * before its migration, a partial test double) contributes no rows.
+ *
+ * Decision targets are masked in SQL (search runs on the masked target, so a
+ * legacy row cannot leak through search either): text-bearing actions
+ * (commitment.add text, mail.send/mail.reply content JSON) show their
+ * proposal id; a legacy mail-thread item id (which embeds the subject) shows
+ * a legacy marker plus proposal-id prefix. New rows store digests (ask
+ * service), which pass through untouched. Plain ids show as themselves.
  */
+const DECISION_TARGET = `CASE
+    WHEN action IN ('commitment.add', 'mail.send', 'mail.reply') THEN proposal_id
+    WHEN action IN ('inbox.mark_read', 'mail.file') AND item_id LIKE 'mail-thread:%'
+      THEN 'mail-thread:legacy-' || substr(proposal_id, 1, 8)
+    ELSE item_id
+  END`
+
 const trailSql = (sqlite: Sqlite): string | null => {
   const parts: string[] = []
-  if (hasTable(sqlite, 'model_calls'))
+  const hasModelCalls = hasTable(sqlite, 'model_calls')
+  if (hasModelCalls)
     parts.push(
       `SELECT 'model:' || id AS id, started_at AS ts, 'Model call' AS kind, 'call' AS action,
         endpoint AS target, outcome AS status, NULL AS detailCode, 0 AS routine, id AS modelCallId,
@@ -208,17 +234,23 @@ const trailSql = (sqlite: Sqlite): string | null => {
   if (hasTable(sqlite, 'feedback_events'))
     parts.push(
       `SELECT 'decision:' || id AS id, created_at AS ts, 'Decision' AS kind, action,
-        item_id AS target, kind AS status, NULL AS detailCode, 0 AS routine, NULL AS modelCallId,
+        ${DECISION_TARGET} AS target, kind AS status, NULL AS detailCode, 0 AS routine,
+        NULL AS modelCallId,
         NULL AS modelOrPurpose, NULL AS durationMs, NULL AS requestBytes, NULL AS responseBytes,
         rowid AS ord FROM feedback_events`,
     )
   if (hasTable(sqlite, 'activity_events'))
     parts.push(
-      `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, e.target, e.status,
+      hasModelCalls
+        ? `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, e.target, e.status,
         e.detail_code AS detailCode, e.routine, e.model_call_id AS modelCallId,
         c.purpose AS modelOrPurpose, NULL AS durationMs, NULL AS requestBytes, NULL AS responseBytes,
         e.rowid AS ord FROM activity_events e
-        LEFT JOIN model_calls c ON c.id = e.model_call_id`,
+        LEFT JOIN model_calls c ON c.id = e.model_call_id`
+        : `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, e.target, e.status,
+        e.detail_code AS detailCode, e.routine, e.model_call_id AS modelCallId,
+        NULL AS modelOrPurpose, NULL AS durationMs, NULL AS requestBytes, NULL AS responseBytes,
+        e.rowid AS ord FROM activity_events e`,
     )
   return parts.length > 0 ? parts.join(' UNION ALL ') : null
 }
@@ -283,7 +315,9 @@ export const listActivity = (sqlite: Sqlite, query: ActivityListQuery = {}): Act
   const limit = Math.min(MAX_LIMIT, Math.max(1, Math.trunc(query.limit ?? DEFAULT_LIMIT)))
   const offset = Math.max(0, Math.trunc(query.offset ?? 0))
 
-  const counted = filteredSql(sqlite, query, false, false)
+  // Counts follow the same routine visibility as the page (but every kind,
+  // before the kind filter), so a chip count always matches its visible list.
+  const counted = filteredSql(sqlite, query, false, true)
   const counts: { kind: ActivityKind; count: number }[] = []
   let total = 0
   if (counted) {
@@ -315,8 +349,8 @@ export const listActivity = (sqlite: Sqlite, query: ActivityListQuery = {}): Act
       ).map(toEntry)
     : []
 
-  // `total` counts every kind before the kind filter; the visible total follows the filter.
-  const visible = filteredSql(sqlite, query, true, false)
+  // The visible total follows the kind filter AND the routine visibility, exactly like the page.
+  const visible = filteredSql(sqlite, query, true, true)
   let visibleTotal = total
   if (visible) {
     const row = sqlite
@@ -351,7 +385,7 @@ const FORMULA_PREFIXES = new Set(['=', '+', '-', '@', '\t', '\r', '\n'])
  * including when spaces precede the formula character).
  */
 export const csvCell = (value: string): string => {
-  const trimmed = value.replace(/^ +/, '')
+  const trimmed = value.replace(/^[ \u00a0]+/, '')
   let cell = value
   const first = trimmed[0]
   if (first !== undefined && FORMULA_PREFIXES.has(first)) cell = `'${cell}`

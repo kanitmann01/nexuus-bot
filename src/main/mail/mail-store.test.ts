@@ -44,7 +44,7 @@ describe('mail store: migration', () => {
       ['thread', 'text', 1, 1],
       ['handled_ts', 'real', 1, 0],
     ])
-    // A fresh folder records the whole journal: thirteen migrations today.
+    // A fresh folder records the whole journal: fourteen migrations today.
     expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
       n: 14,
     })

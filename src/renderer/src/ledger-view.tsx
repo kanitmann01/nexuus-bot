@@ -299,7 +299,7 @@ export function ActivityView(): JSX.Element {
     setSearch(next.search)
     setShowRoutine(next.showRoutine)
     setSelectedId(null)
-    void read(0, false, 1, next)
+    // The read itself is owned by the effect over these filter states.
   }
 
   const exportCsv = async (): Promise<void> => {
@@ -317,7 +317,7 @@ export function ActivityView(): JSX.Element {
       }
       setExportMessage(
         result.data.saved
-          ? `Saved ${result.data.count} rows to the file you chose.`
+          ? `Saved ${result.data.count} rows to the file you chose. The CSV holds the newest 10,000 rows across all sources, respecting the filters and routine setting above.`
           : 'No file was saved.',
       )
     } catch {
@@ -448,6 +448,10 @@ export function ActivityView(): JSX.Element {
           {exportMessage}
         </p>
       ) : null}
+      <p className="m-0 max-w-[620px] text-xs text-[var(--muted)]" data-export-note>
+        Export saves the newest 10,000 rows across all sources, respecting the filters and routine
+        setting above.
+      </p>
       {error ? (
         <p
           role="alert"
