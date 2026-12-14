@@ -22,6 +22,7 @@ import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
+import { WorkbookSettings } from './workbook-settings'
 
 const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
@@ -201,6 +202,7 @@ export function App(): JSX.Element {
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <MailSettings />
             <CalendarSettings />
+            <WorkbookSettings />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}
               onDismiss={setDismissedUpdateVersion}

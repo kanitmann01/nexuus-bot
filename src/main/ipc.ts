@@ -96,15 +96,29 @@ import {
   updateSetChannelRequestSchema,
   updateStateSchema,
   type WorkbookDeltaIpcResult,
+  type WorkbookPickFileData,
+  type WorkbookPickFileResult,
+  type WorkbookPreviewData,
+  type WorkbookPreviewResult,
+  type WorkbookSetMappingResult,
   type WorkViewIpcResult,
   workbookDeltaRequestSchema,
+  workbookPickFileDataSchema,
+  workbookPickFileRequestSchema,
+  workbookPreviewDataSchema,
+  workbookPreviewRequestSchema,
+  workbookSetMappingRequestSchema,
   workViewGetRequestSchema,
 } from '../shared/ipc-contract'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
-import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
+import {
+  type WorkbookDeltaResult,
+  type WorkbookMapping,
+  workbookDeltaResultSchema,
+} from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
 import type { StoreReader } from './ask/store-reads'
 import { InboxUnavailableError } from './brief/compose-brief'
@@ -143,7 +157,10 @@ import { listSettingEntries, setSettingEntry } from './settings/settings-store'
 import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
+import type { WorkbookConnectApi } from './workbook/workbook-connect'
 import { WorkbookDeltaError } from './workbook/workbook-delta-service'
+
+export type { WorkbookConnectApi }
 
 const failure = (
   code: IpcErrorCode,
@@ -221,6 +238,7 @@ export interface IpcHandlerOptions {
   readonly readWorkView: () => Promise<WorkView>
   readonly readCalendarView: () => Promise<CalendarView>
   readonly calendar?: CalendarConnectApi | undefined
+  readonly workbook?: WorkbookConnectApi | undefined
   readonly gatherAskContext?:
     | (() =>
         | { text: string; sources: { name: string }[] }
@@ -812,21 +830,106 @@ export const handleWorkbookDelta = async (
     }
   } catch (error) {
     if (!(error instanceof WorkbookDeltaError)) throw error
-    const codes = {
-      no_data_source: 'WORKBOOK_NO_DATA_SOURCE',
-      file_missing: 'WORKBOOK_FILE_MISSING',
-      invalid_csv: 'WORKBOOK_INVALID',
-      file_too_large: 'WORKBOOK_INVALID',
-      worker_failed: 'WORKBOOK_READ_FAILED',
-    } as const
-    const messages = {
-      no_data_source: 'No data source is set.',
-      file_missing: 'Workbook file not found.',
-      invalid_csv: 'The workbook could not be read.',
-      file_too_large: 'The workbook is too large.',
-      worker_failed: 'The workbook reader did not finish.',
-    } as const
-    return failure(codes[error.code], messages[error.code])
+    return workbookFailure(error)
+  }
+}
+
+/** The typed envelope for a workbook refusal; a mapping refusal keeps its plain reason. */
+const workbookFailure = (error: WorkbookDeltaError) => {
+  const codes = {
+    no_data_source: 'WORKBOOK_NO_DATA_SOURCE',
+    file_missing: 'WORKBOOK_FILE_MISSING',
+    invalid_csv: 'WORKBOOK_INVALID',
+    file_too_large: 'WORKBOOK_INVALID',
+    worker_failed: 'WORKBOOK_READ_FAILED',
+    mapping_invalid: 'WORKBOOK_INVALID',
+  } as const
+  const messages = {
+    no_data_source: 'No data source is set.',
+    file_missing: 'Workbook file not found.',
+    invalid_csv: 'The workbook could not be read.',
+    file_too_large: 'The workbook is too large.',
+    worker_failed: 'The workbook reader did not finish.',
+    mapping_invalid: error.message,
+  } as const
+  return failure(codes[error.code], messages[error.code])
+}
+
+/** Trust and validate before the bounded, snapshot-free workbook preview. */
+export const handleWorkbookPreview = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly previewWorkbook: (sheet?: string | undefined) => Promise<WorkbookPreviewData>
+}): Promise<WorkbookPreviewResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = workbookPreviewRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  try {
+    return {
+      ok: true,
+      data: workbookPreviewDataSchema.parse(await input.previewWorkbook(parsed.data.sheet)),
+    }
+  } catch (error) {
+    if (!(error instanceof WorkbookDeltaError)) throw error
+    return workbookFailure(error)
+  }
+}
+
+/** Trust and validate before main opens the workbook file dialog. The renderer never names a path. */
+export const handleWorkbookPickFile = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly pickFile: () => Promise<WorkbookPickFileData>
+}): Promise<WorkbookPickFileResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  if (!workbookPickFileRequestSchema.safeParse(input.payload).success) {
+    return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  }
+  try {
+    return { ok: true, data: workbookPickFileDataSchema.parse(await input.pickFile()) }
+  } catch (error) {
+    if (!(error instanceof WorkbookDeltaError)) throw error
+    return workbookFailure(error)
+  }
+}
+
+/**
+ * Trust and validate before saving the sales mapping. A refused mapping
+ * (missing role column, text amount) answers WORKBOOK_INVALID with the plain
+ * reason and persists nothing; a saved mapping answers the fresh preview.
+ */
+export const handleWorkbookSetMapping = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly setMapping: (
+    mapping: WorkbookMapping,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>
+  readonly previewWorkbook: (sheet?: string | undefined) => Promise<WorkbookPreviewData>
+}): Promise<WorkbookSetMappingResult> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const parsed = workbookSetMappingRequestSchema.safeParse(input.payload)
+  if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+  try {
+    const saved = await input.setMapping(parsed.data)
+    if (!saved.ok) return failure('WORKBOOK_INVALID', saved.reason)
+    return {
+      ok: true,
+      data: workbookPreviewDataSchema.parse(
+        await input.previewWorkbook(parsed.data.sheet ?? undefined),
+      ),
+    }
+  } catch (error) {
+    if (!(error instanceof WorkbookDeltaError)) throw error
+    return workbookFailure(error)
   }
 }
 
@@ -1273,6 +1376,40 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+  const workbook = options.workbook
+  if (workbook) {
+    ipcMain.handle(IPC_CHANNELS.workbookPreview, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleWorkbookPreview({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          previewWorkbook: (sheet) => workbook.preview(sheet),
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.workbookPickFile, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleWorkbookPickFile({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          pickFile: () => workbook.pickFile(),
+        }),
+      ),
+    )
+    ipcMain.handle(IPC_CHANNELS.workbookSetMapping, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleWorkbookSetMapping({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          setMapping: (mapping) => workbook.setMapping(mapping),
+          previewWorkbook: (sheet) => workbook.preview(sheet),
+        }),
+      ),
+    )
+  }
   ipcMain.handle(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleBriefRequest({

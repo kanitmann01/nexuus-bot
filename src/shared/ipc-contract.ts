@@ -6,7 +6,7 @@ import { modelErrorFieldSchema, modelReplySchema } from './model'
 import { onboardingRecordRequestSchema } from './onboarding'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
 import { workViewSchema } from './work-view'
-import { workbookDeltaResultSchema } from './workbook'
+import { workbookDeltaResultSchema, workbookMappingSchema } from './workbook'
 
 /**
  * The typed IPC contract shared by the main process, the preload script and the
@@ -361,6 +361,53 @@ export type AiReadinessResult = z.infer<typeof aiReadinessResultSchema>
 export const workbookDeltaRequestSchema = z.strictObject({})
 export const workbookDeltaIpcResultSchema = ipcResultSchema(workbookDeltaResultSchema)
 export type WorkbookDeltaIpcResult = z.infer<typeof workbookDeltaIpcResultSchema>
+
+/**
+ * The mapping card's bounded preview: the chosen file by name only, its sheet
+ * names, and at most 50 rows by 12 columns of display text. Reading it never
+ * captures a snapshot. The request may name a sheet to preview instead of the
+ * saved one; the renderer never names a path.
+ */
+export const workbookPreviewRequestSchema = z.strictObject({
+  sheet: z.string().min(1).max(255).optional(),
+})
+export type WorkbookPreviewRequest = z.infer<typeof workbookPreviewRequestSchema>
+
+export const workbookPreviewDataSchema = z.strictObject({
+  fileName: z.string().nullable(),
+  sheets: z.array(z.string()),
+  columns: z.array(z.string()),
+  rows: z.array(z.array(z.string())),
+  mapping: workbookMappingSchema.nullable(),
+})
+export type WorkbookPreviewData = z.infer<typeof workbookPreviewDataSchema>
+export const workbookPreviewResultSchema = ipcResultSchema(workbookPreviewDataSchema)
+export type WorkbookPreviewResult = z.infer<typeof workbookPreviewResultSchema>
+
+/**
+ * Choosing a workbook file takes no arguments: main owns the native dialog.
+ * A pick reports `changed: false` for a cancelled dialog and carries no
+ * preview, so a cancel neither claims a choice nor fails on an unreadable
+ * old file.
+ */
+export const workbookPickFileRequestSchema = z.void()
+export const workbookPickFileDataSchema = z.discriminatedUnion('changed', [
+  z.strictObject({ changed: z.literal(false) }),
+  z.strictObject({ changed: z.literal(true), preview: workbookPreviewDataSchema }),
+])
+export type WorkbookPickFileData = z.infer<typeof workbookPickFileDataSchema>
+export const workbookPickFileResultSchema = ipcResultSchema(workbookPickFileDataSchema)
+export type WorkbookPickFileResult = z.infer<typeof workbookPickFileResultSchema>
+
+/**
+ * Saving the five-role mapping sends the mapping value itself (file name,
+ * sheet, role columns by header name). Main validates it against the live
+ * workbook and refuses with the plain reason; the answer is the fresh preview.
+ */
+export const workbookSetMappingRequestSchema = workbookMappingSchema
+export type WorkbookSetMappingRequest = z.infer<typeof workbookSetMappingRequestSchema>
+export const workbookSetMappingResultSchema = ipcResultSchema(workbookPreviewDataSchema)
+export type WorkbookSetMappingResult = z.infer<typeof workbookSetMappingResultSchema>
 
 export const briefGetRequestSchema = z.strictObject({})
 export const briefIpcResultSchema = ipcResultSchema(briefSchema)

@@ -59,7 +59,12 @@ export const zipOf = (files: ZipFile[]): Buffer => {
   return Buffer.concat([...localParts, directory, end])
 }
 
-export type CellValue = string | number | boolean | null | { readonly numeric: string }
+export type CellValue =
+  | string
+  | number
+  | boolean
+  | null
+  | { readonly numeric: string; readonly style?: number | undefined }
 
 export interface SheetSpec {
   readonly name: string
@@ -75,6 +80,8 @@ export interface XlsxOptions {
   readonly noSharedStrings?: boolean
   /** Store zip entries instead of deflating them. */
   readonly stored?: boolean | undefined
+  /** Raw xl/styles.xml content, for number-format (percent/date) fixtures. */
+  readonly stylesXml?: string | undefined
 }
 
 const escapeXml = (text: string): string =>
@@ -108,7 +115,8 @@ export const xlsxOf = (sheets: SheetSpec[], options: XlsxOptions = {}): Buffer =
     const at = ` r="${reference}"`
     if (typeof value === 'number') return `<c${at}><v>${value}</v></c>`
     if (typeof value === 'boolean') return `<c${at} t="b"><v>${value ? '1' : '0'}</v></c>`
-    if (typeof value === 'object') return `<c${at}><v>${value.numeric}</v></c>`
+    if (typeof value === 'object')
+      return `<c${at}${value.style === undefined ? '' : ` s="${value.style}"`}><v>${value.numeric}</v></c>`
     if (options.inlineStrings)
       return `<c${at} t="inlineStr"><is><t>${escapeXml(value)}</t></is></c>`
     return `<c${at} t="s"><v>${sharedIndex(value)}</v></c>`
@@ -150,6 +158,9 @@ export const xlsxOf = (sheets: SheetSpec[], options: XlsxOptions = {}): Buffer =
     content: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relEntries.join('')}</Relationships>`,
     stored: options.stored,
   })
+  if (options.stylesXml !== undefined) {
+    files.push({ name: 'xl/styles.xml', content: options.stylesXml, stored: options.stored })
+  }
   if (!options.noSharedStrings) {
     files.push({
       name: 'xl/sharedStrings.xml',

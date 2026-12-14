@@ -171,12 +171,9 @@ describe('workbook snapshot repository: save and list', () => {
 
     const [snapshot] = listSnapshots(database, source)
     expect(snapshot?.rows).toEqual(rows)
-    expect(snapshot?.rows.map((r) => typeof r.amountCents)).toEqual([
-      'string',
-      'string',
-      'string',
-      'string',
-    ])
+    expect((snapshot?.rows as WorkbookRow[] | undefined)?.map((r) => typeof r.amountCents)).toEqual(
+      ['string', 'string', 'string', 'string'],
+    )
   })
 
   it('preserves row order inside a snapshot', () => {
@@ -185,7 +182,9 @@ describe('workbook snapshot repository: save and list', () => {
 
     saveSnapshotIfChanged(database, 1000, rows, source)
 
-    expect(listSnapshots(database, source)[0]?.rows.map((r) => r.id)).toEqual(['z', 'a', 'm'])
+    expect(
+      (listSnapshots(database, source)[0]?.rows as WorkbookRow[] | undefined)?.map((r) => r.id),
+    ).toEqual(['z', 'a', 'm'])
   })
 
   it('does not mutate the rows it is given', () => {

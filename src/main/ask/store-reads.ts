@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import Database from 'better-sqlite3'
+import { isMappedDeltaResult } from '../../shared/workbook'
 import { CalendarFileError, readCalendarEvents } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
@@ -13,7 +14,7 @@ import {
   withThreads,
 } from '../mail/mail-core'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
-import { workbookPath } from '../workbook/workbook-files'
+import { legacyRowLine, mappedRowLine, workbookSourceName } from '../workbook/workbook-format'
 import { SOURCE_NAME_UNAVAILABLE, truncateBytes } from './ask-context'
 
 /** One `read-store` request, exactly as the tool schema accepts it. */
@@ -229,17 +230,24 @@ export const createStoreReader = ({
       )
       if (workbook.status !== 'ok')
         return format(() => 'workbook: no baseline yet, so no changes can be reported', [])
-      const lines = [
-        ...workbook.delta.added.map((row) => `${row.id} | ${row.text} | ${money(row.amountCents)}`),
-        ...workbook.delta.changed.map(
-          (change) =>
-            `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
-        ),
-        ...workbook.delta.removed.map(
-          (row) => `${row.id} | removed | ${row.text} | ${money(row.amountCents)}`,
-        ),
-      ]
-      const name = basename(workbookPath(path))
+      const lines = isMappedDeltaResult(workbook)
+        ? [
+            ...workbook.delta.added.map((row) => mappedRowLine(row)),
+            ...workbook.delta.changed.map(
+              (change) =>
+                `${mappedRowLine(change.after)} | changed | was ${mappedRowLine(change.before)}`,
+            ),
+            ...workbook.delta.removed.map((row) => `${mappedRowLine(row)} | removed`),
+          ]
+        : [
+            ...workbook.delta.added.map((row) => legacyRowLine(row)),
+            ...workbook.delta.changed.map(
+              (change) =>
+                `${change.after.id} | changed | ${change.before.text} (${money(change.before.amountCents)}) -> ${change.after.text} (${money(change.after.amountCents)})`,
+            ),
+            ...workbook.delta.removed.map((row) => legacyRowLine(row, 'removed')),
+          ]
+      const name = workbookSourceName(database, path)
       return format(
         (shown) => `workbook: ${lines.length} changed rows total, showing ${shown}`,
         lines.slice(0, MAX_WORKBOOK_LINES).map((line) => ({ line: entry(line), source: { name } })),

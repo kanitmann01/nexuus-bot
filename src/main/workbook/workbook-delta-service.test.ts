@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
@@ -166,7 +167,9 @@ describe('readWorkbookDelta: errors', () => {
 
     await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 })
 
-    expect(listSnapshots(db, resolve(directory))[0]?.rows[0]?.id).toBe('csv-row')
+    expect((listSnapshots(db, resolve(directory))[0]?.rows[0] as WorkbookRow | undefined)?.id).toBe(
+      'csv-row',
+    )
   })
 
   it('throws file_missing when the folder has no workbook.csv', async () => {
@@ -471,8 +474,14 @@ describe('readWorkbookDelta: later calls', () => {
       now: T0 + 25 * HOUR_MS,
     })
 
-    expect(result.delta.added.map((row) => row.id)).toEqual(['10', '9', 'B', 'a', 'é'])
-    expect(result.delta.removed.map((row) => row.id)).toEqual(['seed'])
+    expect((result.delta.added as WorkbookRow[]).map((row) => row.id)).toEqual([
+      '10',
+      '9',
+      'B',
+      'a',
+      'é',
+    ])
+    expect((result.delta.removed as WorkbookRow[]).map((row) => row.id)).toEqual(['seed'])
   })
 
   it('reads the workbook fresh on every call (no caching of file contents)', async () => {
@@ -489,7 +498,7 @@ describe('readWorkbookDelta: later calls', () => {
 
     const third = await readWorkbookDelta({ db, dataSourcePath: directory, now: T0 + 26 * HOUR_MS })
 
-    expect(second.delta.added.map((row) => row.id)).toEqual(['b'])
+    expect((second.delta.added as WorkbookRow[]).map((row) => row.id)).toEqual(['b'])
     expect(third.delta.added).toEqual([])
     expect(third.delta.removed).toEqual([])
   })

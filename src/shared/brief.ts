@@ -24,7 +24,12 @@ export const briefWorkbookSchema = z.discriminatedUnion('status', [
     /** A snapshot exists for this source, so its absence is a break, not a first look. */
     hadBaseline: z.boolean().optional(),
   }),
-  z.strictObject({ status: z.literal('invalid'), expectedPath: z.string() }),
+  z.strictObject({
+    status: z.literal('invalid'),
+    expectedPath: z.string(),
+    /** The plain refusal reason (for example a mapping that no longer fits). */
+    reason: z.string().optional(),
+  }),
   z.strictObject({ status: z.literal('no-baseline') }),
   z.strictObject({
     status: z.literal('ok'),

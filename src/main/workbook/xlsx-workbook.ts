@@ -392,6 +392,316 @@ export const readXlsxRows = (data: Buffer, maxBytes: number = MAX_WORKBOOK_BYTES
 }
 
 /**
+ * One grid cell for the mapped sales mode. `display` is what the user sees
+ * (percent and date formats applied), `canonical` is the exact stored text
+ * kept for later arithmetic, and `numeric` says the stored cell was a number
+ * (money amounts are validated from this, never from display text).
+ */
+export interface GridCell {
+  readonly display: string
+  readonly canonical: string
+  readonly numeric: boolean
+}
+
+export const emptyGridCell: GridCell = { display: '', canonical: '', numeric: false }
+
+const NUMERIC_TEXT = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+const PLAIN_DECIMAL = /^(-?)(\d*)(?:\.(\d*))?$/
+
+/** Strips quoted literals, bracketed tags and escapes so format tokens can be matched. */
+const unquotedFormat = (code: string): string => code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, '')
+
+/** How many decimals a percent format shows: 0% none, 0.00% two. */
+const percentPlaces = (code: string, fmtId: number): number => {
+  if (fmtId === 9) return 0
+  if (fmtId === 10) return 2
+  const match = unquotedFormat(code).match(/0(?:\.(0+))?%/)
+  return match?.[1]?.length ?? 0
+}
+
+const DATE_FORMAT_IDS = new Set([...Array.from({ length: 9 }, (_, i) => 14 + i), 45, 46, 47])
+
+const isDateFormat = (code: string, fmtId: number): boolean =>
+  DATE_FORMAT_IDS.has(fmtId) || /[ymdhs]/i.test(unquotedFormat(code))
+
+/** value times 100, rounded half up to `places` decimals, by string arithmetic only. */
+const percentDisplay = (raw: string, places: number): string => {
+  const match = raw.match(PLAIN_DECIMAL)
+  if (!match || ((match[2] ?? '') === '' && (match[3] ?? '') === '')) return raw
+  const sign = match[1] ?? ''
+  const wholePart = match[2] ?? ''
+  const fractionPart = match[3] ?? ''
+  const point = wholePart.length + 2
+  let digits = wholePart + fractionPart
+  while (digits.length < point) digits += '0'
+  const whole = digits.slice(0, point)
+  const rest = digits.slice(point)
+  const kept = (rest + '0'.repeat(places)).slice(0, places)
+  const roundUp = (rest[places] ?? '0') >= '5'
+  let scaled = BigInt(whole + kept === '' ? '0' : whole + kept)
+  if (roundUp) scaled += 1n
+  const text = scaled.toString().padStart(places + 1, '0')
+  const rendered = places === 0 ? text : `${text.slice(0, -places)}.${text.slice(-places)}`
+  return `${scaled === 0n ? '' : sign}${rendered}%`
+}
+
+/** An Excel date serial as its ISO calendar date; anything else stays as stored. */
+const serialToIsoDate = (raw: string): string => {
+  const match = raw.match(PLAIN_DECIMAL)
+  if (!match || match[1] === '-') return raw
+  const whole = match[2] ?? ''
+  if (whole === '') return raw
+  const days = BigInt(whole)
+  if (days > 3_000_000n) return raw
+  const epoch = Date.UTC(1899, 11, 30)
+  return new Date(epoch + Number(days) * 86_400_000).toISOString().slice(0, 10)
+}
+
+interface CellFormats {
+  readonly byIndex: number[]
+  readonly codes: Map<number, string>
+}
+
+/**
+ * The cellXfs format ids and custom format codes from styles.xml. A workbook
+ * with no styles part keeps the values-only read; a styles part that cannot
+ * be read is never a reason to refuse the file.
+ */
+const cellFormats = (xml: string): CellFormats => {
+  const byIndex: number[] = []
+  const codes = new Map<number, string>()
+  let section: 'numFmts' | 'cellXfs' | null = null
+  try {
+    for (const event of xmlEvents(xml)) {
+      if (event.kind === 'open' || event.kind === 'self') {
+        if (event.name === 'numFmts') section = 'numFmts'
+        else if (event.name === 'cellXfs') section = 'cellXfs'
+        else if (event.name === 'numFmt' && section === 'numFmts') {
+          const id = Number.parseInt(attribute(event.attrs, 'numFmtId') ?? '', 10)
+          if (Number.isInteger(id))
+            codes.set(id, decodeXml(attribute(event.attrs, 'formatCode') ?? ''))
+        } else if (event.name === 'xf' && section === 'cellXfs') {
+          const id = Number.parseInt(attribute(event.attrs, 'numFmtId') ?? '0', 10)
+          byIndex.push(Number.isInteger(id) ? id : 0)
+        }
+        continue
+      }
+      if (event.kind === 'close' && (event.name === 'numFmts' || event.name === 'cellXfs'))
+        section = null
+    }
+  } catch {
+    return { byIndex: [], codes }
+  }
+  return { byIndex, codes }
+}
+
+/** A numeric cell as its format shows it; every other format keeps the stored text. */
+const formattedNumber = (raw: string, style: string | undefined, formats: CellFormats): string => {
+  if (!PLAIN_DECIMAL.test(raw)) return raw
+  const index = Number.parseInt(style ?? '0', 10)
+  const fmtId = Number.isInteger(index) ? (formats.byIndex[index] ?? 0) : 0
+  const code = formats.codes.get(fmtId) ?? ''
+  if (fmtId === 9 || fmtId === 10 || unquotedFormat(code).includes('%'))
+    return percentDisplay(raw, percentPlaces(code, fmtId))
+  if (isDateFormat(code, fmtId)) return serialToIsoDate(raw)
+  return raw
+}
+
+interface DeclaredSheet {
+  readonly name: string
+  readonly part: string
+}
+
+/** The declared tabs in workbook order, resolved to archive parts; null when undeclared. */
+const declaredSheets = (
+  entries: Map<string, ZipEntry>,
+  part: (name: string) => string,
+): DeclaredSheet[] | null => {
+  if (!entries.has('xl/workbook.xml') || !entries.has('xl/_rels/workbook.xml.rels')) return null
+  try {
+    const targets = new Map<string, string>()
+    for (const match of part('xl/_rels/workbook.xml.rels').matchAll(
+      /<(?:[\w]+:)?Relationship\b([^>]*)>/g,
+    )) {
+      const tag = match[1] ?? ''
+      const id = attribute(tag, 'Id')
+      const target = attribute(tag, 'Target')
+      if (id && target) targets.set(id, target)
+    }
+    const sheets: DeclaredSheet[] = []
+    for (const match of part('xl/workbook.xml').matchAll(/<(?:[\w]+:)?sheet\b([^>]*)>/g)) {
+      const tag = match[1] ?? ''
+      const name = attribute(tag, 'name')
+      const id = tag.match(/\b(?:[\w]+:)?id="([^"]+)"/)?.[1]
+      const target = id ? targets.get(id) : undefined
+      if (name === undefined || !target) continue
+      const resolved = target.startsWith('/') ? target.slice(1) : `xl/${target}`
+      if (entries.has(resolved)) sheets.push({ name: decodeXml(name), part: resolved })
+    }
+    return sheets.length > 0 ? sheets : null
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    return null
+  }
+}
+
+/** The workbook's declared tab names in display order; [] when unreadable. */
+export const readXlsxSheetNames = (
+  data: Buffer,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): string[] => {
+  try {
+    const entries = zipEntries(data)
+    const budget: Budget = { remaining: maxBytes }
+    const part = (name: string): string => {
+      const entry = entries.get(name)
+      if (!entry) throw malformed()
+      return entryData(data, entry, budget).toString('utf8')
+    }
+    return declaredSheets(entries, part)?.map((sheet) => sheet.name) ?? []
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    throw malformed()
+  }
+}
+
+interface GridCellState {
+  readonly attrs: string
+  readonly value: string[]
+  readonly inline: string[]
+  inValue: boolean
+  textDepth: number
+  phoneticDepth: number
+}
+
+/** One worksheet as typed grid cells, blank rows dropped and trailing empties trimmed. */
+const sheetGrid = (xml: string, shared: string[], formats: CellFormats): GridCell[][] => {
+  const rows: GridCell[][] = []
+  let row: GridCell[] | null = null
+  let cell: GridCellState | null = null
+  let nextColumn = 0
+  const finishCell = (): void => {
+    if (!cell || !row) {
+      cell = null
+      return
+    }
+    const reference = attribute(cell.attrs, 'r')
+    const column = reference === undefined ? nextColumn : columnIndex(reference)
+    if (column < 0 || column >= MAX_COLUMNS) throw malformed()
+    nextColumn = column + 1
+    const kind = attribute(cell.attrs, 't')
+    let grid: GridCell
+    if (kind === 'inlineStr') {
+      const text = cell.inline.join('')
+      grid = { display: text, canonical: text, numeric: false }
+    } else {
+      const raw = cell.value.join('')
+      if (kind === 's') {
+        const index = Number.parseInt(raw, 10)
+        if (!Number.isInteger(index) || index < 0 || index >= shared.length) throw malformed()
+        const text = shared[index] ?? ''
+        grid = { display: text, canonical: text, numeric: false }
+      } else if (kind === 'b') {
+        const text = raw.trim() === '1' ? 'TRUE' : 'FALSE'
+        grid = { display: text, canonical: text, numeric: false }
+      } else if ((kind === undefined || kind === 'n') && NUMERIC_TEXT.test(raw.trim())) {
+        const canonical = raw.trim()
+        grid = {
+          display: formattedNumber(canonical, attribute(cell.attrs, 's'), formats),
+          canonical,
+          numeric: true,
+        }
+      } else {
+        grid = { display: raw, canonical: raw, numeric: false }
+      }
+    }
+    while (row.length < column) row.push(emptyGridCell)
+    row[column] = grid
+    cell = null
+  }
+  for (const event of xmlEvents(xml)) {
+    if (event.kind === 'text') {
+      if (cell?.inValue) cell.value.push(event.text)
+      else if (cell && cell.textDepth > 0 && cell.phoneticDepth === 0) cell.inline.push(event.text)
+      continue
+    }
+    if (event.kind === 'open' || event.kind === 'self') {
+      if (event.name === 'row') {
+        if (event.kind === 'self') continue
+        if (row) throw malformed()
+        row = []
+        nextColumn = 0
+      } else if (event.name === 'c') {
+        if (!row || cell) throw malformed()
+        cell = {
+          attrs: event.attrs,
+          value: [],
+          inline: [],
+          inValue: false,
+          textDepth: 0,
+          phoneticDepth: 0,
+        }
+        if (event.kind === 'self') finishCell()
+      } else if (event.name === 'v' && cell && event.kind === 'open') cell.inValue = true
+      else if (event.name === 'rPh' && cell && event.kind === 'open') cell.phoneticDepth++
+      else if (event.name === 't' && cell && event.kind === 'open') cell.textDepth++
+      continue
+    }
+    if (event.name === 'v' && cell) cell.inValue = false
+    else if (event.name === 'rPh' && cell && cell.phoneticDepth > 0) cell.phoneticDepth--
+    else if (event.name === 't' && cell && cell.textDepth > 0) cell.textDepth--
+    else if (event.name === 'c') finishCell()
+    else if (event.name === 'row') {
+      if (!row || cell) throw malformed()
+      while (row.length > 0 && (row.at(-1)?.display ?? '').trim() === '') row.pop()
+      if (row.some((grid) => grid.display.trim() !== '')) rows.push(row)
+      row = null
+    }
+  }
+  if (row || cell) throw malformed()
+  return rows
+}
+
+/**
+ * Reads one worksheet (by declared tab name, else the first declared tab,
+ * else archive order) as typed grid cells. Percent and date cells carry the
+ * display the user sees; the canonical text is the stored number, exact.
+ */
+export const readXlsxGrid = (
+  data: Buffer,
+  sheetName?: string,
+  maxBytes: number = MAX_WORKBOOK_BYTES,
+): GridCell[][] => {
+  try {
+    const entries = zipEntries(data)
+    const budget: Budget = { remaining: maxBytes }
+    const part = (name: string): string => {
+      const entry = entries.get(name)
+      if (!entry) throw malformed()
+      return entryData(data, entry, budget).toString('utf8')
+    }
+    const shared = entries.has('xl/sharedStrings.xml')
+      ? sharedStrings(part('xl/sharedStrings.xml'))
+      : []
+    const formats = entries.has('xl/styles.xml')
+      ? cellFormats(part('xl/styles.xml'))
+      : { byIndex: [], codes: new Map<number, string>() }
+    const declared = declaredSheets(entries, part)
+    let sheetPart: string
+    if (sheetName !== undefined) {
+      const found = declared?.find((sheet) => sheet.name === sheetName)
+      if (!found) throw malformed()
+      sheetPart = found.part
+    } else if (declared?.[0]) sheetPart = declared[0].part
+    else sheetPart = firstSheetPart(entries, part)
+    return sheetGrid(part(sheetPart), shared, formats)
+  } catch (error) {
+    if (error instanceof WorkbookParseError) throw error
+    throw malformed()
+  }
+}
+
+/**
  * Maps the first worksheet onto the workbook contract. Extra columns are
  * ignored and the four required columns may be in any order. Record numbers
  * count parsed rows (blank rows are dropped), not worksheet row numbers.

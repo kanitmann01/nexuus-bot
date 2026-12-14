@@ -1,7 +1,13 @@
 import Database from 'better-sqlite3'
 import type { Brief } from '../../shared/brief'
 import type { InboxItem } from '../../shared/ipc-contract'
-import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
+import {
+  decimalToCents,
+  isMappedDeltaResult,
+  type MappedRow,
+  type WorkbookDeltaResult,
+  type WorkbookRow,
+} from '../../shared/workbook'
 import { WorkbookDeltaError, type WorkbookDeltaErrorCode } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 
@@ -9,7 +15,9 @@ import { workbookPath } from '../workbook/workbook-files'
 export type WorkbookReadFailureCode = WorkbookDeltaErrorCode | 'unreadable'
 
 export interface ComposeBriefInput {
-  workbook: { ok: true; result: WorkbookDeltaResult } | { ok: false; code: WorkbookReadFailureCode }
+  workbook:
+    | { ok: true; result: WorkbookDeltaResult }
+    | { ok: false; code: WorkbookReadFailureCode; message?: string | undefined }
   inbox: readonly InboxItem[]
   dataSourcePath: string
   /** A snapshot already exists for this source, so a missing workbook is a break. */
@@ -30,7 +38,12 @@ export const captureWorkbook = async (
   try {
     return { ok: true, result: await read() }
   } catch (error) {
-    if (error instanceof WorkbookDeltaError) return { ok: false, code: error.code }
+    if (error instanceof WorkbookDeltaError)
+      return {
+        ok: false,
+        code: error.code,
+        ...(error.code === 'mapping_invalid' ? { message: error.message } : {}),
+      }
     // An unreadable file (EACCES, a vanished folder) is still the workbook's
     // failure, not the whole desk's. A programmer error stays one.
     if (isUnreadableFile(error)) return { ok: false, code: 'unreadable' }
@@ -82,6 +95,23 @@ const rowHighlight = (kind: 'added' | 'removed', row: WorkbookRow): Highlight =>
   deltaCents: null,
 })
 
+/**
+ * A mapped row in the brief highlight vocabulary: the deal names the row,
+ * region and stage describe it, and the canonical amount text becomes exact
+ * integer cents by string arithmetic (never a float). An amount that is not
+ * a plain decimal reads as zero cents here; the snapshot keeps the canonical.
+ */
+const mappedHighlight = (kind: 'added' | 'removed' | 'changed', row: MappedRow): Highlight => ({
+  kind,
+  id: row.deal.display,
+  text: [row.region.display, row.stage.display]
+    .map((value) => value.trim())
+    .filter((value) => value !== '')
+    .join(' · '),
+  amountCents: decimalToCents(row.amount.canonical) ?? '0',
+  deltaCents: null,
+})
+
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
     const expectedPath = workbookPath(input.dataSourcePath)
@@ -94,11 +124,39 @@ const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
         ...(input.hadBaseline ? { hadBaseline: true } : {}),
       }
     }
-    return { status: 'invalid', expectedPath }
+    return {
+      status: 'invalid',
+      expectedPath,
+      ...(input.workbook.ok === false && input.workbook.message
+        ? { reason: input.workbook.message }
+        : {}),
+    }
   }
   const { result } = input.workbook
   if (result.status === 'no-baseline') return { status: 'no-baseline' }
   if (result.baselineCapturedAt === null) throw new Error('Workbook baseline missing')
+  if (isMappedDeltaResult(result)) {
+    const { added, changed, removed } = result.delta
+    const mappedChanges: Highlight[] = changed.map(({ before, after }) => {
+      const base = mappedHighlight('changed', after)
+      const beforeCents = decimalToCents(before.amount.canonical) ?? '0'
+      return {
+        ...base,
+        deltaCents: (BigInt(base.amountCents) - BigInt(beforeCents)).toString(),
+      }
+    })
+    return {
+      status: 'ok',
+      baselineCapturedAt: result.baselineCapturedAt,
+      windowCovered: result.windowCovered,
+      counts: { added: added.length, changed: changed.length, removed: removed.length },
+      highlights: [
+        ...mappedChanges.sort(rank),
+        ...added.map((row) => mappedHighlight('added', row)).sort(rank),
+        ...removed.map((row) => mappedHighlight('removed', row)).sort(rank),
+      ].slice(0, 3),
+    }
+  }
   const { added, changed, removed } = result.delta
   const changes: Highlight[] = changed.map(({ before, after }) => ({
     kind: 'changed',

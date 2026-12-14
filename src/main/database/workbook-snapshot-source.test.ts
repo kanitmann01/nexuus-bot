@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { WorkbookRow } from '../../shared/workbook'
+import { isMappedDeltaResult, type WorkbookRow } from '../../shared/workbook'
 import {
   MAX_WORKBOOK_CSV_BYTES,
   readWorkbookDelta,
@@ -86,7 +86,9 @@ describe('repository: per-source snapshots', () => {
       return saveSnapshotIfChanged(db, Number(at), rowsFor(tag), SRC[which]) ? 'T' : 'F'
     })
     const stored = (['A', 'B'] as const).flatMap((w) =>
-      listSnapshots(db, SRC[w]).map((s) => `${w}${s.capturedAt}=${s.rows[0]?.text}`),
+      listSnapshots(db, SRC[w]).map(
+        (s) => `${w}${s.capturedAt}=${(s.rows as WorkbookRow[])[0]?.text}`,
+      ),
     )
     expect(saved.join('')).toBe(flags)
     expect(stored.join(' ')).toBe(state)
@@ -121,6 +123,7 @@ describe('repository: per-source snapshots', () => {
 describe('readWorkbookDelta: switching folders', () => {
   /** "<status>@<baseline hours after T0>[+covered|-uncovered] <+added -removed ~changed>". */
   const summary = (r: Awaited<ReturnType<typeof readWorkbookDelta>>): string => {
+    if (isMappedDeltaResult(r)) return 'mapped'
     const baseline = r.baselineCapturedAt === null ? null : (r.baselineCapturedAt - T0) / HOUR
     const delta = [
       ...r.delta.added.map((x) => `+${x.id}`),
