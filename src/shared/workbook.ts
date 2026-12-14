@@ -146,8 +146,8 @@ export const MAX_DECIMAL_WHOLE_DIGITS = 128
 
 export const decimalToCents = (value: string): string | null => {
   const match = value.trim().match(/^(-?)(\d+(?:\.\d*)?|\.\d+)$/)
-  if (!match) return null
-  const sign = match[1]
+  if (!match || match[2] === undefined) return null
+  const sign = match[1] === '-' ? '-' : ''
   const body = match[2]
   const dot = body.indexOf('.')
   const whole = dot < 0 ? body : body.slice(0, dot)

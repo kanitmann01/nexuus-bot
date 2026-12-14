@@ -2,9 +2,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { mailStatusSchema } from '../../shared/ipc-contract'
 import type { MailStatus } from '../../shared/mail'
-import { emptyMailStatus, MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
+import { emptyMailStatus, isMailThreadItemId, MAIL_THREAD_ITEM_PREFIX } from '../../shared/mail'
 import type { DatabaseHandle } from '../database/database'
 import {
+  type ActionExecution,
+  type ActionReceipt,
   deleteInboxItem,
   findInboxItem,
   type MailItemUpsert,
@@ -34,6 +36,43 @@ export type MailDatabase = Pick<DatabaseHandle, 'orm' | 'sqlite'>
 export const MAIL_STATUS_FILE = 'mail-status.json'
 
 const threadKey = (thread: string): string => thread.trim() || '(no subject)'
+
+/** The one refusal inside the mail-file transaction; identity, never message text. */
+class RefusedMailFile extends Error {}
+const refusedMailFile = new RefusedMailFile('mail file execution refused')
+
+/**
+ * Executes one approved `mail.file` proposal: the receipted twin of the
+ * Inbox's Mark handled button. One synchronous transaction inserts the unique
+ * receipt, marks the thread handled, and retires the inbox line. A duplicate
+ * receipt or a missing (or non-mail) target rolls the whole transaction back
+ * and reports `unavailable`; an unexpected database error is rethrown.
+ */
+export const executeMailFile = (
+  database: MailDatabase & Pick<DatabaseHandle, 'sqlite'>,
+  receipt: ActionReceipt,
+): ActionExecution => {
+  const { sqlite } = database
+  const findReceipt = sqlite.prepare('SELECT 1 FROM action_receipts WHERE proposal_id = ?')
+  const insertReceipt = sqlite.prepare(
+    'INSERT INTO action_receipts (proposal_id, item_id, executed_at) VALUES (?, ?, ?)',
+  )
+  try {
+    return sqlite.transaction((): ActionExecution => {
+      if (findReceipt.get(receipt.proposalId) !== undefined) return 'unavailable'
+      const item = findInboxItem(database, receipt.itemId)
+      if (item === null || !isMailThreadItemId(item.id)) throw refusedMailFile
+      insertReceipt.run(receipt.proposalId, receipt.itemId, receipt.executedAt.getTime())
+      markHandled(database, item.source, () => Math.floor(receipt.executedAt.getTime() / 1000))
+      markInboxItemRead(database, item.id)
+      deleteInboxItem(database, item.id)
+      return 'executed'
+    })()
+  } catch (error) {
+    if (error === refusedMailFile) return 'unavailable'
+    throw error
+  }
+}
 
 /** The inbox id one mail thread owns, stable across polls. */
 export const mailThreadItemId = (thread: string): string =>
