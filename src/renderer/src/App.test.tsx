@@ -146,6 +146,8 @@ beforeEach(() => {
           templateUrl: '',
           importUrl: '',
           signInUrl: '',
+          selfAddress: '',
+          observedOutbound: false,
         },
       })),
       listMemories: vi.fn(async () => ({ ok: true as const, data: [] })),
