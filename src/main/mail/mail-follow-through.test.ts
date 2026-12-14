@@ -22,12 +22,15 @@ import {
 } from '../database/settings-repository'
 import { createInboxCardsApi } from '../inbox/inbox-card-service'
 import { createMailCardFiler, createMailCardHandlers } from './mail-card-handlers'
+import type { MailMessage } from './mail-core'
 import {
+  buildMailCardInputs,
   localDayKey,
   mailDigestDedupeKey,
   mailFollowUpDedupeKey,
   normalizeMailSelfAddress,
   senderAddress,
+  sha256Hex,
 } from './mail-follow-through'
 import { handled } from './mail-store'
 import { MailWatch, mailThreadItemId } from './mail-watch'
@@ -92,7 +95,7 @@ const freshDesk = (): Desk => {
   setSetting(database, MAIL_FOLDER_SETTING_KEY, mail)
   const activity = createActivityRecorder({ database })
   let watchRef: MailWatch
-  const handlers = createMailCardHandlers((thread) => watchRef.markThreadHandled(thread))
+  const handlers = createMailCardHandlers((ref) => watchRef.markThreadHandledRef(ref))
   const cards = createInboxCardsApi(database, {
     activity,
     handlers,
@@ -230,6 +233,66 @@ describe('mail follow-through pure helpers', () => {
   it('names the local day of the injectable clock', () => {
     expect(localDayKey(NOW)).toBe('2026-11-11')
   })
+
+  const message = (over: Partial<MailMessage>): MailMessage => ({
+    id: 'x@x',
+    inReplyTo: '',
+    sender: 'Priya <priya@example.com>',
+    to: '',
+    cc: '',
+    subject: 'Thread',
+    dateTs: 0,
+    thread: 'Thread',
+    importance: '',
+    ...over,
+  })
+
+  it('includes a thread at exactly 24 hours old in the digest', () => {
+    const inputs = buildMailCardInputs({
+      messages: [
+        message({
+          id: 'b@x',
+          subject: 'Boundary thread',
+          thread: 'Boundary thread',
+          dateTs: (NOW - DAY) / 1000,
+        }),
+        message({
+          id: 's@x',
+          subject: 'Just older thread',
+          thread: 'Just older thread',
+          dateTs: (NOW - DAY) / 1000 - 1,
+        }),
+      ],
+      handledThreads: new Set<string>(),
+      nowMs: NOW,
+      selfAddress: '',
+    })
+    const digest = inputs.find((input) => input.kind === 'mail_digest')
+    expect(digest?.body).toContain('Boundary thread')
+    expect(digest?.body).not.toContain('Just older thread')
+  })
+
+  it('names a one-thread remainder in the singular', () => {
+    const messages = Array.from({ length: 21 }, (_, index) =>
+      message({
+        id: `t${index}@x`,
+        subject: `Thread ${index}`,
+        thread: `Thread ${index}`,
+        dateTs: (NOW - HOUR) / 1000,
+      }),
+    )
+    const inputs = buildMailCardInputs({
+      messages,
+      handledThreads: new Set<string>(),
+      nowMs: NOW,
+      selfAddress: '',
+    })
+    const digest = inputs.find((input) => input.kind === 'mail_digest')
+    const lines = digest?.body.split('\n') ?? []
+    expect(lines).toHaveLength(21)
+    expect(lines[lines.length - 1]).toBe('and 1 more thread')
+    expect(digest?.body.length).toBeLessThanOrEqual(4000)
+  })
 })
 
 describe('mail digest cards through MailWatch', () => {
@@ -328,6 +391,31 @@ describe('mail digest cards through MailWatch', () => {
     expect(body).not.toContain('Alpha thread')
     expect(body).toContain('Beta thread')
     expect(String((digests[0] as Row).title)).toContain('1 thread ')
+  })
+
+  it('files a clamped 20-thread digest within the card body cap with an accurate remainder', async () => {
+    const desk = freshDesk()
+    for (let index = 0; index < 20; index += 1) {
+      desk.write(
+        `t${index}.eml`,
+        eml({
+          from: `${'AveryLongSenderName '.repeat(8)}<sender${index}@example.com>`,
+          subject: `Thread ${index} ${'LongSubjectPadding '.repeat(20)}`,
+          id: `t${index}@x`,
+          dateMs: NOW - HOUR,
+        }),
+      )
+    }
+    await desk.poll()
+    const digests = cardRows(desk.database, 'mail_digest')
+    expect(digests).toHaveLength(1)
+    const body = String((digests[0] as Row).body)
+    expect(body.length).toBeLessThanOrEqual(4000)
+    const lines = body.split('\n')
+    const remainder = lines[lines.length - 1] ?? ''
+    // Every thread is named either by a shown line or by the remainder.
+    expect(remainder).toBe(`and ${20 - (lines.length - 1)} more threads`)
+    expect(lines.length).toBeLessThan(20)
   })
 })
 
@@ -533,6 +621,90 @@ describe('waiting-on-you follow-up cards through MailWatch', () => {
     expect(accepted.outcome).toBe('refused')
     expect(refusing.list().waiting.map((card) => card.id)).toContain(added.card.id)
   })
+
+  it('handled threads are excluded from the follow-up set too', async () => {
+    const desk = followUpDesk()
+    desk.setSelf('jane@example.com')
+    expect(desk.watch.markThreadHandled('Waiting thread')).toBe(true)
+    await desk.poll()
+    expect(cardRows(desk.database, 'mail_follow_up')).toHaveLength(0)
+  })
+
+  it('files and decides a follow-up whose subject alone busts the meta cap, by hash', async () => {
+    const desk = freshDesk()
+    desk.setSelf('jane@example.com')
+    const hugeSubject = `Huge ${'x'.repeat(9000)}`
+    desk.write(
+      'w1.eml',
+      eml({
+        from: 'Priya <priya@example.com>',
+        subject: hugeSubject,
+        id: 'w1@x',
+        dateMs: NOW - 3 * DAY,
+      }),
+    )
+    desk.write(
+      's1.eml',
+      eml({
+        from: 'Jane <jane@example.com>',
+        subject: 'Sent copy',
+        id: 's1@x',
+        dateMs: NOW - 5 * HOUR,
+      }),
+    )
+    await desk.poll()
+    const followUps = cardRows(desk.database, 'mail_follow_up')
+    expect(followUps).toHaveLength(1)
+    const meta = JSON.parse(String((followUps[0] as Row).meta)) as Record<string, unknown>
+    expect(meta.thread).toBeUndefined()
+    expect(meta.threadHash).toBe(sha256Hex(hugeSubject))
+    expect(new TextEncoder().encode(String((followUps[0] as Row).meta)).length).toBeLessThanOrEqual(
+      8192,
+    )
+
+    expect(desk.cards.dismiss(String((followUps[0] as Row).id)).outcome).toBe('decided')
+    expect(handled(desk.database).has(hugeSubject)).toBe(true)
+    expect(
+      listInboxItems(desk.database).some((item) => item.id === mailThreadItemId(hugeSubject)),
+    ).toBe(false)
+    expect(handledActivity(desk.database)).toHaveLength(1)
+    await desk.poll()
+    expect(cardRows(desk.database, 'mail_follow_up')).toHaveLength(1)
+  })
+
+  it('rolls the handled marker back when retiring the inbox line fails, then succeeds on retry', async () => {
+    const desk = followUpDesk()
+    desk.setSelf('jane@example.com')
+    await desk.poll()
+    const [followUp] = cardRows(desk.database, 'mail_follow_up') as Row[]
+    expect(followUp).toBeDefined()
+    const cardId = String(followUp?.id)
+
+    desk.database.sqlite.exec(
+      "CREATE TRIGGER fail_mail_line_delete BEFORE DELETE ON inbox_items BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END",
+    )
+    try {
+      expect(desk.cards.dismiss(cardId).outcome).toBe('refused')
+    } finally {
+      desk.database.sqlite.exec('DROP TRIGGER IF EXISTS fail_mail_line_delete')
+    }
+    // The refusal left nothing behind: no marker, the card still waiting,
+    // the inbox line still there, and no handled activity row.
+    expect(handled(desk.database).has('Waiting thread')).toBe(false)
+    expect(desk.cards.list().waiting.map((card) => card.id)).toContain(cardId)
+    expect(
+      listInboxItems(desk.database).some((item) => item.id === mailThreadItemId('Waiting thread')),
+    ).toBe(true)
+    expect(handledActivity(desk.database)).toHaveLength(0)
+
+    // The retry redoes the whole mark: marker, line retired, exactly one row.
+    expect(desk.cards.dismiss(cardId).outcome).toBe('decided')
+    expect(handled(desk.database).has('Waiting thread')).toBe(true)
+    expect(
+      listInboxItems(desk.database).some((item) => item.id === mailThreadItemId('Waiting thread')),
+    ).toBe(false)
+    expect(handledActivity(desk.database)).toHaveLength(1)
+  })
 })
 
 describe('sample suppression', () => {
@@ -589,6 +761,36 @@ describe('bundled flow package', () => {
 
     const zipPath = join(process.cwd(), 'resources', 'power-automate', 'nexuus-mail-flow.zip')
     expect(statSync(zipPath).size).toBeGreaterThan(0)
+    // The shipped zip carries exactly the entries build.py assembles from
+    // the package manifest: both manifests, and the three definition files
+    // per flow. Read the central directory directly (no zip dependency).
+    const buf = readFileSync(zipPath)
+    let eocd = -1
+    for (let i = buf.length - 22; i >= 0; i -= 1) {
+      if (buf.readUInt32LE(i) === 0x06054b50) {
+        eocd = i
+        break
+      }
+    }
+    expect(eocd).toBeGreaterThanOrEqual(0)
+    const entryCount = buf.readUInt16LE(eocd + 10)
+    let offset = buf.readUInt32LE(eocd + 16)
+    const entryNames: string[] = []
+    for (let n = 0; n < entryCount; n += 1) {
+      expect(buf.readUInt32LE(offset)).toBe(0x02014b50)
+      const nameLen = buf.readUInt16LE(offset + 28)
+      const extraLen = buf.readUInt16LE(offset + 30)
+      const commentLen = buf.readUInt16LE(offset + 32)
+      entryNames.push(buf.toString('utf8', offset + 46, offset + 46 + nameLen))
+      offset += 46 + nameLen + extraLen + commentLen
+    }
+    const expected = ['manifest.json', 'Microsoft.Flow/flows/manifest.json']
+    for (const assetPath of flowsManifest.flowAssets.assetPaths) {
+      const dir = `Microsoft.Flow/flows/${assetPath}/`
+      expected.push(`${dir}definition.json`, `${dir}apisMap.json`, `${dir}connectionsMap.json`)
+    }
+    expect(entryNames).toHaveLength(8)
+    expect([...entryNames].sort()).toEqual([...expected].sort())
 
     const setup = readFileSync(
       join(process.cwd(), 'resources', 'power-automate', 'nexuus-email-flow', 'SETUP.md'),

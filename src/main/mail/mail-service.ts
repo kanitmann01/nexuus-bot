@@ -5,6 +5,7 @@ import {
   POWER_AUTOMATE_SIGN_IN_URL,
   POWER_AUTOMATE_TEMPLATE_URL,
 } from '../../shared/mail'
+import type { MailThreadRef } from './mail-card-handlers'
 import { MailWatch, type MailWatchOptions } from './mail-watch'
 
 /** How often a running app re-reads the folder. The flow writes every few minutes. */
@@ -55,6 +56,8 @@ export interface MailService {
   markHandled(itemId: string): boolean
   /** Marks a thread handled by name (the follow-up card effect); idempotent. */
   markThreadHandled(thread: string): boolean
+  /** Marks the thread a follow-up card names, by thread key and/or its hash. */
+  markThreadHandledRef(ref: MailThreadRef): boolean
   connect(): Promise<MailConnectOutcome>
   downloadFlow(): Promise<{ saved: boolean; path: string | null }>
   start(): void
@@ -91,6 +94,7 @@ export const createMailService = (options: MailServiceOptions): MailService => {
     poll,
     markHandled: (itemId) => watch.markHandled(itemId),
     markThreadHandled: (thread) => watch.markThreadHandled(thread),
+    markThreadHandledRef: (ref) => watch.markThreadHandledRef(ref),
     downloadFlow: async () => {
       const path = options.prepareFlowPackage ? await options.prepareFlowPackage() : null
       return { saved: path !== null, path }

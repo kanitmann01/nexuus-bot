@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { INBOX_CARD_BODY_MAX, INBOX_CARD_META_MAX_BYTES } from '../../shared/inbox-cards'
 import type { NewInboxCard } from '../inbox/inbox-card-store'
 import type { MailMessage } from './mail-core'
 
@@ -23,7 +24,25 @@ const TITLE_MAX = 200
 export const sha256Hex = (value: string): string =>
   createHash('sha256').update(value, 'utf8').digest('hex')
 
-const threadKeyOf = (thread: string): string => thread.trim() || '(no subject)'
+export const threadKeyOf = (thread: string): string => thread.trim() || '(no subject)'
+
+const remainderLine = (count: number): string =>
+  `and ${count} more ${count === 1 ? 'thread' : 'threads'}`
+
+/**
+ * The follow-up card meta: the full thread key rides along only when the
+ * serialized meta provably fits the card store's byte cap. A decoded
+ * subject can run to many kilobytes, so a long key is omitted and the
+ * sha256 hash alone identifies the thread; the handler resolves that hash
+ * back to the thread (see `MailWatch.markThreadHandledRef`).
+ */
+const followUpMeta = (key: string): Readonly<Record<string, unknown>> => {
+  const threadHash = sha256Hex(key)
+  const withThread = { thread: key, threadHash }
+  const fits =
+    new TextEncoder().encode(JSON.stringify(withThread)).length <= INBOX_CARD_META_MAX_BYTES
+  return fits ? withThread : { threadHash }
+}
 
 const clip = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 3).trimEnd()}...`
@@ -105,14 +124,17 @@ const threadSummaries = (
       })
     }
   }
+  // Handled markers are stored under the raw thread and under its key;
+  // either spelling retires the thread from both selections. Normalize the
+  // markers once into a set so the per-thread check stays a single lookup.
+  const handledKeys = new Set<string>()
+  for (const marker of handledThreads) {
+    handledKeys.add(marker)
+    handledKeys.add(threadKeyOf(marker))
+  }
   const summaries: ThreadSummary[] = []
   for (const [key, group] of groups) {
-    // Handled markers are stored under the raw thread and under its key;
-    // either spelling retires the thread from both selections.
-    const handled = [...handledThreads].some(
-      (marker) => marker === key || threadKeyOf(marker) === key,
-    )
-    if (!handled) summaries.push({ key, latest: group.latest, count: group.count })
+    if (!handledKeys.has(key)) summaries.push({ key, latest: group.latest, count: group.count })
   }
   summaries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
   return summaries
@@ -162,11 +184,25 @@ export const buildMailCardInputs = (input: MailFollowThroughInput): NewInboxCard
     (summary) => summary.latest.dateTs > 0 && summary.latest.dateTs * 1000 >= digestCutoff,
   )
   if (active.length > 0) {
-    const lines = active
-      .slice(0, MAIL_DIGEST_MAX_LINES)
-      .map((summary) => threadLine(summary, nowMs))
-    if (active.length > MAIL_DIGEST_MAX_LINES) {
-      lines.push(`and ${active.length - MAIL_DIGEST_MAX_LINES} more threads`)
+    // The card store refuses a body past INBOX_CARD_BODY_MAX, and a refused
+    // card is never filed, so the line budget is the stricter of the line
+    // cap and the character budget: stop adding thread lines while the
+    // remainder line still fits, then name the threads left over.
+    const lines: string[] = []
+    let bodyLength = 0
+    const lineCap = Math.min(active.length, MAIL_DIGEST_MAX_LINES)
+    for (let index = 0; index < lineCap; index += 1) {
+      const summary = active[index] as ThreadSummary
+      const line = threadLine(summary, nowMs)
+      const nextLength = lines.length === 0 ? line.length : bodyLength + 1 + line.length
+      const remainingIfStopped = active.length - lines.length
+      const reserve = remainingIfStopped > 0 ? 1 + remainderLine(remainingIfStopped).length : 0
+      if (lines.length > 0 && nextLength + reserve > INBOX_CARD_BODY_MAX) break
+      lines.push(line)
+      bodyLength = nextLength
+    }
+    if (active.length > lines.length) {
+      lines.push(remainderLine(active.length - lines.length))
     }
     inputs.push({
       kind: 'mail_digest',
@@ -204,9 +240,9 @@ export const buildMailCardInputs = (input: MailFollowThroughInput): NewInboxCard
         actionLabel: 'Handled',
         windowHours: 72,
         dedupeKey: mailFollowUpDedupeKey(summary.key),
-        // The thread name stays local to the card (the body carries it too);
-        // activity rows only ever see the hash.
-        meta: { thread: summary.key, threadHash: sha256Hex(summary.key) },
+        // The thread name stays local to the card (the body carries it too),
+        // bounded by the meta byte cap; activity rows only ever see the hash.
+        meta: followUpMeta(summary.key),
       })
     }
   }

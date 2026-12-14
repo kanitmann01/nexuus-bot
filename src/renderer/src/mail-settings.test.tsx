@@ -198,6 +198,39 @@ describe('MailSettings', () => {
     expect(await screen.findByText('Your email address was saved.')).toBeInTheDocument()
   })
 
+  it('rechecks outbound mail right after saving the address, so the gate copy is fresh', async () => {
+    const setSetting = vi.fn(async () => ({
+      ok: true as const,
+      data: { key: 'mail_self_address', kind: 'text' as const, value: 'jane@example.com' },
+    }))
+    const pollMail = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...watching, selfAddress: 'jane@example.com', observedOutbound: true },
+    }))
+    getMailState.mockResolvedValue({ ok: true, data: watching })
+    Object.defineProperty(window, 'desk', {
+      configurable: true,
+      value: {
+        getMailState,
+        connectMail,
+        downloadMailFlow,
+        pickMailFolder,
+        setSetting,
+        pollMail,
+        onMailChanged: () => () => {},
+      },
+    })
+    render(<MailSettings />)
+    expect(await screen.findByText(/detection is off/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Your email address/), {
+      target: { value: 'jane@example.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save address' }))
+    await waitFor(() => expect(pollMail).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/detection is on/)).toBeInTheDocument()
+    expect(screen.queryByText(/saving only incoming mail/)).not.toBeInTheDocument()
+  })
+
   it('shows a typed envelope error from the bridge', async () => {
     getMailState.mockResolvedValue({
       ok: false,

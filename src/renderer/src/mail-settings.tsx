@@ -99,7 +99,7 @@ export function MailSettings(): JSX.Element {
       const browserLine = opened
         ? hasTemplate
           ? 'Power Automate is open on the template.'
-          : 'Power Automate is open in your browser; in My flows choose Import, then Import Package, and pick the flow packages (both flows) from Downloads.'
+          : 'Power Automate is open in your browser; in My flows choose Import, then Import Package (Legacy), and pick the flow zip (both flows) from Downloads.'
         : 'Power Automate could not be opened in your browser.'
       if (opened && (hasTemplate || packagePath !== null)) {
         setNotice(hasTemplate ? browserLine : `${packageLine} ${browserLine}`)
@@ -135,10 +135,37 @@ export function MailSettings(): JSX.Element {
     }, 'The flow package was saved to Downloads.')
 
   const saveSelfAddress = (): void => {
-    void run(
-      () => window.desk.setSetting({ key: 'mail_self_address', value: selfDraft }),
-      'Your email address was saved.',
-    )
+    void (async (): Promise<void> => {
+      setBusy(true)
+      setError(null)
+      setNotice('')
+      try {
+        const saved = await window.desk.setSetting({
+          key: 'mail_self_address',
+          value: selfDraft,
+        })
+        if (!saved.ok) {
+          setError(saved.error)
+          return
+        }
+        setNotice('Your email address was saved.')
+        // The outbound sighting behind the gate copy comes from the last
+        // mail pass, which ran with the previous (often empty) self
+        // address, so recheck the folder now that the address is stored
+        // instead of showing the incoming-only wording until the next poll.
+        if (typeof window.desk.pollMail === 'function') {
+          const polled = await window.desk.pollMail()
+          if (polled.ok) setMail(polled.data)
+          else await load()
+        } else {
+          await load()
+        }
+      } catch {
+        setError(bridgeError)
+      } finally {
+        setBusy(false)
+      }
+    })()
   }
 
   const status = mail?.status
@@ -192,10 +219,10 @@ export function MailSettings(): JSX.Element {
       </div>
 
       <ol className="mt-3 mb-0 list-decimal pl-5 text-xs leading-relaxed text-[var(--muted)]">
-        <li>Download the flows.</li>
+        <li>Download the flow zip (it carries both flows).</li>
         <li>
-          Import both flows in Power Automate: My flows → Import → Import Package (the incoming-mail
-          flow and the Sent Items flow; both write into the same folder).
+          Import both flows in Power Automate: My flows → Import → Import Package (Legacy) (the
+          incoming-mail flow and the Sent Items flow; both write into the same folder).
         </li>
         <li>Sign in to Outlook and OneDrive when asked.</li>
         <li>Turn both flows on.</li>

@@ -10,6 +10,7 @@ import {
   type ActionReceipt,
   deleteInboxItem,
   findInboxItem,
+  listInboxItems,
   type MailItemUpsert,
   markInboxItemRead,
   pruneMailThreadItems,
@@ -23,6 +24,7 @@ import {
   setSetting,
 } from '../database/settings-repository'
 import { isSampleDataSource } from '../sample-desk'
+import type { MailThreadRef } from './mail-card-handlers'
 import {
   asMailFolderError,
   latestByThread,
@@ -30,7 +32,12 @@ import {
   readMailFolderReported,
   withThreads,
 } from './mail-core'
-import { buildMailCardInputs, hasObservedOutbound, type MailCardFiler } from './mail-follow-through'
+import {
+  buildMailCardInputs,
+  hasObservedOutbound,
+  type MailCardFiler,
+  sha256Hex,
+} from './mail-follow-through'
 import { handled, isHandled, markHandled } from './mail-store'
 
 /** Only the ORM and the synchronous connection are needed. */
@@ -190,28 +197,79 @@ export class MailWatch {
    * follow-up card's before-effects. Idempotent: an already-handled thread
    * is a success with no second marker and no second activity row, so a
    * decision replayed after a restart still ends the nagging exactly once.
+   *
+   * The marker, the line retirement and the activity row run inside one
+   * transaction. Called from a card before-effect that transaction is
+   * nested (a savepoint inside the decision transaction), so a failure
+   * after the marker insert rolls the marker back too: the card stays
+   * waiting because the mark failed, and a retry redoes the whole mark
+   * instead of seeing the marker and skipping the line and the row.
    */
   markThreadHandled(thread: string): boolean {
     const key = threadKey(thread)
+    const database = this.options.database
     try {
-      if (isHandled(this.options.database, key) || isHandled(this.options.database, thread)) {
+      return database.sqlite.transaction((): boolean => {
+        if (isHandled(database, key) || isHandled(database, thread)) {
+          return true
+        }
+        markHandled(database, key, () => Math.floor(this.options.clock() / 1000))
+        for (const id of new Set([mailThreadItemId(key), mailThreadItemId(thread)])) {
+          const item = findInboxItem(database, id)
+          if (item !== null) {
+            markInboxItemRead(database, item.id)
+            deleteInboxItem(database, item.id)
+          }
+        }
+        recordSafely(this.options.activity, {
+          kind: 'Mail',
+          action: 'handled',
+          target: hashedThreadId(key),
+          status: 'ok',
+        })
         return true
+      })()
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Marks the thread a follow-up card names handled. The full thread name
+   * is trusted only when it agrees with the card's thread hash (or no hash
+   * was stored); a hash-only card, filed because the thread name did not
+   * fit the meta cap, resolves the thread through the handled markers and
+   * the live mail inbox lines, whose sources carry the full thread key.
+   * A hash that matches neither cannot be marked and refuses, exactly as
+   * an unnamed card does.
+   */
+  markThreadHandledRef(ref: MailThreadRef): boolean {
+    const thread = ref.thread !== undefined && ref.thread.trim() !== '' ? ref.thread : undefined
+    const threadHash =
+      ref.threadHash !== undefined && /^[0-9a-f]{64}$/.test(ref.threadHash)
+        ? ref.threadHash
+        : undefined
+    try {
+      if (
+        thread !== undefined &&
+        (threadHash === undefined ||
+          sha256Hex(threadKey(thread)) === threadHash ||
+          sha256Hex(thread) === threadHash)
+      ) {
+        return this.markThreadHandled(thread)
       }
-      markHandled(this.options.database, key, () => Math.floor(this.options.clock() / 1000))
-      for (const id of new Set([mailThreadItemId(key), mailThreadItemId(thread)])) {
-        const item = findInboxItem(this.options.database, id)
-        if (item !== null) {
-          markInboxItemRead(this.options.database, item.id)
-          deleteInboxItem(this.options.database, item.id)
+      if (threadHash === undefined) return false
+      for (const marker of handled(this.options.database)) {
+        if (sha256Hex(marker) === threadHash || sha256Hex(threadKey(marker)) === threadHash) {
+          return true
         }
       }
-      recordSafely(this.options.activity, {
-        kind: 'Mail',
-        action: 'handled',
-        target: hashedThreadId(key),
-        status: 'ok',
-      })
-      return true
+      for (const item of listInboxItems(this.options.database)) {
+        if (isMailThreadItemId(item.id) && sha256Hex(threadKey(item.source)) === threadHash) {
+          return this.markThreadHandled(item.source)
+        }
+      }
+      return false
     } catch {
       return false
     }

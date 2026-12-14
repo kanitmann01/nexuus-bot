@@ -11,8 +11,21 @@ import type { MailCardFiler } from './mail-follow-through'
  * instead of decided-but-unhandled. The digest is a pure acknowledgement.
  */
 
+/**
+ * How a follow-up card names its thread: the full thread key when the card's
+ * meta cap allowed it, and always the sha256 of the thread key. Either one
+ * alone is enough to find the thread; the resolver prefers the name when it
+ * agrees with the hash.
+ */
+export interface MailThreadRef {
+  readonly thread?: string | undefined
+  readonly threadHash?: string | undefined
+}
+
 /** Marks one mail thread handled; false means the card must stay waiting. */
-export type MarkThreadHandled = (thread: string) => boolean
+export type MarkThreadHandled = (ref: MailThreadRef) => boolean
+
+const THREAD_HASH_PATTERN = /^[0-9a-f]{64}$/
 
 const REFUSAL = 'Nexuus could not mark this thread handled, so the suggestion is still waiting.'
 
@@ -22,15 +35,23 @@ export const createMailCardHandlers = (
   const before: (
     card: Parameters<NonNullable<InboxCardHandler['beforeAccept']>>[0],
   ) => BeforeDecisionResult = (card) => {
-    const thread = card.meta.thread
-    if (typeof thread !== 'string' || thread.trim() === '') {
+    const thread = typeof card.meta.thread === 'string' ? card.meta.thread : undefined
+    const threadHash =
+      typeof card.meta.threadHash === 'string' && THREAD_HASH_PATTERN.test(card.meta.threadHash)
+        ? card.meta.threadHash
+        : undefined
+    if ((thread === undefined || thread.trim() === '') && threadHash === undefined) {
       return {
         ok: false,
         reason: 'This suggestion does not name its mail thread, so nothing was marked handled.',
       }
     }
     try {
-      return markThreadHandled(thread) ? { ok: true } : { ok: false, reason: REFUSAL }
+      const marked = markThreadHandled({
+        ...(thread !== undefined && thread.trim() !== '' ? { thread } : {}),
+        ...(threadHash !== undefined ? { threadHash } : {}),
+      })
+      return marked ? { ok: true } : { ok: false, reason: REFUSAL }
     } catch {
       return { ok: false, reason: REFUSAL }
     }
@@ -44,17 +65,27 @@ export const createMailCardHandlers = (
 /**
  * The filer behind MailWatch's port: any-status dedupe first (dismissed and
  * accepted suppress a refile too), then the ordinary card add, which keeps
- * its own waiting/accepted guard as a second lock.
+ * its own waiting/accepted guard as a second lock. A refused add is logged
+ * with its kind and the plain reason only (never a title or body, which can
+ * carry a subject); filing never throws, so one bad card cannot stop the
+ * rest of the batch or turn a good mail pass into an error state.
  */
 export const createMailCardFiler = (
   cards: Pick<InboxCardsApi, 'add' | 'findByDedupeKeyAnyStatus'>,
 ): MailCardFiler => ({
   fileCards: (inputs) => {
     for (const input of inputs) {
-      if (input.dedupeKey && cards.findByDedupeKeyAnyStatus(input.dedupeKey) !== null) {
-        continue
+      try {
+        if (input.dedupeKey && cards.findByDedupeKeyAnyStatus(input.dedupeKey) !== null) {
+          continue
+        }
+        const result = cards.add(input)
+        if (result.outcome === 'invalid') {
+          console.error(`Mail card filing refused (${input.kind}): ${result.reason}`)
+        }
+      } catch (error) {
+        console.error(`Mail card filing failed (${input.kind})`, error)
       }
-      cards.add(input)
     }
   },
 })
