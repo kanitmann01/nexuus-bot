@@ -12,15 +12,22 @@ export const GENERIC_PREP_STEPS: readonly string[] = [
   'Decide what you will offer to own afterwards',
 ]
 
-/** Prep for one event: confirm with each named attendee, then generic steps. */
-export const prepForEvent = (event: CalendarEvent): string[] =>
-  [
-    ...event.attendeeNames
-      .slice(0, MAX_ATTENDEE_NAMES)
-      .filter((name) => name.trim().length > 0)
-      .map((name) => `Confirm with ${name}`),
-    ...GENERIC_PREP_STEPS,
-  ].slice(0, MAX_PREP_ITEMS)
+/**
+ * Prep for one event: confirm with each named attendee (exact duplicates
+ * dropped, order kept), then generic steps, capped.
+ */
+export const prepForEvent = (event: CalendarEvent): string[] => {
+  const seen = new Set<string>()
+  const names = event.attendeeNames.slice(0, MAX_ATTENDEE_NAMES).filter((name) => {
+    if (name.trim().length === 0 || seen.has(name)) return false
+    seen.add(name)
+    return true
+  })
+  return [...names.map((name) => `Confirm with ${name}`), ...GENERIC_PREP_STEPS].slice(
+    0,
+    MAX_PREP_ITEMS,
+  )
+}
 
 /**
  * Uids of timed events that overlap another timed event. All-day events never

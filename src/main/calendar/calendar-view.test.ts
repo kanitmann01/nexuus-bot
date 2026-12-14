@@ -223,4 +223,69 @@ describe('composeCalendarView', () => {
       code: 'unreadable',
     })
   })
+
+  // Pins the touching-endpoint boundary: back-to-back timed meetings share
+  // only an endpoint, so neither conflicts (strict overlap, not touching).
+  it('does not flag timed events that only touch at an endpoint', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'touching.json')
+    writeFileSync(
+      path,
+      JSON.stringify({
+        generatedAt: '2026-04-01T07:00:00Z',
+        events: [
+          {
+            id: 'first',
+            subject: 'First',
+            start: '2026-04-01T10:00:00Z',
+            end: '2026-04-01T11:00:00Z',
+          },
+          {
+            id: 'second',
+            subject: 'Second',
+            start: '2026-04-01T11:00:00Z',
+            end: '2026-04-01T12:00:00Z',
+          },
+        ],
+      }),
+    )
+    setCalendarPath(db, path)
+
+    const view = await composeCalendarView({ database: db, now: NOW })
+    expect(view.events.map((event) => [event.uid, event.conflict])).toEqual([
+      ['first', false],
+      ['second', false],
+    ])
+  })
+
+  // Pins prep dedupe: a repeated attendee name yields one Confirm step, so
+  // no duplicate step (or duplicate renderer key) survives.
+  it('dedupes repeated attendee names in prep', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'dupes.json')
+    writeFileSync(
+      path,
+      JSON.stringify({
+        events: [
+          {
+            id: 'dupes',
+            subject: 'Dupes',
+            start: '2026-04-01T10:00:00Z',
+            end: '2026-04-01T11:00:00Z',
+            attendees: ['Ada Lovelace', 'Ada Lovelace', 'Alan Turing'],
+          },
+        ],
+      }),
+    )
+    setCalendarPath(db, path)
+
+    const view = await composeCalendarView({ database: db, now: NOW })
+    expect(view.events[0]?.prep).toEqual([
+      'Confirm with Ada Lovelace',
+      'Confirm with Alan Turing',
+      'Review the agenda so you walk in knowing the point',
+      'Note the one decision you need from this meeting',
+      'Decide what you will offer to own afterwards',
+    ])
+  })
 })

@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { MAX_ATTENDEE_COUNT } from '../../shared/calendar'
 import {
   CalendarFileError,
-  MAX_ATTENDEE_COUNT,
   MAX_CALENDAR_FILE_BYTES,
   parseCalendarDate,
   parseFlowTimestamp,
@@ -232,7 +232,29 @@ describe('parseFlowTimestamp', () => {
     expect(parseFlowTimestamp('2026-04-01T11:30:00+02:00')?.at).toBe(Date.UTC(2026, 3, 1, 9, 30))
   })
 
+  // Pins the Power Automate utcNow() default shape (7 fractional digits):
+  // fractions of 1-9 digits truncate to milliseconds, offsets included.
+  it('reads 1-9 digit fractions to the millisecond, Z and offset alike', () => {
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.1234567Z')?.at).toBe(
+      Date.UTC(2026, 3, 1, 9, 30, 0, 123),
+    )
+    expect(parseFlowTimestamp('2026-04-01T11:30:00.1234567+02:00')?.at).toBe(
+      Date.UTC(2026, 3, 1, 9, 30, 0, 123),
+    )
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.5Z')?.at).toBe(
+      Date.UTC(2026, 3, 1, 9, 30, 0, 500),
+    )
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.12Z')?.at).toBe(
+      Date.UTC(2026, 3, 1, 9, 30, 0, 120),
+    )
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.123456789Z')?.at).toBe(
+      Date.UTC(2026, 3, 1, 9, 30, 0, 123),
+    )
+  })
+
   it('returns null for anything it cannot read', () => {
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.Z')).toBeNull()
+    expect(parseFlowTimestamp('2026-04-01T09:30:00.')).toBeNull()
     expect(parseFlowTimestamp('2026-13-01T09:00:00Z')).toBeNull()
     expect(parseFlowTimestamp('tomorrow')).toBeNull()
     expect(parseFlowTimestamp(42)).toBeNull()
@@ -275,6 +297,33 @@ describe('readCalendarDocument flow JSON', () => {
     ])
   })
 
+  // Pins the documented Power Automate utcNow() default (7 fractional
+  // digits) end to end: generatedAt and event start/end both parse.
+  it('reads 7-digit fractional timestamps for generatedAt, start and end', async () => {
+    const path = flowFile({
+      generatedAt: '2026-04-01T08:00:00.1234567Z',
+      events: [
+        {
+          id: 'seven-digit',
+          subject: 'UtcNow shape',
+          start: '2026-04-01T12:00:00.1234567Z',
+          end: '2026-04-01T13:00:00.1234567Z',
+          attendees: 2,
+        },
+      ],
+    })
+    const document = await readCalendarDocument({ path, now: NOW })
+    expect(document.generatedAt).toBe(Date.UTC(2026, 3, 1, 8, 0, 0, 123))
+    expect(document.events).toMatchObject([
+      {
+        uid: 'seven-digit',
+        startsAt: Date.UTC(2026, 3, 1, 12, 0, 0, 123),
+        endsAt: Date.UTC(2026, 3, 1, 13, 0, 0, 123),
+      },
+    ])
+    await expect(validateCalendarFile(path)).resolves.toBeUndefined()
+  })
+
   it('reads name-form attendees so the list implies the count', async () => {
     const path = flowFile({
       events: [
@@ -302,7 +351,7 @@ describe('readCalendarDocument flow JSON', () => {
           id: 'many',
           subject: 'Many',
           start: '2026-04-01T12:00:00Z',
-          attendees: [...many, 'x'.repeat(200)],
+          attendees: ['x'.repeat(200), ...many],
         },
         {
           id: 'huge-count',
@@ -315,7 +364,10 @@ describe('readCalendarDocument flow JSON', () => {
     const events = await readCalendarEvents({ path, now: NOW })
     expect(events[0]).toMatchObject({ attendees: 31 })
     expect(events[0]?.attendeeNames).toHaveLength(20)
-    expect(events[0]?.attendeeNames[0]).toBe('Person 0')
+    // The 200-char name sits inside the first 20, so its truncation is pinned.
+    expect(events[0]?.attendeeNames[0]).toBe('x'.repeat(80))
+    expect(events[0]?.attendeeNames[0]).toHaveLength(80)
+    expect(events[0]?.attendeeNames[1]).toBe('Person 0')
     expect(events[1]).toMatchObject({ attendees: MAX_ATTENDEE_COUNT, attendeeNames: [] })
   })
 

@@ -9,6 +9,8 @@ import { z } from 'zod'
 /** Hard caps on what crosses to the renderer: names stay bounded and local. */
 export const MAX_ATTENDEE_NAMES = 20
 export const MAX_ATTENDEE_NAME_LENGTH = 80
+/** Hard cap on a single attendee count, shared by the parser clamp and this schema. */
+export const MAX_ATTENDEE_COUNT = 1000
 /** Prep items per event, computed in main with no model call. */
 export const MAX_PREP_ITEMS = 6
 
@@ -23,7 +25,7 @@ export const calendarEventSchema = z.strictObject({
   /** True when the event covers a whole day rather than a time. */
   allDay: z.boolean(),
   /** How many attendees the file named; 0 when it named none. */
-  attendees: z.number().int().nonnegative(),
+  attendees: z.number().int().nonnegative().max(MAX_ATTENDEE_COUNT),
   /** Attendee display names the file carried, bounded; empty when none. */
   attendeeNames: z.array(z.string().max(MAX_ATTENDEE_NAME_LENGTH)).max(MAX_ATTENDEE_NAMES),
   /** True when another timed event overlaps this one; all-day never conflicts. */

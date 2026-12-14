@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import {
   type CalendarSourceKind,
+  MAX_ATTENDEE_COUNT,
   MAX_ATTENDEE_NAME_LENGTH,
   MAX_ATTENDEE_NAMES,
 } from '../../shared/calendar'
@@ -18,9 +19,6 @@ import {
 
 /** Maximum calendar file size in bytes; a calendar is small, so this is generous. */
 export const MAX_CALENDAR_FILE_BYTES = 5 * 1024 * 1024
-
-/** Hard cap on a single attendee count, however the file spells it. */
-export const MAX_ATTENDEE_COUNT = 1000
 
 export type CalendarFileErrorCode = 'file_missing' | 'file_too_large' | 'no_events' | 'unreadable'
 
@@ -118,8 +116,10 @@ export const parseCalendarDate = (value: string): number | null => {
 }
 
 const FLOW_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+// Fractions accept 1-9 digits: Power Automate utcNow() writes 7 by default
+// (yyyy-MM-ddTHH:mm:ss.fffffffK), and anything past milliseconds is truncated.
 const FLOW_DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(Z|[+-]\d{2}:?\d{2})?$/
 
 export interface FlowTimestamp {
   readonly at: number
@@ -145,7 +145,7 @@ export const parseFlowTimestamp = (value: unknown): FlowTimestamp | null => {
   const [, year, month, day, hour, minute, second, fraction, zone] = dateTime
   const parts = [year, month, day, hour, minute].map(Number)
   const seconds = second === undefined ? 0 : Number(second)
-  const millis = fraction === undefined ? 0 : Number(fraction.padEnd(3, '0'))
+  const millis = fraction === undefined ? 0 : Number(fraction.slice(0, 3).padEnd(3, '0'))
   const ranges: readonly (readonly [number, number])[] = [
     [1, 12],
     [1, 31],
