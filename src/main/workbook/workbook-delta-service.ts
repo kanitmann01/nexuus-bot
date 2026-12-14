@@ -316,6 +316,51 @@ const readMappedRows = async (
   return projected.rows
 }
 
+/** The workbook file the freshness watcher must shadow-copy, resolved exactly as a brief read resolves it. */
+export interface ResolvedWorkbookSource {
+  readonly name: string
+  readonly path: string
+  readonly mapping: StoredWorkbookMapping | null
+}
+
+/**
+ * Resolves the workbook file for a folder: the picker-stored or mapped file
+ * when one is saved, else the first accepted name that is a file. Null when
+ * no file exists and none was chosen. This is the same resolution the delta
+ * read uses, so the watcher never duplicates file-choice logic.
+ */
+export const resolveWorkbookSource = (
+  db: SettingsDatabase,
+  dataSourcePath: string,
+): ResolvedWorkbookSource | null => {
+  const sourcePath = resolve(dataSourcePath)
+  const mapping = safeMapping(db, sourcePath)
+  const file = resolveSourceFile(sourcePath, mapping)
+  return file === null ? null : { name: file.name, path: file.path, mapping }
+}
+
+/**
+ * Counts the rows in already-read workbook bytes, through the same parsers
+ * and mapping projection the delta read uses. The freshness watcher passes
+ * shadow-copy bytes here, never the live file. Throws WorkbookDeltaError
+ * with the same plain codes as a brief read.
+ */
+export const countWorkbookRowsInBytes = async (
+  name: string,
+  data: Buffer,
+  mapping: StoredWorkbookMapping | null,
+): Promise<number> => {
+  if (data.byteLength > MAX_WORKBOOK_BYTES)
+    throw new WorkbookDeltaError('file_too_large', 'Workbook file is too large.')
+  if (mapping !== null && mapping.columns !== null) {
+    const grid = parseGridBytes(name, data, mapping.sheet ?? undefined)
+    const projected = projectMappedRows(grid, mapping.columns)
+    if (!projected.ok) throw new WorkbookDeltaError('mapping_invalid', projected.reason)
+    return projected.rows.length
+  }
+  return (await parseLegacyBytes(name, data)).length
+}
+
 /**
  * Reads and validates the first accepted workbook in `dataSourcePath`, in the
  * same precedence order and with the same error codes as the desk brief. It

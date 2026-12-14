@@ -4,6 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const electron = vi.hoisted(() => ({
   exposed: {} as Record<string, unknown>,
   invoke: vi.fn(async () => ({ ok: true })),
+  handlers: new Map<string, Set<(...args: unknown[]) => void>>(),
+  on: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+    const listeners = electron.handlers.get(channel) ?? new Set()
+    listeners.add(listener)
+    electron.handlers.set(channel, listeners)
+  }),
+  removeListener: vi.fn((channel: string, listener: (...args: unknown[]) => void) => {
+    electron.handlers.get(channel)?.delete(listener)
+  }),
+  emit(channel: string): void {
+    for (const listener of electron.handlers.get(channel) ?? []) listener()
+  },
 }))
 
 vi.mock('electron', () => ({
@@ -12,13 +24,23 @@ vi.mock('electron', () => ({
       electron.exposed[name] = api
     },
   },
-  ipcRenderer: { invoke: electron.invoke },
+  ipcRenderer: {
+    invoke: electron.invoke,
+    on: electron.on,
+    removeListener: electron.removeListener,
+  },
 }))
 
 interface Desk {
   getWorkbookDelta(): Promise<unknown>
   getBrief(): Promise<unknown>
   getCalendar(): Promise<unknown>
+}
+
+interface SourcesDesk {
+  getSourceFreshness(): Promise<unknown>
+  readSourceNow(request: { source: string }): Promise<unknown>
+  onSourcesChanged(listener: () => void): () => void
 }
 
 interface ArrivalDesk {
@@ -48,6 +70,38 @@ describe('preload desk API: workbook delta', () => {
 
   it('does not expose ipcRenderer on the bridge', () => {
     expect(Object.keys(electron.exposed.desk as object)).not.toContain('ipcRenderer')
+  })
+})
+
+describe('preload desk API: source freshness', () => {
+  beforeEach(async () => {
+    vi.resetModules()
+    electron.invoke.mockClear()
+    await import('./index')
+  })
+
+  it('invokes the freshness and read-now channels with the named source only', async () => {
+    const desk = electron.exposed.desk as SourcesDesk
+    await desk.getSourceFreshness()
+    await desk.readSourceNow({ source: 'workbook' })
+
+    expect(electron.invoke.mock.calls).toEqual([
+      ['sources:freshness', {}],
+      ['sources:read-now', { source: 'workbook' }],
+    ])
+  })
+
+  it('forwards sources:changed to the listener until unsubscribed', async () => {
+    const desk = electron.exposed.desk as SourcesDesk
+    const listener = vi.fn()
+    const unsubscribe = desk.onSourcesChanged(listener)
+    electron.emit('sources:changed')
+    expect(listener).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    unsubscribe()
+    electron.emit('sources:changed')
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(electron.removeListener).toHaveBeenCalledTimes(1)
   })
 })
 

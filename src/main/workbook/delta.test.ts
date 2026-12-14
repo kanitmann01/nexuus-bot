@@ -229,8 +229,20 @@ describe('selectBaseline', () => {
     const old = snap(now - 2 * DAY_MS)
     const recent = snap(now - 5000)
 
-    expect(selectBaseline([old], now)).toEqual({ snapshot: old, windowCovered: true })
+    // Two days old is beyond the one-hour tolerance past the 24h edge: the
+    // baseline is still used, but the window is not claimed as covered.
+    expect(selectBaseline([old], now)).toEqual({ snapshot: old, windowCovered: false })
     expect(selectBaseline([recent], now)).toEqual({ snapshot: recent, windowCovered: false })
+  })
+
+  it('does not claim a covered 24h window for a three-day-old baseline', () => {
+    const threeDaysOld = snap(now - 3 * DAY_MS)
+    const result = selectBaseline([threeDaysOld], now)
+    expect(result.snapshot).toBe(threeDaysOld)
+    expect(result.windowCovered).toBe(false)
+    // Exactly one tolerance hour past the edge still covers; one ms beyond does not.
+    expect(selectBaseline([snap(now - DAY_MS - 3_600_000)], now).windowCovered).toBe(true)
+    expect(selectBaseline([snap(now - DAY_MS - 3_600_001)], now).windowCovered).toBe(false)
   })
 
   it('treats a snapshot taken exactly now (or in the future) as newer than the window', () => {

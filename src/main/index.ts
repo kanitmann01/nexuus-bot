@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
@@ -46,6 +46,7 @@ import { createSampleDeskApi } from './sample-desk'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
+import { SourceWatch } from './sources/source-watch'
 import { createStudioStore } from './studio/studio-store'
 import { resolveUpdateFeedUrl } from './updater/feed-url'
 import { createUpdater } from './updater/updater'
@@ -169,6 +170,7 @@ const prepareFlowPackage = async (): Promise<string | null> => {
 
 let mainWindow: BrowserWindow | null = null
 let stopMailPolling: (() => void) | null = null
+let stopSourceWatching: (() => void) | null = null
 
 const createWindow = (onReady?: () => void): void => {
   const targets = rendererNavigationTargets()
@@ -266,6 +268,26 @@ void app.whenReady().then(() => {
         mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
       }
     },
+  })
+  // Fresh sources: workbook (hourly, through a shadow copy), calendar and
+  // mail (15 minutes) re-read on intervals with no settings toggles. The
+  // watcher owns freshness only; it makes no model calls.
+  const sources = new SourceWatch({
+    database: opened,
+    dataSourcePath: () => dataSource.get().path,
+    mailStatus: () => mail.getState().status,
+    pollMail: () => mail.poll(),
+    tempDir: join(app.getPath('temp'), 'nexuus-bot-source-shadow'),
+    clock: Date.now,
+    activity,
+    onChanged: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.sourcesChanged)
+      }
+    },
+  })
+  powerMonitor.on('resume', () => {
+    void sources.resume()
   })
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
@@ -413,6 +435,7 @@ void app.whenReady().then(() => {
     },
     readWorkView: () => readWorkView(),
     readCalendarView: () => composeCalendarView({ database: opened, now: Date.now() }),
+    sources,
     calendar: createCalendarConnectApi({ database: opened, pickFile: pickCalendarFile }),
     workbook: createWorkbookConnectApi({
       database: opened,
@@ -446,7 +469,8 @@ void app.whenReady().then(() => {
     saveOnboardingExport,
     saveActivityExport,
   })
-  mail.start()
+  sources.start()
+  stopSourceWatching = () => sources.stop()
   stopMailPolling = () => mail.stop()
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
@@ -459,6 +483,8 @@ void app.whenReady().then(() => {
 })
 
 app.on('will-quit', () => {
+  stopSourceWatching?.()
+  stopSourceWatching = null
   stopMailPolling?.()
   stopMailPolling = null
   database?.close()
