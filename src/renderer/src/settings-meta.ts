@@ -11,6 +11,8 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = {
   update_channel: 'Update channel',
   quiet_hours: 'Quiet hours, 18:00 to 08:00',
   daily_cap: 'Daily cap for suggestion notices',
+  memory_capture: 'Memory capture',
+  memory_capture_assistant: 'Capture from the Assistant',
 }
 
 export const SETTING_HINTS: Readonly<Record<string, string>> = {
@@ -23,4 +25,8 @@ export const SETTING_HINTS: Readonly<Record<string, string>> = {
     'Between 18:00 and 08:00 local time, suggestion cards still arrive in your inbox but none is marked New.',
   daily_cap:
     'How many suggestion notices one day may mark New (a batch of cards together counts as one). 0 means inbox only: cards still arrive, but none is marked New.',
+  memory_capture:
+    'When on, durable things you say to the Assistant are proposed as cards for you to review. Nothing is stored until you save a card.',
+  memory_capture_assistant:
+    'Propose memory cards from your own Assistant questions. Answers, mail and workbook text are never captured.',
 }

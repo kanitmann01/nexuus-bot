@@ -127,4 +127,6 @@ export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
   'update_channel',
   'quiet_hours',
   'daily_cap',
+  'memory_capture',
+  'memory_capture_assistant',
 ])

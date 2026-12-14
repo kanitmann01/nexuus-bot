@@ -43,9 +43,12 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
+import { createDefaultCardHandlers } from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
 import { createMailService } from './mail/mail-service'
+import { createMemoryCapture } from './memory/memory-capture'
+import { createMemoryDraftHandler } from './memory/memory-card-handlers'
 import { createMemoryGate } from './memory/memory-gate'
 import { createSettingsModelClient } from './model/model-settings'
 import { createOnboardingLog } from './onboarding/onboarding-store'
@@ -266,7 +269,10 @@ void app.whenReady().then(() => {
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
     result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error }
   const activity = createActivityRecorder({ database: opened })
-  const inboxCards = createInboxCardsApi(opened, { activity })
+  const memory = createMemoryGate({ database: opened, activity })
+  const cardHandlers = new Map(createDefaultCardHandlers())
+  cardHandlers.set('memory_draft', createMemoryDraftHandler(memory))
+  const inboxCards = createInboxCardsApi(opened, { activity, handlers: cardHandlers })
   const sampleDesk = createSampleDeskApi(
     opened,
     appDataDir,
@@ -363,7 +369,14 @@ void app.whenReady().then(() => {
   })
 
   const model = createSettingsModelClient(opened, electronSecretCipher)
-  const memory = createMemoryGate({ database: opened, activity })
+  // Reviewed memory capture: owner Assistant words only, staged as cards.
+  const memoryCapture = createMemoryCapture({
+    database: opened,
+    model,
+    cards: inboxCards,
+    activity,
+    isSampleActive: () => sampleDesk.isActive(),
+  })
   // Today's key commitment: generation runs only when the Desk card is read
   // (first read or explicit refresh), through the ledgered model client. The
   // brief section below reads its cache and never calls this service's model.
@@ -409,6 +422,11 @@ void app.whenReady().then(() => {
       gatherAskContext({ database: opened, dataSourcePath: dataSource.get().path }),
     database: opened,
     memory,
+    onOwnerTurn: async (ownerQuestion) => {
+      const result = await memoryCapture.capture(ownerQuestion)
+      if (result.staged > 0 && mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send(IPC_CHANNELS.mailChanged)
+    },
     confirm: createActionConfirm({
       // Parent the native confirmation to the owning window so it is modal
       // rather than leaving the app interactive underneath it. D79 keeps the

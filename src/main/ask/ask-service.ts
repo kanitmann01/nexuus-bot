@@ -226,6 +226,7 @@ export const createAskService = ({
   readStore,
   activityRecorder,
   mailEnv,
+  onOwnerTurn,
 }: {
   provider: ModelClient
   navigationTargets: NavigationTargets
@@ -243,6 +244,12 @@ export const createAskService = ({
   /** Trail recorder: tool names and outcomes only, never tool content. */
   activityRecorder?: ActivityRecorder | undefined
   mailEnv?: NodeJS.ProcessEnv | undefined
+  /**
+   * Called fire-and-forget with the owner's own question text only (never the
+   * store-context question, answer or tool output) when a turn completes:
+   * the reviewed memory capture hook. It never delays or breaks the stream.
+   */
+  onOwnerTurn?: ((ownerQuestion: string) => void | Promise<unknown>) | undefined
 }) => {
   const documents = new Map<Sender, DocumentState>()
   const proposals = new Map<string, PendingProposal>()
@@ -673,6 +680,15 @@ export const createAskService = ({
         emit(doc, job, { type: 'end', reason, sources: job.sources })
         // Published once the ask has ended, never during the stream (D79).
         if (action) publish(doc, job, action, prepared?.reply ?? null)
+        // Reviewed memory capture sees the owner's words only, fire-and-forget:
+        // it must never delay the stream or break the ended turn.
+        if (onOwnerTurn) {
+          try {
+            void Promise.resolve(onOwnerTurn(job.ownerQuestion)).catch(() => undefined)
+          } catch {
+            /* a throwing capture hook cannot break the turn */
+          }
+        }
       } else if (reason === 'cancelled') emit(doc, job, { type: 'end', reason })
       else emit(doc, job, { type: 'end', reason, error: error ?? internal })
     } catch {

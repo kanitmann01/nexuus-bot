@@ -185,9 +185,16 @@ export function MemoryView(): JSX.Element {
                   </div>
                 </form>
               ) : (
-                <p className="m-0 break-words text-sm leading-[1.6] text-[var(--text-2)]">
-                  {entry.content}
-                </p>
+                <>
+                  <p className="m-0 break-words text-sm leading-[1.6] text-[var(--text-2)]">
+                    {entry.content}
+                  </p>
+                  {entry.reason ? (
+                    <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+                      Why I kept it: {entry.reason}
+                    </p>
+                  ) : null}
+                </>
               )}
             </article>
           </li>
