@@ -3,6 +3,7 @@ import { type JSX, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkSourceState } from '../../shared/work-view'
 import { notifyReadinessChanged } from './readiness-refresh'
+import type { SettingsFocusTarget } from './settings-focus'
 import { SetupStrip } from './setup-strip'
 
 const source = (
@@ -115,7 +116,7 @@ const installDesk = (
 function Harness({
   onOpenSettings,
 }: {
-  readonly onOpenSettings: (focus: 'ai-key' | 'mail') => boolean
+  readonly onOpenSettings: (focus: SettingsFocusTarget) => boolean
 }): JSX.Element {
   const [dismissed, setDismissed] = useState(false)
   return (

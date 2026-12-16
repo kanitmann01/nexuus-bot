@@ -717,3 +717,81 @@ describe('snapshot estimator byte bound (negative controls)', () => {
     expect(listSnapshots(db, resolve(folder))).toEqual([])
   }, 60000)
 })
+
+describe('mapping repair after an upgrade or a workbook edit', () => {
+  it('ignores note-only rows from old snapshots without mutating or recapturing them', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith(
+      'sales.xlsx',
+      salesFile([...V1, ['', '', '', '', '', 'Note outside the mapping']]),
+    )
+    expect(await saveMapping(db, folder)).toEqual({ ok: true })
+    // Seed the pre-upgrade shape, including a row whose only populated
+    // field was Notes. Do not construct the old row through the new reader.
+    const cell = (value: string | number) => ({ display: String(value), canonical: String(value) })
+    const old = [...V1, [' ', '', '', '', '', 'Note outside the mapping'] as SalesRow].map(
+      ([deal, region, stage, amount, close]) => ({
+        deal: cell(deal),
+        region: cell(region),
+        stage: cell(stage),
+        amount: cell(amount),
+        close: cell(close),
+      }),
+    )
+    expect(saveSnapshotIfChanged(db, T0, old, resolve(folder))).toBe(true)
+    const before = listSnapshots(db, resolve(folder))
+    expect(before[0]?.rows).toHaveLength(3)
+    for (const readOnly of [true, false]) {
+      const result = await readWorkbookDelta({
+        db,
+        dataSourcePath: folder,
+        now: T0 + 24 * HOUR_MS,
+        readOnly,
+      })
+      expect(result).toMatchObject({
+        status: 'ok',
+        baselineCapturedAt: T0,
+        delta: { added: [], removed: [], changed: [] },
+      })
+      expect(listSnapshots(db, resolve(folder))).toEqual(before)
+    }
+    writeSales(folder, 'sales.xlsx', salesFile(V2))
+    const edited = await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 + 25 * HOUR_MS })
+    expect(edited.delta.removed).toEqual([])
+    expect(edited.delta.changed).toHaveLength(1)
+    expect(edited.delta.added).toHaveLength(1)
+  })
+
+  it('offers a valid replacement sheet only in preview if the saved tab was renamed', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', salesFile(V1))
+    expect(await saveMapping(db, folder)).toEqual({ ok: true })
+    await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+    const before = listSnapshots(db, resolve(folder))
+    writeSales(folder, 'sales.xlsx', xlsxOf([{ name: 'New sales', rows: [HEADER, ...V2] }]))
+    expect(await previewWorkbook({ db, dataSourcePath: folder })).toMatchObject({
+      sheet: 'New sales',
+      sheets: ['New sales'],
+      mapping: { sheet: 'Pipeline', columns: COLUMNS },
+    })
+    await expect(
+      previewWorkbook({ db, dataSourcePath: folder, sheet: 'Missing' }),
+    ).rejects.toMatchObject({
+      code: 'mapping_invalid',
+    })
+    await expect(
+      readWorkbookDelta({ db, dataSourcePath: folder, now: T0 + HOUR_MS }),
+    ).rejects.toMatchObject({
+      code: 'mapping_invalid',
+    })
+    expect(listSnapshots(db, resolve(folder))).toEqual(before)
+    const repaired = await saveWorkbookMapping({
+      db,
+      dataSourcePath: folder,
+      now: T0 + HOUR_MS,
+      mapping: { fileName: 'sales.xlsx', sheet: 'New sales', columns: COLUMNS },
+    })
+    expect(repaired).toEqual({ ok: true })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+})

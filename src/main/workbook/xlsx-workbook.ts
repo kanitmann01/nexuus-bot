@@ -38,6 +38,13 @@ interface ZipEntry {
   readonly localOffset: number
 }
 
+/** Distinguishes a missing chosen sheet from an unreadable workbook. */
+export class MissingSheetError extends WorkbookParseError {
+  constructor() {
+    super('malformed_xlsx')
+  }
+}
+
 const malformed = (record?: number): WorkbookParseError =>
   new WorkbookParseError('malformed_xlsx', record)
 
@@ -736,7 +743,7 @@ export const readXlsxGridDetailed = (
     let sheetPart: string
     if (sheetName !== undefined) {
       const found = declared?.find((sheet) => sheet.name === sheetName)
-      if (!found) throw malformed()
+      if (!found) throw new MissingSheetError()
       sheetPart = found.part
     } else if (declared?.[0]) sheetPart = declared[0].part
     else sheetPart = firstSheetPart(entries, part)

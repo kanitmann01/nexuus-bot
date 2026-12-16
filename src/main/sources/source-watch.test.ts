@@ -920,3 +920,108 @@ describe('mail freshness and isolation', () => {
     }
   })
 })
+
+describe('freshness after changing a source in Settings', () => {
+  it('cannot inherit an old sheet’s last successful time when a new mapping is locked', async () => {
+    let sheet = 'Sales'
+    let locked = false
+    const path = '/data/sales.xlsx'
+    const { watch } = makeWatch({
+      ...workbookOk,
+      resolveWorkbook: () => ({
+        name: 'sales.xlsx',
+        path,
+        mapping: {
+          filePath: path,
+          sheet,
+          columns: {
+            deal: 'Deal',
+            region: 'Region',
+            stage: 'Stage',
+            amount: 'Amount',
+            close: 'Close date',
+          },
+        },
+      }),
+      statWorkbook: async () => {
+        if (locked) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        return { mtimeMs: 5000, size: 9 }
+      },
+    })
+    expect((await watch.pollSource('workbook')).state).toBe('fresh')
+    sheet = 'Archive'
+    locked = true
+    expect(await watch.pollSource('workbook')).toMatchObject({
+      state: 'locked',
+      sourceAt: null,
+      lastReadAt: null,
+      fileName: 'sales.xlsx',
+    })
+  })
+
+  it('notifies a visible change of workbook even when both files are fresh', async () => {
+    let name = 'week-one.csv'
+    const { watch, changed } = makeWatch({
+      ...workbookOk,
+      resolveWorkbook: () => ({ name, path: name, mapping: null }),
+    })
+    await watch.pollSource('workbook')
+    const initial = changed.length
+    name = 'week-two.csv'
+    await watch.pollSource('workbook')
+    expect(changed).toHaveLength(initial + 1)
+    await watch.pollSource('workbook')
+    expect(changed).toHaveLength(initial + 1)
+    expect(byId(watch, 'workbook').fileName).toBe('week-two.csv')
+  })
+
+  it('reads the new workbook once if a settings refresh joined an earlier poll', async () => {
+    let chosen = 'before.csv'
+    const reads: string[] = []
+    const { watch } = makeWatch({
+      ...workbookOk,
+      resolveWorkbook: () => ({ name: chosen, path: chosen, mapping: null }),
+      statWorkbook: async (path) => {
+        reads.push(path)
+        return { mtimeMs: 123, size: 1 }
+      },
+    })
+    const first = watch.pollSource('workbook')
+    chosen = 'after.csv'
+    const refresh = watch.pollSource('workbook')
+    expect(refresh).toBe(first)
+    expect(await refresh).toMatchObject({ state: 'fresh', fileName: 'after.csv' })
+    expect(reads).toEqual(['before.csv', 'after.csv'])
+    expect(byId(watch, 'workbook').fileName).toBe('after.csv')
+  })
+
+  it('cannot publish a stale calendar path if a settings change joined another poll', async () => {
+    let chosen: string | null = 'old.json'
+    const { watch } = makeWatch({ calendarPath: () => chosen })
+    const old = watch.pollSource('calendar')
+    chosen = null
+    expect(watch.pollSource('calendar')).toBe(old)
+    expect(await old).toMatchObject({ state: 'not-configured', fileName: null, lastReadAt: null })
+    expect(byId(watch, 'calendar').fileName).toBeNull()
+  })
+
+  it('drops an obsolete result instead of endlessly chasing repeated source changes', async () => {
+    let reads = 0
+    let path = 'old.json'
+    const { watch } = makeWatch({
+      calendarPath: () => path,
+      readCalendar: async () => {
+        reads++
+        path = reads === 1 ? 'new.json' : 'newer.json'
+        return calendarDoc(999_000)
+      },
+    })
+    const result = await watch.pollSource('calendar')
+    expect(reads).toBe(2)
+    expect(result).toMatchObject({ state: 'never-read', lastReadAt: null, fileName: 'newer.json' })
+    expect(await watch.pollSource('calendar')).toMatchObject({
+      state: 'fresh',
+      fileName: 'newer.json',
+    })
+  })
+})

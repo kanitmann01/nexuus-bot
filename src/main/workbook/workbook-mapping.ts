@@ -159,8 +159,6 @@ export const MAX_MAPPED_CELL_CHARS = 4096
 const headerCells = (grid: GridCell[][]): string[] =>
   (grid[0] ?? []).map((cell) => cell.display.trim())
 
-const hasRoleColumn = (header: string[], name: string): boolean => header.includes(name.trim())
-
 const PLAIN_DECIMAL = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/
 
 /**
@@ -182,8 +180,11 @@ export const mappingProblem = (grid: GridCell[][], columns: WorkbookRoleColumns)
   const seen = new Map<string, string>()
   for (const role of WORKBOOK_ROLES) {
     const name = columns[role].trim()
-    if (!hasRoleColumn(header, name))
-      return `The mapped ${role} column ("${name}") is not on the sheet.`
+    if (name === '') return `Choose a named column for the ${role} role.`
+    const index = header.indexOf(name)
+    if (index < 0) return `The mapped ${role} column ("${name}") is not on the sheet.`
+    if (header.lastIndexOf(name) !== index)
+      return `The mapped ${role} column ("${name}") appears more than once. Give it a unique header or choose a different column.`
     const earlier = seen.get(name)
     if (earlier !== undefined)
       return `The ${role} column ("${name}") is also mapped as the ${earlier} column. Each role needs its own column.`
@@ -229,20 +230,25 @@ export const projectMappedRows = (grid: GridCell[][], columns: WorkbookRoleColum
   if (problem !== null) return { ok: false, reason: problem }
   const header = headerCells(grid)
   const indexes = WORKBOOK_ROLES.map((role) => header.indexOf(columns[role].trim()))
-  const rows = grid.slice(1).map((row) => {
-    const cells = indexes.map((index) => {
-      const cell = index >= 0 ? row[index] : undefined
-      return cell
-        ? { display: cell.display, canonical: cell.canonical }
-        : { display: emptyGridCell.display, canonical: emptyGridCell.canonical }
+  // A note or subtotal label in an unrelated column must not create a
+  // blank deal or a phantom change when the owner edits their notes.
+  const rows = grid
+    .slice(1)
+    .filter((row) => indexes.some((index) => (row[index]?.display.trim() ?? '') !== ''))
+    .map((row) => {
+      const cells = indexes.map((index) => {
+        const cell = index >= 0 ? row[index] : undefined
+        return cell
+          ? { display: cell.display, canonical: cell.canonical }
+          : { display: emptyGridCell.display, canonical: emptyGridCell.canonical }
+      })
+      return {
+        deal: cells[0] ?? { display: '', canonical: '' },
+        region: cells[1] ?? { display: '', canonical: '' },
+        stage: cells[2] ?? { display: '', canonical: '' },
+        amount: cells[3] ?? { display: '', canonical: '' },
+        close: cells[4] ?? { display: '', canonical: '' },
+      }
     })
-    return {
-      deal: cells[0] ?? { display: '', canonical: '' },
-      region: cells[1] ?? { display: '', canonical: '' },
-      stage: cells[2] ?? { display: '', canonical: '' },
-      amount: cells[3] ?? { display: '', canonical: '' },
-      close: cells[4] ?? { display: '', canonical: '' },
-    }
-  })
   return { ok: true, rows }
 }

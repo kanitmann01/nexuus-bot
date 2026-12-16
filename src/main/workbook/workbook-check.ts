@@ -1,5 +1,6 @@
 import type { DataSourceCheck } from '../../shared/ipc-contract'
-import { readWorkbookRows, WorkbookDeltaError } from './workbook-delta-service'
+import type { SettingsDatabase } from '../database/settings-repository'
+import { inspectWorkbook, readWorkbookRows, WorkbookDeltaError } from './workbook-delta-service'
 
 const checkFor = (error: WorkbookDeltaError): DataSourceCheck => {
   switch (error.code) {
@@ -9,6 +10,7 @@ const checkFor = (error: WorkbookDeltaError): DataSourceCheck => {
       return { status: 'invalid', reason: 'oversized' }
     case 'worker_failed':
       return { status: 'invalid', reason: 'unreadable' }
+    case 'mapping_invalid':
     case 'invalid_csv':
       return { status: 'invalid', reason: 'malformed' }
     default:
@@ -22,9 +24,13 @@ const checkFor = (error: WorkbookDeltaError): DataSourceCheck => {
  * workbook reader and its header rules, so a file that would fail on the Desk
  * is reported here, and it never writes to the folder.
  */
-export const checkWorkbookFolder = async (folder: string): Promise<DataSourceCheck> => {
+export const checkWorkbookFolder = async (
+  folder: string,
+  db?: SettingsDatabase,
+): Promise<DataSourceCheck> => {
   try {
-    await readWorkbookRows(folder)
+    if (db) await inspectWorkbook(db, folder)
+    else await readWorkbookRows(folder)
     return { status: 'found' }
   } catch (error) {
     return error instanceof WorkbookDeltaError

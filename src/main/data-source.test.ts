@@ -7,6 +7,9 @@ import { createDataSourceApi } from './data-source'
 import { type DatabaseHandle, openDatabase } from './database/database'
 import { DATA_SOURCE_SETTING_KEY, getSetting } from './database/settings-repository'
 
+import { listSnapshots } from './database/workbook-snapshot-repository'
+import { chooseWorkbookFile, saveWorkbookMapping } from './workbook/workbook-delta-service'
+
 const temporaryDirectories: string[] = []
 const openHandles: DatabaseHandle[] = []
 
@@ -78,4 +81,45 @@ describe('data source api', () => {
     expect(await api.check(withWorkbook)).toEqual({ status: 'found' })
     expect(await api.check(null)).toEqual({ status: 'missing' })
   })
+})
+
+it('rechecks the mapped workbook without taking a snapshot or trusting a legacy fallback', async () => {
+  const db = freshDatabase()
+  const folder = mkdtempSync(join(tmpdir(), 'nexuus-mapped-check-'))
+  temporaryDirectories.push(folder)
+  const filePath = join(folder, 'Sales pipeline.csv')
+  const sales = 'Deal,Region,Stage,Amount,Close\nAcme,EU,Won,25,2026-04-01\n'
+  writeFileSync(filePath, sales)
+  chooseWorkbookFile({ db, dataSourcePath: folder, filePath, now: 1 })
+  const api = createDataSourceApi(db, folder, async () => null)
+  expect(await api.check(null)).toEqual({ status: 'missing' })
+  expect(
+    await saveWorkbookMapping({
+      db,
+      dataSourcePath: folder,
+      now: 2,
+      mapping: {
+        fileName: 'Sales pipeline.csv',
+        sheet: null,
+        columns: {
+          deal: 'Deal',
+          region: 'Region',
+          stage: 'Stage',
+          amount: 'Amount',
+          close: 'Close',
+        },
+      },
+    }),
+  ).toEqual({ ok: true })
+  expect(await api.check(null)).toEqual({ status: 'found' })
+  expect(await api.check(folder)).toEqual({ status: 'found' })
+  writeFileSync(
+    join(folder, 'workbook.csv'),
+    'id,text,amount_cents,updated_at\n1,OK,1,2026-03-01T00:00:00Z\n',
+  )
+  writeFileSync(filePath, sales.replace('25,', 'bad,'))
+  expect(await api.check(folder)).toEqual({ status: 'invalid', reason: 'malformed' })
+  rmSync(filePath)
+  expect(await api.check(folder)).toEqual({ status: 'missing' })
+  expect(listSnapshots(db, folder)).toEqual([])
 })

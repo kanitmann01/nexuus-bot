@@ -8,7 +8,7 @@ import * as settingsRepo from '../database/settings-repository'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
 import { createWorkbookConnectApi } from './workbook-connect'
-import { WorkbookDeltaError } from './workbook-delta-service'
+import { readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
 import { getWorkbookMapping } from './workbook-mapping'
 
 const T0 = Date.UTC(2026, 2, 3, 8, 0, 0)
@@ -151,13 +151,40 @@ describe('sample desk refusal (negative control)', () => {
     const folder = freshDirectory('nexuus-connect-folder-')
     const picked = join(folder, 'sales.xlsx')
     writeFileSync(picked, salesXlsx())
-    const { db, api } = setup(picked, folder)
+    const { db, api, pickFile } = setup(picked, folder)
     markSample(db, folder)
 
     const error = await api.pickFile().catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(WorkbookDeltaError)
     expect((error as Error).message).toContain('sample desk')
+    expect(pickFile).not.toHaveBeenCalled()
     expect(getWorkbookMapping(db, folder)).toBeNull()
+  })
+
+  it('cannot clear the active sample mapping or its existing baseline', async () => {
+    const folder = freshDirectory('nexuus-connect-sample-')
+    const picked = join(folder, 'sales.xlsx')
+    writeFileSync(picked, salesXlsx())
+    const { db, api } = setup(picked, folder)
+    await api.pickFile()
+    const columns = {
+      deal: 'Deal',
+      region: 'Region',
+      stage: 'Stage',
+      amount: 'Amount',
+      close: 'Close date',
+    }
+    await api.setMapping({ fileName: 'sales.xlsx', sheet: 'Pipeline', columns })
+    await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+    const before = listSnapshots(db, folder)
+    expect(before).toHaveLength(1)
+    markSample(db, folder)
+    await expect(api.clearMapping()).rejects.toMatchObject({
+      code: 'mapping_invalid',
+      message: expect.stringContaining('Clear samples'),
+    })
+    expect(getWorkbookMapping(db, folder)?.columns).toEqual(columns)
+    expect(listSnapshots(db, folder)).toEqual(before)
   })
 
   it('refuses to save a mapping while the sample desk is active', async () => {
@@ -180,4 +207,40 @@ describe('sample desk refusal (negative control)', () => {
     if (!saved.ok) expect(saved.reason).toContain('sample desk')
     expect(getWorkbookMapping(db, folder)).toBeNull()
   })
+})
+
+it('offers headers beyond the bounded grid without sharing their row values', async () => {
+  const folder = freshDirectory('nexuus-connect-wide-')
+  const path = join(folder, 'wide.csv')
+  const headers = Array.from({ length: 12 }, (_, i) => `Field ${i}`)
+  const other = 'unmapped extra cell'
+  writeFileSync(
+    path,
+    [...headers, ...HEADER, ' '.repeat(15), 'x'.repeat(260)].join(',') +
+      '\n' +
+      [...headers, 'Acme', 'EU', 'Open', '123.45', '2026-03-03', other, other].join(',') +
+      '\n',
+  )
+  const { api, db } = setup(path, folder)
+  const pick = await api.pickFile()
+  expect(pick.changed).toBe(true)
+  if (!pick.changed) return
+  expect(pick.preview.columns).toEqual(headers)
+  expect(pick.preview.rows[0]).toHaveLength(12)
+  expect(pick.preview.mappingColumns).toEqual([...headers, ...HEADER])
+  expect(JSON.stringify(pick.preview)).not.toContain(other)
+  expect(
+    await api.setMapping({
+      fileName: 'wide.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    }),
+  ).toEqual({ ok: true })
+  expect(listSnapshots(db, folder)).toEqual([])
 })

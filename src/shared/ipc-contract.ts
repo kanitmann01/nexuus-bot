@@ -467,6 +467,8 @@ export const workbookPreviewDataSchema = z.strictObject({
   /** The sheet this preview actually read (null for CSV or no file). */
   sheet: z.string().nullable(),
   columns: z.array(z.string()),
+  /** Mappable headers, including those beyond the first twelve preview columns. */
+  mappingColumns: z.array(z.string().min(1).max(255)).max(16_384).optional(),
   rows: z.array(z.array(z.string())),
   mapping: workbookMappingSchema.nullable(),
   /** True when number formatting could not be read, so values show as stored. */

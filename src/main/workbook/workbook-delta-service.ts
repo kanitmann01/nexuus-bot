@@ -35,6 +35,7 @@ import {
 } from './workbook-mapping'
 import {
   type GridCell,
+  MissingSheetError,
   parseWorkbookXlsx,
   readXlsxGridDetailed,
   readXlsxSheetNames,
@@ -158,6 +159,8 @@ const parseGridDetailed = (name: string, data: Buffer, sheet?: string): GridRead
       'The chosen file is not a .xlsx or .csv workbook.',
     )
   } catch (error) {
+    if (error instanceof MissingSheetError)
+      throw new WorkbookDeltaError('mapping_invalid', `No sheet named "${sheet}" in the workbook.`)
     if (error instanceof WorkbookDeltaError) throw error
     throw asDeltaError(error, name)
   }
@@ -314,6 +317,19 @@ const readMappedRows = async (
   const projected = projectMappedRows(grid, mapping.columns)
   if (!projected.ok) throw new WorkbookDeltaError('mapping_invalid', projected.reason)
   return projected.rows
+}
+
+/**
+ * A folder check and a Desk recovery poll must inspect the same source as
+ * the next brief. Do not read, advance or prune historical snapshots here.
+ */
+export const inspectWorkbook = async (db: SettingsDatabase, folder: string): Promise<void> => {
+  const sourcePath = resolve(folder)
+  const mapping = safeMapping(db, sourcePath)
+  const rows = isMapped(mapping)
+    ? await readMappedRows(sourcePath, mapping)
+    : await readWorkbookRows(sourcePath)
+  assertSnapshotSized(rows)
 }
 
 /** The workbook file the freshness watcher must shadow-copy, resolved exactly as a brief read resolves it. */
@@ -519,6 +535,8 @@ export interface WorkbookPreview {
   /** The sheet this preview actually read (null for CSV or no file). */
   readonly sheet: string | null
   readonly columns: string[]
+  /** Header names only, so the five roles can come from outside the 12-cell preview. */
+  readonly mappingColumns?: string[] | undefined
   readonly rows: string[][]
   readonly mapping: WorkbookMapping | null
   /** True when a styles part existed but was over a cap or unreadable, so values show as stored. */
@@ -543,7 +561,13 @@ const previewOf = (
     )
   // Pad to the header width so every preview row aligns with its column.
   for (const row of rows) while (row.length < columns.length) row.push('')
-  return { fileName, sheets, sheet, columns, rows, mapping, formattingUnreadable }
+  // Keep the preview at 50 by 12. The separate list contains no data rows
+  // and is bounded by the parser's column cap and the mapping schema.
+  const header = grid[0] ?? []
+  const mappingColumns = header
+    .map((cell) => cell.display.trim())
+    .filter((name) => name.length > 0 && name.length <= 255)
+  return { fileName, sheets, sheet, columns, rows, mappingColumns, mapping, formattingUnreadable }
 }
 
 /**
@@ -600,7 +624,10 @@ export const previewWorkbook = async ({
       throw asDeltaError(error, file.name)
     }
   }
-  const wanted = sheet ?? stored?.sheet ?? undefined
+  // A renamed tab must be recoverable in Settings. Only the default
+  // preview may fall back; an explicit tab request, a live delta and the
+  // saved mapping remain strict until the owner confirms a replacement.
+  const wanted = sheet ?? (savedSheet && sheets.includes(savedSheet) ? savedSheet : undefined)
   if (wanted !== undefined && sheets.length > 0 && !sheets.includes(wanted))
     throw new WorkbookDeltaError('mapping_invalid', `No sheet named "${wanted}" in the workbook.`)
   const read = parseGridDetailed(file.name, data, wanted)
