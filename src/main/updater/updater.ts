@@ -80,7 +80,18 @@ export interface Updater {
 }
 
 export interface UpdaterOptions {
-  feedUrl: string | undefined
+  /** A fixed generic feed, kept for tests and the explicit env override. */
+  feedUrl?: string | undefined
+  /**
+   * Discovers a release feed URL for a channel, or for one pinned rollback
+   * version. The resolver may contact its provider; the updater still enforces
+   * HTTPS on the URL it returns.
+   */
+  resolveFeed?:
+    | ((channel: UpdateChannel, version?: string) => Promise<string | undefined>)
+    | undefined
+  /** Host shown before contact for a resolver-backed feed. */
+  feedHost?: string | undefined
   installSupported?: boolean
   getChannel(): UpdateChannel
   setChannel(channel: UpdateChannel): void
@@ -119,11 +130,15 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
   // Single owner of rollback mode: non-null implies a pinned feed and allowDowngrade.
   let rollbackFeed: string | null = null
 
+  const usesResolver = options.feedUrl === undefined && options.resolveFeed !== undefined
   const api: Updater = {
     getState: () => state,
     getFeed: () => {
       const previousVersion = safeVersion(options.getPreviousVersion?.() ?? null)
       const recorded = previousVersion ? { previousVersion } : {}
+      if (usesResolver) {
+        return { configured: true, host: options.feedHost ?? 'github.com', ...recorded }
+      }
       try {
         if (!options.feedUrl) return { configured: false, host: null, ...recorded }
         return { configured: true, host: new URL(options.feedUrl).host, ...recorded }
@@ -141,34 +156,35 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
     check: async () => {
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (state.status === 'downloaded') return state
-      const feedUrl =
-        rollbackFeed && options.feedUrl
-          ? versionedFeedUrl(options.feedUrl, rollbackFeed)
-          : options.feedUrl
-      if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
-      let url: URL
-      try {
-        url = new URL(feedUrl)
-      } catch {
-        throw new UpdaterError(
-          'UPDATE_FEED_INSECURE',
-          'Update feed must be HTTPS without credentials',
-        )
-      }
-      if (
-        url.protocol !== 'https:' ||
-        url.username ||
-        url.password ||
-        url.href.includes('?') ||
-        url.href.includes('#')
-      )
-        throw new UpdaterError(
-          'UPDATE_FEED_INSECURE',
-          'Update feed must be HTTPS without credentials',
-        )
       const channel = options.getChannel()
       state = { status: 'checking', version: null }
       try {
+        const feedUrl = usesResolver
+          ? await options.resolveFeed?.(channel, rollbackFeed ?? undefined)
+          : rollbackFeed && options.feedUrl
+            ? versionedFeedUrl(options.feedUrl, rollbackFeed)
+            : options.feedUrl
+        if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
+        let url: URL
+        try {
+          url = new URL(feedUrl)
+        } catch {
+          throw new UpdaterError(
+            'UPDATE_FEED_INSECURE',
+            'Update feed must be HTTPS without credentials',
+          )
+        }
+        if (
+          url.protocol !== 'https:' ||
+          url.username ||
+          url.password ||
+          url.href.includes('?') ||
+          url.href.includes('#')
+        )
+          throw new UpdaterError(
+            'UPDATE_FEED_INSECURE',
+            'Update feed must be HTTPS without credentials',
+          )
         engine.allowPrerelease = channel === 'alpha'
         engine.channel = channel === 'alpha' ? 'alpha' : 'latest'
         engine.allowDowngrade = rollbackFeed !== null
@@ -190,6 +206,7 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
         return state
       } catch (error) {
         state = { status: 'idle', version: null }
+        if (error instanceof UpdaterError) throw error
         throw wrap('UPDATE_CHECK_FAILED', error)
       }
     },

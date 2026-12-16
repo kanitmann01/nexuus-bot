@@ -6,9 +6,12 @@ import { expect, it } from 'vitest'
 const main = resolve('src/main')
 // model-settings.ts is where the global fetch is bound into the ledgered client.
 const modelEgress = ['model/model-client.ts', 'model/model-settings.ts', 'model/model-stream.ts']
-// The updater's feed traffic is not model traffic; this runner is a test-only
-// electron-updater fixture, not an application model egress site.
-const nonModelFixtures = new Set(['updater/fixtures/updater-runner.cjs'])
+// The updater's feed traffic is not model traffic: the GitHub release resolver
+// reads the fixed public repository, and the runner is a test-only fixture.
+const nonModelFixtures = new Set([
+  'updater/fixtures/updater-runner.cjs',
+  'updater/github-releases.ts',
+])
 
 const sources = (directory: string): string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

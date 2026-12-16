@@ -14,11 +14,12 @@ The target is an agent that writes its own brief, chooses its tools, remembers t
 
 ## What it does today
 
+- Create one local profile with a passphrase, unlock it on each launch, and log out from Settings. The passphrase is stored as a salted `scrypt` verifier in SQLite; there is no cloud account, no recovery and no file encryption at rest. Every non-auth IPC call is rejected while the desk is locked, and mail polling starts only after unlock.
 - On arrival, save an AI key through Electron's encrypted secret store and choose a data folder. In Settings, pick a provider (or Custom) and set its OpenAI-compatible base URL and model; the endpoint editor's `Test connection` sends one minimal call and reports either the time it connected or the specific failure (missing URL or key, unreachable host, timeout, rejected key, unknown model, rate limit).
 - Read `workbook.csv` or `workbook.xlsx` from the chosen folder. The columns are `id,text,amount_cents,updated_at` (the Excel reader matches them by name and ignores other columns); the app keeps local snapshots and reports changes. The first read has no earlier baseline.
 - Show a brief from workbook changes and unread inbox items. Calendar reading exists in the main process, but the app cannot choose an iCalendar file yet, so only seeded or test profiles show calendar events. Recurring events are not expanded and TZID parameters are not applied. The inbox is seeded with sample items when empty, not a live mailbox connector.
 - Stream answers from a configured model with source names, and propose the supported inbox mark-read action for approval. Memory and feedback tools exist, but the broader agent toolset and learning standard are not complete.
-- Check, download and prepare an update on explicit request. Builds are unsigned; platform installation and rollback support are limited.
+- Check, download and prepare an update on explicit request. Normal builds resolve releases from the public GitHub Releases for `kanitmann01/nexuus-bot`; nothing is checked at startup or on a timer. Builds are unsigned; platform installation and rollback support are limited.
 
 ## Quick start
 
@@ -32,7 +33,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
-The first run asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint: set the base URL and model in Settings, where `Test connection` checks them before you leave.
+The first run creates a local profile with a passphrase, then onboarding asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint: set the base URL and model in Settings, where `Test connection` checks them before you leave.
 
 To build and run the local checks:
 
@@ -74,13 +75,13 @@ The [package workflow](.github/workflows/package.yml) builds platform artifacts.
 | Variable | Purpose |
 |---|---|
 | `NEXUUS_DATA_DIR` | Override the local data directory; otherwise the database is under Electron's `userData/data`. |
-| `NEXUUS_UPDATE_FEED_URL` | HTTPS generic update feed base URL. Without it an explicit update check fails; there is no automatic startup check. |
+| `NEXUUS_UPDATE_FEED_URL` | Optional HTTPS generic update feed override for tests and local development. Normal builds resolve the public GitHub Releases; there is no automatic startup check. |
 | `NEXUUS_E2E_AUTO_CONFIRM=1` | Test seam that automatically approves action confirmations. Do not set it for normal use: it bypasses the native approval dialog. |
 | `NEXUUS_REAL_INSTALL_CHECK=1` | Opt in to the Windows real-install check; CI uses it for the NSIS install and update proof. |
 | `NEXUUS_EVAL_BASE_URL`, `NEXUUS_EVAL_API_KEY`, `NEXUUS_EVAL_MODEL`, `NEXUUS_EVAL_TEMPERATURE`, `NEXUUS_EVAL_OUT` | Real-model eval configuration and report path, not normal app settings. |
 | `NEXUUS_EVAL=1`, `NEXUUS_EVAL_IDLE_MS`, `NEXUUS_EVAL_OVERALL_MS` | Explicit eval opt-in and ask deadline overrides. See the [eval guide](evals/README.md) before use. |
 
-The updater stores its channel locally, defaults to alpha and checks only when asked. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger stores metadata such as endpoint origin, outcome and byte counts, not the prompt or response. It is not a record of the full contents sent.
+The updater stores its channel locally, defaults to alpha and checks only when asked. A check reads the public releases list from GitHub, then downloads only that release's metadata and artifacts; no token is shipped. Update feed traffic is separate from model traffic. Model questions and selected context are sent to the configured endpoint; local storage does not mean no network traffic. The model-call ledger stores metadata such as endpoint origin, outcome and byte counts, not the prompt or response. It is not a record of the full contents sent.
 
 ## How it works
 

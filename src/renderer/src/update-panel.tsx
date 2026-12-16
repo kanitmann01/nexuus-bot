@@ -8,18 +8,13 @@ import type {
   UpdateStateResult,
 } from '../../shared/ipc-contract'
 import { isInstallSupported } from '../../shared/update-platform'
+import { BUTTON, CARD, FIELD } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { SETTING_HINTS } from './settings-meta'
 import { HintTooltip } from './tooltip'
 
 type State = Extract<UpdateStateResult, { ok: true }>['data']
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const FIELD =
-  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
 export function UpdatePanel({
   dismissedUpdateVersion,

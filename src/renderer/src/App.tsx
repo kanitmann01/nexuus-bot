@@ -1,5 +1,6 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
+import type { IpcError } from '../../shared/ipc-contract'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { CalendarView } from './calendar-view'
@@ -43,7 +44,11 @@ const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]
 const isMacPlatform = (): boolean =>
   /mac/i.test(navigator.platform) || /mac/i.test(navigator.userAgent)
 
-export function App(): JSX.Element {
+export function App({
+  onLogout,
+}: {
+  onLogout?: (() => Promise<IpcError | null>) | undefined
+} = {}): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
   const openSettingsAt = useCallback((focus: SettingsFocusTarget) => {
@@ -117,7 +122,7 @@ export function App(): JSX.Element {
       >
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
-          <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
+          <span className="type-rail font-semibold">{AGENT_NAME}</span>
         </div>
         <DeskHealthStatus health={deskHealth} />
 
@@ -171,7 +176,7 @@ export function App(): JSX.Element {
       <main inert={askOpen} className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
         <header className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
+            <h1 className="type-page m-0 font-semibold">{view.label}</h1>
             <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
           </div>
           <ReadinessPill />
@@ -197,7 +202,11 @@ export function App(): JSX.Element {
           <CalendarView />
         ) : (
           <>
-            <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
+            <SettingsView
+              focusTarget={settingsFocus}
+              onFocusTargetHandled={clearSettingsFocus}
+              onLogout={onLogout}
+            />
             <MailSettings />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}

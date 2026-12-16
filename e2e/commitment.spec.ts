@@ -6,7 +6,7 @@ import { expect, type Page, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import type { DeskApi } from '../src/shared/desk-api'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -60,6 +60,7 @@ test('a proposed commitment is approved in the card and survives a relaunch', as
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await window.getByLabel('Ask a question').fill('E2E-COMMIT remember to send the invoice')
       await window.getByRole('button', { name: 'Ask' }).click()
@@ -83,6 +84,7 @@ test('a proposed commitment is approved in the card and survives a relaunch', as
     const third = await launch(userDataDir)
     try {
       const window = await third.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       expect(await openCommitments(window)).toEqual([`${TEXT}:active`])
     } finally {

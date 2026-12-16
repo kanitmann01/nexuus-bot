@@ -58,7 +58,7 @@ no run yet), **not proven** (no behavioural evidence yet).
 | 5 | **It improves.** Weights never change; memory, beliefs and skills change from Kanit's interactions and the agent's own runs, and it can explain why. | Not proven | Eval scaffolding: `pnpm eval` runner and wiring, and accept/dismiss learning tools (`src/main/learning/learning.ts`), with plumbing and safety proof only (D88). | No recorded real-model run. D88: the criterion stays unmet until `pnpm eval` runs against an owner-configured endpoint. |
 | 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Partial | Packaged `e2e/statement-6.spec.ts`: workbook, calendar and mail on one shared subject appear in one view, an ask is answered from them, and one failed source is labelled; the Windows `smoke` job writes its screenshots and JSON, retained only on failure. Only the model endpoint is stubbed; the test places the calendar file itself (calendar store, D87). | No macOS or real-model run. The app cannot choose a calendar file (section 5), so a real profile cannot reach this. |
 | 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger, unconfigured-endpoint block (`MODEL_NOT_CONFIGURED`) and a source guard against unledgered egress (`src/main/model/model-egress.test.ts`) are merged and tested (D66, D72, D76, D80). | Full statement not proven end to end. No screen shows the ledger, and it records metadata (endpoint, byte counts), not what was sent, so "what was sent is visible" is unmet. A network observer cannot prove this (section 2). |
-| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). The Windows `real-install` job runs real installers of two throwaway builds. | No update of a shipped build: no feed is configured unless `NEXUUS_UPDATE_FEED_URL` is set. Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
+| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). The Windows `real-install` job runs real installers of two throwaway builds. Explicit checks now resolve the public GitHub Releases by default (D101). | No installed-build update proof is recorded against the GitHub source yet. Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
 
 ## 4. The dogfood ritual
 
@@ -91,8 +91,9 @@ endpoint editor (provider, base URL, model and key) with a `Test connection`
 action, so a fresh install can be configured in the app; a real-model run is
 still needed to exercise statements 2 to 5, and the log must say so. The
 app cannot choose a calendar file, so statement 6 needs a seeded profile. No
-screen shows the model-call ledger (statement 7), and no update feed is
-configured by default (statement 8). Statement 5 is about improvement over time
+screen shows the model-call ledger (statement 7), and no installed build has yet
+proved an update from the default GitHub source (statement 8). A local profile
+now has to be created and unlocked before onboarding. Statement 5 is about improvement over time
 and cannot be shown in one sitting. Record each of these as `blocked`, not
 `pass`.
 
@@ -118,6 +119,10 @@ to search it.
 - **Calendar file selection gap.** The main process reads an iCalendar file, but
   the app has no way to choose one yet, so only seeded or test profiles show
   calendar events. It blocks part of statement 6.
+- **Local profile gate.** Every launch now starts at the local profile login and
+  every first run creates a passphrase before onboarding (D101). This adds a
+  step to statement 1, so the "only AI key and data" arrival wording needs the
+  owner's next revision.
 
 ## 6. How this document stays honest
 

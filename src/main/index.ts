@@ -8,6 +8,7 @@ import type { AppInfo, IpcResult } from '../shared/ipc-contract'
 import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { gatherAskContext } from './ask/ask-context'
+import { createAuthService } from './auth/auth-service'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import {
   type ComposeBriefInput,
@@ -44,6 +45,7 @@ import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { createStudioStore } from './studio/studio-store'
+import { createGitHubReleaseSource, UPDATE_FEED_HOST } from './updater/github-releases'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { readWorkbookDelta } from './workbook/workbook-delta-service'
@@ -136,7 +138,7 @@ const createWindow = (onReady?: () => void): void => {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#101114',
+    backgroundColor: '#060609',
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -210,6 +212,14 @@ void app.whenReady().then(() => {
       }
     },
   })
+  const startMail = (): void => {
+    mail.start()
+    stopMailPolling = () => mail.stop()
+  }
+  const stopMail = (): void => {
+    mail.stop()
+    stopMailPolling = null
+  }
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
   // broken one becomes a verifier that refuses everything with its typed
@@ -287,6 +297,9 @@ void app.whenReady().then(() => {
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
+    auth: createAuthService({ database: opened }),
+    onAuthUnlocked: startMail,
+    onAuthLocked: stopMail,
     listInbox: () => listInboxItems(opened),
     dataSource,
     sampleDesk,
@@ -352,7 +365,13 @@ void app.whenReady().then(() => {
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
     updater: createUpdater(autoUpdater, {
-      feedUrl: process.env.NEXUUS_UPDATE_FEED_URL,
+      ...(process.env.NEXUUS_UPDATE_FEED_URL
+        ? { feedUrl: process.env.NEXUUS_UPDATE_FEED_URL }
+        : {
+            resolveFeed: (channel, version) =>
+              createGitHubReleaseSource().resolve(channel, version),
+            feedHost: UPDATE_FEED_HOST,
+          }),
       installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
@@ -369,8 +388,6 @@ void app.whenReady().then(() => {
     onboarding,
     saveOnboardingExport,
   })
-  mail.start()
-  stopMailPolling = () => mail.stop()
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
 

@@ -121,7 +121,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(12)
+      expect(migrationCount(upgraded)).toBe(13)
     } finally {
       upgraded.close()
     }

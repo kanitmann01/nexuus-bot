@@ -1,7 +1,7 @@
 import { createServer } from 'node:net'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 test('packaged app does not contact the update feed until an explicit check', async () => {
@@ -22,6 +22,7 @@ test('packaged app does not contact the update feed until an explicit check', as
     })
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       const initial = await window.evaluate(async () => {
         const desk = (globalThis as typeof globalThis & { desk: DeskApi }).desk
         return [await desk.getUpdateState(), await desk.getUpdateChannel()]

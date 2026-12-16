@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { CARD } from './control-styles'
 
 /**
  * The plain, honest state a place shows when it has nothing behind it yet: no
@@ -13,12 +14,9 @@ export function PlacePlaceholder({
   children: ReactNode
 }): JSX.Element {
   return (
-    <section
-      className="max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]"
-      aria-live="polite"
-    >
+    <section className={CARD} aria-live="polite">
       <h2 className="mt-0 mb-2 text-base font-semibold">{title}</h2>
-      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{children}</p>
+      <p className="leading-body m-0 text-sm text-[var(--text-2)]">{children}</p>
     </section>
   )
 }

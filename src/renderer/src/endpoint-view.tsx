@@ -1,4 +1,5 @@
 import { type JSX, useEffect, useId, useRef, useState } from 'react'
+import { BUTTON, FIELD } from './control-styles'
 import { SETTING_HINTS } from './settings-meta'
 import { HintTooltip } from './tooltip'
 
@@ -114,10 +115,7 @@ const providerFor = (baseUrl: string): ProviderOption & { local: boolean } => {
   return match ?? { id: 'custom', name: 'Custom', baseUrl: '', local: false }
 }
 
-const FIELD =
-  'min-w-0 flex-1 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] aria-invalid:border-[var(--bad)] disabled:cursor-not-allowed disabled:opacity-60'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
+const ENDPOINT_FIELD = `${FIELD} min-w-0 flex-1 aria-invalid:border-[var(--bad)]`
 
 /** The endpoint values that changed; an omitted key is left alone. */
 export interface EndpointChange {
@@ -340,7 +338,7 @@ export function EndpointView({
           id={providerId}
           value={current.id}
           disabled={disabled}
-          className={FIELD}
+          className={ENDPOINT_FIELD}
           onChange={(event) => {
             const next = ENTRIES.find((entry) => entry.id === event.target.value)
             if (!next) return
@@ -407,7 +405,7 @@ export function EndpointView({
           ref={baseField}
           id={baseId}
           type="url"
-          className={FIELD}
+          className={ENDPOINT_FIELD}
           placeholder="https://provider.example/v1"
           value={baseDraft}
           disabled={disabled}
@@ -451,7 +449,7 @@ export function EndpointView({
         <input
           ref={modelField}
           id={modelId}
-          className={FIELD}
+          className={ENDPOINT_FIELD}
           placeholder="gpt-4o-mini"
           value={modelDraft}
           disabled={disabled}

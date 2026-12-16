@@ -1,14 +1,11 @@
 import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { z } from 'zod'
 import type { IpcError, ledgerEntrySchema } from '../../shared/ipc-contract'
+import { BUTTON, BUTTON_SMALL, CARD } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { ledgerTime, outcomeLabel, purposeLabel } from './ledger-time'
 
 type LedgerEntry = z.infer<typeof ledgerEntrySchema>
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-default disabled:opacity-50'
 const PAGE_SIZE = 50
 const OUTCOME_STYLE: Readonly<Record<string, string>> = {
   complete: 'border-[var(--accent)] bg-[var(--accent-tint)] text-[var(--accent-text)]',
@@ -222,7 +219,7 @@ export function LedgerView(): JSX.Element {
                       <h2 className="m-0 text-sm font-semibold">Call details</h2>
                       <button
                         type="button"
-                        className={`${BUTTON} px-2 py-1 text-xs`}
+                        className={BUTTON_SMALL}
                         onClick={() => {
                           setSelectedId(null)
                           document.getElementById(`ledger-row-${row.id}`)?.focus()

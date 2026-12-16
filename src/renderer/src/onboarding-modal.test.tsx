@@ -128,7 +128,7 @@ describe('OnboardingModal', () => {
     expect(await screen.findByText(defaultPath)).toBeInTheDocument()
     expect(await screen.findByText('Workbook found.')).toBeInTheDocument()
     expect(screen.queryByText(/progress/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/sign in|account creation/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/No cloud account/)).toBeInTheDocument()
   })
 
   it('uses the sample desk only when it is chosen, then moves on', async () => {

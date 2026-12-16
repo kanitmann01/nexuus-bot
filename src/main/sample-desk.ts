@@ -88,12 +88,12 @@ const csvCell = (value: string): string =>
 
 /** The sample workbook in the exact header the desk reads. */
 const sampleWorkbookCsv = (): string =>
-  [
+  `${[
     'id,text,amount_cents,updated_at',
     ...SAMPLE_ROWS.map((row) =>
       [row.id, row.text, row.amountCents, row.updatedAt].map(csvCell).join(','),
     ),
-  ].join('\n') + '\n'
+  ].join('\n')}\n`
 
 const sampleInboxItems = (now: Date) => {
   const at = (minutesAgo: number): Date => new Date(now.getTime() - minutesAgo * 60_000)

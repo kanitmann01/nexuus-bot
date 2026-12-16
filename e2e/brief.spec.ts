@@ -11,7 +11,7 @@ import {
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
@@ -65,6 +65,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await expect(window.getByRole('dialog')).toHaveCount(0)
@@ -81,6 +82,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
     const third = await launch(userDataDir)
     try {
       const window = await third.firstWindow()
+      await passLocalProfileGate(window)
 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       const root = briefRoot(window)

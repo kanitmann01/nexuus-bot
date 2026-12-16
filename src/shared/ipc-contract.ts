@@ -68,6 +68,9 @@ export const ipcErrorCodeSchema = z.enum([
   'CALENDAR_UNAVAILABLE',
   'ONBOARDING_UNAVAILABLE',
   'INBOX_UNAVAILABLE',
+  'LOCKED',
+  'AUTH_FAILED',
+  'PROFILE_EXISTS',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
@@ -107,6 +110,24 @@ export type AppInfo = z.infer<typeof appInfoSchema>
 export const appInfoResultSchema = ipcResultSchema(appInfoSchema)
 
 export type AppGetVersionResult = z.infer<typeof appInfoResultSchema>
+
+/** Local profile state. There is no account or server behind this gate. */
+export const authStateSchema = z.object({
+  state: z.enum(['setup-required', 'locked', 'unlocked']),
+})
+export type AuthState = z.infer<typeof authStateSchema>
+export const authStateResultSchema = ipcResultSchema(authStateSchema)
+export type AuthStateResult = z.infer<typeof authStateResultSchema>
+export const authStatusRequestSchema = z.void()
+export const authLogoutRequestSchema = z.void()
+export const authSetupRequestSchema = z.strictObject({
+  passphrase: z.string().min(8).max(256),
+})
+export type AuthSetupRequest = z.infer<typeof authSetupRequestSchema>
+export const authLoginRequestSchema = z.strictObject({
+  passphrase: z.string().min(1).max(256),
+})
+export type AuthLoginRequest = z.infer<typeof authLoginRequestSchema>
 
 /** `app:get-version` takes no arguments. */
 export const appGetVersionRequestSchema = z.void()

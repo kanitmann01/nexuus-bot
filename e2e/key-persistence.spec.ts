@@ -1,7 +1,7 @@
 import { type ElectronApplication, _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
 import { AI_KEY_SECRET_NAME } from '../src/shared/first-run'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -34,6 +34,7 @@ test('the key entered once survives a restart and is never asked again', async (
       const window = await second.firstWindow()
       const heading = window.getByRole('heading', { level: 1 })
 
+      await passLocalProfileGate(window)
       await expect(heading).toHaveText('Desk')
       await expect(window.getByRole('dialog')).toHaveCount(0)
 

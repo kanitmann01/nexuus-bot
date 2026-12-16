@@ -1,4 +1,4 @@
-import type { IpcMain } from 'electron'
+import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { type Brief, briefNarrativeSchema, briefSchema } from '../shared/brief'
 import { type CalendarView, calendarViewSchema } from '../shared/calendar'
 import { type Commitment, commitmentListRequestSchema } from '../shared/commitment'
@@ -8,10 +8,16 @@ import {
   type AppInfo,
   type ArrivalCompleteResult,
   type ArrivalGetResult,
+  type AuthState,
   aiReadinessRequestSchema,
   appGetVersionRequestSchema,
   arrivalCompleteRequestSchema,
   arrivalGetRequestSchema,
+  authLoginRequestSchema,
+  authLogoutRequestSchema,
+  authSetupRequestSchema,
+  authStateSchema,
+  authStatusRequestSchema,
   type BriefIpcResult,
   type BriefNarrativeIpcResult,
   briefGetRequestSchema,
@@ -95,6 +101,7 @@ import { SETTINGS_IN_EFFECT } from '../shared/settings'
 import { type WorkView, workViewSchema } from '../shared/work-view'
 import { type WorkbookDeltaResult, workbookDeltaResultSchema } from '../shared/workbook'
 import { createAskService } from './ask/ask-service'
+import { AuthError, type AuthService } from './auth/auth-service'
 import { InboxUnavailableError } from './brief/compose-brief'
 import { CalendarFileError } from './calendar/calendar-file'
 import type { DataSourceApi } from './data-source'
@@ -191,6 +198,9 @@ export const handleGetVersion = (input: GetVersionInput): AppGetVersionResult =>
 export interface IpcHandlerOptions {
   readonly appInfo: AppInfo
   readonly navigationTargets: NavigationTargets
+  readonly auth?: AuthService | undefined
+  readonly onAuthUnlocked?: (() => void) | undefined
+  readonly onAuthLocked?: (() => void) | undefined
   readonly listInbox: () => InboxItem[]
   readonly dataSource: DataSourceApi
   readonly sampleDesk?: SampleDeskApi | undefined
@@ -1124,7 +1134,74 @@ export const handleProviderConsoleRequest = async (
   }
 }
 
+export type AuthAction = 'status' | 'setup' | 'login' | 'logout'
+
+/**
+ * Auth endpoints are the only IPC allowed while locked. The passphrase is
+ * validated here, hashed in main, and never returned. The session itself is a
+ * boolean in the auth service, not a token passed through the renderer.
+ */
+export const handleAuthRequest = async (input: {
+  readonly senderUrl: string | null
+  readonly payload: unknown
+  readonly navigationTargets: NavigationTargets
+  readonly auth?: AuthService | undefined
+  readonly action: AuthAction
+  readonly onUnlocked?: (() => void) | undefined
+  readonly onLocked?: (() => void) | undefined
+}): Promise<IpcResult<AuthState>> => {
+  if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
+    return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
+  }
+  const auth = input.auth
+  if (!auth) return failure('INTERNAL', 'The local profile is unavailable.')
+  try {
+    if (input.action === 'status') {
+      if (!authStatusRequestSchema.safeParse(input.payload).success) {
+        return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      }
+      return { ok: true, data: authStateSchema.parse(auth.getState()) }
+    }
+    if (input.action === 'logout') {
+      if (!authLogoutRequestSchema.safeParse(input.payload).success) {
+        return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+      }
+      const state = authStateSchema.parse(auth.logout())
+      input.onLocked?.()
+      return { ok: true, data: state }
+    }
+    const parsed =
+      input.action === 'setup'
+        ? authSetupRequestSchema.safeParse(input.payload)
+        : authLoginRequestSchema.safeParse(input.payload)
+    if (!parsed.success) {
+      return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
+    }
+    const state =
+      input.action === 'setup'
+        ? authStateSchema.parse(await auth.setup(parsed.data.passphrase))
+        : authStateSchema.parse(await auth.login(parsed.data.passphrase))
+    input.onUnlocked?.()
+    return { ok: true, data: state }
+  } catch (error) {
+    if (error instanceof AuthError) return failure(error.code, error.message)
+    throw error
+  }
+}
+
 export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions): void => {
+  const handleLocked = (
+    channel: string,
+    listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown,
+  ): void => {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      if (options.auth && !options.auth.isUnlocked()) {
+        return failure('LOCKED', 'The app is locked. Unlock your local profile to continue.')
+      }
+      return listener(event, ...args)
+    })
+  }
+
   const ask = createAskService({
     provider: options.model,
     navigationTargets: options.navigationTargets,
@@ -1133,7 +1210,32 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     confirm: options.confirm,
     memory: options.memory,
   })
-  ipcMain.handle(IPC_CHANNELS.askStart, (event, payload: unknown) =>
+
+  const authChannels: ReadonlyArray<readonly [string, AuthAction]> = [
+    [IPC_CHANNELS.authStatus, 'status'],
+    [IPC_CHANNELS.authSetup, 'setup'],
+    [IPC_CHANNELS.authLogin, 'login'],
+    [IPC_CHANNELS.authLogout, 'logout'],
+  ]
+  for (const [channel, action] of authChannels) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandlerAsync(() =>
+        handleAuthRequest({
+          senderUrl: event.senderFrame?.url ?? null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          auth: options.auth,
+          action,
+          onUnlocked: options.onAuthUnlocked,
+          onLocked: () => {
+            ask.cancelAll()
+            options.onAuthLocked?.()
+          },
+        }),
+      ),
+    )
+  }
+  handleLocked(IPC_CHANNELS.askStart, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       ask.start({
         sender: event.sender,
@@ -1142,7 +1244,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.askCancel, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.askCancel, (event, payload: unknown) =>
     guardIpcHandler(() =>
       ask.cancel({
         sender: event.sender,
@@ -1151,7 +1253,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.actionApprove, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.actionApprove, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       ask.approve({
         sender: event.sender,
@@ -1160,7 +1262,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.actionDismiss, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.actionDismiss, (event, payload: unknown) =>
     guardIpcHandler(() =>
       ask.dismiss({
         sender: event.sender,
@@ -1169,7 +1271,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.workbookDelta, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleWorkbookDelta({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1179,7 +1281,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.briefGet, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleBriefRequest({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1189,7 +1291,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.briefNarrative, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.briefNarrative, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleBriefNarrativeRequest({
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
@@ -1209,7 +1311,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.memoryForget, 'forget'],
   ] as const
   for (const [channel, op] of memoryOps) {
-    ipcMain.handle(channel, (event, payload: unknown) =>
+    handleLocked(channel, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handleMemoryRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1221,7 +1323,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       ),
     )
   }
-  ipcMain.handle(IPC_CHANNELS.workViewGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.workViewGet, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleWorkViewRequest({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1231,7 +1333,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.calendarGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.calendarGet, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleCalendarViewRequest({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1241,7 +1343,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.commitmentList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleCommitmentListRequest({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1253,7 +1355,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   )
   const listPlugins = options.listPlugins
   if (listPlugins) {
-    ipcMain.handle(IPC_CHANNELS.pluginList, (event, payload: unknown) =>
+    handleLocked(IPC_CHANNELS.pluginList, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handlePluginListRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1266,7 +1368,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   }
   const runPlugin = options.runPlugin
   if (runPlugin) {
-    ipcMain.handle(IPC_CHANNELS.pluginRun, (event, payload: unknown) =>
+    handleLocked(IPC_CHANNELS.pluginRun, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handlePluginRunRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1279,7 +1381,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   }
   const listMarketplace = options.listMarketplace
   if (listMarketplace) {
-    ipcMain.handle(IPC_CHANNELS.marketplaceList, (event, payload: unknown) =>
+    handleLocked(IPC_CHANNELS.marketplaceList, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handleMarketplaceListRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1292,7 +1394,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   }
   const installMarketplacePlugin = options.installMarketplacePlugin
   if (installMarketplacePlugin) {
-    ipcMain.handle(IPC_CHANNELS.marketplaceInstall, (event, payload: unknown) =>
+    handleLocked(IPC_CHANNELS.marketplaceInstall, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handleMarketplaceInstallRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1305,7 +1407,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   }
   const setPluginEnabled = options.setPluginEnabled
   if (setPluginEnabled) {
-    ipcMain.handle(IPC_CHANNELS.pluginSetEnabled, (event, payload: unknown) =>
+    handleLocked(IPC_CHANNELS.pluginSetEnabled, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handlePluginSetEnabledRequest({
           senderUrl: event.senderFrame?.url ?? null,
@@ -1327,7 +1429,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.updateRollback, 'rollback'],
   ]
   for (const [channel, action] of updates) {
-    ipcMain.handle(channel, (event, payload: unknown) =>
+    handleLocked(channel, (event, payload: unknown) =>
       guardIpcHandlerAsync<
         Extract<UpdateStateResult, { ok: true }>['data'] | UpdateFeed | { channel: UpdateChannel }
       >(() =>
@@ -1353,7 +1455,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   const mail = options.mail
   if (mail) {
     for (const [channel, action] of mailOps) {
-      ipcMain.handle(channel, (event, payload: unknown) =>
+      handleLocked(channel, (event, payload: unknown) =>
         guardIpcHandlerAsync<
           | MailStateViewIpc
           | { handled: boolean }
@@ -1374,7 +1476,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       )
     }
   }
-  ipcMain.handle(IPC_CHANNELS.providerOpenConsole, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.providerOpenConsole, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleProviderConsoleRequest({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1384,7 +1486,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  ipcMain.handle(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.appGetVersion, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetVersion({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1407,7 +1509,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     [IPC_CHANNELS.studioPublicationDecide, 'publication-decide'],
   ]
   for (const [channel, operation] of studioOperations) {
-    ipcMain.handle(channel, (event, payload: unknown) =>
+    handleLocked(channel, (event, payload: unknown) =>
       guardIpcHandler(() =>
         handleStudioRequest(
           {
@@ -1422,7 +1524,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     )
   }
 
-  ipcMain.handle(IPC_CHANNELS.inboxList, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.inboxList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleListInbox({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1433,7 +1535,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.ledgerList, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.ledgerList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleLedgerList({
         senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
@@ -1444,7 +1546,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.settingsList, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.settingsList, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSettingsList({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1456,7 +1558,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.settingsSet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.settingsSet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSettingsSet({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1467,7 +1569,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.modelReadiness, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.modelReadiness, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleAiReadiness({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1479,7 +1581,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.dataSourceGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.dataSourceGet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetDataSource({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1490,7 +1592,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.dataSourceSet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.dataSourceSet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSetDataSource({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1501,7 +1603,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.dataSourcePick, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.dataSourcePick, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handlePickDataSource({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1512,7 +1614,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.dataSourceCheck, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.dataSourceCheck, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleCheckDataSource({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1523,7 +1625,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.secretSet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.secretSet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleSetSecret({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1534,7 +1636,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.secretGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.secretGet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetSecret({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1545,7 +1647,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.secretHas, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.secretHas, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleHasSecret({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1556,7 +1658,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.secretDelete, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.secretDelete, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleDeleteSecret({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1567,7 +1669,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.arrivalGet, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.arrivalGet, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleGetArrival({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1578,7 +1680,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.arrivalComplete, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.arrivalComplete, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleCompleteArrival({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1589,7 +1691,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.onboardingRecord, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.onboardingRecord, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleOnboardingRecord({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1600,7 +1702,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.onboardingExport, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.onboardingExport, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleOnboardingExport({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1612,7 +1714,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.sampleDeskUse, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.sampleDeskUse, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleUseSampleDesk({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1623,7 +1725,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.sampleDeskClear, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.sampleDeskClear, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleClearSampleDesk({
         senderUrl: event.senderFrame?.url ?? null,
@@ -1634,7 +1736,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
     ),
   )
 
-  ipcMain.handle(IPC_CHANNELS.modelChat, (event, payload: unknown) =>
+  handleLocked(IPC_CHANNELS.modelChat, (event, payload: unknown) =>
     guardIpcHandlerAsync(() =>
       handleModelChat({
         senderUrl: event.senderFrame?.url ?? null,

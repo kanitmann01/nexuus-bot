@@ -24,7 +24,7 @@ import { createMemoryGate, type MemoryRecord } from '../src/main/memory/memory-g
 import { createModelCallLedger } from '../src/main/model/model-call-ledger'
 import { withoutCarriedEvidence } from './ask-helpers'
 import { launch, type RendererGlobal } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const RECORDED_PREFERENCE = 'Prefers monetary amounts in euro (EUR) with a comma decimal separator'
@@ -236,6 +236,7 @@ test('packaged memory: recall names a preference, correction replaces it, forget
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await window.getByRole('heading', { name: 'Desk', level: 1 }).waitFor()
       // Each log is paired with a screenshot of the app at the time of the check;
       // database and endpoint values are observed by the test, not in the image.

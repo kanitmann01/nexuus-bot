@@ -18,7 +18,7 @@ import type {
   StudioPluginDraft,
 } from '../src/shared/studio'
 import { launch, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 type RendererGlobal = typeof globalThis & { readonly desk?: DeskApi }
@@ -214,6 +214,7 @@ test('a Studio artifact is created and edited across a relaunch, and its stored 
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
       // The relaunch reads the same profile: the edit is on disk, and the

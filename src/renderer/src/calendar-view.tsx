@@ -1,10 +1,8 @@
 import { type JSX, useCallback } from 'react'
 import type { CalendarEventView } from '../../shared/calendar'
+import { CARD } from './control-styles'
 import { PlacePlaceholder } from './place'
 import { useIpcResult } from './use-ipc-result'
-
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`

@@ -3,6 +3,10 @@
  * preload can import them without pulling a Node dependency into its bundle.
  */
 export const IPC_CHANNELS = {
+  authStatus: 'auth:status',
+  authSetup: 'auth:setup',
+  authLogin: 'auth:login',
+  authLogout: 'auth:logout',
   appGetVersion: 'app:get-version',
   inboxList: 'inbox:list',
   ledgerList: 'ledger:list',

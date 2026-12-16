@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { FirstRunGate } from './arrival-gate'
+import { AuthGate } from './auth-gate'
 import { applyTheme, storedTheme } from './theme'
 import './index.css'
 
@@ -14,8 +15,12 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <FirstRunGate>
-      <App />
-    </FirstRunGate>
+    <AuthGate>
+      {(onLogout) => (
+        <FirstRunGate>
+          <App onLogout={onLogout} />
+        </FirstRunGate>
+      )}
+    </AuthGate>
   </StrictMode>,
 )

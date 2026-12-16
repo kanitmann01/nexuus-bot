@@ -14,7 +14,7 @@ import {
   seedProfile,
   startModelStub,
 } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const CSV_HEADER = 'id,text,amount_cents,updated_at'
@@ -57,6 +57,7 @@ test('packaged ask: streams an answer with a source, then approves one action an
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       const input = window.getByLabel('Ask a question')
       const askButton = window.getByRole('button', { name: 'Ask' })

@@ -12,7 +12,7 @@ import {
   seedProfile,
   startModelStub,
 } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const BELIEF = 'Ask before marking dismissed items read; accepted items can be marked read.'
@@ -160,6 +160,7 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
     const second = await launch(dir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
       await expect(window.getByRole('heading', { name: 'Opening brief' })).toBeVisible()
       const later = await ask(window, 'E2E-LATER what should happen?')

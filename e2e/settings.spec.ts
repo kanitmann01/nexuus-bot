@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import { launch, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 // The settings surface must survive a relaunch, and a saved endpoint must apply
@@ -66,6 +66,7 @@ test('settings persist across a relaunch and apply to the next ask', async ({}) 
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await openSettings(window)
       await expect(window.getByRole('textbox', { name: 'Base URL' })).toHaveValue(stub.url)

@@ -21,10 +21,9 @@ The Floor violations that exist today are listed here. They are the only permitt
 
 Cleared by the renderer token migration (D90): every hard-coded hex, `rgb()`/`hsl()` value and gradient left the renderer sources; the arbitrary radii became `--r-field`, `--r-card`, `--r-panel` and `--r-modal`; the shell gained one global `:focus-visible` rule that draws the ring and sets no radius, and one global reduced-motion block; every transition and the single pulse carry a reduced-motion fallback; the page background is `bg-[var(--canvas)]` in `index.html`; and `design-lint.test.ts` now guards all of it.
 
-- 14 arbitrary type values with no type-scale tokens: `text-[26px]` twice, `text-[15px]`, four `tracking-[...]` and seven `leading-[...]`, across `App.tsx`, `arrival-view.tsx`, `work-view.tsx` and `inbox-view.tsx`. Unowned.
-- The arrival input's placeholder is `--faint` (`#5c5c61`), 2.94:1 on `--surface`, the input's own background, where the rest of the secondary text is `--muted` at 5.99:1 there. Unowned.
-- `src/main/index.ts:73` sets the window `backgroundColor` to the old canvas `#101114`, not `--canvas` (`#060609`); it is outside the renderer, so the design lint does not see it. Unowned.
 - No real-render check at 900x600, 1280x800 and 1600x1000; only the packaged Playwright e2e runs. Unowned.
+
+Cleared by the UI housekeeping pass: the 14 arbitrary type values now use the type tokens and shared classes in `index.css`; the onboarding key placeholder uses `--muted`; the window background matches the default `--canvas`; and the standard card, field and button strings live once in `control-styles.ts`.
 
 Checks that do exist: `pnpm check` (tsc twice, Biome, Vitest), the packaged Playwright e2e, the token parity guard in `tokens.test.ts`, and the design lint in `design-lint.test.ts`.
 

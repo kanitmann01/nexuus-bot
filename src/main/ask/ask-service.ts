@@ -830,5 +830,8 @@ export const createAskService = ({
       consume(pending)
       return { ok: true, data: { proposalId: pending.proposalId, status: 'dismissed' } }
     },
+    cancelAll(): void {
+      for (const doc of [...documents.values()]) dispose(doc)
+    },
   }
 }

@@ -173,6 +173,21 @@ export const mailHandledThreads = sqliteTable('mail_handled_threads', {
   handledTs: real('handled_ts').notNull(),
 })
 
+/**
+ * The single local profile. Only the salt and scrypt verifier are stored; the
+ * passphrase itself never reaches the database or the renderer.
+ */
+export const localProfile = sqliteTable('local_profile', {
+  id: integer('id').primaryKey(),
+  salt: text('salt').notNull(),
+  verifier: text('verifier').notNull(),
+  cost: integer('cost').notNull(),
+  blockSize: integer('block_size').notNull(),
+  parallelization: integer('parallelization').notNull(),
+  keyLength: integer('key_length').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
@@ -182,3 +197,4 @@ export type NewSecretRow = typeof secrets.$inferInsert
 export type MemoryRow = typeof memories.$inferSelect
 export type FeedbackEventRow = typeof feedbackEvents.$inferSelect
 export type OnboardingEventRow = typeof onboardingEvents.$inferSelect
+export type LocalProfileRow = typeof localProfile.$inferSelect

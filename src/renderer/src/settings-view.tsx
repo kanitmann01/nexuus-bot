@@ -1,19 +1,13 @@
 import { type JSX, type Ref, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
+import { BUTTON, CARD, FIELD } from './control-styles'
 import { type EndpointTestResult, EndpointView } from './endpoint-view'
 import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
 import { ThemePicker } from './theme-picker'
 import { useIpcResult } from './use-ipc-result'
-
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const FIELD =
-  'rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
 const labelFor = (key: string): string => SETTING_LABELS[key] ?? key
 
@@ -145,9 +139,11 @@ function SecretRow({
 export function SettingsView({
   focusTarget = null,
   onFocusTargetHandled,
+  onLogout,
 }: {
   focusTarget?: SettingsFocusTarget | null
   onFocusTargetHandled?: (() => void) | undefined
+  onLogout?: (() => Promise<IpcError | null>) | undefined
 } = {}): JSX.Element {
   const load = useCallback(() => window.desk.listSettings(), [])
   const loaded = useIpcResult(load)
@@ -162,6 +158,8 @@ export function SettingsView({
   const [exportError, setExportError] = useState<IpcError | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportAttempted, setExportAttempted] = useState(false)
+  const [logoutError, setLogoutError] = useState<IpcError | null>(null)
+  const [loggingOut, setLoggingOut] = useState(false)
   const exportingRef = useRef(false)
 
   useEffect(() => {
@@ -336,6 +334,22 @@ export function SettingsView({
     }
   }, [])
 
+  const logout = async (): Promise<void> => {
+    if (!onLogout || loggingOut) return
+    setLoggingOut(true)
+    setLogoutError(null)
+    try {
+      const error = await onLogout()
+      if (error) {
+        setLogoutError(error)
+        setLoggingOut(false)
+      }
+    } catch {
+      setLogoutError({ code: 'INTERNAL', message: 'The main process did not respond. Try again.' })
+      setLoggingOut(false)
+    }
+  }
+
   if (loaded.status === 'loading') return <p role="status">Loading settings…</p>
   if (loaded.status === 'error') return <p role="alert">{loaded.error.message}</p>
 
@@ -358,7 +372,7 @@ export function SettingsView({
     <section aria-label="Settings" className="flex max-w-[620px] flex-col gap-4">
       <section className={CARD}>
         <h2 className="mt-0 mb-2 text-base font-semibold">Preferences</h2>
-        <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
+        <p className="leading-body m-0 text-sm text-[var(--text-2)]">
           The AI connection and update channel apply at once.
         </p>
         {notice ? (
@@ -460,6 +474,33 @@ export function SettingsView({
           The theme is kept on this device and applies to every page of the desk.
         </p>
       </section>
+
+      {onLogout ? (
+        <section className={CARD} aria-label="Local profile">
+          <h3 className="mt-0 mb-3 text-sm font-semibold">Local profile</h3>
+          <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+            Logging out locks the desk and stops background work until you enter your passphrase
+            again. Your data stays on this machine.
+          </p>
+          <button
+            type="button"
+            className={`${BUTTON} mt-3`}
+            disabled={loggingOut}
+            onClick={() => void logout()}
+          >
+            {loggingOut ? 'Logging out…' : 'Log out'}
+          </button>
+          {logoutError ? (
+            <p
+              role="alert"
+              data-error-code={logoutError.code}
+              className="mt-3 mb-0 text-sm text-[var(--bad)]"
+            >
+              {logoutError.message}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
     </section>
   )
 }
