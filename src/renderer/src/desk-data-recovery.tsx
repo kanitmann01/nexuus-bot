@@ -6,12 +6,23 @@ import { BUTTON } from './control-styles'
  * a first run that skipped setup is never a dead end: choose a folder, or go
  * straight to the labelled sample.
  */
-export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void }): JSX.Element {
+export function DeskDataRecovery({
+  onChanged,
+  onSampleActivated,
+}: {
+  readonly onChanged: () => void
+  readonly onSampleActivated?: (origin: HTMLButtonElement) => void
+}): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const run = async (
-    action: () => Promise<{ ok: boolean; changed?: boolean; message?: string }>,
+    action: () => Promise<{
+      ok: boolean
+      changed?: boolean
+      message?: string
+      sampleFocusOrigin?: HTMLButtonElement | undefined
+    }>,
   ): Promise<void> => {
     if (busy) return
     setBusy(true)
@@ -23,7 +34,11 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
         return
       }
       // A cancelled picker is not a change: nothing was written and nothing needs a reload.
-      if (result.changed !== false) onChanged()
+      if (result.changed !== false) {
+        if (result.sampleFocusOrigin && onSampleActivated)
+          onSampleActivated(result.sampleFocusOrigin)
+        else onChanged()
+      }
     } catch {
       setError('The main process did not respond.')
     } finally {
@@ -42,11 +57,15 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
       return cleared.ok ? { ok: true } : { ok: false, message: cleared.error.message }
     })
 
-  const chooseSample = (): Promise<void> =>
-    run(async () => {
+  const chooseSample = (button: HTMLButtonElement): Promise<void> => {
+    const origin = document.activeElement === button ? button : null
+    return run(async () => {
       const used = await window.desk.activateSampleDesk()
-      return used.ok ? { ok: true } : { ok: false, message: used.error.message }
+      return used.ok
+        ? { ok: true, sampleFocusOrigin: origin ?? undefined }
+        : { ok: false, message: used.error.message }
     })
+  }
 
   return (
     <div className="mt-4 flex flex-col gap-2 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3.5 py-3">
@@ -67,7 +86,7 @@ export function DeskDataRecovery({ onChanged }: { readonly onChanged: () => void
           type="button"
           className={BUTTON}
           disabled={busy}
-          onClick={() => void chooseSample()}
+          onClick={(event) => void chooseSample(event.currentTarget)}
         >
           Use the sample desk
         </button>

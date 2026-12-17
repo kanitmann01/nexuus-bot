@@ -20,6 +20,7 @@ type State =
       status: 'success'
       data: Brief
       narrativePending?: boolean
+      sampleFocusOrigin?: HTMLButtonElement | undefined
       /** The read time of the brief a Retry produced, for the acknowledgement line. */
       lookedAgainAt?: number | undefined
       /** The narrative request itself failed, rather than the model declining to run. */
@@ -378,7 +379,10 @@ export function DeskView({
   const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
   // Carry intent with each request. Two source notifications can be committed
   // in separate renders, so a shared one-shot flag cannot protect both.
-  const [request, setRequest] = useState<{ mode: 'open' | 'retry' | 'quiet' | 'summary' }>({
+  const [request, setRequest] = useState<{
+    mode: 'open' | 'retry' | 'quiet' | 'summary'
+    sampleFocusOrigin?: HTMLButtonElement
+  }>({
     mode: 'open',
   })
   const retryPhase = useRef<'idle' | 'queued' | 'running' | 'refresh-after'>('idle')
@@ -511,6 +515,7 @@ export function DeskView({
           status: 'success',
           data: result.data,
           narrativePending: needsNarrative,
+          sampleFocusOrigin: result.data.sample ? request.sampleFocusOrigin : undefined,
           lookedAgainAt,
         })
         if (!needsNarrative) return
@@ -590,6 +595,19 @@ export function DeskView({
     retryPhase.current = 'queued'
     setRequest({ mode: 'summary' })
   }
+  const refreshAfterSampleActivation = (origin: HTMLButtonElement): void => {
+    if (retryPhase.current === 'idle') setRequest({ mode: 'quiet', sampleFocusOrigin: origin })
+    else refreshQuietly()
+  }
+  const sampleStatus = useRef<HTMLParagraphElement>(null)
+  const sampleFocusOrigin = state.status === 'success' ? state.sampleFocusOrigin : undefined
+  useEffect(() => {
+    if (!sampleFocusOrigin) return
+    // The old button may have unmounted. Never steal focus if the owner moved
+    // to another control while the explicit activation was loading.
+    if (document.activeElement === document.body || document.activeElement === sampleFocusOrigin)
+      sampleStatus.current?.focus()
+  }, [sampleFocusOrigin])
   const [sampleError, setSampleError] = useState<string | null>(null)
   const [clearingSamples, setClearingSamples] = useState(false)
   const clearSamples = async (): Promise<void> => {
@@ -651,7 +669,12 @@ export function DeskView({
         <>
           {state.data.sample ? (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2">
-              <p role="status" className="m-0 text-xs text-[var(--text-2)]">
+              <p
+                ref={sampleStatus}
+                tabIndex={-1}
+                role="status"
+                className="m-0 text-xs text-[var(--text-2)]"
+              >
                 You are looking at sample data.
               </p>
               <button
@@ -680,7 +703,10 @@ export function DeskView({
           <WorkbookSection workbook={state.data.workbook} generatedAt={state.data.generatedAt} />
           {(state.data.workbook.status === 'missing' && !state.data.workbook.hadBaseline) ||
           state.data.workbook.status === 'invalid' ? (
-            <DeskDataRecovery onChanged={refreshQuietly} />
+            <DeskDataRecovery
+              onChanged={refreshQuietly}
+              onSampleActivated={refreshAfterSampleActivation}
+            />
           ) : null}
           <SourceFreshnessPanel />
         </>

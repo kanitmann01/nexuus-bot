@@ -768,6 +768,7 @@ describe('DeskView sample labelling', () => {
     )
 
     expect(text).toContain('You are looking at sample data.')
+    expect(screen.getByText('You are looking at sample data.')).not.toHaveFocus()
     expect(text).toContain('Sample')
   })
 
@@ -775,6 +776,65 @@ describe('DeskView sample labelling', () => {
     const { text } = await renderBrief(briefWith({ status: 'no-baseline' }), 'no-baseline')
 
     expect(text).not.toContain('You are looking at sample data.')
+  })
+})
+
+describe('DeskView explicit sample focus', () => {
+  it.each(['error', 'non-sample'] as const)(
+    'does not use stale focus intent after a %s action-owned brief read',
+    async (settlement) => {
+      const activation = defer<{ ok: true; data: { active: true; path: string } }>()
+      const explicitRead = defer<BriefIpcResult>()
+      Object.assign(window.desk, { activateSampleDesk: vi.fn(() => activation.promise) })
+      getBrief.mockResolvedValueOnce(ok(BRIEFS['first-look-missing']))
+      getBrief.mockImplementationOnce(() => explicitRead.promise)
+      getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+      render(<DeskView />)
+
+      const sample = await screen.findByRole('button', { name: 'Use the sample desk' })
+      sample.focus()
+      fireEvent.click(sample)
+      await act(async () =>
+        activation.resolve({ ok: true, data: { active: true, path: '/sample' } }),
+      )
+      await waitFor(() => expect(getBrief).toHaveBeenCalledTimes(2))
+      await act(async () => {
+        explicitRead.resolve(
+          settlement === 'error'
+            ? { ok: false, error: { code: 'INTERNAL', message: 'Fixture brief was unavailable' } }
+            : ok(briefWith({ status: 'no-baseline' })),
+        )
+      })
+      expect(document.body).toHaveFocus()
+      act(() => notifyInboxChanged())
+      const status = await screen.findByText('You are looking at sample data.')
+      expect(status).not.toHaveFocus()
+      expect(document.body).toHaveFocus()
+    },
+  )
+
+  it.each([false, true])('only hands off focus if the owner stayed (moved: %s)', async (moved) => {
+    const activation = defer<{ ok: true; data: { active: true; path: string } }>()
+    const activateSampleDesk = vi.fn(() => activation.promise)
+    getBrief.mockResolvedValueOnce(ok(BRIEFS['first-look-missing']))
+    getBrief.mockResolvedValue(ok({ ...briefWith({ status: 'no-baseline' }), sample: true }))
+    Object.assign(window.desk, { activateSampleDesk })
+    render(
+      <>
+        <button type="button">Other control</button>
+        <DeskView />
+      </>,
+    )
+
+    const sample = await screen.findByRole('button', { name: 'Use the sample desk' })
+    const other = screen.getByRole('button', { name: 'Other control' })
+    sample.focus()
+    fireEvent.click(sample)
+    if (moved) other.focus()
+    await act(async () => activation.resolve({ ok: true, data: { active: true, path: '/sample' } }))
+    const status = await screen.findByText('You are looking at sample data.')
+    expect(moved ? other : status).toHaveFocus()
+    expect(activateSampleDesk).toHaveBeenCalledOnce()
   })
 })
 
