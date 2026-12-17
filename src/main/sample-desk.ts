@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { inArray } from 'drizzle-orm'
 import { MAIL_THREAD_ITEM_PREFIX } from '../shared/mail'
 import type { WorkbookRoleColumns } from '../shared/workbook'
@@ -341,6 +341,20 @@ export const isSampleDataSource = (
 ): boolean => {
   const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
   return isSampleDataActive(database) && source !== null && resolve(source) === resolve(path)
+}
+
+/** A real workbook may still coexist with the selected demo calendar. */
+export const isSampleCalendarFile = (
+  database: Pick<DatabaseHandle, 'orm'>,
+  path: string | null,
+): boolean => {
+  const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
+  return (
+    path !== null &&
+    isSampleDataActive(database) &&
+    source !== null &&
+    relative(join(source, SAMPLE_CALENDAR_FILE), path) === ''
+  )
 }
 
 /**

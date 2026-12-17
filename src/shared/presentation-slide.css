@@ -1,0 +1,338 @@
+/* Local editorial PDF template. These are output-medium tokens, not app-theme overrides. */
+:root {
+  --deck-paper: #fcfdff;
+  --deck-ink: #15263a;
+  --deck-muted: #42586f;
+  --deck-accent: #154d85;
+  --deck-tint: #edf4fb;
+  --deck-rule: #c9d9e8;
+  --deck-font: "Segoe UI", "Arial", system-ui, sans-serif;
+  --slide-unit: 12.8px;
+  color: var(--deck-ink);
+  font-family: var(--deck-font);
+  background: var(--deck-paper);
+  print-color-adjust: exact;
+}
+
+@page {
+  size: 1280px 720px;
+  margin: 0;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body.preview {
+  --slide-unit: min(1vw, 1.7777777vh);
+}
+
+.slide {
+  width: 100em;
+  min-height: 56.25em;
+  padding: 3.5em 5em 2.6em;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1.5em;
+  font-size: var(--slide-unit);
+  overflow-wrap: anywhere;
+  page-break-inside: avoid;
+}
+
+.slide + .slide {
+  break-before: page;
+}
+
+.slide-top,
+.folio {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 1.25em;
+}
+
+.slide-top {
+  border-top: 0.28em solid var(--deck-accent);
+  padding-top: 0.95em;
+  color: var(--deck-accent);
+}
+
+.eyebrow {
+  font-size: 1.12em;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sample {
+  color: var(--deck-ink);
+  background: var(--deck-tint);
+  padding: 0.38em 0.58em;
+}
+
+.folio {
+  border-top: 0.085em solid var(--deck-rule);
+  padding-top: 1em;
+  color: var(--deck-muted);
+  font-size: 1.08em;
+}
+
+.folio .page-number {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--deck-accent);
+  font-weight: 700;
+}
+
+.page {
+  display: grid;
+  align-content: start;
+  gap: 1.35em;
+  min-width: 0;
+}
+
+.hero {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  align-content: center;
+  gap: 4em;
+}
+
+.hero-copy {
+  display: grid;
+  gap: 1.35em;
+}
+
+.hero h1 {
+  font-size: 4.7em;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+}
+
+.hero.long-title h1 {
+  font-size: 3.7em;
+}
+
+.lead {
+  font-size: 1.52em;
+  color: var(--deck-muted);
+  line-height: 1.35;
+}
+
+.audience {
+  color: var(--deck-accent);
+  font-size: 1.43em;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.ask {
+  display: grid;
+  gap: 1.1em;
+  padding: 2.5em;
+  border-inline-start: 0.42em solid var(--deck-accent);
+  background: var(--deck-tint);
+}
+
+.ask .eyebrow {
+  color: var(--deck-accent);
+}
+
+.ask-copy {
+  font-size: 2.15em;
+  font-weight: 700;
+  line-height: 1.17;
+  letter-spacing: -0.02em;
+}
+
+.page h2 {
+  font-size: 3.35em;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.intro {
+  display: grid;
+  gap: 0.7em;
+}
+
+.records {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 1em;
+}
+
+.records.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.record {
+  padding: 1.2em 1.55em;
+  border: 0.085em solid var(--deck-rule);
+}
+
+.record-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.65em;
+  margin-bottom: 0.75em;
+}
+
+.record-title h3 {
+  font-size: 1.65em;
+  line-height: 1.13;
+  letter-spacing: -0.015em;
+}
+
+.record dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.72em 1em;
+}
+
+.record dt {
+  color: var(--deck-muted);
+  font-size: 1.06em;
+  line-height: 1.2;
+}
+
+.record dd {
+  margin-top: 0.17em;
+  font-size: 1.34em;
+  line-height: 1.13;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-link {
+  color: var(--deck-accent);
+  background: var(--deck-tint);
+  text-underline-offset: 0.15em;
+  font-size: 1em;
+  font-weight: 700;
+  padding: 0.32em 0.52em;
+  white-space: nowrap;
+}
+
+.date {
+  margin-bottom: 0.55em;
+  color: var(--deck-accent);
+  font-size: 1.24em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.closing .ask-copy {
+  font-size: 3em;
+  max-width: 23em;
+}
+
+.closing.long-next .ask-copy {
+  font-size: 2.3em;
+  max-width: none;
+}
+
+.closing.long-next {
+  gap: 0.9em;
+}
+
+.evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 2em;
+  row-gap: 0.55em;
+}
+
+.evidence-list li {
+  display: flex;
+  align-items: start;
+  gap: 0.75em;
+  font-size: 1.34em;
+  line-height: 1.18;
+}
+
+.closing.long-next .ask {
+  padding: 1.55em 2em;
+}
+
+.closing.long-next .evidence-list li {
+  font-size: 1.2em;
+}
+
+.source-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1em;
+}
+
+.source {
+  padding: 1em 1.2em;
+  border-top: 0.25em solid var(--deck-rule);
+  display: grid;
+  gap: 0.45em;
+}
+
+.source .eyebrow {
+  color: var(--deck-accent);
+  font-size: 1.08em;
+}
+
+.source h3 {
+  font-size: 1.48em;
+  line-height: 1.18;
+}
+
+.source p {
+  font-size: 1.18em;
+  line-height: 1.2;
+  color: var(--deck-muted);
+}
+
+.source .original {
+  font-weight: 700;
+  color: var(--deck-ink);
+}
+
+.records.single .record {
+  padding: 2em;
+  border-inline-start: 0.38em solid var(--deck-accent);
+  background: var(--deck-tint);
+}
+
+.records.single .record-title h3 {
+  font-size: 2.35em;
+}
+
+.records.single .record dl {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25em;
+}
+
+.records.single .record dd {
+  font-size: 1.65em;
+}
+
+.records.single .calendar-record .date {
+  font-size: 1.6em;
+}
+
+.records.single .source-link {
+  background: var(--deck-paper);
+}

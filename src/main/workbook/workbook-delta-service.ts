@@ -450,6 +450,43 @@ export const readWorkbookRows = async (dataSourcePath: string): Promise<Workbook
 }
 
 /**
+ * A bounded view of current rows, for an owner-selected artifact. Reuse the
+ * Desk's saved mapping and race checks, but never read or advance a baseline.
+ * The fingerprint and current-check closure stay in main.
+ */
+export const readWorkbookEvidence = async (db: SettingsDatabase, folder: string, limit: number) => {
+  // The presentation picker is an explicit read, not permission to bypass Pause.
+  // Keep the same permission epoch through review and save, including a pause/resume.
+  const epoch = requireWorkbookActive(db)
+  const sourcePath = resolve(folder)
+  const { mapping, fingerprint } = beginSourceRead(db, sourcePath)
+  const mapped = isMapped(mapping) ? mapping : null
+  const file = resolveSourceFile(sourcePath, mapped)
+  if (!file) throw new WorkbookDeltaError('file_missing', 'Workbook file not found.')
+  const rows = mapped
+    ? await readMappedRows(sourcePath, mapped)
+    : await readWorkbookRows(sourcePath)
+  assertSnapshotSized(rows)
+  requireWorkbookActive(db, epoch)
+  const isCurrent = () => {
+    try {
+      requireWorkbookActive(db, epoch)
+      return fingerprint !== null && sourceFingerprint(db, sourcePath) === fingerprint
+    } catch {
+      return false
+    }
+  }
+  if (!isCurrent()) throw new WorkbookDeltaError('source_changed', SOURCE_CHANGED_MESSAGE)
+  return {
+    fileName: file.name,
+    sheet: mapped?.sheet ?? null,
+    available: rows.length,
+    rows: rows.slice(0, limit),
+    isCurrent,
+  }
+}
+
+/**
  * Reads the local workbook asynchronously; snapshots live only in the app DB.
  * `readOnly` skips capture and retention, so a reader that is not the desk brief (the ask path)
  * cannot advance the baseline the brief is supposed to show.
