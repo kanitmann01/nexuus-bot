@@ -526,3 +526,64 @@ it('separates explicit sample state and the count-only entry from real profile w
     f.close()
   }
 })
+
+it('the fictional sample has an untouched late confirmation for the same-project learning comparison', async () => {
+  const f = fixture()
+  const change = (command: WithoutScope<Change>) =>
+    f.run({ ...command, mode: 'sample', revision: f.view.revision } as FollowThroughRequest)
+  try {
+    const seeded = await f.run({ kind: 'start-sample', mode: 'sample', revision: null })
+    const aurora = required(seeded.projects[0])
+    const sampleItem = (text: string) =>
+      required(seeded.items.find(({ confirmation }) => confirmation === text))
+    const held = sampleItem('Confirm who will send the rollout update')
+    const early = sampleItem('Confirm the rehearsal time')
+    const other = sampleItem('Confirm the support handoff owner')
+    const current = (id: string) => required(f.view.items.find((item) => item.id === id))
+    const linkReview = (index: number) =>
+      change({
+        kind: 'link-review',
+        projectId: aurora.id,
+        occurrence: required(seeded.choices[index]).id,
+      })
+    const lastReview = required(seeded.choices[2])
+
+    await linkReview(2)
+    expect(current(held.id)).toMatchObject({
+      handling: 'open',
+      canWait: true,
+      decision: { state: 'act', reason: 'no-rule' },
+    })
+    for (const [index, text] of [
+      [0, 'Confirm who will own the rollout checklist'],
+      [1, 'Confirm coverage for launch day'],
+    ] as const) {
+      await linkReview(index)
+      await change({ kind: 'wait-for-review', itemId: sampleItem(text).id })
+    }
+
+    // The clock did not advance: practice uses two genuinely separate future reviews.
+    await linkReview(2)
+    expect(current(held.id)).toMatchObject({
+      handling: 'open',
+      decision: { state: 'wait', basis: 'learned', until: lastReview.startsAt },
+    })
+    expect(current(early.id).decision).toEqual({ state: 'act', reason: 'due-first' })
+    expect(current(other.id).decision).toEqual({ state: 'act', reason: 'no-rule' })
+
+    await change({ kind: 'undo-learning', projectId: aurora.id })
+    expect(current(held.id)).toMatchObject({
+      handling: 'open',
+      decision: { state: 'act', reason: 'no-rule' },
+    })
+    expect(current(sampleItem('Confirm who will own the rollout checklist').id).decision).toEqual({
+      state: 'wait',
+      basis: 'owner',
+      until: required(seeded.choices[0]).startsAt,
+    })
+    expect(f.readCalendar).not.toHaveBeenCalled()
+    expect(f.persisted()).toBeNull()
+  } finally {
+    f.close()
+  }
+})

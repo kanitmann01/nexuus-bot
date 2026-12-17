@@ -135,6 +135,12 @@ export function ReviewPicker({
       <p className={`${CAPTION} [overflow-wrap:anywhere]`} dir="auto">
         {evidenceSummary(project.review)}
       </p>
+      {view.mode === 'sample' && view.choices.length > 0 ? (
+        <p className={CAPTION}>
+          You can link any future fictional review now. Confirmations you’ve already chosen to wait
+          on keep their original review.
+        </p>
+      ) : null}
       {view.choices.length ? (
         <form
           className="grid min-w-0 gap-2"
