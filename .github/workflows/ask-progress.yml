@@ -1,0 +1,51 @@
+name: Ask transport progress model
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ask-progress.yml'
+      - '.agents/skills/verify-ask-progress/SKILL.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vendor/lazy-val/package.json'
+      - 'tsconfig.base.json'
+      - 'tsconfig.node.json'
+      - 'tsconfig.web.json'
+      - 'vitest.ask-progress.config.mts'
+      - 'src/main/ask/ask-service.ts'
+      - 'src/main/ask/ask-source-policy.ts'
+      - 'src/main/ask/store-reads.ts'
+      - 'src/main/database/database.ts'
+      - 'src/main/database/migrations.ts'
+      - 'src/main/database/migrations/**'
+      - 'src/main/database/schema.ts'
+      - 'src/main/deadlines.ts'
+      - 'src/main/model/model-stream.ts'
+      - 'src/main/workbook/csv-worker-host.test-double.ts'
+      - 'ask-progress.model.test.mts'
+      - 'src/renderer/src/ask-view.tsx'
+      - 'src/renderer/src/test-setup.ts'
+      - 'src/shared/ask.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ask-progress-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ask-progress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec vitest run --config vitest.ask-progress.config.mts
