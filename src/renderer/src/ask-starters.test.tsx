@@ -334,42 +334,45 @@ describe('starter questions in Ask', () => {
     expect(screen.queryByRole('list', { name: 'Starter questions' })).toBeNull()
   })
 
-  it('nudges the starter list into view, and again on resize', async () => {
-    getWorkView.mockResolvedValue({ ok: true, data: view() })
-    const stub = stubScrollIntoView()
-    // A real scroll container around Ask, so the test reads the scroll it causes.
-    const scroller = document.createElement('div')
-    scroller.style.overflowY = 'auto'
-    Object.defineProperties(scroller, {
-      clientHeight: { configurable: true, value: 300 },
-      clientWidth: { configurable: true, value: 500 },
-      clientTop: { configurable: true, value: 0 },
-      clientLeft: { configurable: true, value: 0 },
-      scrollTop: { configurable: true, writable: true, value: 0 },
-      scrollLeft: { configurable: true, writable: true, value: 0 },
-    })
-    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 300, 0, 500))
-    document.body.append(scroller)
-    let listRect = rect(400, 450)
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => listRect)
-    try {
-      render(<AskView />, { container: scroller })
-      await screen.findByRole('list', { name: 'Starter questions' })
-      // Only the overflow below the fold is scrolled, not the whole list to the top.
-      expect(scroller.scrollTop).toBe(150)
-
-      // A resize after mount must nudge again; the mount-only nudge missed that path.
-      listRect = rect(500, 550)
-      act(() => {
-        window.dispatchEvent(new Event('resize'))
+  it.each([false, true])(
+    'only nudges the starter list on the explicit Ask surface (drawer: %s)',
+    async (drawer) => {
+      getWorkView.mockResolvedValue({ ok: true, data: view() })
+      const stub = stubScrollIntoView()
+      // A real scroll container around Ask, so the test reads the scroll it causes.
+      const scroller = document.createElement('div')
+      scroller.style.overflowY = 'auto'
+      Object.defineProperties(scroller, {
+        clientHeight: { configurable: true, value: 300 },
+        clientWidth: { configurable: true, value: 500 },
+        clientTop: { configurable: true, value: 0 },
+        clientLeft: { configurable: true, value: 0 },
+        scrollTop: { configurable: true, writable: true, value: 0 },
+        scrollLeft: { configurable: true, writable: true, value: 0 },
       })
-      expect(scroller.scrollTop).toBe(400)
-      expect(stub.scrollIntoView).not.toHaveBeenCalled()
-    } finally {
-      stub.restore()
-      scroller.remove()
-    }
-  })
+      vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 300, 0, 500))
+      document.body.append(scroller)
+      let listRect = rect(400, 450)
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => listRect)
+      try {
+        render(<AskView faceScope={drawer ? 'modal' : undefined} />, { container: scroller })
+        await screen.findByRole('list', { name: 'Starter questions' })
+        // Only the overflow below the fold is scrolled, not the whole list to the top.
+        expect(scroller.scrollTop).toBe(drawer ? 150 : 0)
+
+        // A resize after mount must nudge again; the mount-only nudge missed that path.
+        listRect = rect(500, 550)
+        act(() => {
+          window.dispatchEvent(new Event('resize'))
+        })
+        expect(scroller.scrollTop).toBe(drawer ? 400 : 0)
+        expect(stub.scrollIntoView).not.toHaveBeenCalled()
+      } finally {
+        stub.restore()
+        scroller.remove()
+      }
+    },
+  )
 
   it('the shortcut drawer sees the same conversation the Desk Ask started', async () => {
     getWorkView.mockResolvedValue({ ok: true, data: view() })

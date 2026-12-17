@@ -48,6 +48,12 @@ import {
   setUpdateChannel,
 } from './database/settings-repository'
 import { hasSnapshots } from './database/workbook-snapshot-repository'
+import { readReviewCalendar } from './follow-through/follow-through-calendar'
+import { registerFollowThrough } from './follow-through/follow-through-ipc'
+import {
+  createFollowThroughService,
+  type FollowThroughService,
+} from './follow-through/follow-through-service'
 import {
   createDefaultCardHandlers,
   type InboxCardHandler,
@@ -211,6 +217,7 @@ const prepareFlowPackage = async (): Promise<string | null> => {
 
 let mainWindow: BrowserWindow | null = null
 let presentation: PresentationService | undefined
+let followThrough: FollowThroughService | undefined
 let stopMailPolling: (() => void) | null = null
 let stopSourceWatching: (() => void) | null = null
 let stopAgentLoop: (() => void) | null = null
@@ -249,7 +256,10 @@ const createWindow = (onReady?: () => void): void => {
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
-  bindPresentationOwner(window.webContents, (id) => presentation?.close(id))
+  bindPresentationOwner(window.webContents, (id) => {
+    presentation?.close(id)
+    followThrough?.retire()
+  })
   mainWindow = window
 
   // A renderer link never reaches the shell by itself: main opens external
@@ -560,12 +570,27 @@ void app.whenReady().then(() => {
     isUnlocked: () => auth.isUnlocked(),
   })
 
+  followThrough = createFollowThroughService({
+    database: opened,
+    readCalendar: (now) => readReviewCalendar(opened, now),
+  })
+  registerFollowThrough({
+    ipcMain,
+    service: followThrough,
+    isUnlocked: () => auth.isUnlocked(),
+    navigationTargets: rendererNavigationTargets(),
+    getOwner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+  })
+
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
     auth,
     onAuthUnlocked: startBackgroundWork,
-    onAuthLocked: stopBackgroundWork,
+    onAuthLocked: () => {
+      followThrough?.retire('LOCKED')
+      stopBackgroundWork()
+    },
     listInbox: () => listInboxItems(opened),
     inboxCards,
     dataSource,

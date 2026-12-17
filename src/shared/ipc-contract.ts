@@ -97,6 +97,10 @@ export const ipcErrorCodeSchema = z.enum([
   'LOCKED',
   'AUTH_FAILED',
   'PROFILE_EXISTS',
+  'FOLLOW_THROUGH_CHANGED',
+  'FOLLOW_THROUGH_UNAVAILABLE',
+  'FOLLOW_THROUGH_CALENDAR',
+  'FOLLOW_THROUGH_LIMIT',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>

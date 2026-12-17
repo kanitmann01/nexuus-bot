@@ -385,6 +385,7 @@ export function AskView({
       })}
       <StarterQuestions
         starters={starters}
+        revealInDrawer={faceScope === 'modal'}
         onPick={(starter) => {
           // A double click must not queue the same question twice.
           if (conversation.snapshot().length > 0) return
