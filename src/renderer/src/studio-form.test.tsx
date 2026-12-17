@@ -667,7 +667,9 @@ describe('StudioEditor', () => {
       plugin(),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Save plugin' }))
-    await screen.findByText('The record is stale.')
+    const conflict = await screen.findByText('The record is stale.')
+    await waitFor(() => expect(conflict).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep editing' })).toBeEnabled())
 
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
 

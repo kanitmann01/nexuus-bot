@@ -152,6 +152,8 @@ const APP_ENV_KEYS = [
   'DBUS_SESSION_BUS_ADDRESS',
   'XDG_RUNTIME_DIR',
   'XDG_CURRENT_DESKTOP',
+  // Distinguishes the desktop's active KWallet service on KDE 5 and 6.
+  'KDE_SESSION_VERSION',
   'LANG',
   'LC_ALL',
 ] as const
