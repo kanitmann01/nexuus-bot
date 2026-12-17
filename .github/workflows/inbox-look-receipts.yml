@@ -1,0 +1,45 @@
+name: Inbox look receipt model
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/inbox-look-receipts.yml'
+      - '.agents/skills/verify-inbox-look-receipts/SKILL.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vendor/lazy-val/package.json'
+      - 'src/main/database/database.ts'
+      - 'src/main/database/migrations.ts'
+      - 'src/main/database/migrations/**'
+      - 'src/main/database/schema.ts'
+      - 'src/main/inbox/inbox-card-budget.ts'
+      - 'src/main/inbox/inbox-card-handlers.ts'
+      - 'src/main/inbox/inbox-card-service.ts'
+      - 'src/main/inbox/inbox-card-store.ts'
+      - 'src/main/inbox/inbox-look-receipts.ts'
+      - 'src/main/inbox/inbox-look-receipts.model.test.ts'
+      - 'src/main/inbox/vitest.inbox-look-receipts.config.mts'
+      - 'src/shared/inbox-cards.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inbox-look-receipts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inbox-look-receipts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec vitest run --config src/main/inbox/vitest.inbox-look-receipts.config.mts

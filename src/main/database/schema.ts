@@ -227,6 +227,7 @@ export const inboxCards = sqliteTable(
     createdAt: integer('created_at').notNull(),
     windowHours: integer('window_hours').notNull().default(24),
     notifiedAt: integer('notified_at'),
+    seenInCount: integer('seen_in_count', { mode: 'boolean' }).notNull().default(false),
     dismissedAt: integer('dismissed_at'),
     acceptedAt: integer('accepted_at'),
     draft: text('draft'),

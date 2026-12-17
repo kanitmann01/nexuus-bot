@@ -21,6 +21,7 @@ export const INBOX_CARD_KIND_MAX = 64
 export const INBOX_CARD_ORIGIN_MAX = 64
 export const INBOX_CARD_DEDUPE_MAX = 200
 export const INBOX_CARD_ID_MAX = 128
+export const INBOX_CARD_NEW_CAP = 999
 
 /** The kinds the shell knows about; handlers for all but suggestion land later. */
 export const INBOX_CARD_KINDS = [
@@ -66,10 +67,19 @@ export const inboxCardSchema = z.object({
 export type InboxCard = z.infer<typeof inboxCardSchema>
 
 /** Waiting cards (actively snoozed hidden), the dismissed shelf, and the bounded new count. */
+export const inboxCardSeenReceiptSchema = z.uuid().brand<'InboxCardSeenReceipt'>()
+export type InboxCardSeenReceipt = z.infer<typeof inboxCardSeenReceiptSchema>
+
 export const inboxCardsDataSchema = z.object({
   waiting: z.array(inboxCardSchema),
   dismissed: z.array(inboxCardSchema),
-  newSinceLooked: z.number().int().nonnegative(),
+  newSinceLooked: z
+    .strictObject({
+      count: z.number().int().min(1).max(INBOX_CARD_NEW_CAP),
+      more: z.boolean(),
+      receipt: inboxCardSeenReceiptSchema,
+    })
+    .nullable(),
 })
 export type InboxCardsData = z.infer<typeof inboxCardsDataSchema>
 
@@ -79,13 +89,8 @@ export type InboxCardsResult = z.infer<typeof inboxCardsResultSchema>
 /** `inbox:cards` takes no arguments; the read itself returns due snoozes and may spend the budget. */
 export const inboxCardsRequestSchema = z.void()
 
-/**
- * `inbox:card-seen` takes no arguments. The renderer acknowledges a displayed
- * new-since count through this dedicated path, never as a side effect of the
- * read: a discarded first read (StrictMode double effect in development)
- * must not consume the watermark before its result is actually shown.
- */
-export const inboxCardSeenRequestSchema = z.void()
+export const inboxCardSeenRequestSchema = z.strictObject({ receipt: inboxCardSeenReceiptSchema })
+export type InboxCardSeenRequest = z.infer<typeof inboxCardSeenRequestSchema>
 export const inboxCardSeenResultSchema = ipcResultSchema(z.object({ acknowledged: z.boolean() }))
 export type InboxCardSeenResult = z.infer<typeof inboxCardSeenResultSchema>
 

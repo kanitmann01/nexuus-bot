@@ -48,6 +48,7 @@ const snoozeInboxCard = vi.fn()
 const moreInfoInboxCard = vi.fn()
 const restoreInboxCard = vi.fn()
 const markInboxCardsSeen = vi.fn()
+const receipt = '00000000-0000-4000-8000-000000000001'
 
 const decided = (outcome: InboxCardActionData['outcome']): InboxCardActionResult => ({
   ok: true,
@@ -58,7 +59,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   listInboxCards.mockResolvedValue({
     ok: true,
-    data: { waiting: [card], dismissed: [dismissedCard], newSinceLooked: 1 },
+    data: {
+      waiting: [card],
+      dismissed: [dismissedCard],
+      newSinceLooked: { count: 1, more: false, receipt },
+    },
   })
   Object.defineProperty(window, 'desk', {
     configurable: true,
@@ -131,7 +136,7 @@ describe('InboxCardsSection', () => {
     }
     listInboxCards.mockResolvedValue({
       ok: true,
-      data: { waiting: [mailCard], dismissed: [], newSinceLooked: 0 },
+      data: { waiting: [mailCard], dismissed: [], newSinceLooked: null },
     })
     render(<InboxCardsSection revision={0} />)
     expect(await screen.findByText(mailCard.title)).toBeInTheDocument()
@@ -158,7 +163,7 @@ describe('InboxCardsSection', () => {
     }
     listInboxCards.mockResolvedValue({
       ok: true,
-      data: { waiting: [followUpCard], dismissed: [], newSinceLooked: 0 },
+      data: { waiting: [followUpCard], dismissed: [], newSinceLooked: null },
     })
     render(<InboxCardsSection revision={0} />)
     expect(await screen.findByText(followUpCard.title)).toBeInTheDocument()
@@ -207,10 +212,41 @@ describe('InboxCardsSection', () => {
         <InboxCardsSection revision={0} />
       </StrictMode>,
     )
-    // The read never consumes the watermark, so whichever effect pass
-    // survives still sees (and then acknowledges) the count.
     expect(await screen.findByText('1 new since you last looked.')).toBeInTheDocument()
-    await waitFor(() => expect(markInboxCardsSeen).toHaveBeenCalled())
+    await waitFor(() => expect(markInboxCardsSeen).toHaveBeenCalledExactlyOnceWith({ receipt }))
+  })
+
+  it('acknowledges only the committed count, leaving a delayed discarded read untouched', async () => {
+    let deliver = (result: unknown): void => {
+      void result
+    }
+    const stale = new Promise((resolve) => {
+      deliver = resolve
+    })
+    const currentReceipt = '00000000-0000-4000-8000-000000000002'
+    listInboxCards.mockReturnValueOnce(stale).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        waiting: [card],
+        dismissed: [],
+        newSinceLooked: { count: 999, more: true, receipt: currentReceipt },
+      },
+    })
+    const view = render(<InboxCardsSection revision={0} />)
+    view.rerender(<InboxCardsSection revision={1} />)
+    expect(await screen.findByText('999+ new since you last looked.')).toBeVisible()
+    await act(async () =>
+      deliver({
+        ok: true,
+        data: {
+          waiting: [card],
+          dismissed: [],
+          newSinceLooked: { count: 1, more: false, receipt },
+        },
+      }),
+    )
+    expect(screen.getByText('999+ new since you last looked.')).toBeVisible()
+    expect(markInboxCardsSeen).toHaveBeenCalledExactlyOnceWith({ receipt: currentReceipt })
   })
 
   it('shows a replay refusal reason in plain words', async () => {

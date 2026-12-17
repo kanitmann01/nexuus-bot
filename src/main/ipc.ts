@@ -1923,6 +1923,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
           action,
           onUnlocked: options.onAuthUnlocked,
           onLocked: () => {
+            options.inboxCards?.retireLookReceipts()
             ask.cancelAll()
             options.onAuthLocked?.()
           },
@@ -2397,6 +2398,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   handleLocked(IPC_CHANNELS.inboxCards, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleInboxCards({
+        owner: event.sender,
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,
@@ -2407,6 +2409,7 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
   handleLocked(IPC_CHANNELS.inboxCardSeen, (event, payload: unknown) =>
     guardIpcHandler(() =>
       handleInboxCardSeen({
+        owner: event.sender,
         senderUrl: event.senderFrame?.url ?? null,
         payload,
         navigationTargets: options.navigationTargets,

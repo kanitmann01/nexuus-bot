@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { INBOX_CARD_NEW_CAP } from '../../shared/inbox-cards'
 import { type ActivityEventInput, listActivity } from '../activity/activity-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { DATA_SOURCE_SETTING_KEY, getSetting, setSetting } from '../database/settings-repository'
@@ -366,13 +367,120 @@ describe('notification budget with a fake clock', () => {
     const api = makeApi()
     const added = api.add(cardInput())
     if (added.outcome !== 'added') throw new Error('expected added')
-    // A discarded first read (StrictMode double effect) reports the same count.
-    expect(api.list().newSinceLooked).toBe(1)
-    expect(api.list().newSinceLooked).toBe(1)
-    api.acknowledgeLooked()
-    const settled = api.list()
-    expect(settled.newSinceLooked).toBe(0)
+    const owner = {}
+    expect(api.list(owner).newSinceLooked).toMatchObject({ count: 1 })
+    const displayed = api.list(owner).newSinceLooked
+    expect(displayed).toMatchObject({ count: 1 })
+    if (!displayed) throw new Error('Expected a displayed count')
+    expect(api.acknowledgeLooked(owner, displayed.receipt)).toBe(true)
+    const settled = api.list(owner)
+    expect(settled.newSinceLooked).toBeNull()
     expect(settled.waiting[0]?.isNew).toBe(true)
+  })
+})
+
+describe('when Inbox counts are acknowledged', () => {
+  const displayed = (api: InboxCardsApi, owner: object) => {
+    const count = api.list(owner).newSinceLooked
+    if (!count) throw new Error('Expected an unacknowledged count')
+    return count
+  }
+  const visibleCount = (api: InboxCardsApi) => api.list({}).newSinceLooked?.count ?? 0
+
+  it('discards superseded and repeated receipts without settling newer suggestions', () => {
+    const api = makeApi()
+    const owner = {}
+    api.add(cardInput())
+    const discarded = displayed(api, owner)
+    const current = displayed(api, owner)
+    expect(api.acknowledgeLooked(owner, discarded.receipt)).toBe(false)
+    expect(api.acknowledgeLooked(owner, current.receipt)).toBe(true)
+    api.add(cardInput({ title: 'Another suggestion' }))
+    expect(api.acknowledgeLooked(owner, current.receipt)).toBe(false)
+    expect(visibleCount(api)).toBe(1)
+  })
+
+  it('retiring a profile session leaves its pending count available', () => {
+    const api = makeApi()
+    const owner = {}
+    api.add(cardInput())
+    const shown = displayed(api, owner)
+    api.retireLookReceipts()
+    api.add(cardInput({ title: 'Another suggestion' }))
+    expect(api.acknowledgeLooked(owner, shown.receipt)).toBe(false)
+    expect(displayed(api, owner).count).toBe(2)
+  })
+
+  it('keeps durable seen state through a real close/reopen but not outstanding receipts', () => {
+    const api = makeApi()
+    const owner = {}
+    api.add(cardInput({ title: 'Seen' }))
+    expect(api.acknowledgeLooked(owner, displayed(api, owner).receipt)).toBe(true)
+    api.add(cardInput({ title: 'Not yet seen' }))
+    const pending = displayed(api, owner)
+    database.close()
+    database = openDatabase(dataDirectory)
+    const reopened = makeApi()
+    expect(reopened.acknowledgeLooked(owner, pending.receipt)).toBe(false)
+    expect(visibleCount(reopened)).toBe(1)
+    expect(reopened.list().waiting).toHaveLength(2)
+
+    const otherDatabase = openDatabase(join(directory, 'other'))
+    try {
+      const other = createInboxCardsApi(otherDatabase, { now })
+      other.add(cardInput({ title: 'Other desk' }))
+      expect(other.acknowledgeLooked(owner, pending.receipt)).toBe(false)
+      expect(visibleCount(other)).toBe(1)
+    } finally {
+      otherDatabase.close()
+    }
+  })
+
+  it('rolls back the displayed count if one write fails and lets the same receipt retry', () => {
+    const api = makeApi()
+    const owner = {}
+    api.add(cardInput({ title: 'First' }))
+    clock = new Date(clock.getTime() + 1)
+    api.add(cardInput({ title: 'Second' }))
+    const shown = displayed(api, owner)
+    database.sqlite.exec(`CREATE TEMP TRIGGER receipt_fixture_failure
+      BEFORE UPDATE OF seen_in_count ON inbox_cards WHEN OLD.title = 'Second'
+      BEGIN SELECT RAISE(ABORT, 'synthetic storage fault'); END;`)
+    expect(() => api.acknowledgeLooked(owner, shown.receipt)).toThrow('synthetic storage fault')
+    expect(visibleCount(api)).toBe(2)
+    database.sqlite.exec('DROP TRIGGER receipt_fixture_failure')
+    expect(api.acknowledgeLooked(owner, shown.receipt)).toBe(true)
+    expect(visibleCount(api)).toBe(0)
+  })
+
+  it('reseeding the same sample at the same time leaves its replacement unacknowledged', () => {
+    const api = makeApi()
+    const owner = {}
+    const [first] = api.addBatch([cardInput({ origin: 'sample' })])
+    if (!first) throw new Error('Could not create the card')
+    const shown = displayed(api, owner)
+    expect(api.deleteByIds([first.id])).toBe(1)
+    const [replacement] = api.addBatch([cardInput({ origin: 'sample' })])
+    expect(replacement?.id).not.toBe(first.id)
+    expect(api.acknowledgeLooked(owner, shown.receipt)).toBe(true)
+    expect(visibleCount(api)).toBe(1)
+  })
+
+  it('keeps overflow count eligible and never advances past its oldest displayed batch', () => {
+    const api = makeApi()
+    const owner = {}
+    expect(
+      api.addBatch(Array.from({ length: INBOX_CARD_NEW_CAP }, () => cardInput())),
+    ).toHaveLength(INBOX_CARD_NEW_CAP)
+    clock = new Date(clock.getTime() + 1)
+    const newest = api.add(cardInput({ title: 'Newest' }))
+    if (newest.outcome !== 'added') throw new Error('Could not create the card')
+    const shown = displayed(api, owner)
+    expect(shown).toMatchObject({ count: INBOX_CARD_NEW_CAP, more: true })
+    expect(api.acknowledgeLooked(owner, shown.receipt)).toBe(true)
+    expect(displayed(api, owner)).toMatchObject({ count: 1, more: false })
+    expect(api.dismiss(newest.card.id).outcome).toBe('decided')
+    expect(visibleCount(api)).toBe(0)
   })
 })
 
