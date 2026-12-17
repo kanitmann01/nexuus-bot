@@ -43,7 +43,11 @@ const focusReviewPanel = (id: string): void => {
 
 export function AgentsView({
   onOpenPdfActivity,
+  onOpenCalendar,
+  onOpenInbox,
 }: {
+  onOpenCalendar?: (() => void) | undefined
+  onOpenInbox?: (() => void) | undefined
   onOpenPdfActivity?: (() => void) | undefined
 } = {}): JSX.Element {
   const [open, setOpen] = useState(false)
@@ -62,27 +66,58 @@ export function AgentsView({
       }}
     />
   ) : (
-    <section className={PANEL} aria-labelledby="presentation-roster-title">
-      <p className="m-0 mb-3 text-xs font-semibold uppercase text-[var(--accent-text)]">
-        Local specialist
-      </p>
-      <h2 id="presentation-roster-title" className="m-0 text-2xl font-semibold">
-        Presentation Builder
-      </h2>
-      <p className={CAPTION}>
-        Turn selected Workbook records and Calendar events into a short, source-linked briefing.
-        Review the wording in Nexuus, then save a fixed PDF to a folder you choose.
-      </p>
-      <button type="button" id="open-builder" className={PRIMARY} onClick={() => setOpen(true)}>
-        Open Presentation Builder
-      </button>
-      {onOpenPdfActivity ? (
-        <button type="button" className={`${BUTTON} ml-2`} onClick={onOpenPdfActivity}>
-          View PDF export activity
-        </button>
+    <div className="grid min-w-0 max-w-5xl gap-4">
+      <section className={PANEL} aria-labelledby="presentation-roster-title">
+        <p className="m-0 mb-3 text-xs font-semibold uppercase text-[var(--accent-text)]">
+          Local specialist
+        </p>
+        <h2 id="presentation-roster-title" className="m-0 text-2xl font-semibold">
+          Presentation Builder
+        </h2>
+        <p className={CAPTION}>
+          Turn selected Workbook records and Calendar events into a short, source-linked briefing.
+          Review the wording in Nexuus, then save a fixed PDF to a folder you choose.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" id="open-builder" className={PRIMARY} onClick={() => setOpen(true)}>
+            Open Presentation Builder
+          </button>
+          {onOpenPdfActivity ? (
+            <button type="button" className={`${BUTTON}`} onClick={onOpenPdfActivity}>
+              View PDF export activity
+            </button>
+          ) : null}
+        </div>
+        <p className={`mb-0 ${CAPTION}`}>No AI calls, uploads or automatic sharing.</p>
+      </section>
+      {onOpenCalendar || onOpenInbox ? (
+        <section
+          aria-label="Review local work"
+          className="grid min-w-0 gap-3 min-[880px]:grid-cols-2"
+        >
+          {onOpenCalendar ? (
+            <div className={PANEL}>
+              <h2 className="m-0 text-base font-semibold">Prepare for a meeting</h2>
+              <p className={CAPTION}>See upcoming events or connect a calendar file.</p>
+              <button type="button" className={BUTTON} onClick={onOpenCalendar}>
+                Open Calendar
+              </button>
+            </div>
+          ) : null}
+          {onOpenInbox ? (
+            <div className={PANEL}>
+              <h2 className="m-0 text-base font-semibold">Review what needs a decision</h2>
+              <p className={CAPTION}>
+                Open the Inbox without accepting suggestions or marking messages handled.
+              </p>
+              <button type="button" className={BUTTON} onClick={onOpenInbox}>
+                Open Inbox
+              </button>
+            </div>
+          ) : null}
+        </section>
       ) : null}
-      <p className={`mb-0 ${CAPTION}`}>No AI calls, uploads or automatic sharing.</p>
-    </section>
+    </div>
   )
 }
 

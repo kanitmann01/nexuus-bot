@@ -241,17 +241,23 @@ describe('the rest of the rail is unchanged', () => {
 })
 
 describe('keyboard order', () => {
-  it('Tab from the start of the document reaches the first rail nav button, not the face', async () => {
+  it('offers a first keyboard stop that skips grouped navigation and the decorative face', async () => {
     const { container } = await renderApp()
     const order = tabOrder(container)
     const slot = railSlot(container)
-    expect(order[0]).toBe(
-      within(screen.getByRole('navigation')).getByRole('button', { name: 'Desk' }),
+    const skip = screen.getByRole('button', { name: 'Skip to content' })
+    expect(order[0]).toBe(skip)
+    expect(order[1]).toBe(
+      within(screen.getByRole('region', { name: 'Daily work' })).getByRole('button', {
+        name: 'Desk',
+      }),
     )
+    fireEvent.click(skip)
+    expect(screen.getByRole('heading', { level: 1, name: 'Desk' })).toHaveFocus()
     expect(order.some((element) => slot.contains(element))).toBe(false)
     // The face really is in the DOM before the nav, so only its inertness keeps it out of the order.
     expect(
-      slot.compareDocumentPosition(order[0] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING,
+      slot.compareDocumentPosition(order[1] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
 })

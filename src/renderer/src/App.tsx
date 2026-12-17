@@ -24,7 +24,6 @@ import type { InboxTarget, MeetingTarget } from './source-target'
 import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
-import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
@@ -43,16 +42,11 @@ const VIEWS = {
 
 type ViewId = keyof typeof VIEWS
 
-const VIEW_ORDER: readonly ViewId[] = [
-  'desk',
-  'inbox',
-  'calendar',
-  'agents',
-  'memory',
-  'ledger',
-  'studio',
-  'settings',
-]
+const NAV_GROUPS = [
+  { label: 'Daily work', views: ['desk', 'inbox', 'calendar'] },
+  { label: 'Workspace', views: ['agents', 'memory', 'ledger', 'studio'] },
+  { label: 'Manage', views: ['settings'] },
+] as const satisfies readonly { label: string; views: readonly ViewId[] }[]
 
 const RAIL_ITEM =
   'cursor-pointer rounded-lg border-0 px-3 py-2.5 text-left text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:cursor-default disabled:opacity-50'
@@ -176,10 +170,18 @@ export function App(): JSX.Element {
   const version = useIpcResult(getVersion)
 
   return (
-    <div className="grid h-full grid-cols-[232px_1fr]">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,208px)_minmax(0,1fr)] min-[1100px]:grid-cols-[232px_minmax(0,1fr)]">
+      <button
+        type="button"
+        inert={askOpen}
+        className="sr-only focus:not-sr-only focus:fixed focus:z-20 focus:m-3 focus:rounded-[var(--r-field)] focus:bg-[var(--surface)] focus:px-3 focus:py-2"
+        onClick={() => routeHeading.current?.focus()}
+      >
+        Skip to content
+      </button>
       <aside
         inert={askOpen}
-        className="flex flex-col gap-6 border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5"
+        className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-[var(--rule)] bg-[var(--surface)] px-3.5 py-5"
       >
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
@@ -187,27 +189,29 @@ export function App(): JSX.Element {
         </div>
         <DeskHealthStatus health={deskHealth} />
 
-        <nav className="flex flex-col gap-0.5" aria-label="Desk navigation">
-          {VIEW_ORDER.map((id) => (
-            <Tooltip
-              key={id}
-              content={id === active ? '' : VIEWS[id].hint}
-              side="right"
-              className="flex"
-            >
-              <button
-                type="button"
-                className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
-                aria-current={id === active ? 'page' : undefined}
-                disabled={studioWriteInFlight}
-                onClick={() => {
-                  // A focus request belongs to the opening action; a rail move abandons it.
-                  changeView(id)
-                }}
-              >
-                {VIEWS[id].label}
-              </button>
-            </Tooltip>
+        <nav className="flex flex-col gap-3" aria-label="Desk navigation">
+          {NAV_GROUPS.map(({ label, views }) => (
+            <section key={label} aria-label={label} className="flex flex-col gap-0.5">
+              <p aria-hidden="true" className="m-0 px-3 py-1 text-xs text-[var(--muted)]">
+                {label}
+              </p>
+              {views.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  title={id === active ? undefined : VIEWS[id].hint}
+                  className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
+                  aria-current={id === active ? 'page' : undefined}
+                  disabled={studioWriteInFlight}
+                  onClick={() => {
+                    // A focus request belongs to the opening action; a rail move abandons it.
+                    changeView(id)
+                  }}
+                >
+                  {VIEWS[id].label}
+                </button>
+              ))}
+            </section>
           ))}
         </nav>
 
@@ -234,7 +238,10 @@ export function App(): JSX.Element {
         </div>
       </aside>
 
-      <main inert={askOpen} className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
+      <main
+        inert={askOpen}
+        className="relative flex min-w-0 flex-col gap-7 overflow-y-auto px-6 py-7 min-[1100px]:px-11 min-[1100px]:py-9"
+      >
         <header className="flex items-start justify-between gap-4">
           <div>
             <h1
@@ -288,6 +295,8 @@ export function App(): JSX.Element {
         ) : active === 'agents' ? (
           <AgentsView
             onOpenPdfActivity={() => changeView('ledger', PRESENTATION_PDF_EXPORTS, true)}
+            onOpenCalendar={() => changeView('calendar', undefined, true)}
+            onOpenInbox={() => changeView('inbox', undefined, true)}
           />
         ) : (
           <>
