@@ -110,6 +110,18 @@ import type {
   PluginSetEnabledRequest,
 } from './plugins'
 import type {
+  PresentationBuild,
+  PresentationBuildResult,
+  PresentationDiscard,
+  PresentationDiscardResult,
+  PresentationExport,
+  PresentationExportResult,
+  PresentationLoad,
+  PresentationLoadResult,
+  PresentationReview,
+  PresentationReviewResult,
+} from './presentation'
+import type {
   StudioCreateRequest,
   StudioDeleteRequest,
   StudioDeleteResult,
@@ -129,6 +141,11 @@ import type {
  * Named functions only - the renderer never sees `ipcRenderer`.
  */
 export interface DeskApi {
+  loadPresentationEvidence(request: PresentationLoad): Promise<PresentationLoadResult>
+  buildPresentationOutline(request: PresentationBuild): Promise<PresentationBuildResult>
+  reviewPresentation(request: PresentationReview): Promise<PresentationReviewResult>
+  exportPresentation(request: PresentationExport): Promise<PresentationExportResult>
+  discardPresentation(request: PresentationDiscard): Promise<PresentationDiscardResult>
   startAsk(request: AskRequest): Promise<AskStartResult>
   cancelAsk(request: AskCancelRequest): Promise<AskCancelResult>
   onAskEvent(listener: (event: AskEvent) => void): () => void

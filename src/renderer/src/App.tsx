@@ -14,6 +14,7 @@ import { ActivityView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
 import { MemoryView } from './memory-view'
+import { AgentsView } from './presentation-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
@@ -32,6 +33,7 @@ const VIEWS = {
   desk: { label: 'Desk', hint: 'What needs you now' },
   inbox: { label: 'Inbox', hint: 'Messages and requests' },
   calendar: { label: 'Calendar', hint: 'Your day, read locally' },
+  agents: { label: 'Agents', hint: 'Build reviewable work from selected sources' },
   memory: { label: 'Memory', hint: 'What Nexuus knows about you' },
   ledger: { label: 'Activity', hint: 'One trail of decisions, reads and calls' },
   studio: { label: 'Studio', hint: 'Author plugins for this desk' },
@@ -44,6 +46,7 @@ const VIEW_ORDER: readonly ViewId[] = [
   'desk',
   'inbox',
   'calendar',
+  'agents',
   'memory',
   'ledger',
   'studio',
@@ -259,6 +262,8 @@ export function App(): JSX.Element {
           <MemoryView />
         ) : active === 'calendar' ? (
           <CalendarView focusMeeting={meetingTarget} />
+        ) : active === 'agents' ? (
+          <AgentsView />
         ) : (
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />

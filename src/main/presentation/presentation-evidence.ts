@@ -12,7 +12,12 @@ import { isMappedRow, type SnapshotRow } from '../../shared/workbook'
 import { readValidatedCalendarDocument } from '../calendar/calendar-file'
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
-import { isSampleCalendarFile, isSampleDataSource } from '../sample-desk'
+import {
+  isGeneratedSampleFile,
+  isSampleCalendarFile,
+  isSampleDataSource,
+  presentationSourceIdentity,
+} from '../sample-desk'
 import { readWorkbookEvidence, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 
 const CHOICE_LIMIT = 10
@@ -136,15 +141,18 @@ export const createPresentationEvidenceReader =
   (deps: { database: DatabaseHandle; workbookFolder: () => string }) =>
   async (kind: PresentationKind, now: number): Promise<EvidenceRead> => {
     const { database } = deps
+    const identity = presentationSourceIdentity(database)
+    if (identity === null) return emptyRead(kind, 'unavailable')
+    const sameProfile = () => presentationSourceIdentity(database) === identity
     if (kind === 'workbook') {
       const folder = deps.workbookFolder()
-      const sample = isSampleDataSource(database, folder)
       try {
         const document = await readWorkbookEvidence(database, folder, CHOICE_LIMIT)
+        const sample =
+          isSampleDataSource(database, folder) ||
+          isGeneratedSampleFile(database, kind, document.filePath)
         const isCurrent = () =>
-          deps.workbookFolder() === folder &&
-          isSampleDataSource(database, folder) === sample &&
-          document.isCurrent()
+          sameProfile() && deps.workbookFolder() === folder && document.isCurrent()
         if (!isCurrent()) return emptyRead(kind, 'unavailable')
         if (document.rows.length === 0) return emptyRead(kind, 'empty')
         return {
@@ -170,11 +178,10 @@ export const createPresentationEvidenceReader =
     if (path === null) return emptyRead(kind, 'missing')
     const fingerprint = stamp(path)
     if (fingerprint === null) return emptyRead(kind, 'unavailable')
-    const sample = isSampleCalendarFile(database, path)
+    const sample =
+      isSampleCalendarFile(database, path) || isGeneratedSampleFile(database, kind, path)
     const isCurrent = () =>
-      getCalendarPath(database) === path &&
-      isSampleCalendarFile(database, path) === sample &&
-      stamp(path) === fingerprint
+      sameProfile() && getCalendarPath(database) === path && stamp(path) === fingerprint
     try {
       const document = await readValidatedCalendarDocument({ path, now })
       if (!isCurrent()) return emptyRead(kind, 'unavailable')

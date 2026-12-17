@@ -1,7 +1,11 @@
 // @vitest-environment node
+
 import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { resolve } from 'node:path'
+import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
+import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import type { IpcResult } from '../../shared/ipc-contract'
 import type {
   PresentationEdits,
@@ -10,6 +14,7 @@ import type {
 } from '../../shared/presentation'
 import type { PresentationDeck } from '../../shared/presentation-deck'
 import type { EvidenceRead } from './presentation-evidence'
+import { bindPresentationOwner, registerPresentationIpc } from './presentation-ipc'
 import { createPresentationService } from './presentation-service'
 
 const read = (kind: PresentationKind, title: string): EvidenceRead => {
@@ -263,5 +268,70 @@ describe('presentation selection and review', () => {
     service.close(1)
     finish(workbook)
     refused(await loading, 'PRESENTATION_STALE')
+  })
+})
+
+describe('presentation IPC', () => {
+  it.each(['did-start-navigation', 'did-navigate', 'render-process-gone', 'destroyed'])(
+    'invalidates the owner even while Save is open: %s',
+    async (name) => {
+      const { service, pick, write, start } = fixture()
+      const { request, approve } = await start()
+      const owner = Object.assign(new EventEmitter(), { id: 1 })
+      bindPresentationOwner(owner as unknown as WebContents, service.close)
+      owner.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+      owner.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
+      pick.mockImplementationOnce(async () => {
+        owner.emit(name, { isMainFrame: true, isSameDocument: false })
+        return path
+      })
+      refused(await service.exportPdf(1, request), 'PRESENTATION_STALE')
+      expect(pick).toHaveBeenCalledOnce()
+      expect(write).not.toHaveBeenCalled()
+      refused(approve(), 'PRESENTATION_STALE')
+      refused(await service.exportPdf(1, request), 'PRESENTATION_STALE')
+    },
+  )
+
+  it('trusts only the owning renderer main frame before allowing validated operations', async () => {
+    const { service, source } = fixture()
+    const handle = vi.fn()
+    const url = 'file:///desk/index.html'
+    const mainFrame = { url }
+    const sender = { mainFrame, id: 1, isDestroyed: () => false } as unknown as WebContents
+    const event = (override?: object) =>
+      ({ sender, senderFrame: mainFrame, ...override }) as unknown as IpcMainInvokeEvent
+    registerPresentationIpc({
+      ipcMain: { handle },
+      navigationTargets: { appFileUrl: url, devServerUrl: undefined },
+      getOwner: () => sender,
+      service,
+    })
+    const hook = handle.mock.calls.find(([key]) => key === IPC_CHANNELS.presentationLoad)?.[1]
+    expect(hook).toBeTypeOf('function')
+    await expect(
+      hook(event({ sender: { id: 2, mainFrame } }), { kinds: ['calendar'] }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'UNTRUSTED_SENDER' } })
+    await expect(
+      hook(event({ senderFrame: { url } }), { kinds: ['calendar'] }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'UNTRUSTED_SENDER' } })
+    await expect(hook(event(), { kinds: ['calendar', 'calendar'] })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_PAYLOAD' },
+    })
+    await expect(
+      hook(event(), { kinds: ['calendar'], path: '/private/path' }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
+    expect(source).not.toHaveBeenCalled()
+    await expect(hook(event(), { kinds: ['calendar'] })).resolves.toMatchObject({ ok: true })
+    expect(source).toHaveBeenCalledOnce()
+    const reviewer = handle.mock.calls.find(([key]) => key === IPC_CHANNELS.presentationReview)?.[1]
+    await expect(
+      reviewer(event(), { draftId: randomUUID(), edits: revisions, reviewed: false }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
+    const exporter = handle.mock.calls.find(([key]) => key === IPC_CHANNELS.presentationExport)?.[1]
+    await expect(
+      exporter(event(), { approvalId: randomUUID(), html: '<img src="https://example.invalid">' }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'INVALID_PAYLOAD' } })
   })
 })

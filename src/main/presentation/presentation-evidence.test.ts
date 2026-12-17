@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -163,6 +163,80 @@ it('marks a remaining sample calendar even when the active workbook is real', as
   } finally {
     db.close()
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it.each([null, '0', 'damaged'])(
+  'does not expose demo rows with a missing or conflicting marker (%s)',
+  async (flag) => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-presentation-provenance-'))
+    const db = openDatabase(dir)
+    try {
+      const path = join(dir, 'sample-calendar.json')
+      writeFileSync(
+        path,
+        JSON.stringify({
+          generatedAt: new Date(now).toISOString(),
+          events: [
+            {
+              id: 'fixture',
+              subject: 'Demo-only',
+              start: new Date(now + 60_000).toISOString(),
+              end: new Date(now + 120_000).toISOString(),
+            },
+          ],
+        }),
+      )
+      writeFileSync(
+        join(dir, 'workbook.csv'),
+        'id,text,amount_cents,updated_at\n1,Demo deal,1200,2026-12-10T07:00:00Z\n',
+      )
+      setCalendarPath(db, path)
+      setSetting(db, 'sample_source_path', dir)
+      if (flag !== null) setSetting(db, 'sample_data', flag)
+      const read = createPresentationEvidenceReader({ database: db, workbookFolder: () => dir })
+      for (const kind of ['calendar', 'workbook'] as const) {
+        expect((await read(kind, now)).group).toMatchObject({ state: 'unavailable', items: [] })
+      }
+      setSetting(db, 'sample_data', '1')
+      setSetting(db, 'sample_source_path', 'not-an-absolute-folder')
+      expect((await read('calendar', now)).group.items).toEqual([])
+    } finally {
+      db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+it('never labels the reserved generated calendar as live, but respects an unrelated same-name file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nexuus-presentation-reserved-'))
+  const db = openDatabase(dir)
+  try {
+    const generated = join(dir, 'sample-desk')
+    mkdirSync(generated)
+    const read = createPresentationEvidenceReader({ database: db, workbookFolder: () => dir })
+    for (const folder of [generated, dir]) {
+      const path = join(folder, 'sample-calendar.json')
+      writeFileSync(
+        path,
+        JSON.stringify({
+          generatedAt: new Date(now).toISOString(),
+          events: [
+            {
+              id: 'event',
+              subject: 'Monthly review',
+              start: new Date(now + 60_000).toISOString(),
+              end: new Date(now + 120_000).toISOString(),
+            },
+          ],
+        }),
+      )
+      setCalendarPath(db, path)
+      expect((await read('calendar', now)).group.items[0]?.sample).toBe(folder === generated)
+    }
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

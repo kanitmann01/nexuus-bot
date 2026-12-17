@@ -478,6 +478,8 @@ export const readWorkbookEvidence = async (db: SettingsDatabase, folder: string,
   }
   if (!isCurrent()) throw new WorkbookDeltaError('source_changed', SOURCE_CHANGED_MESSAGE)
   return {
+    // Used only in main to identify the reserved fixture after a new mapping.
+    filePath: file.path,
     fileName: file.name,
     sheet: mapped?.sheet ?? null,
     available: rows.length,
