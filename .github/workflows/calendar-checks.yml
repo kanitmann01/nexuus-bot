@@ -1,0 +1,44 @@
+name: Calendar prep identity model
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/calendar-checks.yml'
+      - '.agents/skills/verify-calendar-checks/SKILL.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vendor/lazy-val/package.json'
+      - 'src/main/calendar/calendar-checks.model.test.ts'
+      - 'src/main/calendar/calendar-file.ts'
+      - 'src/main/calendar/calendar-plan-checks.ts'
+      - 'src/main/calendar/calendar-store.ts'
+      - 'src/main/calendar/commitment.ts'
+      - 'src/main/calendar/vitest.calendar-checks.config.mts'
+      - 'src/main/database/database.ts'
+      - 'src/main/database/migrations.ts'
+      - 'src/main/database/migrations/**'
+      - 'src/main/database/schema.ts'
+      - 'src/shared/key-commitment.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calendar-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calendar-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec vitest run --config src/main/calendar/vitest.calendar-checks.config.mts

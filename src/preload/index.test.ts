@@ -220,7 +220,8 @@ describe('preload desk API: key commitment and owner actions', () => {
     await desk.getKeyCommitment()
     await desk.getKeyCommitment('refresh')
     await desk.getKeyCommitment('cache-only')
-    await desk.setKeyCommitmentCheck({ eventId: 'evt-1', idx: 0, checked: true })
+    const check = { planRevision: 'a'.repeat(64), itemId: 'b'.repeat(64), checked: true }
+    await desk.setKeyCommitmentCheck(check)
     await desk.addCommitment({ text: 'Book it' })
     await desk.editCommitment({ id: 'x', text: 'Edited' })
     await desk.setCommitmentStatus({ id: 'x', status: 'done' })
@@ -230,7 +231,7 @@ describe('preload desk API: key commitment and owner actions', () => {
       ['calendar:commitment', { mode: 'ensure' }],
       ['calendar:commitment', { mode: 'refresh' }],
       ['calendar:commitment', { mode: 'cache-only' }],
-      ['calendar:commitment-check', { eventId: 'evt-1', idx: 0, checked: true }],
+      ['calendar:commitment-check', check],
       ['commitment:add', { text: 'Book it' }],
       ['commitment:edit', { id: 'x', text: 'Edited' }],
       ['commitment:set-status', { id: 'x', status: 'done' }],

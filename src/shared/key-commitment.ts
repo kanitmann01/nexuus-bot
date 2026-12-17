@@ -51,13 +51,33 @@ export const keyMeetingSchema = z.strictObject({
 })
 export type KeyMeeting = z.infer<typeof keyMeetingSchema>
 
-/** One tracked calendar item: a subtask (idx 0-2) or a follow-up (idx 3-4). */
-export const keyCommitmentCheckItemSchema = z.strictObject({
+export const calendarPlanRevisionSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/u)
+  .brand<'CalendarPlanRevision'>()
+export const calendarPlanItemIdSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/u)
+  .brand<'CalendarPlanItemId'>()
+export const keyCommitmentCheckTargetSchema = z.strictObject({
+  planRevision: calendarPlanRevisionSchema,
+  itemId: calendarPlanItemIdSchema,
+})
+export type KeyCommitmentCheckTarget = z.infer<typeof keyCommitmentCheckTargetSchema>
+
+const calendarCheckDisplaySchema = z.strictObject({
   idx: z.number().int().min(0).max(4),
   text: z.string(),
   deadline: z.string(),
-  checked: z.boolean(),
 })
+
+export const keyCommitmentCheckItemSchema = z.union([
+  calendarCheckDisplaySchema.extend({
+    target: keyCommitmentCheckTargetSchema,
+    checked: z.boolean(),
+  }),
+  calendarCheckDisplaySchema.extend({ target: z.null(), checked: z.literal(false) }),
+])
 export type KeyCommitmentCheckItem = z.infer<typeof keyCommitmentCheckItemSchema>
 
 /**
@@ -88,10 +108,9 @@ export const keyCommitmentSchema = z.strictObject({
   meeting: keyMeetingSchema.nullable(),
   /** The breakdown to show, or null when there is no key meeting. */
   breakdown: breakdownSchema.nullable(),
-  /** Subtask checks (idx 0-2); empty unless the breakdown is tracked. */
   subtaskChecks: z.array(keyCommitmentCheckItemSchema).max(MAX_SUBTASKS),
-  /** Follow-up checks (idx 3-4); empty unless the breakdown is tracked. */
   followupChecks: z.array(keyCommitmentCheckItemSchema).max(MAX_FOLLOWUPS),
+  needsCheckReview: z.boolean(),
   /** The unified list: tracked calendar items, then active owner rows. */
   entries: z.array(keyCommitmentEntrySchema),
   /** Active owner commitments, newest first. */
@@ -121,10 +140,7 @@ export const keyCommitmentGetRequestSchema = z.strictObject({
   mode: keyCommitmentModeSchema.optional(),
 })
 
-/** Toggling one tracked check: position 0-4 against the key event id. */
-export const keyCommitmentCheckRequestSchema = z.strictObject({
-  eventId: z.string().min(1).max(500),
-  idx: z.number().int().min(0).max(4),
+export const keyCommitmentCheckRequestSchema = keyCommitmentCheckTargetSchema.extend({
   checked: z.boolean(),
 })
 export type KeyCommitmentCheckRequest = z.infer<typeof keyCommitmentCheckRequestSchema>

@@ -3,6 +3,7 @@ import {
   type Breakdown,
   breakdownSchema,
   type KeyCommitment,
+  type KeyCommitmentCheckRequest,
   type KeyCommitmentEntry,
   type KeyCommitmentMode,
   MAX_BREAKDOWN_LINE,
@@ -13,13 +14,18 @@ import { beginLocalGenerationCheck, requiresLocalGeneration } from '../database/
 import type { ModelClient } from '../model/model-client'
 import { type CalendarEvent, CalendarFileError, readCalendarDocument } from './calendar-file'
 import {
+  bindingMatches,
+  type CalendarBinding,
+  getCalendarBinding,
+  isUniqueOccurrence,
+  projectCalendarPlan,
+  setPlanItemCheck,
+} from './calendar-plan-checks'
+import {
   type CalendarDatabase,
   cachedBreakdown,
-  getCalendarPath,
-  getChecks,
   pruneBreakdowns,
   saveBreakdown,
-  setCheck,
 } from './calendar-store'
 import { GENERIC_PREP_STEPS } from './calendar-view'
 
@@ -33,10 +39,6 @@ import { GENERIC_PREP_STEPS } from './calendar-view'
  * events are never the key commitment (they stay on the Calendar page), and
  * generation happens only on a visible card read or an explicit refresh,
  * never from a timer, the brief, or the background.
- *
- * Checks are keyed by event id and subtask position, so when a cache key
- * changes (the meeting moved or was renamed) a fresh breakdown inherits the
- * checks at the same positions. They are never silently cleared.
  */
 
 const GRACE_MS = 15 * 60_000
@@ -75,7 +77,7 @@ export const pickKeyEvent = (
 }
 
 /** The cache key: moving or renaming the meeting produces a fresh breakdown. */
-export const cacheKeyFor = (event: CalendarEvent): string =>
+export const cacheKeyFor = (event: Pick<CalendarEvent, 'uid' | 'startsAt' | 'summary'>): string =>
   `${event.uid}:${new Date(event.startsAt).toISOString()}:${event.summary}`
 
 const localTime = (epochMs: number): string => {
@@ -154,7 +156,10 @@ export const parseBreakdown = (text: string): Breakdown => {
 }
 
 /** A cached payload is trusted only when it still parses as a real breakdown. */
-const readCached = (database: CalendarDatabase, cacheKey: string): Breakdown | null => {
+export const readCachedBreakdown = (
+  database: CalendarDatabase,
+  cacheKey: string,
+): Breakdown | null => {
   let cached: unknown
   try {
     cached = cachedBreakdown(database, cacheKey)
@@ -177,46 +182,53 @@ const readCached = (database: CalendarDatabase, cacheKey: string): Breakdown | n
  * which still judges against the real now. The Calendar page keeps its own
  * read at the real now and is unchanged.
  */
+interface CommitmentEvents {
+  readonly connected: boolean
+  readonly binding: CalendarBinding
+  readonly events: readonly CalendarEvent[]
+}
+
+const assertCurrentBinding = (database: CalendarDatabase, binding: CalendarBinding): void => {
+  if (!bindingMatches(database, binding)) {
+    throw new CalendarFileError('unreadable', 'The calendar changed while being read. Try again.')
+  }
+}
+
 export const readCommitmentEvents = async (input: {
   readonly database: CalendarDatabase
   readonly now: number
-}): Promise<{ readonly connected: boolean; readonly events: readonly CalendarEvent[] }> => {
-  const path = getCalendarPath(input.database)
-  if (path === null) return { connected: false, events: [] }
-  const document = await readCalendarDocument({ path, now: input.now - GRACE_MS })
-  if (path !== getCalendarPath(input.database)) {
-    throw new CalendarFileError('unreadable', 'The calendar changed while being read. Try again.')
-  }
-  return { connected: true, events: document.events }
+}): Promise<CommitmentEvents> => {
+  const binding = getCalendarBinding(input.database)
+  if (binding.path === null) return { connected: false, binding, events: [] }
+  const document = await readCalendarDocument({ path: binding.path, now: input.now - GRACE_MS })
+  assertCurrentBinding(input.database, binding)
+  return { connected: true, binding, events: document.events }
+}
+
+type TimedCommitmentEvents = Pick<CommitmentEvents, 'binding' | 'events'> & { readonly now: number }
+
+export interface SavedCalendarCheck {
+  readonly eventId: string
+  readonly idx: number
 }
 
 export interface KeyCommitmentService {
-  /** Capture sample status before reading the selected calendar. */
   readCurrent(input: {
     readonly now: number
     readonly mode: KeyCommitmentMode
   }): Promise<KeyCommitment>
-  /** Compose the card read model from already-read events. `mode` gates egress. */
-  read(input: {
-    readonly connected: boolean
-    readonly events: readonly CalendarEvent[]
-    readonly now: number
-    /** Absent means `ensure`; the IPC layer always passes a mode explicitly. */
-    readonly mode?: KeyCommitmentMode
-  }): Promise<KeyCommitment>
-  /** The brief section, read from the cache only. Never calls the model. */
-  briefSection(input: {
-    readonly events: readonly CalendarEvent[]
-    readonly now: number
-  }): import('../../shared/brief').BriefCommitment | undefined
-  /** Persist one check; refuses unless a tracked breakdown backs it. */
-  toggleCheck(input: {
-    readonly eventId: string
-    readonly idx: number
-    readonly checked: boolean
-    readonly now: number
-    readonly events: readonly CalendarEvent[]
-  }): boolean
+  read(
+    input: CommitmentEvents & { readonly now: number; readonly mode?: KeyCommitmentMode },
+  ): Promise<KeyCommitment>
+  briefSection(
+    input: TimedCommitmentEvents,
+  ): import('../../shared/brief').BriefCommitment | undefined
+  toggleCheck(
+    input: TimedCommitmentEvents &
+      KeyCommitmentCheckRequest & {
+        readonly isActionCurrent: () => boolean
+      },
+  ): SavedCalendarCheck | null
 }
 
 export const createKeyCommitmentService = (input: {
@@ -226,8 +238,13 @@ export const createKeyCommitmentService = (input: {
 }): KeyCommitmentService => {
   const inFlight = new Map<string, Promise<Breakdown>>()
 
-  const generate = async (event: CalendarEvent, cacheKey: string): Promise<Breakdown> => {
-    const shared = inFlight.get(cacheKey)
+  const generate = (
+    event: CalendarEvent,
+    cacheKey: string,
+    binding: CalendarBinding,
+  ): Promise<Breakdown> => {
+    const generationKey = JSON.stringify([binding.path, binding.revision, cacheKey])
+    const shared = inFlight.get(generationKey)
     if (shared) return shared
     const task = (async (): Promise<Breakdown> => {
       try {
@@ -238,44 +255,36 @@ export const createKeyCommitmentService = (input: {
         })
         if (!outcome.ok) return fallbackBreakdown()
         const breakdown = parseBreakdown(outcome.data.text)
-        if (!breakdown.fallback) {
+        if (!breakdown.fallback && bindingMatches(input.database, binding)) {
           saveBreakdown(input.database, cacheKey, breakdown)
         }
         return breakdown
       } catch {
         return fallbackBreakdown()
-      } finally {
-        inFlight.delete(cacheKey)
       }
     })()
-    inFlight.set(cacheKey, task)
+    inFlight.set(generationKey, task)
+    void task.then(() => inFlight.delete(generationKey))
     return task
   }
 
   const ensureBreakdown = async (
     event: CalendarEvent,
     mode: KeyCommitmentMode,
-  ): Promise<{ breakdown: Breakdown; tracked: boolean }> => {
+    binding: CalendarBinding,
+  ): Promise<Breakdown> => {
     const cacheKey = cacheKeyFor(event)
-    const cached = readCached(input.database, cacheKey)
+    const cached = readCachedBreakdown(input.database, cacheKey)
     if (
       mode === 'cache-only' ||
       requiresLocalGeneration(input.database) ||
       (mode === 'ensure' && input.allowAutomaticModel?.() === false)
     ) {
-      // Post-action reloads and any no-egress read: serve the cache (or the
-      // labelled fallback on a miss) without ever calling the model.
-      return cached
-        ? { breakdown: cached, tracked: true }
-        : { breakdown: fallbackBreakdown(), tracked: false }
+      return cached ?? fallbackBreakdown()
     }
-    if (mode === 'ensure' && cached) return { breakdown: cached, tracked: true }
-    const breakdown = await generate(event, cacheKey)
-    if (!breakdown.fallback) return { breakdown, tracked: true }
-    // A failed refresh keeps an earlier real breakdown tracked rather than
-    // replacing it with untracked generic steps.
-    if (mode === 'refresh' && cached) return { breakdown: cached, tracked: true }
-    return { breakdown, tracked: false }
+    if (mode === 'ensure' && cached) return cached
+    const breakdown = await generate(event, cacheKey, binding)
+    return breakdown.fallback && mode === 'refresh' && cached ? cached : breakdown
   }
 
   const ownerLists = () => {
@@ -305,7 +314,8 @@ export const createKeyCommitmentService = (input: {
       })
     },
 
-    async read({ connected, events, now, mode = 'ensure' }) {
+    async read({ connected, binding, events, now, mode = 'ensure' }) {
+      assertCurrentBinding(input.database, binding)
       pruneBreakdowns(input.database, now)
       const owners = ownerLists()
       const key = connected ? pickKeyEvent(events, now) : null
@@ -316,6 +326,7 @@ export const createKeyCommitmentService = (input: {
           breakdown: null,
           subtaskChecks: [],
           followupChecks: [],
+          needsCheckReview: false,
           entries: owners.active.map((row) => ({
             source: 'owner' as const,
             id: row.id,
@@ -326,36 +337,22 @@ export const createKeyCommitmentService = (input: {
           ownerError: owners.error,
         }
       }
-      const { breakdown, tracked } = await ensureBreakdown(key, mode)
-      const checks = tracked ? getChecks(input.database, key.uid) : new Map()
-      const subtaskChecks = breakdown.subtasks.map((text, position) => ({
-        idx: position,
-        text,
-        deadline: '',
-        checked: checks.get(position) ?? false,
-      }))
-      const followupChecks = breakdown.followups.map((followup, position) => ({
-        idx: 3 + position,
-        text: followup.text,
-        deadline: followup.deadline,
-        checked: checks.get(3 + position) ?? false,
-      }))
-      const calendarEntries: KeyCommitmentEntry[] = tracked
-        ? [
-            ...subtaskChecks.map((item) => ({
-              source: 'calendar' as const,
-              idx: item.idx,
-              text: item.text,
-              checked: item.checked,
-            })),
-            ...followupChecks.map((item) => ({
-              source: 'calendar' as const,
-              idx: item.idx,
-              text: item.text,
-              checked: item.checked,
-            })),
-          ]
-        : []
+      const candidate = await ensureBreakdown(key, mode, binding)
+      assertCurrentBinding(input.database, binding)
+      const breakdown =
+        readCachedBreakdown(input.database, cacheKeyFor(key)) ??
+        (candidate.fallback ? candidate : fallbackBreakdown())
+      const plan = breakdown.fallback
+        ? null
+        : projectCalendarPlan(input.database, {
+            binding,
+            event: key,
+            breakdown,
+            uniqueOccurrence: isUniqueOccurrence(events, key),
+          })
+      const calendarEntries: KeyCommitmentEntry[] = (plan?.items ?? [])
+        .filter((item) => item.target !== null)
+        .map(({ idx, text, checked }) => ({ source: 'calendar', idx, text, checked }))
       return {
         connected,
         meeting: {
@@ -366,8 +363,9 @@ export const createKeyCommitmentService = (input: {
           attendeeCount: key.attendees,
         },
         breakdown,
-        subtaskChecks: tracked ? subtaskChecks : [],
-        followupChecks: tracked ? followupChecks : [],
+        subtaskChecks: plan?.items.filter((item) => item.idx < 3) ?? [],
+        followupChecks: plan?.items.filter((item) => item.idx >= 3) ?? [],
+        needsCheckReview: plan?.needsCheckReview ?? false,
         entries: [
           ...calendarEntries,
           ...owners.active.map((row) => ({
@@ -382,23 +380,22 @@ export const createKeyCommitmentService = (input: {
       }
     },
 
-    briefSection({ events, now }) {
+    briefSection({ binding, events, now }) {
+      assertCurrentBinding(input.database, binding)
       pruneBreakdowns(input.database, now)
       const key = pickKeyEvent(events, now)
       if (!key) return undefined
-      const cached = readCached(input.database, cacheKeyFor(key))
-      if (!cached) return undefined
-      const checks = getChecks(input.database, key.uid)
-      const openItems = [
-        ...cached.subtasks.map((text, position) => ({ text, idx: position })),
-        ...cached.followups.map((followup, position) => ({
-          text: followup.text,
-          idx: 3 + position,
-        })),
-      ]
-        .filter((item) => checks.get(item.idx) !== true)
-        .slice(0, 5)
-        .map((item) => item.text)
+      const breakdown = readCachedBreakdown(input.database, cacheKeyFor(key))
+      if (!breakdown) return undefined
+      const plan = projectCalendarPlan(input.database, {
+        binding,
+        event: key,
+        breakdown,
+        uniqueOccurrence: isUniqueOccurrence(events, key),
+      })
+      const tracked = plan.items.filter((item) => item.target !== null)
+      if (tracked.length === 0) return undefined
+      const openItems = tracked.filter((item) => !item.checked).map((item) => item.text)
       const listed = listCommitments(input.database)
       // An unreadable owner list omits the whole section rather than showing
       // a count of 0 that was never read.
@@ -414,19 +411,23 @@ export const createKeyCommitmentService = (input: {
       }
     },
 
-    toggleCheck({ eventId, idx, checked, now, events }) {
-      const key = pickKeyEvent(events, now)
-      if (!key || key.uid !== eventId) return false
-      const cached = readCached(input.database, cacheKeyFor(key))
-      if (!cached) return false
-      // The server owns the allowed positions: subtasks occupy 0..n-1 and
-      // follow-ups 3..3+m-1 of the cached breakdown. Anything else refuses.
-      const allowed =
-        (idx >= 0 && idx < cached.subtasks.length) ||
-        (idx >= 3 && idx < 3 + cached.followups.length)
-      if (!allowed) return false
-      setCheck(input.database, eventId, idx, checked)
-      return true
+    toggleCheck({ binding, events, now, checked, isActionCurrent, ...target }) {
+      return input.database.orm.transaction((orm) => {
+        const database = { ...input.database, orm }
+        if (!isActionCurrent() || !bindingMatches(database, binding)) return null
+        const key = pickKeyEvent(events, now)
+        if (!key || !isUniqueOccurrence(events, key)) return null
+        const breakdown = readCachedBreakdown(database, cacheKeyFor(key))
+        if (!breakdown) return null
+        const plan = projectCalendarPlan(database, {
+          binding,
+          event: key,
+          breakdown,
+          uniqueOccurrence: true,
+        })
+        const item = setPlanItemCheck(database, plan, target, checked)
+        return item ? { eventId: key.uid, idx: item.idx } : null
+      })
     },
   }
   return service

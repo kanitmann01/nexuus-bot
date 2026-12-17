@@ -75,6 +75,7 @@ export interface AuthService {
   login(passphrase: string): Promise<AuthState>
   logout(): AuthState
   isUnlocked(): boolean
+  unlockedSession(): symbol | null
 }
 
 const stateOf = (profile: LocalProfileRow | undefined, unlocked: boolean): AuthState => {
@@ -90,14 +91,15 @@ export const createAuthService = (options: {
   const database = options.database
   const now = options.now ?? (() => new Date())
   const params = options.params ?? DEFAULT_PARAMS
-  let unlocked = false
+  let session: symbol | null = null
 
   const readProfile = (): LocalProfileRow | undefined =>
     database.orm.select().from(localProfile).where(eq(localProfile.id, 1)).get()
 
   return {
-    isUnlocked: () => unlocked,
-    getState: () => stateOf(readProfile(), unlocked),
+    isUnlocked: () => session !== null,
+    unlockedSession: () => session,
+    getState: () => stateOf(readProfile(), session !== null),
     setup: async (passphrase) => {
       if (readProfile()) throw new AuthError('PROFILE_EXISTS')
       const salt = randomBytes(16)
@@ -117,7 +119,7 @@ export const createAuthService = (options: {
           createdAt: now(),
         })
         .run()
-      unlocked = true
+      session = Symbol('local-session')
       return { state: 'unlocked' }
     },
     login: async (passphrase) => {
@@ -141,11 +143,11 @@ export const createAuthService = (options: {
         throw new AuthError('AUTH_FAILED')
       }
       if (!timingSafeEqual(expected, actual)) throw new AuthError('AUTH_FAILED')
-      unlocked = true
+      session = Symbol('local-session')
       return { state: 'unlocked' }
     },
     logout: () => {
-      unlocked = false
+      session = null
       return stateOf(readProfile(), false)
     },
   }

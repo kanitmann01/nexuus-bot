@@ -1,7 +1,12 @@
 import { type Breakdown, breakdownSchema } from '../../shared/key-commitment'
+import {
+  bindingMatches,
+  type CalendarBinding,
+  isUniqueOccurrence,
+  projectCalendarPlan,
+} from '../calendar/calendar-plan-checks'
 import type { CalendarDatabase } from '../calendar/calendar-store'
-import { getChecks } from '../calendar/calendar-store'
-import { readCommitmentEvents } from '../calendar/commitment'
+import { cacheKeyFor, readCachedBreakdown, readCommitmentEvents } from '../calendar/commitment'
 import { listCommitments } from '../commitment/commitments-store'
 import type { DatabaseHandle } from '../database/database'
 import type { InboxCardsApi } from '../inbox/inbox-card-service'
@@ -16,12 +21,6 @@ export const STEP_ORDER_RANK_RESERVED = 300
 export const STEP_ORDER_PREPARE_RESERVED = 320
 
 type RecommendDatabase = Pick<DatabaseHandle, 'orm' | 'sqlite'>
-
-interface BreakdownRow {
-  readonly cache_key: string
-  readonly payload: string
-  readonly rowid: number
-}
 
 const parseBreakdown = (payload: string): Breakdown | null => {
   let parsed: unknown
@@ -51,6 +50,7 @@ export const createRecommendStep = (deps: {
     readonly now: number
   }) => Promise<{
     readonly connected: boolean
+    readonly binding: CalendarBinding
     readonly events: readonly BriefEvent[]
   }>
 }): AgentLoopStep => ({
@@ -64,32 +64,27 @@ export const createRecommendStep = (deps: {
         readonly now: number
       }) => readCommitmentEvents({ database: input.database, now: input.now }))
     const calendar = await readEvents({ database: deps.database, now })
-    if (!calendar.connected) return { briefs: 0 }
+    if (!calendar.connected || !bindingMatches(deps.database, calendar.binding))
+      return { briefs: 0 }
 
     const rows = deps.database.sqlite
-      .prepare('SELECT cache_key, payload, rowid FROM calendar_breakdowns ORDER BY rowid ASC')
-      .all() as BreakdownRow[]
+      .prepare('SELECT payload FROM calendar_breakdowns ORDER BY rowid ASC')
+      .all() as { payload: string }[]
     const allBreakdowns = rows
       .map((row) => parseBreakdown(row.payload))
       .filter((breakdown): breakdown is Breakdown => breakdown !== null)
-    const ownBreakdown = (event: BriefEvent): Breakdown | null => {
-      const prefix = `${event.uid}:`
-      const candidates = rows
-        .filter((row) => row.cache_key.startsWith(prefix))
-        .sort((a, b) => b.rowid - a.rowid)
-      for (const row of candidates) {
-        const parsed = parseBreakdown(row.payload)
-        if (parsed !== null && !parsed.fallback) return parsed
-      }
-      return null
-    }
-    const checksFor = (event: BriefEvent): Map<number, boolean> => {
-      const checks = new Map<number, boolean>()
-      for (const [idx, checked] of getChecks(deps.database, event.uid)) {
-        const position = typeof idx === 'bigint' ? Number(idx) : idx
-        if (Number.isSafeInteger(position)) checks.set(position, checked)
-      }
-      return checks
+    const openPrepForEvent = (event: BriefEvent): readonly string[] => {
+      const breakdown = readCachedBreakdown(deps.database, cacheKeyFor(event))
+      if (!breakdown) return []
+      const plan = projectCalendarPlan(deps.database, {
+        binding: calendar.binding,
+        event,
+        breakdown,
+        uniqueOccurrence: isUniqueOccurrence(calendar.events, event),
+      })
+      return plan.items
+        .filter((item) => item.idx < 3 && item.target !== null && !item.checked)
+        .map((item) => item.text)
     }
     const listed = listCommitments(deps.database)
     const ownerTexts = listed.ok
@@ -99,9 +94,8 @@ export const createRecommendStep = (deps: {
     const candidates = buildBriefCandidates({
       now,
       events: calendar.events,
-      breakdownForEvent: ownBreakdown,
+      openPrepForEvent,
       allBreakdowns,
-      checksForEvent: checksFor,
       ownerCommitmentTexts: ownerTexts,
       hasBrief: (meetingId) => deps.cards.findByDedupeKeyAnyStatus(`brief:${meetingId}`) !== null,
     })

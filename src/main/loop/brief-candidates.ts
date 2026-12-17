@@ -70,12 +70,9 @@ const boundedBody = (lines: readonly string[]): string => {
 export const buildBriefCandidates = (input: {
   readonly now: number
   readonly events: readonly BriefEvent[]
-  /** The event's own newest real breakdown, or null when none is cached. */
-  readonly breakdownForEvent: (event: BriefEvent) => Breakdown | null | undefined
+  readonly openPrepForEvent: (event: BriefEvent) => readonly string[]
   /** Every cached breakdown; fallback payloads are ignored here. */
   readonly allBreakdowns: readonly Breakdown[]
-  /** Checked state by subtask position for one event. */
-  readonly checksForEvent: (event: BriefEvent) => ReadonlyMap<number, boolean>
   /** Active owner commitment texts. */
   readonly ownerCommitmentTexts: readonly string[]
   /** True when a brief card for this meeting already exists, any status. */
@@ -115,13 +112,7 @@ export const buildBriefCandidates = (input: {
       actionable.push(line)
     }
 
-    const own = input.breakdownForEvent(event)
-    if (own !== null && own !== undefined && !own.fallback) {
-      const checks = input.checksForEvent(event)
-      own.subtasks.forEach((text, idx) => {
-        if (checks.get(idx) !== true) push(`Open commitment: ${text}`)
-      })
-    }
+    for (const text of input.openPrepForEvent(event)) push(`Open commitment: ${text}`)
     for (const breakdown of realBreakdowns) {
       for (const followup of breakdown.followups) {
         const text = followup.text.trim()

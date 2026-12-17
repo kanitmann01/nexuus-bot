@@ -118,11 +118,6 @@ export const feedbackEvents = sqliteTable(
   (table) => [index('feedback_events_action_item_idx').on(table.action, table.itemId)],
 )
 
-/**
- * The calendar bridge's checkbox state, one row per subtask position. Ports the
- * legacy calendar store's `checks` table: `idx` is the subtask's position, so the
- * state follows position when a breakdown is regenerated in a different order.
- */
 export const calendarChecks = sqliteTable(
   'calendar_checks',
   {
@@ -131,6 +126,16 @@ export const calendarChecks = sqliteTable(
     checked: integer('checked', { mode: 'boolean' }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.eventId, table.idx] })],
+)
+
+export const calendarItemChecks = sqliteTable(
+  'calendar_item_checks',
+  {
+    scopeKey: text('scope_key').notNull(),
+    itemKey: text('item_key').notNull(),
+    checked: integer('checked', { mode: 'boolean' }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.scopeKey, table.itemKey] })],
 )
 
 /**

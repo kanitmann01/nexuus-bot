@@ -3,6 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  type KeyCommitmentCheckItem,
+  keyCommitmentCheckTargetSchema,
+} from '../../shared/key-commitment'
 import type { ModelChatOutcome } from '../../shared/model'
 import { addCommitment } from '../commitment/commitments-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
@@ -17,7 +21,14 @@ import { createModelCallLedger } from '../model/model-call-ledger'
 import { createModelClient, type ModelCallRequest } from '../model/model-client'
 import { createSampleDeskApi } from '../sample-desk'
 import { type CalendarEvent, readCalendarDocument } from './calendar-file'
-import { cachedBreakdown, pruneBreakdowns, saveBreakdown, setCalendarPath } from './calendar-store'
+import { getCalendarBinding } from './calendar-plan-checks'
+import {
+  cachedBreakdown,
+  getCalendarPath,
+  pruneBreakdowns,
+  saveBreakdown,
+  setCalendarPath,
+} from './calendar-store'
 import {
   breakdownPrompt,
   cacheKeyFor,
@@ -61,6 +72,20 @@ afterEach(() => {
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+const bound = (database: DatabaseHandle) => {
+  if (getCalendarPath(database) === null) setCalendarPath(database, '/test-selected-calendar.ics')
+  return getCalendarBinding(database)
+}
+const targetOf = (item: KeyCommitmentCheckItem | undefined) => {
+  if (!item?.target) throw new Error('Expected a trackable calendar prep item')
+  return item.target
+}
+const activeAction = { isActionCurrent: () => true }
+const unrecognizedTarget = keyCommitmentCheckTargetSchema.parse({
+  planRevision: 'a'.repeat(64),
+  itemId: 'b'.repeat(64),
 })
 
 const goodJson = JSON.stringify({
@@ -154,17 +179,27 @@ describe('key commitment service', () => {
     const db = open(freshDir())
     const chat = modelReturning(goodJson)
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    const first = await service.read({ connected: true, events: [event()], now: NOW })
+    const first = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(first.breakdown?.fallback).toBe(false)
     expect(first.subtaskChecks.map((item) => item.checked)).toEqual([false, false, false])
-    expect(first.followupChecks).toEqual([
+    expect(first.followupChecks).toMatchObject([
       { idx: 3, text: 'Send the agreed numbers', deadline: 'tomorrow', checked: false },
     ])
     expect(first.entries.filter((entry) => entry.source === 'calendar')).toHaveLength(4)
     expect(chat).toHaveBeenCalledTimes(1)
     expect(chat.mock.calls[0]?.[0].purpose).toBe('calendar')
 
-    const second = await service.read({ connected: true, events: [event()], now: NOW })
+    const second = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(second.breakdown).toEqual(first.breakdown)
     expect(chat).toHaveBeenCalledTimes(1)
   })
@@ -191,7 +226,12 @@ describe('key commitment service', () => {
       ledger: createModelCallLedger(db),
     })
     const service = createKeyCommitmentService({ database: db, model: client })
-    const read = await service.read({ connected: true, events: [event()], now: NOW })
+    const read = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(read.breakdown?.fallback).toBe(false)
     expect(purposeAtEgress).toBe('calendar')
     expect(outcomeAtEgress).toBe('in_progress')
@@ -205,16 +245,33 @@ describe('key commitment service', () => {
     const db = open(freshDir())
     const chat = modelFailing()
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    const first = await service.read({ connected: true, events: [event()], now: NOW })
+    const first = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(first.breakdown?.fallback).toBe(true)
     expect(first.subtaskChecks).toEqual([])
     expect(first.entries.filter((entry) => entry.source === 'calendar')).toEqual([])
     expect(cachedBreakdown(db, cacheKeyFor(event()))).toBeNull()
     expect(
-      service.toggleCheck({ eventId: 'evt-1', idx: 0, checked: true, now: NOW, events: [event()] }),
-    ).toBe(false)
+      service.toggleCheck({
+        ...activeAction,
+        ...unrecognizedTarget,
+        binding: bound(db),
+        checked: true,
+        now: NOW,
+        events: [event()],
+      }),
+    ).toBeNull()
 
-    const second = await service.read({ connected: true, events: [event()], now: NOW })
+    const second = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(second.breakdown?.fallback).toBe(true)
     // A second call proves the fallback was never cached.
     expect(chat).toHaveBeenCalledTimes(2)
@@ -224,7 +281,12 @@ describe('key commitment service', () => {
     const db = open(freshDir())
     const chat = modelReturning('The meeting is about budgets, trust me.')
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    const read = await service.read({ connected: true, events: [event()], now: NOW })
+    const read = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(read.breakdown?.fallback).toBe(true)
     expect(cachedBreakdown(db, cacheKeyFor(event()))).toBeNull()
     expect(chat).toHaveBeenCalledTimes(1)
@@ -237,13 +299,24 @@ describe('key commitment service', () => {
       database: first,
       model: { chat: modelReturning(goodJson) },
     })
-    await service.read({ connected: true, events: [event()], now: NOW })
+    const request = { connected: true, binding: bound(first), events: [event()], now: NOW }
+    const displayed = await service.read(request)
     expect(
-      service.toggleCheck({ eventId: 'evt-1', idx: 0, checked: true, now: NOW, events: [event()] }),
-    ).toBe(true)
+      service.toggleCheck({
+        ...activeAction,
+        ...request,
+        ...targetOf(displayed.subtaskChecks[0]),
+        checked: true,
+      }),
+    ).not.toBeNull()
     expect(
-      service.toggleCheck({ eventId: 'evt-1', idx: 3, checked: true, now: NOW, events: [event()] }),
-    ).toBe(true)
+      service.toggleCheck({
+        ...activeAction,
+        ...request,
+        ...targetOf(displayed.followupChecks[0]),
+        checked: true,
+      }),
+    ).not.toBeNull()
     first.close()
     handles.splice(handles.indexOf(first), 1)
 
@@ -252,37 +325,92 @@ describe('key commitment service', () => {
       database: reopened,
       model: { chat: modelFailing() },
     })
-    const read = await offline.read({ connected: true, events: [event()], now: NOW })
+    const reopenedRequest = {
+      connected: true,
+      binding: bound(reopened),
+      events: [event()],
+      now: NOW,
+    }
+    const read = await offline.read(reopenedRequest)
     expect(read.breakdown?.fallback).toBe(false)
     expect(read.subtaskChecks[0]?.checked).toBe(true)
     expect(read.followupChecks[0]?.checked).toBe(true)
-    // Uncheck persists too.
     expect(
       offline.toggleCheck({
-        eventId: 'evt-1',
-        idx: 0,
+        ...activeAction,
+        ...reopenedRequest,
+        ...targetOf(read.subtaskChecks[0]),
         checked: false,
-        now: NOW,
-        events: [event()],
       }),
-    ).toBe(true)
-    const again = await offline.read({ connected: true, events: [event()], now: NOW })
+    ).not.toBeNull()
+    const again = await offline.read(reopenedRequest)
     expect(again.subtaskChecks[0]?.checked).toBe(false)
   })
 
-  it('a subject change makes a new breakdown and checks follow position', async () => {
+  it('shows review only for an actual old checkmark and leaves new task state untouched', async () => {
+    const db = open(freshDir())
+    const service = createKeyCommitmentService({ database: db, model: { chat: modelFailing() } })
+    const request = {
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+      mode: 'cache-only',
+    } as const
+    saveBreakdown(db, cacheKeyFor(event()), parseBreakdown(goodJson))
+    db.sqlite.prepare('INSERT INTO calendar_checks VALUES (?, ?, ?)').run('another-meeting', 0, 1)
+    db.sqlite.prepare('INSERT INTO calendar_checks VALUES (?, ?, ?)').run('evt-1', 1, 0)
+    expect((await service.read(request)).needsCheckReview).toBe(false)
+    db.sqlite.prepare('INSERT INTO calendar_checks VALUES (?, ?, ?)').run('evt-1', 0, 1)
+    const displayed = await service.read(request)
+    expect(displayed.needsCheckReview).toBe(true)
+    expect(displayed.subtaskChecks.map(({ checked }) => checked)).toEqual([false, false, false])
+  })
+
+  it('never publishes a pending prep result into a newly chosen calendar', async () => {
+    const db = open(freshDir())
+    let completeOld: (outcome: ModelChatOutcome) => void = () => undefined
+    const chat = modelReturning('{"subtasks":["New calendar prep"]}')
+    chat.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          completeOld = resolve
+        }),
+    )
+    const service = createKeyCommitmentService({ database: db, model: { chat } })
+    const request = { connected: true, events: [event()], now: NOW, mode: 'refresh' } as const
+    const pending = service.read({ ...request, binding: bound(db) })
+    const rejects = expect(pending).rejects.toThrow('calendar changed')
+    setCalendarPath(db, '/test-another-calendar.ics')
+    const binding = getCalendarBinding(db)
+    expect((await service.read({ ...request, binding })).subtaskChecks[0]?.text).toBe(
+      'New calendar prep',
+    )
+    completeOld({ ok: true, data: { text: goodJson, model: 'fake' } })
+    await rejects
+    expect(
+      (await service.read({ ...request, binding, mode: 'cache-only' })).subtaskChecks[0]?.text,
+    ).toBe('New calendar prep')
+  })
+
+  it('a subject change makes a new breakdown without losing identical task marks', async () => {
     const db = open(freshDir())
     const chat = modelReturning(goodJson)
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    await service.read({ connected: true, events: [event()], now: NOW })
+    const request = { connected: true, binding: bound(db), events: [event()], now: NOW }
+    const displayed = await service.read(request)
     expect(
-      service.toggleCheck({ eventId: 'evt-1', idx: 1, checked: true, now: NOW, events: [event()] }),
-    ).toBe(true)
+      service.toggleCheck({
+        ...activeAction,
+        ...request,
+        ...targetOf(displayed.subtaskChecks[1]),
+        checked: true,
+      }),
+    ).not.toBeNull()
 
-    const moved = event({ summary: 'Budget review (rescheduled)' })
-    const read = await service.read({ connected: true, events: [moved], now: NOW })
+    const renamed = event({ summary: 'Budget review with finance' })
+    const read = await service.read({ ...request, events: [renamed] })
     expect(chat).toHaveBeenCalledTimes(2)
-    // Position 1 was checked under the old cache key and follows the position.
     expect(read.subtaskChecks[1]?.checked).toBe(true)
   })
 
@@ -296,8 +424,13 @@ describe('key commitment service', () => {
         }),
     )
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    const first = service.read({ connected: true, events: [event()], now: NOW })
-    const second = service.read({ connected: true, events: [event()], now: NOW })
+    const first = service.read({ connected: true, binding: bound(db), events: [event()], now: NOW })
+    const second = service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     release({ ok: true, data: { text: goodJson, model: 'fake' } })
     const [a, b] = await Promise.all([first, second])
     expect(a.breakdown?.fallback).toBe(false)
@@ -309,20 +442,28 @@ describe('key commitment service', () => {
     const db = open(freshDir())
     const chat = modelReturning(goodJson)
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    expect(service.briefSection({ events: [event()], now: NOW })).toBeUndefined()
+    expect(
+      service.briefSection({ binding: bound(db), events: [event()], now: NOW }),
+    ).toBeUndefined()
     expect(chat).not.toHaveBeenCalled()
 
-    await service.read({ connected: true, events: [event()], now: NOW })
+    const request = { connected: true, binding: bound(db), events: [event()], now: NOW }
+    const displayed = await service.read(request)
     expect(
-      service.toggleCheck({ eventId: 'evt-1', idx: 0, checked: true, now: NOW, events: [event()] }),
-    ).toBe(true)
+      service.toggleCheck({
+        ...activeAction,
+        ...request,
+        ...targetOf(displayed.subtaskChecks[0]),
+        checked: true,
+      }),
+    ).not.toBeNull()
     addCommitment(db, {
       text: 'Book the review',
       id: '11111111-1111-4111-8111-111111111111',
       now: NOW,
     })
 
-    const section = service.briefSection({ events: [event()], now: NOW })
+    const section = service.briefSection({ binding: bound(db), events: [event()], now: NOW })
     expect(section).toEqual({
       meetingUid: 'evt-1',
       meetingSummary: 'Budget review',
@@ -338,9 +479,16 @@ describe('key commitment service', () => {
   it('negative control: a fallback never enters the unified list or brief section', async () => {
     const db = open(freshDir())
     const service = createKeyCommitmentService({ database: db, model: { chat: modelFailing() } })
-    const read = await service.read({ connected: true, events: [event()], now: NOW })
+    const read = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(read.entries.some((entry) => entry.source === 'calendar')).toBe(false)
-    expect(service.briefSection({ events: [event()], now: NOW })).toBeUndefined()
+    expect(
+      service.briefSection({ binding: bound(db), events: [event()], now: NOW }),
+    ).toBeUndefined()
   })
 
   it('no key meeting still lists owner commitments, calendar first when both exist', async () => {
@@ -360,14 +508,24 @@ describe('key commitment service', () => {
       now: 2,
     })
 
-    const empty = await service.read({ connected: false, events: [], now: NOW })
+    const empty = await service.read({
+      connected: false,
+      binding: getCalendarBinding(db),
+      events: [],
+      now: NOW,
+    })
     expect(empty.meeting).toBeNull()
     expect(empty.ownerCommitments.map((row) => row.text)).toEqual([
       'Newest owner item',
       'First owner item',
     ])
 
-    const full = await service.read({ connected: true, events: [event()], now: NOW })
+    const full = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(full.entries[0]?.source).toBe('calendar')
     expect(full.entries.filter((entry) => entry.source === 'owner')).toHaveLength(2)
   })
@@ -430,7 +588,7 @@ describe('generation modes (no unlisted egress)', () => {
       database,
       model: { chat },
     })
-    const request = { connected: true, events: [event()], now: NOW }
+    const request = { connected: true, binding: bound(database), events: [event()], now: NOW }
     for (const mode of ['ensure', 'refresh'] as const) {
       const result = await service.read({ ...request, mode })
       expect(result.breakdown?.fallback).toBe(true)
@@ -449,6 +607,7 @@ describe('generation modes (no unlisted egress)', () => {
     const service = createKeyCommitmentService({ database: db, model: { chat } })
     const ensured = await service.read({
       connected: true,
+      binding: bound(db),
       events: [event()],
       now: NOW,
       mode: 'ensure',
@@ -463,6 +622,7 @@ describe('generation modes (no unlisted egress)', () => {
     })
     const afterAction = await service.read({
       connected: true,
+      binding: bound(db),
       events: [event()],
       now: NOW,
       mode: 'cache-only',
@@ -478,11 +638,18 @@ describe('generation modes (no unlisted egress)', () => {
     const db = open(freshDir())
     const chat = modelReturning(goodJson)
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    await service.read({ connected: true, events: [event()], now: NOW, mode: 'ensure' })
+    await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+      mode: 'ensure',
+    })
     expect(chat).toHaveBeenCalledTimes(1)
 
     const refreshed = await service.read({
       connected: true,
+      binding: bound(db),
       events: [event()],
       now: NOW,
       mode: 'refresh',
@@ -493,6 +660,7 @@ describe('generation modes (no unlisted egress)', () => {
     const failing = createKeyCommitmentService({ database: db, model: { chat: modelFailing() } })
     const kept = await failing.read({
       connected: true,
+      binding: bound(db),
       events: [event()],
       now: NOW,
       mode: 'refresh',
@@ -505,27 +673,47 @@ describe('generation modes (no unlisted egress)', () => {
     const db = open(freshDir())
     const chat = modelFailing()
     const service = createKeyCommitmentService({ database: db, model: { chat } })
-    await service.read({ connected: true, events: [event()], now: NOW, mode: 'ensure' })
-    await service.read({ connected: true, events: [event()], now: NOW, mode: 'refresh' })
+    await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+      mode: 'ensure',
+    })
+    await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+      mode: 'refresh',
+    })
     expect(chat).toHaveBeenCalledTimes(2)
   })
 })
 
-describe('server-side check positions', () => {
-  it('refuses positions the cached breakdown does not have', async () => {
+describe('server-side tracked items', () => {
+  it('checks an item in the current plan and refuses a different item ID', async () => {
     const db = open(freshDir())
     const oneStep = JSON.stringify({ subtasks: ['Only step'], followups: [] })
     const service = createKeyCommitmentService({
       database: db,
       model: { chat: modelReturning(oneStep) },
     })
-    await service.read({ connected: true, events: [event()], now: NOW })
-    const toggle = (idx: number) =>
-      service.toggleCheck({ eventId: 'evt-1', idx, checked: true, now: NOW, events: [event()] })
-    expect(toggle(0)).toBe(true)
-    expect(toggle(1)).toBe(false)
-    expect(toggle(3)).toBe(false)
-    expect(toggle(4)).toBe(false)
+    const request = { connected: true, binding: bound(db), events: [event()], now: NOW }
+    const displayed = await service.read(request)
+    const target = targetOf(displayed.subtaskChecks[0])
+    expect(
+      service.toggleCheck({ ...activeAction, ...request, ...target, checked: true }),
+    ).not.toBeNull()
+    expect(
+      service.toggleCheck({
+        ...activeAction,
+        ...request,
+        ...target,
+        itemId: unrecognizedTarget.itemId,
+        checked: true,
+      }),
+    ).toBeNull()
   })
 })
 
@@ -536,13 +724,20 @@ describe('owner list failure is surfaced, never read as zero', () => {
       database: db,
       model: { chat: modelReturning(goodJson) },
     })
-    await service.read({ connected: true, events: [event()], now: NOW })
+    await service.read({ connected: true, binding: bound(db), events: [event()], now: NOW })
     setSetting(db, 'commitments', '{broken json', new Date(NOW))
 
-    const read = await service.read({ connected: true, events: [event()], now: NOW })
+    const read = await service.read({
+      connected: true,
+      binding: bound(db),
+      events: [event()],
+      now: NOW,
+    })
     expect(read.ownerError).toBe('COMMITMENTS_UNAVAILABLE')
     expect(read.ownerCommitments).toEqual([])
-    expect(service.briefSection({ events: [event()], now: NOW })).toBeUndefined()
+    expect(
+      service.briefSection({ binding: bound(db), events: [event()], now: NOW }),
+    ).toBeUndefined()
   })
 })
 
@@ -677,12 +872,11 @@ describe('grace end to end through the real calendar reader', () => {
     })
     const calendar = await readCommitmentEvents({ database: db, now: NOW })
     const read = await service.read({
-      connected: calendar.connected,
-      events: calendar.events,
+      ...calendar,
       now: NOW,
     })
     expect(read.meeting?.uid).toBe('grace-14')
-    expect(service.briefSection({ events: calendar.events, now: NOW })?.meetingUid).toBe('grace-14')
+    expect(service.briefSection({ ...calendar, now: NOW })?.meetingUid).toBe('grace-14')
   })
 
   it('a meeting that ended 16 minutes ago is not selected', async () => {
@@ -694,12 +888,11 @@ describe('grace end to end through the real calendar reader', () => {
     })
     const calendar = await readCommitmentEvents({ database: db, now: NOW })
     const read = await service.read({
-      connected: calendar.connected,
-      events: calendar.events,
+      ...calendar,
       now: NOW,
     })
     expect(read.meeting).toBeNull()
-    expect(service.briefSection({ events: calendar.events, now: NOW })).toBeUndefined()
+    expect(service.briefSection({ ...calendar, now: NOW })).toBeUndefined()
   })
 
   it('a cancelled ICS event is never listed and never the key commitment', async () => {
@@ -720,8 +913,7 @@ describe('grace end to end through the real calendar reader', () => {
     })
     const calendar = await readCommitmentEvents({ database: db, now: NOW })
     const read = await service.read({
-      connected: calendar.connected,
-      events: calendar.events,
+      ...calendar,
       now: NOW,
     })
     expect(read.meeting?.uid).toBe('real-one')

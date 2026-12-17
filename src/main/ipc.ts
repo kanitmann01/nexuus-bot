@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import type { IpcMain, IpcMainInvokeEvent, WebContents } from 'electron'
 import {
   type LoopRunNowResult,
   type LoopStatus,
@@ -149,6 +149,7 @@ import {
 } from '../shared/ipc-contract'
 import {
   type KeyCommitment,
+  type KeyCommitmentCheckRequest,
   type KeyCommitmentMode,
   keyCommitmentCheckRequestSchema,
   keyCommitmentGetRequestSchema,
@@ -186,6 +187,7 @@ import { InboxUnavailableError } from './brief/compose-brief'
 import type { CalendarConnectApi } from './calendar/calendar-connect'
 import { CalendarFileError } from './calendar/calendar-file'
 import { getCalendarPath } from './calendar/calendar-store'
+import type { SavedCalendarCheck } from './calendar/commitment'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
 import {
@@ -320,6 +322,7 @@ export interface IpcHandlerOptions {
   readonly auth?: AuthService | undefined
   readonly onAuthUnlocked?: (() => void) | undefined
   readonly onAuthLocked?: (() => void) | undefined
+  readonly captureCalendarCheckOwner?: ((sender: WebContents) => () => boolean) | undefined
   readonly listInbox: () => InboxItem[]
   readonly inboxCards?: InboxCardsApi | undefined
   readonly dataSource: DataSourceApi
@@ -362,11 +365,10 @@ export interface IpcHandlerOptions {
   readonly keyCommitment?:
     | {
         readonly read: (mode: KeyCommitmentMode) => Promise<KeyCommitment>
-        readonly toggleCheck: (input: {
-          eventId: string
-          idx: number
-          checked: boolean
-        }) => boolean | Promise<boolean>
+        readonly toggleCheck: (
+          input: KeyCommitmentCheckRequest,
+          isActionCurrent: () => boolean,
+        ) => SavedCalendarCheck | null | Promise<SavedCalendarCheck | null>
       }
     | undefined
   readonly database?: DatabaseHandle | undefined
@@ -1603,13 +1605,13 @@ export const handleKeyCommitmentRequest = async (input: {
   }
 }
 
-/** Trust and validate before persisting one tracked calendar check. */
 export const handleKeyCommitmentCheckRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
   readonly keyCommitment?: IpcHandlerOptions['keyCommitment']
   readonly activity?: ActivityRecorder | undefined
+  readonly isActionCurrent: () => boolean
 }): Promise<KeyCommitmentCheckResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -1617,18 +1619,27 @@ export const handleKeyCommitmentCheckRequest = async (input: {
   const parsed = keyCommitmentCheckRequestSchema.safeParse(input.payload)
   if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   if (!input.keyCommitment) return failure('INTERNAL', 'The key commitment is unavailable.')
-  if (!(await input.keyCommitment.toggleCheck(parsed.data))) {
+  const inactiveAction = () => failure('LOCKED', 'Open the current Desk to change Calendar prep.')
+  if (!input.isActionCurrent()) return inactiveAction()
+  let matched: SavedCalendarCheck | null
+  try {
+    matched = await input.keyCommitment.toggleCheck(parsed.data, input.isActionCurrent)
+  } catch (error) {
+    if (!input.isActionCurrent()) return inactiveAction()
+    if (!(error instanceof CalendarFileError)) throw error
+    return failure('CALENDAR_UNAVAILABLE', error.message)
+  }
+  if (!matched) {
+    if (!input.isActionCurrent()) return inactiveAction()
     return failure(
       'CALENDAR_UNAVAILABLE',
-      'Those steps are not tracked, so there is nothing to check off.',
+      'Calendar prep changed or is unavailable. Review the current steps and try again.',
     )
   }
-  // A missing source UID falls back to "<start>:<subject>". Keep the actual
-  // ID for the checks store only, and record an opaque reference here.
   recordSafely(input.activity, {
     kind: 'Decision',
     action: 'commitment-check',
-    ...calendarCheckReceipt(parsed.data.eventId, parsed.data.idx),
+    ...calendarCheckReceipt(matched.eventId, matched.idx),
     status: parsed.data.checked ? 'checked' : 'unchecked',
   })
   return { ok: true, data: { saved: true } }
@@ -1826,8 +1837,7 @@ export type AuthAction = 'status' | 'setup' | 'login' | 'logout'
 
 /**
  * Auth endpoints are the only IPC allowed while locked. The passphrase is
- * validated here, hashed in main, and never returned. The session itself is a
- * boolean in the auth service, not a token passed through the renderer.
+ * validated here, hashed in main, and never returned.
  */
 export const handleAuthRequest = async (input: {
   readonly senderUrl: string | null
@@ -2202,17 +2212,22 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
-  handleLocked(IPC_CHANNELS.keyCommitmentCheck, (event, payload: unknown) =>
-    guardIpcHandlerAsync(() =>
+  handleLocked(IPC_CHANNELS.keyCommitmentCheck, (event, payload: unknown) => {
+    const session = options.auth?.unlockedSession()
+    const ownsWindow = options.captureCalendarCheckOwner?.(event.sender)
+    const frame = event.senderFrame
+    return guardIpcHandlerAsync(() =>
       handleKeyCommitmentCheckRequest({
-        senderUrl: event.senderFrame?.url ?? null,
+        senderUrl: frame === event.sender.mainFrame ? (frame?.url ?? null) : null,
         payload,
         navigationTargets: options.navigationTargets,
         keyCommitment: options.keyCommitment,
         activity,
+        isActionCurrent: () =>
+          session != null && session === options.auth?.unlockedSession() && ownsWindow?.() === true,
       }),
-    ),
-  )
+    )
+  })
   const listPlugins = options.listPlugins
   if (listPlugins) {
     handleLocked(IPC_CHANNELS.pluginList, (event, payload: unknown) =>
