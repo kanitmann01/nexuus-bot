@@ -37,6 +37,7 @@ import {
  *      file_missing   -> WORKBOOK_FILE_MISSING
  *      invalid_csv    -> WORKBOOK_INVALID
  *      worker_failed  -> WORKBOOK_READ_FAILED
+ *      source_changed -> WORKBOOK_READ_FAILED
  *    Any other exception -> INTERNAL with the generic message (nothing leaks).
  *  - The request payload is `{}` (strict); extra keys and non-objects are INVALID_PAYLOAD.
  */
@@ -282,6 +283,22 @@ describe('workbook:delta through the registered IPC handler', () => {
       error: { code: 'WORKBOOK_INVALID', message: expect.any(String) },
     })
     expect(JSON.stringify(result)).not.toContain(folder)
+  })
+
+  it('returns a static retry message, never the old source or its path, if an inspection raced', async () => {
+    const invoke = registerWorkbookHandler(() => {
+      throw new WorkbookDeltaError(
+        'source_changed',
+        'untrusted /private/old-file.xlsx with cell data',
+      )
+    })
+    expect(await invoke(appFileUrl, {})).toEqual({
+      ok: false,
+      error: {
+        code: 'WORKBOOK_READ_FAILED',
+        message: 'The workbook changed during this read. Refresh and try again.',
+      },
+    })
   })
 
   it('maps a WorkbookDeltaError thrown by the dependency to its IPC code', async () => {

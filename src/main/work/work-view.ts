@@ -10,7 +10,11 @@ import { listInboxItems } from '../database/inbox-repository'
 import { hasSnapshots } from '../database/workbook-snapshot-repository'
 import { handled } from '../mail/mail-store'
 import { isSampleDataSource } from '../sample-desk'
-import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
+import {
+  readWorkbookDelta,
+  SOURCE_CHANGED_MESSAGE,
+  WorkbookDeltaError,
+} from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 import { getWorkbookMapping } from '../workbook/workbook-mapping'
 
@@ -53,6 +57,7 @@ const when = (at: number): string =>
 
 const WORKBOOK_NOTES: Record<WorkbookDeltaError['code'], string> = {
   no_data_source: 'No data folder is set.',
+  source_changed: SOURCE_CHANGED_MESSAGE,
   file_missing: 'The workbook file was not found.',
   invalid_csv: 'The workbook could not be read.',
   file_too_large: 'The workbook is too large to read.',
