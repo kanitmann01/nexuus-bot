@@ -9,6 +9,11 @@ const deskApi: DeskApi = {
   reviewPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationReview, request),
   exportPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationExport, request),
   discardPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationDiscard, request),
+  getSavedPresentationDraft: () => ipcRenderer.invoke(IPC_CHANNELS.presentationDraftGet, {}),
+  savePresentationDraft: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationDraftSave, request),
+  discardSavedPresentationDraft: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationDraftDiscard, request),
   startAsk: (request) => ipcRenderer.invoke(IPC_CHANNELS.askStart, request),
   cancelAsk: (request) => ipcRenderer.invoke(IPC_CHANNELS.askCancel, request),
   onAskEvent: (listener) => {

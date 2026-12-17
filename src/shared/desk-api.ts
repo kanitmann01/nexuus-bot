@@ -112,6 +112,9 @@ import type {
   PluginSetEnabledRequest,
 } from './plugins'
 import type {
+  DiscardSavedPresentationDraft,
+  DiscardSavedPresentationDraftResult,
+  GetSavedPresentationDraftResult,
   PresentationBuild,
   PresentationBuildResult,
   PresentationDiscard,
@@ -122,6 +125,8 @@ import type {
   PresentationLoadResult,
   PresentationReview,
   PresentationReviewResult,
+  SavePresentationDraft,
+  SavePresentationDraftResult,
 } from './presentation'
 import type {
   StudioCreateRequest,
@@ -148,6 +153,11 @@ export interface DeskApi {
   reviewPresentation(request: PresentationReview): Promise<PresentationReviewResult>
   exportPresentation(request: PresentationExport): Promise<PresentationExportResult>
   discardPresentation(request: PresentationDiscard): Promise<PresentationDiscardResult>
+  getSavedPresentationDraft(): Promise<GetSavedPresentationDraftResult>
+  savePresentationDraft(request: SavePresentationDraft): Promise<SavePresentationDraftResult>
+  discardSavedPresentationDraft(
+    request: DiscardSavedPresentationDraft,
+  ): Promise<DiscardSavedPresentationDraftResult>
   startAsk(request: AskRequest): Promise<AskStartResult>
   cancelAsk(request: AskCancelRequest): Promise<AskCancelResult>
   onAskEvent(listener: (event: AskEvent) => void): () => void

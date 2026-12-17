@@ -3,13 +3,17 @@ import type { z } from 'zod'
 import { IPC_CHANNELS, type IpcChannel } from '../../shared/ipc-channels'
 import type { IpcResult } from '../../shared/ipc-contract'
 import {
+  discardSavedPresentationDraftSchema,
+  getSavedPresentationDraftSchema,
   presentationBuildSchema,
   presentationDiscardSchema,
   presentationExportSchema,
   presentationLoadSchema,
   presentationReviewSchema,
+  savePresentationDraftSchema,
 } from '../../shared/presentation'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
+import type { PresentationDraftStore } from './presentation-draft-store'
 import type { PresentationService } from './presentation-service'
 
 /**
@@ -37,11 +41,13 @@ export const registerPresentationIpc = ({
   navigationTargets,
   getOwner,
   service,
+  drafts,
 }: {
   ipcMain: Pick<IpcMain, 'handle'>
   navigationTargets: NavigationTargets
   getOwner: () => WebContents | null
   service: PresentationService
+  drafts: PresentationDraftStore
 }): void => {
   const handle = <Request, Response>(
     channel: IpcChannel,
@@ -83,4 +89,13 @@ export const registerPresentationIpc = ({
   handle(IPC_CHANNELS.presentationReview, presentationReviewSchema, service.review)
   handle(IPC_CHANNELS.presentationExport, presentationExportSchema, service.exportPdf)
   handle(IPC_CHANNELS.presentationDiscard, presentationDiscardSchema, service.discard)
+  handle(IPC_CHANNELS.presentationDraftGet, getSavedPresentationDraftSchema, () => drafts.get())
+  handle(IPC_CHANNELS.presentationDraftSave, savePresentationDraftSchema, (_owner, request) =>
+    drafts.save(request),
+  )
+  handle(
+    IPC_CHANNELS.presentationDraftDiscard,
+    discardSavedPresentationDraftSchema,
+    (_owner, request) => drafts.discard(request),
+  )
 }

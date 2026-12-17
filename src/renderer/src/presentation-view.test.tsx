@@ -4,6 +4,7 @@ import type {
   PresentationDraft,
   PresentationEvidence,
   PresentationSelection,
+  SavedPresentationDraft,
 } from '../../shared/presentation'
 import { AgentsView } from './presentation-view'
 
@@ -43,6 +44,20 @@ const build = vi.fn()
 const review = vi.fn()
 const exportPdf = vi.fn()
 const discard = vi.fn()
+const getSavedDraft = vi.fn()
+const saveLocalDraft = vi.fn()
+const discardLocalDraft = vi.fn()
+
+const wordingDraft: SavedPresentationDraft = {
+  version: 1,
+  revision: '2bef21d1-5df7-4254-8202-56cf0d7a12a9',
+  wording: {
+    title: 'Saved fictional decision',
+    audience: 'Product team',
+    purpose: 'status',
+    context: 'Owner wording for the review',
+  },
+}
 
 beforeEach(() => {
   load.mockReset().mockResolvedValue({ ok: true, data: selection })
@@ -50,6 +65,9 @@ beforeEach(() => {
   review.mockReset().mockResolvedValue({ ok: true, data: { approvalId: 'approved' } })
   exportPdf.mockReset().mockResolvedValue({ ok: true, data: { saved: false } })
   discard.mockReset().mockResolvedValue({ ok: true, data: { discarded: true } })
+  getSavedDraft.mockReset().mockResolvedValue({ ok: true, data: null })
+  saveLocalDraft.mockReset().mockResolvedValue({ ok: true, data: wordingDraft })
+  discardLocalDraft.mockReset().mockResolvedValue({ ok: true, data: { discarded: true } })
   Object.defineProperty(window, 'desk', {
     configurable: true,
     value: {
@@ -58,6 +76,9 @@ beforeEach(() => {
       reviewPresentation: review,
       exportPresentation: exportPdf,
       discardPresentation: discard,
+      getSavedPresentationDraft: getSavedDraft,
+      savePresentationDraft: saveLocalDraft,
+      discardSavedPresentationDraft: discardLocalDraft,
     },
   })
 })
@@ -214,4 +235,120 @@ it('names bridge errors and forgets a selection that arrived after leaving the v
   view.unmount()
   await act(async () => finish({ ok: true, data: selection }))
   await waitFor(() => expect(discard).toHaveBeenCalledWith({ selectionId: 'selection' }))
+})
+
+it('saves wording explicitly, never captures evidence, default copy or review, and restores only into Plan', async () => {
+  const view = start()
+  await buildDraft()
+  expect(saveLocalDraft).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText(/Opening context/), { target: { value: 'Owner wording' } })
+  check('I reviewed this version and its sources')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save draft locally' })).toBeEnabled(),
+  )
+  click('Save draft locally')
+  await screen.findByText('Draft saved on this desk. Sources and review were not saved.')
+  expect(saveLocalDraft).toHaveBeenCalledWith({
+    expectedRevision: null,
+    wording: {
+      title: 'Decision',
+      audience: 'Leadership',
+      purpose: 'decision',
+      context: 'Owner wording',
+    },
+  })
+  expect(review).not.toHaveBeenCalled()
+  expect(exportPdf).not.toHaveBeenCalled()
+  view.unmount()
+  load.mockClear()
+
+  getSavedDraft.mockResolvedValue({ ok: true, data: wordingDraft })
+  render(<AgentsView />)
+  click('Open Presentation Builder')
+  await screen.findByRole('button', { name: 'Restore saved draft' })
+  expect(screen.getByLabelText('Presentation title')).toHaveValue('')
+  click('Restore saved draft')
+  await screen.findByText(/Draft restored, not reviewed/)
+  expect(screen.getByLabelText('Presentation title')).toHaveValue(wordingDraft.wording.title)
+  expect(screen.getByLabelText('Purpose')).toHaveValue('status')
+  expect(screen.getByText('Owner wording for the review')).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: 'Workbook' })).not.toBeChecked()
+  expect(screen.getByRole('button', { name: 'Build outline' })).toBeDisabled()
+  expect(load).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Save PDF locally' })).not.toBeInTheDocument()
+
+  await buildDraft()
+  expect(screen.getByLabelText(/Opening context/)).toHaveValue('Owner wording for the review')
+  expect(screen.getByRole('button', { name: 'Save PDF locally' })).toBeDisabled()
+})
+
+it('allows a partial save before finding evidence, and discards just the stored copy after confirmation', async () => {
+  render(<AgentsView />)
+  click('Open Presentation Builder')
+  const saveDraft = screen.getByRole('button', { name: 'Save draft locally' })
+  expect(saveDraft).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Presentation title'), {
+    target: { value: 'A work in progress' },
+  })
+  await waitFor(() => expect(saveDraft).toBeEnabled())
+  click('Save draft locally')
+  await screen.findByRole('button', { name: 'Discard saved draft' })
+  expect(saveLocalDraft).toHaveBeenCalledWith({
+    expectedRevision: null,
+    wording: { title: 'A work in progress', audience: '', purpose: 'decision' },
+  })
+  expect(load).not.toHaveBeenCalled()
+  click('Discard saved draft')
+  expect(discardLocalDraft).not.toHaveBeenCalled()
+  click('Discard saved copy')
+  await screen.findByText('Saved draft discarded. Your current wording was not changed.')
+  expect(discardLocalDraft).toHaveBeenCalledWith({ expectedRevision: wordingDraft.revision })
+  expect(screen.getByLabelText('Presentation title')).toHaveValue('A work in progress')
+  expect(screen.queryByRole('button', { name: 'Restore saved draft' })).not.toBeInTheDocument()
+})
+
+it('rechecks the saved revision before overwriting working wording during restore', async () => {
+  getSavedDraft.mockResolvedValueOnce({ ok: true, data: wordingDraft })
+  getSavedDraft.mockResolvedValue({
+    ok: true,
+    data: {
+      ...wordingDraft,
+      revision: 'different',
+      wording: { ...wordingDraft.wording, title: 'Newer draft' },
+    },
+  })
+  start()
+  await screen.findByRole('button', { name: 'Restore saved draft' })
+  click('Restore saved draft')
+  expect(screen.getByLabelText('Presentation title')).toHaveValue('Decision')
+  click('Replace current wording')
+  expect(await screen.findByRole('alert')).toHaveAttribute(
+    'data-error-code',
+    'PRESENTATION_DRAFT_CHANGED',
+  )
+  expect(screen.getByLabelText('Presentation title')).toHaveValue('Decision')
+  expect(screen.getByText('Draft saved on this desk: Newer draft')).toBeVisible()
+  expect(saveLocalDraft).not.toHaveBeenCalled()
+})
+
+it('blocks overlapping changes and retains the saved copy when its replacement fails', async () => {
+  getSavedDraft.mockResolvedValue({ ok: true, data: wordingDraft })
+  let complete!: (result: unknown) => void
+  saveLocalDraft.mockReturnValueOnce(new Promise((resolve) => (complete = resolve)))
+  start()
+  await screen.findByRole('button', { name: 'Replace saved draft' })
+  click('Replace saved draft')
+  for (const name of ['Replace saved draft', 'Restore saved draft', 'Discard saved draft']) {
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+  }
+  await act(async () =>
+    complete({
+      ok: false,
+      error: { code: 'PRESENTATION_DRAFT_UNAVAILABLE', message: 'The saved copy was not changed.' },
+    }),
+  )
+  expect(screen.getByRole('alert')).toHaveTextContent('The saved copy was not changed.')
+  expect(screen.getByText('Draft saved on this desk: Saved fictional decision')).toBeVisible()
+  expect(screen.getByLabelText('Presentation title')).toHaveValue('Decision')
+  expect(saveLocalDraft).toHaveBeenCalledTimes(1)
 })

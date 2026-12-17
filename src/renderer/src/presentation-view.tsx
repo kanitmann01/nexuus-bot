@@ -15,12 +15,20 @@ import {
   type PresentationKind,
   type PresentationPurpose,
   type PresentationSelection,
+  type PresentationWording,
   presentationBriefSchema,
   presentationEditsSchema,
+  type SavedPresentationDraft,
 } from '../../shared/presentation'
 import { composePresentationDeck, type PresentationDeck } from '../../shared/presentation-deck'
 import { presentationDocument } from '../../shared/presentation-document'
 import { BUTTON } from './control-styles'
+import {
+  DraftStoreStatus,
+  SavedBriefingShelf,
+  SavedWordingPreview,
+  useSavedBriefing,
+} from './presentation-saved-briefing'
 
 const PANEL =
   'min-w-0 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface)] p-5 sm:p-6'
@@ -283,16 +291,27 @@ function ReviewSlides({
 }
 
 function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
-  const [brief, setBrief] = useState<PresentationBrief>({
+  const [wording, setWording] = useState<PresentationWording>({
     title: '',
     audience: '',
     purpose: 'decision',
   })
+  const brief: PresentationBrief = {
+    title: wording.title,
+    audience: wording.audience,
+    purpose: wording.purpose,
+  }
   const [kinds, setKinds] = useState<PresentationKind[]>([])
   const [selection, setSelection] = useState<PresentationSelection>()
   const [chosen, setChosen] = useState<string[]>([])
   const [draft, setDraft] = useState<PresentationDraft>()
-  const [edits, setEdits] = useState<PresentationEdits>()
+  const edits: PresentationEdits | undefined = draft
+    ? {
+        title: wording.title,
+        context: wording.context ?? draft.edits.context,
+        nextStep: wording.nextStep ?? draft.edits.nextStep,
+      }
+    : undefined
   const [index, setIndex] = useState(0)
   const [reviewed, setReviewed] = useState(false)
   const [pending, setPending] = useState('')
@@ -381,17 +400,25 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
         return
       }
       setDraft(result.data)
-      setEdits(result.data.edits)
       setIndex(0)
       setReviewed(false)
     })
   }
 
-  const edit = (patch: Partial<PresentationEdits>): void => {
-    setEdits((before) => (before ? { ...before, ...patch } : before))
+  const edit = (patch: Partial<PresentationWording>): void => {
+    setWording((before) => ({ ...before, ...patch }))
     setReviewed(false)
     setNotice('')
     setError(undefined)
+  }
+
+  const restoreDraft = (record: SavedPresentationDraft): void => {
+    forgetSelection()
+    setWording(record.wording)
+    setKinds([])
+    setDraft(undefined)
+    setIndex(0)
+    setNotice('Draft restored, not reviewed. Find and choose sources again before building.')
   }
 
   const save = (): void => {
@@ -423,10 +450,26 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
     })
   }
 
+  const saved = useSavedBriefing({
+    wording,
+    perform,
+    onNotice: setNotice,
+    onError: setError,
+    onRestore: restoreDraft,
+  })
   const busy = pending !== ''
   const preview = edits ? presentationEditsSchema.safeParse(edits) : undefined
   const deck = draft && preview?.success ? composePresentationDeck(draft, preview.data) : undefined
   const validBrief = presentationBriefSchema.safeParse(brief).success
+  const savedRecord = saved.draft
+  const draftSave = (
+    <button type="button" className={BUTTON} disabled={busy || !saved.canSave} onClick={saved.save}>
+      {savedRecord ? 'Replace saved draft' : 'Save draft locally'}
+    </button>
+  )
+  const draftStatus = saved.error ? (
+    <DraftStoreStatus message={saved.error} busy={busy} refresh={saved.refresh} />
+  ) : null
   const outcome = (
     <>
       {pending || notice ? (
@@ -491,6 +534,18 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
           </nav>
         ) : null}
       </div>
+
+      {!draft ? outcome : null}
+      {!draft && savedRecord ? (
+        <SavedBriefingShelf
+          key={savedRecord.revision}
+          record={savedRecord}
+          busy={busy}
+          working={saved.hasWorkingWording || selection !== undefined}
+          restore={saved.restore}
+          discard={saved.discard}
+        />
+      ) : null}
 
       {draft && edits ? (
         <div className="grid min-w-0 items-start gap-4 min-[1150px]:grid-cols-[minmax(0,1fr)_minmax(15rem,0.42fr)]">
@@ -610,11 +665,13 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                 >
                   Change audience or sources
                 </button>
+                {draftSave}
               </div>
               <p className={`m-0 ${CAPTION}`}>
-                This is a fixed PDF, not PowerPoint. Changing the brief or leaving discards unsaved
-                outline edits.
+                This is a fixed PDF, not PowerPoint. Saving a draft keeps only your wording on this
+                desk. Leaving discards unsaved edits.
               </p>
+              {draftStatus}
               {outcome}
             </section>
           </div>
@@ -637,7 +694,7 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                 maxLength={PRESENTATION_TEXT_CAP.title}
                 value={brief.title}
                 placeholder="Quarterly rollout review"
-                onChange={(event) => setBrief({ ...brief, title: event.target.value })}
+                onChange={(event) => edit({ title: event.target.value })}
               />
             </label>
             <div className="grid min-w-0 gap-3 min-[1130px]:grid-cols-2">
@@ -649,7 +706,7 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                   maxLength={PRESENTATION_TEXT_CAP.audience}
                   value={brief.audience}
                   placeholder="Leadership team"
-                  onChange={(event) => setBrief({ ...brief, audience: event.target.value })}
+                  onChange={(event) => edit({ audience: event.target.value })}
                 />
               </label>
               <label className="grid gap-1 text-sm">
@@ -657,9 +714,7 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                 <select
                   className={FIELD}
                   value={brief.purpose}
-                  onChange={(event) =>
-                    setBrief({ ...brief, purpose: event.target.value as PresentationPurpose })
-                  }
+                  onChange={(event) => edit({ purpose: event.target.value as PresentationPurpose })}
                 >
                   {PRESENTATION_PURPOSES.map((purpose) => (
                     <option key={purpose} value={purpose}>
@@ -669,6 +724,7 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                 </select>
               </label>
             </div>
+            <SavedWordingPreview wording={wording} />
             <fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
               <legend className="mb-2 font-semibold">Read from</legend>
               <div className="flex flex-wrap gap-4">
@@ -722,17 +778,23 @@ function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Element {
                 ))}
               </div>
             ) : null}
-            <button
-              type="submit"
-              className={`${PRIMARY} justify-self-start`}
-              disabled={chosen.length === 0 || !validBrief}
-            >
-              Build outline
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className={PRIMARY}
+                disabled={chosen.length === 0 || !validBrief}
+              >
+                Build outline
+              </button>
+              {draftSave}
+            </div>
+            <p className={`m-0 ${CAPTION}`}>
+              Save one draft on this desk. Only the wording you enter is kept.
+            </p>
+            {draftStatus}
           </fieldset>
         </form>
       )}
-      {draft && edits ? null : outcome}
     </section>
   )
 }

@@ -72,6 +72,7 @@ import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
 import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
+import { createPresentationDraftStore } from './presentation/presentation-draft-store'
 import { createPresentationEvidenceReader } from './presentation/presentation-evidence'
 import { bindPresentationOwner, registerPresentationIpc } from './presentation/presentation-ipc'
 import { renderPresentationPdf, writeNewPresentationPdf } from './presentation/presentation-pdf'
@@ -516,6 +517,7 @@ void app.whenReady().then(() => {
   registerPresentationIpc({
     ipcMain,
     service: presentation,
+    drafts: createPresentationDraftStore(opened),
     navigationTargets: rendererNavigationTargets(),
     getOwner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
   })

@@ -21,15 +21,22 @@ does not restore earlier selections. Cancel leaves no file. An existing file is 
 replaced. The confirmation and local file write aren't available to Ask, plugins or the
 background loop. Activity records the read and export outcome, not the content or destination.
 
+Use **Save draft locally** to keep one unfinished briefing per desk profile, even before
+choosing sources. It saves the words you enter: title, audience, purpose, optional context
+and next step. It does not save selected records, source facts or paths, default suggested
+wording, or the review check. **Restore saved draft** starts an unreviewed plan: choose
+fresh sources and review again before saving a PDF. **Discard saved draft** removes the
+saved copy without changing your working text.
+
 ## Boundary
 
 - Main reuses the Desk's configured, validated local readers. It does not change the sources
   or advance workbook history. The picker shows up to ten current workbook records and ten
   upcoming calendar occurrences. Storage paths, sheet fields outside the confirmed mapping,
   unselected records, calendar IDs and contact data do not go into the PDF.
-- In-progress selections and outline edits are in memory. Edit and review again to export a new
-  revision; leaving the view discards unsaved work. The printable window is isolated and
-  scriptless, has no preload or network access, uses system fonts and writes no HTML to disk.
+- In-progress selections and unsaved edits are in memory. Edit and review again to export a
+  new revision; leaving the view discards unsaved work. The printable window is isolated
+  and scriptless, has no preload or network access, uses system fonts and writes no HTML to disk.
 - The connected sources and the owner-authored framing are reviewed locally. No model, external
   research, uploads, automatically sent output, automatic source choice, remote template loading
   or learned memory is involved. Existing unrelated Desk behaviors are not changed.
