@@ -597,6 +597,8 @@ export type UpdateChannelResult = z.infer<typeof updateChannelResultSchema>
 export const updateFeedSchema = z.object({
   configured: z.boolean(),
   host: z.string().nullable(),
+  /** Main reports this for the actual package target, not just its OS. */
+  installSupported: z.boolean().optional(),
   /** The one-way last-known-good rollback target, omitted when none is older. */
   previousVersion: z.string().optional(),
 })

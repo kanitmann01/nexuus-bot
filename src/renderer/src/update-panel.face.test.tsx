@@ -90,7 +90,13 @@ const setup = async (
     getUpdateChannel: vi.fn(() => Promise.resolve(ok({ channel: 'alpha' }))),
     getUpdateState: vi.fn(() => Promise.resolve(ok(state))),
     getUpdateFeed: vi.fn(() =>
-      Promise.resolve(ok({ configured: true, host: 'updates.example.com' })),
+      Promise.resolve(
+        ok({
+          configured: true,
+          host: 'updates.example.com',
+          installSupported: platform !== 'darwin',
+        }),
+      ),
     ),
     checkForUpdate: vi.fn(() => check.promise),
     downloadUpdate: vi.fn(() => download.promise),

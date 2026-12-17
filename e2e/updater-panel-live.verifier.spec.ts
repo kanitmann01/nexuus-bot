@@ -110,7 +110,7 @@ test(downloadTestName, async () => {
       })
       expect(feed.requests.length).toBe(requestsBefore)
       if (process.platform === 'darwin') {
-        await expect(panel.getByRole('button', { name: 'Install and restart' })).toBeDisabled()
+        await expect(panel.getByRole('button', { name: 'Install and restart' })).toHaveCount(0)
         const refused = await window.evaluate(() =>
           (
             globalThis as unknown as { desk: { installUpdate(): Promise<unknown> } }
@@ -134,7 +134,7 @@ test(downloadTestName, async () => {
           data: { status: 'downloaded', version: '9.9.9-alpha.1' },
         })
       } else {
-        await expect(panel.getByRole('button', { name: 'Install and restart' })).toBeEnabled()
+        await expect(panel.getByRole('button', { name: 'Install and restart' })).toHaveCount(0)
       }
     } finally {
       await app.close()

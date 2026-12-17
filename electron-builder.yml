@@ -53,6 +53,7 @@ win:
 # names the v0.2.0-alpha.1 release already published, so the rewritten feed URLs
 # resolve to real assets. ${arch} keeps the names honest on other architectures.
 nsis:
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

@@ -7,7 +7,6 @@ import type {
   UpdateFeed,
   UpdateStateResult,
 } from '../../shared/ipc-contract'
-import { isInstallSupported } from '../../shared/update-platform'
 import { BUTTON, CARD, FIELD } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { SETTING_HINTS } from './settings-meta'
@@ -103,7 +102,7 @@ export function UpdatePanel({
   const displayState = error ? 'error' : feed && !feed.configured ? 'not-configured' : state.status
   const previousVersion = feed?.previousVersion ?? null
   const feedConfigured = feed?.configured ?? false
-  const installUnsupported = !version || !isInstallSupported(version.platform)
+  const canInstall = feed?.installSupported === true
   const showCheck =
     state.status !== 'downloaded' && state.status !== 'downloading' && state.status !== 'checking'
 
@@ -199,31 +198,35 @@ export function UpdatePanel({
       {state.status === 'downloaded' && (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-sm">Update {state.version} downloaded.</p>
-          <p className="m-0 text-sm text-[var(--muted)]">
-            This is an unsigned build; use caution when installing updates.
-          </p>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={busy || installUnsupported}
-            onClick={() => {
-              void run(
-                () => window.desk.installUpdate(),
-                () => {},
-              )
-            }}
-          >
-            Install and restart
-          </button>
+          {canInstall ? (
+            <>
+              <p className="m-0 text-sm text-[var(--muted)]">
+                This is an unsigned build; use caution when installing updates.
+              </p>
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={busy}
+                onClick={() => {
+                  void run(
+                    () => window.desk.installUpdate(),
+                    () => {},
+                  )
+                }}
+              >
+                Install and restart
+              </button>
+            </>
+          ) : null}
         </div>
       )}
-      {previousVersion && (
+      {previousVersion && canInstall && (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-sm">Previous version {previousVersion} is available.</p>
           <button
             type="button"
             className={BUTTON}
-            disabled={busy || installUnsupported || !feedConfigured}
+            disabled={busy || !feedConfigured}
             onClick={() => {
               const previous = state
               void run(
@@ -237,9 +240,9 @@ export function UpdatePanel({
           </button>
         </div>
       )}
-      {(state.status === 'downloaded' || previousVersion) && installUnsupported && (
+      {feed && !canInstall && (
         <p className="m-0 text-sm text-[var(--muted)]">
-          Installing updates is not supported on this build yet.
+          This build cannot install or roll back updates from Settings.
         </p>
       )}
       {showCheck && (

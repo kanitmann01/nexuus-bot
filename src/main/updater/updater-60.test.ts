@@ -68,12 +68,24 @@ describe('updater 60', () => {
     expect(updater.getState().status).toBe('downloaded')
     expect(engine.quitAndInstall).not.toHaveBeenCalled()
   })
-  it('returns only the host without contacting the feed', () => {
+  it('reports the host and local capability without contacting the feed', () => {
     const { updater, engine } = setup('https://user:pass@example.com:123/path?token=secret')
-    expect(updater.getFeed()).toEqual({ configured: true, host: 'example.com:123' })
+    expect(updater.getFeed()).toEqual({
+      configured: true,
+      host: 'example.com:123',
+      installSupported: true,
+    })
     expect(engine.setFeedURL).not.toHaveBeenCalled()
-    expect(setup('').updater.getFeed()).toEqual({ configured: false, host: null })
-    expect(setup('not a url').updater.getFeed()).toEqual({ configured: false, host: null })
+    expect(setup('').updater.getFeed()).toEqual({
+      configured: false,
+      host: null,
+      installSupported: true,
+    })
+    expect(setup('not a url').updater.getFeed()).toEqual({
+      configured: false,
+      host: null,
+      installSupported: true,
+    })
   })
   it('refuses concurrent operations', async () => {
     const { updater, engine } = setup()
