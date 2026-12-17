@@ -945,6 +945,42 @@ describe('mail freshness and isolation', () => {
   })
 })
 
+describe('demo source transitions', () => {
+  it('clears a pending demo calendar poll without reading the restored real source', async () => {
+    let path = '/tmp/sample-calendar.json'
+    let complete: (document: CalendarDocument) => void = () => {}
+    const reads: string[] = []
+    const { watch } = makeWatch({
+      calendarPath: () => path,
+      sampleSource: (id) => id === 'calendar' && path.includes('sample'),
+      readCalendar: (selected) => {
+        reads.push(selected)
+        return new Promise((resolve) => {
+          complete = resolve
+        })
+      },
+    })
+    const poll = watch.pollSource('calendar')
+    expect(watch.snapshot().sources[1]?.note).toContain('Sample data')
+    const queued = watch.readActivatedSample('calendar', () => true)
+    path = '/tmp/restored-real.json'
+    watch.invalidate('calendar')
+    expect(watch.snapshot().sources[1]).toMatchObject({
+      state: 'never-read',
+      fileName: 'restored-real.json',
+      sourceAt: null,
+    })
+    complete(calendarDoc(1_000_000))
+    await Promise.all([poll, queued])
+    expect(reads).toEqual(['/tmp/sample-calendar.json'])
+    expect(watch.snapshot().sources[1]).toMatchObject({
+      state: 'never-read',
+      fileName: 'restored-real.json',
+      sourceAt: null,
+    })
+  })
+})
+
 describe('freshness after changing a source in Settings', () => {
   it('cannot inherit an old sheet’s last successful time when a new mapping is locked', async () => {
     let sheet = 'Sales'

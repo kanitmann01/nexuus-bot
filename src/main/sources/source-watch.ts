@@ -51,6 +51,7 @@ export interface SourceWatchOptions {
   readonly database: SourceDatabase
   /** The data folder path, or null when no data source is set. */
   readonly dataSourcePath: () => string | null
+  readonly sampleSource?: (id: SourceId) => boolean
   readonly mailStatus: () => MailStatus
   /** Forces one mail pass; the mail watch's own single-flight joins duplicates. */
   readonly pollMail: () => Promise<unknown>
@@ -127,6 +128,7 @@ const baseName = (path: string): string =>
 export class SourceWatch {
   private readonly inFlight = new Map<SourceId, Promise<SourceFreshnessRow>>()
   private readonly timers = new Map<SourceId, TimerHandle>()
+  private readonly sourceEpoch = new Map<SourceId, number>()
   private readonly resumePending = new Set<SourceId>()
   private workbookState: SourceFreshnessRow
   private workbookEpoch: string
@@ -145,11 +147,12 @@ export class SourceWatch {
   /** The current freshness rows, in workbook, calendar, mail order. */
   snapshot(): SourcesFreshness {
     return {
-      sources: [
-        this.applyResume(this.syncWorkbookPause()),
-        this.applyResume(this.calendarState),
-        this.applyResume(this.mailRow()),
-      ],
+      sources: [this.syncWorkbookPause(), this.calendarState, this.mailRow()].map((current) => {
+        const entry = this.applyResume(current)
+        return this.options.sampleSource?.(entry.id)
+          ? { ...entry, note: entry.note ? `Sample data. ${entry.note}` : 'Sample data.' }
+          : entry
+      }),
     }
   }
 
@@ -203,6 +206,32 @@ export class SourceWatch {
     return Promise.all(SOURCE_IDS.map((id) => this.pollSource(id)))
   }
 
+  /** Discard freshness from a replaced source without reading its replacement. */
+  invalidate(id: 'workbook' | 'calendar'): void {
+    this.sourceEpoch.set(id, (this.sourceEpoch.get(id) ?? 0) + 1)
+    this.resetSourceRow(id)
+    this.emitIfBucketChanged()
+  }
+
+  private resetSourceRow(id: 'workbook' | 'calendar'): SourceFreshnessRow {
+    if (id === 'workbook') {
+      this.lastGoodWorkbook = null
+      this.workbookState = this.initialWorkbookRow()
+      return this.workbookState
+    }
+    this.lastGoodCalendar = null
+    this.calendarState = this.initialCalendarRow()
+    return this.calendarState
+  }
+
+  /** Start a read of an explicitly activated sample only if it is still selected. */
+  async readActivatedSample(id: 'workbook' | 'calendar', allow: () => boolean): Promise<void> {
+    const epoch = this.sourceEpoch.get(id)
+    await this.inFlight.get(id)
+    if (this.sourceEpoch.get(id) === epoch && allow() && this.options.sampleSource?.(id))
+      await this.pollSource(id)
+  }
+
   /** One pass for one source; concurrent callers share the running pass. */
   pollSource(id: SourceId): Promise<SourceFreshnessRow> {
     const running = this.inFlight.get(id)
@@ -224,6 +253,7 @@ export class SourceWatch {
 
   private async runPass(id: SourceId): Promise<SourceFreshnessRow> {
     if (id === 'mail') return this.pollMail()
+    const sourceEpoch = this.sourceEpoch.get(id)
     // A Settings refresh can join a pass that was already reading the
     // previous file. Read its replacement once, still single-flight. If
     // selection changes again, show the honest initial state until retry.
@@ -234,6 +264,7 @@ export class SourceWatch {
         if (workbookIsPaused(epoch)) return this.workbookState
         const selected = this.workbookChoice()
         const result = await this.pollWorkbook(selected.resolved, selected.folder, epoch)
+        if (sourceEpoch !== this.sourceEpoch.get(id)) return this.resetSourceRow(id)
         if (epoch !== workbookReadEpoch(this.options.database)) {
           this.syncWorkbookPause()
           continue
@@ -244,6 +275,7 @@ export class SourceWatch {
       } else {
         const selected = this.calendarPath()
         const result = await this.pollCalendar(selected)
+        if (sourceEpoch !== this.sourceEpoch.get(id)) return this.resetSourceRow(id)
         if (selected === this.calendarPath()) return result
         this.lastGoodCalendar = null
         this.calendarState = this.initialCalendarRow()

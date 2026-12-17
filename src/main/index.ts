@@ -22,6 +22,7 @@ import {
 } from './brief/compose-brief'
 import { createCalendarConnectApi } from './calendar/calendar-connect'
 import type { CalendarEvent } from './calendar/calendar-file'
+import { getCalendarPath } from './calendar/calendar-store'
 import { composeCalendarView } from './calendar/calendar-view'
 import { createKeyCommitmentService, readCommitmentEvents } from './calendar/commitment'
 import {
@@ -40,6 +41,7 @@ import { resolveDataDirectory } from './database/paths'
 import {
   beginLocalGenerationCheck,
   confirmRunningVersion,
+  getMailFolder,
   getRollbackTarget,
   getUpdateChannel,
   recordRunningVersion,
@@ -81,7 +83,7 @@ import {
   createPresentationService,
   type PresentationService,
 } from './presentation/presentation-service'
-import { createSampleDeskApi } from './sample-desk'
+import { createSampleDeskApi, isSampleCalendarFile, isSampleMailFolder } from './sample-desk'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
@@ -335,11 +337,22 @@ void app.whenReady().then(() => {
     () => new Date(),
     inboxCards,
     process.env,
-    () => {
-      // A clear removes the sample mail folder setting, but the watch caches
-      // its last status; poll now so no surface reads the stale sample
-      // `watching` status as a real connected mail folder.
-      void mail.poll()
+    (changed) => {
+      if (changed.workbook) sources.invalidate('workbook')
+      if (changed.calendar) sources.invalidate('calendar')
+      // Preserve the existing clear poll, then notify consumers of freshness too.
+      if (changed.mail) void sources.pollSource('mail')
+    },
+    (changed) => {
+      if (changed.workbook) {
+        sources.invalidate('workbook')
+        void sources.readActivatedSample('workbook', () => auth.isUnlocked())
+      }
+      if (changed.calendar) {
+        sources.invalidate('calendar')
+        void sources.readActivatedSample('calendar', () => auth.isUnlocked())
+      }
+      if (changed.mail && auth.isUnlocked()) void sources.pollSource('mail')
     },
   )
   markThreadHandledRef = (ref) => mail.markThreadHandledRef(ref)
@@ -349,6 +362,12 @@ void app.whenReady().then(() => {
   const sources = new SourceWatch({
     database: opened,
     dataSourcePath: () => dataSource.get().path,
+    sampleSource: (id) =>
+      id === 'workbook'
+        ? sampleDesk.isActive()
+        : id === 'calendar'
+          ? isSampleCalendarFile(opened, getCalendarPath(opened))
+          : isSampleMailFolder(opened, getMailFolder(opened)),
     mailStatus: () => mail.getState().status,
     pollMail: () => mail.poll(),
     tempDir: join(app.getPath('temp'), 'nexuus-bot-source-shadow'),
