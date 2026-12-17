@@ -7,10 +7,12 @@ import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { DATA_SOURCE_SETTING_KEY, deleteSetting, setSetting } from '../database/settings-repository'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
+import { setSettingEntry } from '../settings/settings-store'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
 import {
   chooseWorkbookFile,
   MAX_WORKBOOK_BYTES,
+  previewWorkbook,
   readWorkbookDelta,
   WorkbookDeltaError,
 } from './workbook-delta-service'
@@ -83,6 +85,35 @@ const errorOf = async (run: () => unknown): Promise<WorkbookDeltaError> => {
 }
 
 const emptyDelta = { added: [], removed: [], changed: [] }
+
+it('retains baseline history across pause and refuses work from an interrupted read epoch', async () => {
+  const db = freshDatabase()
+  const directory = sourceWith(csv('a,First,100,2026-03-03T08:00:00Z'))
+  const read = (now: number) => readWorkbookDelta({ db, dataSourcePath: directory, now })
+  await read(T0)
+  const stored = listSnapshots(db, directory)
+  setSetting(db, 'workbook_paused', '0:incomplete')
+  expect((await errorOf(() => read(T0 + HOUR_MS))).message).toMatch(/paused/i)
+  setSettingEntry(db, 'workbook_paused', true)
+  expect((await errorOf(() => read(T0 + HOUR_MS))).message).toMatch(/paused/i)
+  expect((await errorOf(() => previewWorkbook({ db, dataSourcePath: directory }))).message).toMatch(
+    /paused/i,
+  )
+  expect(listSnapshots(db, directory)).toEqual(stored)
+  setSettingEntry(db, 'workbook_paused', false)
+  await expect(
+    readWorkbookDelta({
+      db,
+      dataSourcePath: directory,
+      now: T0 + HOUR_MS,
+      afterRowsRead: () => {
+        setSettingEntry(db, 'workbook_paused', true)
+        setSettingEntry(db, 'workbook_paused', false)
+      },
+    }),
+  ).rejects.toMatchObject({ code: 'source_changed' })
+  expect(listSnapshots(db, directory)).toEqual(stored)
+})
 
 const r = (id: string, text: string, amountCents: string, updatedAt: string) => ({
   id,

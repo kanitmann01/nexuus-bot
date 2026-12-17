@@ -142,6 +142,7 @@ const mappedHighlight = (kind: 'added' | 'removed' | 'changed', row: MappedRow):
 
 const workbookSection = (input: ComposeBriefInput): Brief['workbook'] => {
   if (!input.workbook.ok) {
+    if (input.workbook.code === 'paused') return { status: 'paused' }
     const expectedPath = workbookPath(input.dataSourcePath)
     const { code } = input.workbook
     if (code === 'no_data_source' || code === 'file_missing') {

@@ -12,6 +12,10 @@ type SettingKind = 'boolean' | 'choice' | 'text' | 'secret'
 
 export type SettingValue = boolean | number | string
 
+/** Only a valid unpaused marker may enable reads; absent preserves the legacy default. */
+export const isWorkbookPauseMarker = (raw: string | null): boolean =>
+  raw !== null && raw !== '0' && !/^0:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(raw)
+
 /** A choice's allowed values: the small numbers v0.1.2 offered, or the channel names. */
 type SettingOption = number | string
 
@@ -58,6 +62,7 @@ const secret = (key: string, secretName: string): SettingDefinition => ({
  */
 export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   toggle('excel_enabled', true),
+  toggle('workbook_paused', false),
   toggle('calendar_enabled', true),
   toggle('endpoint_enabled', true),
   toggle('quiet_hours', true),
@@ -120,6 +125,7 @@ export const settingDefinition = (key: string): SettingDefinition | undefined =>
  * round-trips the whole v0.1.2 surface.
  */
 export const SETTINGS_IN_EFFECT: ReadonlySet<string> = new Set([
+  'workbook_paused',
   'endpoint_enabled',
   'llm_base',
   'llm_model',

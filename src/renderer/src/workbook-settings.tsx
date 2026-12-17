@@ -60,6 +60,7 @@ export function WorkbookSettings({
   const [loaded, setLoaded] = useState(false)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [paused, setPaused] = useState<boolean | null>(null)
   const [sheet, setSheet] = useState<string>('')
   const [choice, setChoice] = useState<RoleChoice>({})
   const [filter, setFilter] = useState('')
@@ -75,11 +76,11 @@ export function WorkbookSettings({
   }, [filter, headers, choice])
 
   useEffect(() => {
-    if (!loaded || focusTarget !== 'workbook') return
+    if ((!loaded && !paused) || focusTarget !== 'workbook') return
     picker.current?.focus({ focusVisible: true })
     picker.current?.scrollIntoView?.({ block: 'center' })
     onFocusTargetHandled?.()
-  }, [focusTarget, loaded, onFocusTargetHandled])
+  }, [focusTarget, loaded, paused, onFocusTargetHandled])
 
   const applyPreview = useCallback((data: WorkbookPreviewData): void => {
     setPreview(data)
@@ -130,8 +131,47 @@ export function WorkbookSettings({
   )
 
   useEffect(() => {
-    void load()
+    let live = true
+    void (async () => {
+      try {
+        const settings = await window.desk.listSettings?.()
+        if (!live) return
+        const isPaused =
+          settings?.ok &&
+          settings.data.find((entry) => entry.key === 'workbook_paused')?.value === true
+        setPaused(Boolean(isPaused))
+        if (!isPaused) await load()
+      } catch {
+        if (live) setLoadError(bridgeError)
+      }
+    })()
+    return () => {
+      live = false
+    }
   }, [load])
+
+  const changePause = async (next: boolean): Promise<void> => {
+    setBusy(true)
+    setActionError(null)
+    setNotice('')
+    try {
+      const result = await window.desk.setSetting({ key: 'workbook_paused', value: next })
+      if (!result.ok) {
+        setActionError(result.error)
+        return
+      }
+      setPaused(next)
+      setPreview(null)
+      setLoadError(null)
+      setLoaded(false)
+      workbookChanged()
+      if (!next) await load()
+    } catch {
+      setActionError(bridgeError)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const pick = async (): Promise<void> => {
     setBusy(true)
@@ -266,12 +306,40 @@ export function WorkbookSettings({
             : `${preview.fileName} is chosen but not mapped yet.`
           : 'No workbook file is chosen.'
 
+  if (paused)
+    return (
+      <section className={CARD} aria-label="Workbook">
+        <h2 className="mt-0 mb-2 text-base font-semibold">Workbook</h2>
+        <p role="status">Reading is paused. Your mapping and history are kept.</p>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={busy}
+          ref={picker}
+          onClick={() => void changePause(false)}
+        >
+          Resume workbook
+        </button>
+        {actionError ? <p role="alert">{actionError.message}</p> : null}
+      </section>
+    )
+
   return (
     <section className={CARD} aria-label="Workbook">
       <h2 className="mt-0 mb-2 text-base font-semibold">Workbook</h2>
       <p className="mt-0 mb-0 text-sm leading-[1.6] text-[var(--text-2)]" role="status">
         {statusLine}
       </p>
+      {paused === false && typeof window.desk.setSetting === 'function' ? (
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={busy || !loaded}
+          onClick={() => void changePause(true)}
+        >
+          Pause workbook
+        </button>
+      ) : null}
       <p className="mt-1 mb-0 text-xs leading-relaxed text-[var(--muted)]">
         Choose the sales workbook file, pick a sheet, then click a preview header (or use the
         selects) to say which column is the deal, region, stage, amount and close date.

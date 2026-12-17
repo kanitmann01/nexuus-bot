@@ -59,6 +59,7 @@ const agentLead = (state: State): string => {
   if (state.status === 'loading') return 'One moment while I read your desk.'
   if (state.status === 'error') return "I couldn't read your desk just now."
   const { workbook } = state.data
+  if (workbook.status === 'paused') return 'Workbook reading is paused. Resume it in Settings.'
   if (workbook.status === 'missing') {
     if (workbook.hadBaseline)
       return 'I had read your workbook before, but it is not there now. Check the data folder and try again.'
@@ -89,6 +90,7 @@ const announcement = (state: State): string => {
       ? ''
       : `I looked again at ${formatTimestamp(state.lookedAgainAt)}.`
   const base = ((): string => {
+    if (workbook.status === 'paused') return 'Workbook reading is paused.'
     if (workbook.status === 'missing') {
       if (workbook.hadBaseline) return 'Workbook not found. Check the data folder and try again.'
       return workbook.reason === 'file_missing'
@@ -124,9 +126,14 @@ function WorkbookSection({
     )
   }
   if (workbook.status === 'invalid') {
-    return <p>The workbook could not be read. Check the file size and format, then try again.</p>
+    return (
+      <p>
+        {workbook.reason ??
+          'The workbook could not be read. Check the file size and format, then try again.'}
+      </p>
+    )
   }
-  if (workbook.status === 'no-baseline') return null
+  if (workbook.status === 'no-baseline' || workbook.status === 'paused') return null
 
   const timestamp = formatTimestamp(workbook.baselineCapturedAt)
   const { added, changed, removed } = workbook.counts

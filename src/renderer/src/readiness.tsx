@@ -64,16 +64,26 @@ const joinWords = (words: readonly string[]): string => {
 
 const sourcesReady = (sources: SourcesSnapshot): boolean =>
   sources.status === 'ready' &&
-  sources.sources.every((source) => source.configured === false || source.status !== 'unavailable')
+  sources.sources.every(
+    (source) =>
+      source.status !== 'paused' &&
+      (source.configured === false || source.status !== 'unavailable'),
+  )
 
 const sourcesDetail = (sources: SourcesSnapshot): string => {
   if (sources.status === 'error') return 'The local sources could not be read.'
   const unavailable = sources.sources
     .filter((source) => source.configured !== false && source.status === 'unavailable')
     .map((source) => SOURCE_LABEL[source.id])
-  if (unavailable.length === 0) return ''
+  const paused = sources.sources.some(
+    (source) => source.id === 'workbook' && source.status === 'paused',
+  )
+    ? 'Workbook reading is paused.'
+    : ''
+  if (unavailable.length === 0) return paused
   const phrase = joinWords(unavailable)
-  return `${phrase[0]?.toUpperCase()}${phrase.slice(1)} ${unavailable.length === 1 ? 'is' : 'are'} unavailable.`
+  const problem = `${phrase[0]?.toUpperCase()}${phrase.slice(1)} ${unavailable.length === 1 ? 'is' : 'are'} unavailable.`
+  return [paused, problem].filter(Boolean).join(' ')
 }
 
 /**

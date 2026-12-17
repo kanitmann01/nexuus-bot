@@ -18,6 +18,7 @@ export const SOURCE_STATES = [
   'missing',
   'not-configured',
   'never-read',
+  'paused',
 ] as const
 export type SourceState = (typeof SOURCE_STATES)[number]
 

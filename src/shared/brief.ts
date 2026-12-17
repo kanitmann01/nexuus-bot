@@ -40,6 +40,7 @@ export const briefWorkbookSchema = z.discriminatedUnion('status', [
     /** The plain refusal reason (for example a mapping that no longer fits). */
     reason: z.string().optional(),
   }),
+  z.strictObject({ status: z.literal('paused') }),
   z.strictObject({ status: z.literal('no-baseline') }),
   z.strictObject({
     status: z.literal('ok'),

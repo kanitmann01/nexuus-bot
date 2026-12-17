@@ -11,7 +11,7 @@ export type WorkSourceId = z.infer<typeof workSourceIdSchema>
 /** One source's state. `unavailable` is visible, never silently dropped. */
 export const workSourceStateSchema = z.strictObject({
   id: workSourceIdSchema,
-  status: z.enum(['ready', 'quiet', 'unavailable']),
+  status: z.enum(['ready', 'quiet', 'unavailable', 'paused']),
   count: z.number().int().nonnegative(),
   note: z.string(),
   /**

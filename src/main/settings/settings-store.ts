@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import type { SettingEntry } from '../../shared/ipc-contract'
 import {
+  isWorkbookPauseMarker,
   SETTING_DEFINITIONS,
   type SettingDefinition,
   type SettingValue,
@@ -43,10 +45,14 @@ const entryFor = (
       hasValue: definition.secretName ? (secrets?.has(definition.secretName) ?? false) : false,
     }
   }
+  const stored = getSetting(database, definition.key)
   return {
     key: definition.key,
     kind: definition.kind,
-    value: parseStored(definition, getSetting(database, definition.key)),
+    value:
+      definition.key === 'workbook_paused'
+        ? isWorkbookPauseMarker(stored)
+        : parseStored(definition, stored),
     ...options,
   }
 }
@@ -121,6 +127,11 @@ export const setSettingEntry = (
     const problem = textProblem(key, value as string)
     if (problem) return { ok: false, message: problem }
   }
-  setSetting(database, key, storedText(value), now)
+  setSetting(
+    database,
+    key,
+    key === 'workbook_paused' ? `${storedText(value)}:${randomUUID()}` : storedText(value),
+    now,
+  )
   return { ok: true, entry: entryFor(database, definition) }
 }
