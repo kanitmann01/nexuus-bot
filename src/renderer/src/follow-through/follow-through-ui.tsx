@@ -1,5 +1,9 @@
 import type { JSX } from 'react'
-import type { FollowThroughDecision, ReviewEvidence } from '../../../shared/follow-through'
+import type {
+  FollowThroughDecision,
+  FollowThroughView,
+  ReviewEvidence,
+} from '../../../shared/follow-through'
 
 export const PANEL =
   'grid min-w-0 gap-4 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface)] p-4 sm:p-5'
@@ -62,7 +66,17 @@ const reasons: Record<Exclude<ReviewEvidence['status'], 'current'>, string> = {
   past: 'The linked review has already started. Confirm the next step or link a new review.',
 }
 
-export const evidenceSummary = (review: ReviewEvidence): string =>
+// Ready fictional calendars contain a fixed set of timed reviews.
+export const fictionalReviewsEnded = (
+  view: Pick<FollowThroughView, 'mode' | 'calendar' | 'choices'>,
+): boolean => view.mode === 'sample' && view.calendar === 'ready' && view.choices.length === 0
+
+export const evidenceSummary = (
+  review: ReviewEvidence,
+  fictionalReviewWindowEnded = false,
+): string =>
   review.status === 'current'
     ? `${review.occurrence.title} · ${instant(review.occurrence.startsAt)} · ${review.occurrence.sourceLabel}`
-    : reasons[review.status]
+    : review.status === 'past' && fictionalReviewWindowEnded
+      ? 'The linked review has already started. Confirm the next step.'
+      : reasons[review.status]

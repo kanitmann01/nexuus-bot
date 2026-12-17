@@ -179,3 +179,118 @@ it.each([
     expect(projects.getByRole('button', { name: opposite })).toHaveAttribute('aria-pressed', 'true')
   },
 )
+
+const pastReview = 'The linked review has already started. Confirm the next step'
+it.each([
+  {
+    mode: 'sample',
+    calendar: 'ready',
+    hasFuture: false,
+    reviewStatus: 'past',
+    message: /The fictional reviews have passed. Your sample work is still saved/,
+    evidence: `${pastReview}.`,
+  },
+  {
+    mode: 'sample',
+    calendar: 'ready',
+    hasFuture: true,
+    reviewStatus: 'past',
+    message: /You can link any future fictional review now/,
+    evidence: `${pastReview} or link a new review.`,
+  },
+  {
+    mode: 'sample',
+    calendar: 'ready',
+    hasFuture: false,
+    reviewStatus: 'changed',
+    message: /The fictional reviews have passed. Your sample work is still saved/,
+    evidence: 'The linked occurrence changed, moved, disappeared, or no longer resolves uniquely.',
+  },
+  {
+    mode: 'sample',
+    calendar: 'unavailable',
+    hasFuture: false,
+    reviewStatus: 'past',
+    message: /No fictional review is available right now/,
+    evidence: `${pastReview} or link a new review.`,
+  },
+  {
+    mode: 'personal',
+    calendar: 'missing',
+    hasFuture: false,
+    reviewStatus: 'past',
+    message: /Use a fresh calendar export with a time zone and explicit event identifiers/,
+    evidence: `${pastReview} or link a new review.`,
+  },
+] as const)(
+  'explains $reviewStatus review evidence in $mode mode ($calendar, future=$hasFuture)',
+  async (scenario) => {
+    const at = Date.now()
+    const review = { status: scenario.reviewStatus }
+    const snapshot: FollowThroughView = {
+      mode: scenario.mode,
+      revision: '7af00000-0000-4000-8000-000000000001',
+      checkedAt: at,
+      learningEnabled: true,
+      calendar: scenario.calendar,
+      choices: scenario.hasFuture
+        ? [
+            {
+              id: 'f'.repeat(64),
+              title: 'Future fictional review',
+              sourceLabel: 'Fictional calendar',
+              startsAt: at + 3_600_000,
+              sample: true,
+            },
+          ]
+        : [],
+      projects: [
+        {
+          id: 'example',
+          name: 'Example project',
+          review,
+          learning: { status: 'observing', items: 0, reviews: 0 },
+        },
+      ],
+      items: [
+        {
+          id: 'pending',
+          projectId: 'example',
+          kind: 'external-confirmation',
+          confirmation: 'Example confirmation',
+          dueAt: at + 7_200_000,
+          closedAt: null,
+          review,
+          handling: 'deferred',
+          canWait: false,
+          decision: { state: 'review', reason: scenario.reviewStatus },
+        },
+      ],
+    }
+    const followThrough = vi.fn().mockResolvedValue({ ok: true, data: { view: snapshot } })
+    Object.defineProperty(window, 'desk', { configurable: true, value: { followThrough } })
+    render(
+      <FollowThroughViewScreen
+        initialMode={scenario.mode}
+        onBack={() => {}}
+        openCalendar={() => {}}
+      />,
+    )
+    const picker = within(await screen.findByRole('region', { name: 'Project review' }))
+    expect(picker.getByText(scenario.message)).toBeVisible()
+    expect(picker.getByText(scenario.evidence, { exact: true })).toBeVisible()
+
+    const item = within(screen.getByRole('region', { name: 'Example confirmation' }))
+    expect(item.getByText(scenario.evidence, { exact: true, selector: 'dd' })).toBeVisible()
+    fireEvent.click(item.getByText('Why this recommendation?'))
+    expect(item.getByText(scenario.evidence, { exact: true, selector: 'p' })).toBeVisible()
+
+    if (scenario.mode === 'sample') {
+      expect(picker.queryByText(/fresh calendar export/i)).not.toBeInTheDocument()
+      expect(picker.queryByRole('button', { name: 'Open Calendar' })).not.toBeInTheDocument()
+    } else {
+      expect(picker.getByRole('button', { name: 'Open Calendar' })).toBeVisible()
+    }
+    expect(followThrough).toHaveBeenCalledExactlyOnceWith({ kind: 'read', mode: scenario.mode })
+  },
+)

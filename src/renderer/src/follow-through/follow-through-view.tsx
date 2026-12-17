@@ -7,7 +7,14 @@ import type {
 import { BUTTON } from '../control-styles'
 import { DecisionWorkspace, LearningControls } from './decision-workspace'
 import { ConfirmationForm, ProjectForm, ReviewPicker } from './follow-through-forms'
-import { CAPTION, DecisionBadge, instant, PANEL, PRIMARY } from './follow-through-ui'
+import {
+  CAPTION,
+  DecisionBadge,
+  fictionalReviewsEnded,
+  instant,
+  PANEL,
+  PRIMARY,
+} from './follow-through-ui'
 
 export function FollowThroughEntry({ open }: { open: () => void }): JSX.Element {
   return (
@@ -350,6 +357,7 @@ export function FollowThroughViewScreen({
                   item={item}
                   projectName={project.name}
                   review={item.review}
+                  fictionalReviewWindowEnded={fictionalReviewsEnded(view)}
                   learning={project.learning}
                   busy={busy}
                   focusDraft={focusDraftId === item.id}
