@@ -375,6 +375,19 @@ describe('desk shell', () => {
     expect(listInbox).toHaveBeenCalledTimes(1)
   })
 
+  it('routes Agents review actions to existing screens with keyboard focus on arrival', async () => {
+    render(<App />)
+    const agents = screen.getByRole('button', { name: 'Agents' })
+    fireEvent.click(agents)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Calendar' }))
+    expect(await screen.findByText('No calendar connected')).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Calendar' })).toHaveFocus()
+    fireEvent.click(agents)
+    fireEvent.click(screen.getByRole('button', { name: 'Open Inbox' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Inbox' })).toHaveFocus()
+    expect(await screen.findByText(/The inbox is empty/)).toBeVisible()
+  })
+
   it('opens PDF export receipts from the Builder roster and resets on the normal Activity route', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Agents' }))
