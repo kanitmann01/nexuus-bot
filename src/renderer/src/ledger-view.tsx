@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { ActivityPreset } from '../../shared/activity-preset'
 import type { ActivityEntry, ActivityKind, IpcError, LedgerDetail } from '../../shared/ipc-contract'
 import { useFaceWait } from './face/useFaceWait'
 import { ledgerTime, outcomeLabel, purposeLabel } from './ledger-time'
@@ -146,7 +147,15 @@ const TextBlock = ({
  * honest hidden count. Pages are bounded server-side; search and the kind
  * chips filter on the server, never over text the trail does not carry.
  */
-export function ActivityView(): JSX.Element {
+export function ActivityView({
+  initialPreset,
+  onBackToAgents,
+}: {
+  initialPreset?: ActivityPreset | undefined
+  onBackToAgents?: (() => void) | undefined
+} = {}): JSX.Element {
+  const [preset, setPreset] = useState(initialPreset)
+  const searchField = useRef<HTMLInputElement>(null)
   const [entries, setEntries] = useState<LedgerEntry[] | null>(null)
   const [error, setError] = useState<IpcError | null>(null)
   const [total, setTotal] = useState(0)
@@ -193,6 +202,7 @@ export function ActivityView(): JSX.Element {
         let seenTotal = 0
         for (let page = 0; page < pages; page += 1) {
           const result = await window.desk.listActivity({
+            ...(preset ? { preset } : {}),
             offset: cursor,
             limit: PAGE_SIZE,
             ...(active.kind ? { kind: active.kind } : {}),
@@ -223,7 +233,7 @@ export function ActivityView(): JSX.Element {
         setBusy(false)
       }
     },
-    [kindFilter, search, showRoutine],
+    [kindFilter, search, showRoutine, preset],
   )
 
   useEffect(() => {
@@ -292,6 +302,16 @@ export function ActivityView(): JSX.Element {
     }
   }
 
+  const clearResults = (): void => {
+    setEntries(null)
+    setCounts({})
+    setTotal(0)
+    setNextOffset(0)
+    setRoutineHidden(0)
+    setExportMessage(null)
+    setSelectedId(null)
+  }
+
   const applyFilters = (next: {
     kind: ActivityKind | null
     search: string
@@ -302,16 +322,10 @@ export function ActivityView(): JSX.Element {
       return
     // Never leave an old, potentially broader result visible/exportable
     // under new controls if the filtered read fails.
-    setEntries(null)
-    setCounts({})
-    setTotal(0)
-    setNextOffset(0)
-    setRoutineHidden(0)
-    setExportMessage(null)
+    clearResults()
     setKindFilter(next.kind)
     setSearch(next.search)
     setShowRoutine(next.showRoutine)
-    setSelectedId(null)
     // The read itself is owned by the effect over these filter states.
   }
 
@@ -322,6 +336,7 @@ export function ActivityView(): JSX.Element {
     setBusy(true)
     try {
       const result = await window.desk.exportActivity({
+        ...(preset ? { preset } : {}),
         ...(kindFilter ? { kind: kindFilter } : {}),
         ...(search ? { search } : {}),
         showRoutine,
@@ -344,6 +359,33 @@ export function ActivityView(): JSX.Element {
 
   return (
     <div className="flex flex-col gap-4">
+      {preset ? (
+        <section aria-label="Activity filter" className="flex flex-wrap items-center gap-3">
+          <h2 className="m-0 text-base font-semibold">Presentation PDF exports</h2>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={busy}
+            onClick={() => {
+              if (busy) return
+              clearResults()
+              setKindFilter(null)
+              setSearchInput('')
+              setSearch('')
+              setShowRoutine(false)
+              setPreset(undefined)
+              searchField.current?.focus()
+            }}
+          >
+            Clear PDF export filter
+          </button>
+          {onBackToAgents ? (
+            <button type="button" className={BUTTON} disabled={busy} onClick={onBackToAgents}>
+              Back to Agents
+            </button>
+          ) : null}
+        </section>
+      ) : null}
       {entries && entries.length > 0 ? (
         <p
           className="m-0 max-w-[620px] text-sm text-[var(--muted)]"
@@ -364,6 +406,7 @@ export function ActivityView(): JSX.Element {
           Search activity
           <input
             type="search"
+            ref={searchField}
             value={searchInput}
             maxLength={200}
             data-activity-search
@@ -449,7 +492,7 @@ export function ActivityView(): JSX.Element {
         <button
           type="button"
           className={BUTTON}
-          disabled={busy}
+          disabled={busy || preset !== undefined}
           data-clear-armed={clearArmed ? 'true' : undefined}
           onClick={() => {
             if (!clearArmed) {
@@ -497,7 +540,9 @@ export function ActivityView(): JSX.Element {
             ? 'Only routine work matches. Choose Show routine work to see it.'
             : search || kindFilter
               ? 'No activity matches these filters.'
-              : 'No activity has been recorded yet.'}
+              : preset
+                ? 'No PDF export activity yet.'
+                : 'No activity has been recorded yet.'}
         </section>
       ) : null}
       {entries && entries.length > 0 ? (

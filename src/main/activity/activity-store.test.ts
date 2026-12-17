@@ -47,6 +47,31 @@ const recorderFor = (sqlite: Database.Database): ActivityRecorder =>
   createActivityRecorder({ database: { sqlite } as never })
 
 describe('listActivity read model', () => {
+  it('matches exact PDF receipts before calculating page, totals, or CSV', () => {
+    const sqlite = trailDatabase()
+    const recorder = recorderFor(sqlite)
+    for (const [kind, action, target, status, ts] of [
+      ['File', 'export', 'Presentation PDF', 'ok', 1],
+      ['File', 'export', 'Presentation PDF', 'cancelled', 2],
+      ['File', 'export', 'Presentation PDF', 'error', 3],
+      ['File', 'export', 'Presentation PDF copy', 'ok', 4],
+      ['Agent', 'export', 'Presentation PDF', 'ok', 5],
+      ['File', 'read', 'Presentation PDF', 'ok', 6],
+      ['File', 'export', 'presentation PDF', 'ok', 7],
+    ] as const)
+      recorder.record({ kind, action, target, status, ts })
+    const preset = 'presentation-pdf-exports' as const
+    expect(listActivity(sqlite, { preset, limit: 1, offset: 1 })).toMatchObject({
+      total: 3,
+      counts: [{ kind: 'File', count: 3 }],
+      rows: [{ status: 'cancelled' }],
+    })
+    expect(listActivityForExport(sqlite, { preset }).map((row) => row.status)).toEqual([
+      'error',
+      'cancelled',
+      'ok',
+    ])
+  })
   it('masks legacy calendar check titles before display, search and CSV, including older profiles', () => {
     const sqlite = trailDatabase()
     const title = 'LEGACY-CALENDAR-TITLE'

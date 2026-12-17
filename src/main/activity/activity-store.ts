@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { type ActivityPreset, PRESENTATION_PDF_EXPORTS } from '../../shared/activity-preset'
 import type { DatabaseHandle } from '../database/database'
 import { DECISION_TARGET } from '../database/feedback-target'
 
@@ -65,6 +66,7 @@ export interface ActivityEntry {
 }
 
 export interface ActivityListQuery {
+  readonly preset?: ActivityPreset | undefined
   readonly kind?: ActivityKind | undefined
   readonly search?: string | undefined
   readonly showRoutine?: boolean | undefined
@@ -276,6 +278,7 @@ const searchClause = `(
 )`
 
 interface TrailFilters {
+  readonly preset?: ActivityPreset | undefined
   readonly kind?: ActivityKind | undefined
   readonly search?: string | undefined
   readonly showRoutine?: boolean | undefined
@@ -291,6 +294,10 @@ const filteredSql = (
   if (!trail) return null
   const clauses: string[] = []
   const params: unknown[] = []
+  if (filters.preset === PRESENTATION_PDF_EXPORTS) {
+    clauses.push('kind = ? AND action = ? AND target = ?')
+    params.push('File', 'export', 'Presentation PDF')
+  }
   if (withKind && filters.kind) {
     clauses.push('kind = ?')
     params.push(filters.kind)
