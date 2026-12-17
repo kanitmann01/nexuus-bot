@@ -43,6 +43,39 @@ export const cleanSlideText = (value: string): string =>
 const slideText = (max: number, min = 1) =>
   z.string().max(max).transform(cleanSlideText).pipe(z.string().min(min).max(max))
 
+/** Owner wording only. Intentionally incomplete briefs can be resumed. */
+export const presentationWordingSchema = z
+  .strictObject({
+    title: slideText(PRESENTATION_TEXT_CAP.title, 0),
+    audience: slideText(PRESENTATION_TEXT_CAP.audience, 0),
+    purpose,
+    context: slideText(PRESENTATION_TEXT_CAP.context, 0).optional(),
+    nextStep: slideText(PRESENTATION_TEXT_CAP.nextStep, 0).optional(),
+  })
+  .refine(({ title, audience, context, nextStep }) =>
+    Boolean(title || audience || context || nextStep),
+  )
+export type PresentationWording = z.infer<typeof presentationWordingSchema>
+
+export const savedPresentationDraftSchema = z.strictObject({
+  version: z.literal(1),
+  revision: id,
+  wording: presentationWordingSchema,
+})
+export type SavedPresentationDraft = z.infer<typeof savedPresentationDraftSchema>
+
+export const getSavedPresentationDraftSchema = z.strictObject({})
+export const savePresentationDraftSchema = z.strictObject({
+  expectedRevision: id.nullable(),
+  wording: presentationWordingSchema,
+})
+export type SavePresentationDraft = z.infer<typeof savePresentationDraftSchema>
+export const discardSavedPresentationDraftSchema = z.strictObject({ expectedRevision: id })
+export type DiscardSavedPresentationDraft = z.infer<typeof discardSavedPresentationDraftSchema>
+export type GetSavedPresentationDraftResult = IpcResult<SavedPresentationDraft | null>
+export type SavePresentationDraftResult = IpcResult<SavedPresentationDraft>
+export type DiscardSavedPresentationDraftResult = IpcResult<{ discarded: true }>
+
 export const presentationLoadSchema = z.strictObject({
   kinds: z
     .array(kind)

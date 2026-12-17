@@ -306,6 +306,7 @@ describe('presentation IPC', () => {
       navigationTargets: { appFileUrl: url, devServerUrl: undefined },
       getOwner: () => sender,
       service,
+      drafts: { get: vi.fn(), save: vi.fn(), discard: vi.fn() },
     })
     const hook = handle.mock.calls.find(([key]) => key === IPC_CHANNELS.presentationLoad)?.[1]
     expect(hook).toBeTypeOf('function')
