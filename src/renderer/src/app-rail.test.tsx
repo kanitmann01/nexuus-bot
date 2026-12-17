@@ -195,11 +195,13 @@ describe('the rest of the rail is unchanged', () => {
   it('keeps the footer: the local-only line and the version', async () => {
     const { container } = await renderApp()
     const aside = container.querySelector('aside') as HTMLElement
-    expect(within(aside).getByText('Local only. Nothing leaves this machine.')).toBeInTheDocument()
+    expect(
+      within(aside).getByText('Local sources. AI uses your configured provider.'),
+    ).toBeInTheDocument()
     expect(within(aside).getByText('Version 1.2.3')).toBeInTheDocument()
     // The footer is the last block of the rail, below the navigation.
     const nav = screen.getByRole('navigation', { name: 'Desk navigation' })
-    const note = screen.getByText('Local only. Nothing leaves this machine.')
+    const note = screen.getByText('Local sources. AI uses your configured provider.')
     expect(nav.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

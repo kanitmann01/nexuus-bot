@@ -1,6 +1,7 @@
 import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { BUTTON } from './control-styles'
 import FaceSlot from './face/FaceSlot'
+import { LocalProfileStep } from './local-profile'
 import { ConnectionStep } from './onboarding-connection-step'
 import { DataStep } from './onboarding-data-step'
 import { recordOnboardingEvent } from './onboarding-events'
@@ -13,20 +14,20 @@ export interface OnboardingModalProps {
   readonly onComplete: () => void
 }
 
-type Step = 'data' | 'connection' | 'extras'
+type Step = 'profile' | 'data' | 'connection' | 'extras'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * First-run setup as one modal over the desk: data first, then the optional AI
- * connection, then mail and calendar. Skip and Open my desk both write the same
+ * First-run setup: local profile, data, optional AI, then mail and calendar.
+ * Skip and Open my desk both write the same
  * completion marker, so the modal never returns on a later launch. Escape only
  * closes it for this session; it never records a skip. There is no account, no
  * tour and no progress percentage.
  */
 export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): JSX.Element {
-  const [step, setStep] = useState<Step>('data')
+  const [step, setStep] = useState<Step>('profile')
   const [notice, setNotice] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -60,7 +61,11 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
     const panel = dialog.current?.querySelector<HTMLElement>(
       `[data-onboarding-step="${step}"]:not([hidden])`,
     )
-    panel?.querySelector<HTMLElement>('button, input, select, textarea, a[href]')?.focus()
+    const next = panel?.querySelector<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select, textarea, a[href]',
+    )
+    const target = next ?? dialog.current
+    target?.focus()
   }, [step, closed])
 
   const finish = async (outcome: 'completed' | 'skipped'): Promise<void> => {
@@ -140,11 +145,6 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
         </header>
 
         <div ref={body} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-8 py-6">
-          <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
-            Nexuus reads a workbook you already have, tells you what changed, and answers questions
-            about it. Everything stays on this PC.
-          </p>
-
           {notice ? (
             <p role="status" className="m-0 text-xs leading-relaxed text-[var(--accent-text)]">
               {notice}
@@ -153,8 +153,13 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
 
           {/* Every step stays mounted: Back keeps the chosen folder, the sample choice
               and a typed key instead of silently resetting the form. */}
+          <div data-onboarding-step="profile" hidden={step !== 'profile'}>
+            <LocalProfileStep onContinue={() => setStep('data')} />
+          </div>
+
           <div data-onboarding-step="data" hidden={step !== 'data'}>
             <DataStep
+              onBack={() => setStep('profile')}
               onContinue={(applied) => {
                 if (applied) setNotice(applied)
                 setStep('connection')
@@ -182,7 +187,8 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
         </div>
 
         <p className="m-0 flex-none border-t border-[var(--rule)] px-8 py-4 text-xs leading-relaxed text-[var(--muted)]">
-          No Nexuus account. No cloud sign-in. Your files are read, never changed.
+          Your selected source files stay in place. Optional providers have their own connection
+          steps.
         </p>
       </section>
     </div>

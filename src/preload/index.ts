@@ -64,6 +64,8 @@ const deskApi: DeskApi = {
   deleteSecret: (name) => ipcRenderer.invoke(IPC_CHANNELS.secretDelete, { name }),
   getArrivalState: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalGet),
   completeArrival: () => ipcRenderer.invoke(IPC_CHANNELS.arrivalComplete),
+  getLocalProfile: () => ipcRenderer.invoke(IPC_CHANNELS.localProfileGet),
+  saveLocalProfile: (profile) => ipcRenderer.invoke(IPC_CHANNELS.localProfileSave, profile),
   activateSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskUse),
   clearSampleDesk: () => ipcRenderer.invoke(IPC_CHANNELS.sampleDeskClear),
   chatWithModel: (request) => ipcRenderer.invoke(IPC_CHANNELS.modelChat, request),
@@ -74,8 +76,8 @@ const deskApi: DeskApi = {
   setWorkbookMapping: (request) => ipcRenderer.invoke(IPC_CHANNELS.workbookSetMapping, request),
   clearWorkbookMapping: () => ipcRenderer.invoke(IPC_CHANNELS.workbookClearMapping),
   getBrief: () => ipcRenderer.invoke(IPC_CHANNELS.briefGet, {}),
-  getBriefNarrative: (generatedAt) =>
-    ipcRenderer.invoke(IPC_CHANNELS.briefNarrative, { generatedAt }),
+  getBriefNarrative: (generatedAt, mode) =>
+    ipcRenderer.invoke(IPC_CHANNELS.briefNarrative, { generatedAt, ...(mode ? { mode } : {}) }),
   getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.updateState),
   checkForUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateCheck),
   downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.updateDownload),

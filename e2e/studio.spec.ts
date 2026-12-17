@@ -217,11 +217,12 @@ test('a Studio artifact is created and edited across a relaunch, and its stored 
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
 
       // The relaunch reads the same profile: the edit is on disk, and the
-      // stubbed model wrote the brief the desk shows.
+      // stubbed model can still write the brief when asked.
       const listed = ok(
         await call<StudioListResult>(window, 'listStudioPlugins'),
         'studio:list',
       ).plugins
+      await window.getByRole('button', { name: 'Write AI summary' }).click()
       await expect(window.getByText(STUB_REPLY)).toBeVisible()
       await assertStep(
         info,

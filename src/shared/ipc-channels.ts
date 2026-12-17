@@ -28,6 +28,8 @@ export const IPC_CHANNELS = {
   secretDelete: 'secret:delete',
   arrivalGet: 'arrival:get',
   arrivalComplete: 'arrival:complete',
+  localProfileGet: 'local-profile:get',
+  localProfileSave: 'local-profile:save',
   sampleDeskUse: 'sample-desk:use',
   sampleDeskClear: 'sample-desk:clear',
   modelChat: 'model:chat',

@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type JSX, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Brief, BriefDigest, BriefNarrativeCause } from '../../shared/brief'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
@@ -365,24 +365,29 @@ export function DeskView({
 }): JSX.Element {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
-  const [attempt, setAttempt] = useState(0)
-  const [inboxRevision, setInboxRevision] = useState(0)
+  // Carry intent with each request. Two source notifications can be committed
+  // in separate renders, so a shared one-shot flag cannot protect both.
+  const [request, setRequest] = useState<{ mode: 'open' | 'retry' | 'quiet' | 'summary' }>({
+    mode: 'open',
+  })
+  const retryPhase = useRef<'idle' | 'queued' | 'running' | 'refresh-after'>('idle')
+  const refreshQuietly = useCallback(() => {
+    // The next Retry read already covers changes that arrived before it
+    // started. Coalesce later changes and apply them without a provider call.
+    if (retryPhase.current === 'idle') setRequest({ mode: 'quiet' })
+    else if (retryPhase.current === 'running') retryPhase.current = 'refresh-after'
+  }, [])
   // A background tick never stacks reads on a slow or hung one.
   const refreshing = useRef(false)
-  // A health transition reconciles the desk once, without narrating.
-  const quietReload = useRef(false)
-  // Set by a Retry click, so an inbox-triggered reload never claims one.
-  const retryRequested = useRef(false)
-  useEffect(() => subscribeInboxChanged(() => setInboxRevision((value) => value + 1)), [])
+  useEffect(() => subscribeInboxChanged(refreshQuietly), [refreshQuietly])
   // A completed loop pass pushes loop:changed once; refetch the brief quietly
   // so a freshly written digest appears without a manual retry or narrative.
   useEffect(() => {
     if (typeof window.desk.onLoopChanged !== 'function') return undefined
     return window.desk.onLoopChanged(() => {
-      quietReload.current = true
-      setAttempt((value) => value + 1)
+      refreshQuietly()
     })
-  }, [])
+  }, [refreshQuietly])
   useFaceWait(useId(), {
     active: state.status === 'loading',
     label: 'Reading your desk',
@@ -430,8 +435,7 @@ export function DeskView({
           const next = { status: 'blocked', reason: 'inbox' } as const
           if (sameHealth(health, next)) return
           setHealth(next)
-          quietReload.current = true
-          setAttempt((value) => value + 1)
+          refreshQuietly()
           notifyReadinessChanged()
           return
         }
@@ -444,8 +448,7 @@ export function DeskView({
         setHealth(next)
         // One quiet foreground read, so the desk card and the pill agree with
         // the rail; it never requests the narrative.
-        quietReload.current = true
-        setAttempt((value) => value + 1)
+        refreshQuietly()
         notifyReadinessChanged()
       })()
         .catch(() => {
@@ -459,18 +462,16 @@ export function DeskView({
       active = false
       window.clearInterval(timer)
     }
-  }, [health])
+  }, [health, refreshQuietly])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retry starts a fresh request.
   useEffect(() => {
     let active = true
     const run = async (): Promise<void> => {
-      // Consume the click once, at the start of the load: a failed or cancelled
-      // retry must not leak its acknowledgement into the next reload.
-      const retried = retryRequested.current
-      retryRequested.current = false
-      const quiet = quietReload.current
-      quietReload.current = false
+      const retried = request.mode === 'retry'
+      const quiet = request.mode === 'quiet'
+      const requestedSummary = request.mode === 'summary'
+      const foreground = retried || requestedSummary
+      if (foreground && retryPhase.current === 'queued') retryPhase.current = 'running'
       try {
         const result = await window.desk.getBrief()
         if (!active) return
@@ -485,7 +486,11 @@ export function DeskView({
           recordOnboardingEvent('onboarding_activated')
         }
         const needsNarrative =
-          !quiet && !result.data.narrative && typeof window.desk.getBriefNarrative === 'function'
+          !quiet &&
+          !result.data.sample &&
+          (requestedSummary || result.data.backgroundAi !== false) &&
+          !result.data.narrative &&
+          typeof window.desk.getBriefNarrative === 'function'
         const lookedAgainAt =
           retried &&
           (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
@@ -499,7 +504,9 @@ export function DeskView({
         })
         if (!needsNarrative) return
         try {
-          const written = await window.desk.getBriefNarrative(result.data.generatedAt)
+          const written = await (requestedSummary
+            ? window.desk.getBriefNarrative(result.data.generatedAt, 'owner-requested')
+            : window.desk.getBriefNarrative(result.data.generatedAt))
           if (!active) return
           const narrative = written.ok
             ? written.data
@@ -540,16 +547,23 @@ export function DeskView({
             status: 'error',
             error: { code: 'INTERNAL', message: 'The main process did not respond.' },
           })
+      } finally {
+        if (active && foreground) {
+          const again = retryPhase.current === 'refresh-after'
+          retryPhase.current = 'idle'
+          if (again) refreshQuietly()
+        }
       }
     }
     void run()
     return () => {
       active = false
     }
-  }, [attempt, inboxRevision])
+  }, [request, refreshQuietly])
 
   const retry = (): void => {
-    retryRequested.current = true
+    if (retryPhase.current !== 'idle') return
+    retryPhase.current = 'queued'
     if (
       state.status !== 'success' ||
       state.data.narrative?.status !== 'error' ||
@@ -558,7 +572,12 @@ export function DeskView({
     ) {
       setState({ status: 'loading' })
     }
-    setAttempt((value) => value + 1)
+    setRequest({ mode: 'retry' })
+  }
+  const requestSummary = (): void => {
+    if (retryPhase.current !== 'idle') return
+    retryPhase.current = 'queued'
+    setRequest({ mode: 'summary' })
   }
   const [sampleError, setSampleError] = useState<string | null>(null)
   const [clearingSamples, setClearingSamples] = useState(false)
@@ -572,7 +591,7 @@ export function DeskView({
         setSampleError(result.error.message)
         return
       }
-      retry()
+      refreshQuietly()
     } catch {
       setSampleError('The main process did not respond.')
     } finally {
@@ -580,12 +599,19 @@ export function DeskView({
     }
   }
   const narrative = state.status === 'success' ? state.data.narrative : undefined
+  const canWriteSummary =
+    state.status === 'success' &&
+    state.data.backgroundAi === false &&
+    !state.data.sample &&
+    !state.narrativePending &&
+    narrative?.status !== 'ok'
   const canRetry =
     state.status === 'error' ||
     (state.status === 'success' &&
       (state.data.workbook.status === 'missing' ||
         state.data.workbook.status === 'invalid' ||
-        (narrative?.status === 'error' &&
+        (state.data.backgroundAi !== false &&
+          narrative?.status === 'error' &&
           narrative.retryable &&
           narrativeGap(narrative, state.narrativeUnreachable) === null)))
 
@@ -644,7 +670,7 @@ export function DeskView({
           <SourceFreshnessPanel />
           {(state.data.workbook.status === 'missing' && !state.data.workbook.hadBaseline) ||
           state.data.workbook.status === 'invalid' ? (
-            <DeskDataRecovery onChanged={retry} />
+            <DeskDataRecovery onChanged={refreshQuietly} />
           ) : null}
         </>
       )}
@@ -723,6 +749,16 @@ export function DeskView({
           ) : null}
           {state.data.digest ? (
             <DigestSection digest={state.data.digest} onOpenActivity={onOpenActivity} />
+          ) : null}
+          {canWriteSummary ? (
+            <div className="mt-3 flex flex-col items-start gap-1">
+              <button type="button" className={BUTTON} onClick={requestSummary}>
+                Write AI summary
+              </button>
+              <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+                Sends relevant work details to your configured AI provider.
+              </p>
+            </div>
           ) : null}
           {state.narrativePending || state.data.narrative ? (
             <>

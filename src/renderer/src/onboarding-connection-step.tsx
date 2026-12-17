@@ -22,6 +22,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
   const [key, setKey] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [keySaved, setKeySaved] = useState(false)
   const keyId = useId()
   const keyHintId = useId()
   const keyOptionalId = useId()
@@ -42,6 +43,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
   const model = read('llm_model')
   const master = read('endpoint_enabled')
   const disabled = master?.value === false
+  const hasSavedKey = keySaved || read('llm_key')?.hasValue === true
 
   /**
    * One minimal, ledgered call through the saved endpoint and key. The prompt
@@ -110,10 +112,11 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
     [],
   )
 
-  const next = async (skip: boolean): Promise<void> => {
+  const next = async (skip: boolean, advance = true): Promise<void> => {
     if (saving) return
     setError(null)
     if (skip) {
+      setKey('')
       onContinue()
       return
     }
@@ -126,8 +129,10 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
           setError(saved.error.message)
           return
         }
+        setKey('')
+        setKeySaved(true)
       }
-      onContinue()
+      if (advance) onContinue()
     } catch {
       setError('The main process did not respond.')
     } finally {
@@ -140,7 +145,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
       <div className="flex flex-col gap-1">
         <h2 className="m-0 text-base font-semibold">Your AI connection</h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
-          Needed for the written summary and for questions. You can do this later.
+          Optional. This is a connection to your own AI provider, not a Nexuus sign-in.
         </p>
       </div>
 
@@ -172,6 +177,13 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
             disabled={disabled}
             onSave={saveEndpoint}
             onTest={testConnection}
+            testBlocked={
+              key.trim()
+                ? 'Save the AI key before testing.'
+                : hasSavedKey
+                  ? null
+                  : 'Add an AI key before testing.'
+            }
             onOpenConsole={openProviderConsole}
           />
           {disabled ? (
@@ -200,12 +212,29 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
               className="w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]"
             />
             <p id={keyHintId} className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-              Encrypted by this computer. Never written to your data folder.
+              Saved encrypted in your local profile by this computer’s secure storage. If secure
+              storage is locked or unavailable, set up AI later.
             </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={saving || !key.trim()}
+                onClick={() => void next(false, false)}
+              >
+                Save AI key
+              </button>
+              {hasSavedKey ? (
+                <span role="status" className="text-xs text-[var(--muted)]">
+                  AI key saved on this device.
+                </span>
+              ) : null}
+            </div>
           </div>
           <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-            Nexuus sends your questions and the context an answer needs to this endpoint. Nothing
-            else.
+            A connection test sends only a short test prompt to the saved endpoint. When you ask for
+            help or request an AI summary, relevant details go to that provider. Automatic AI are an
+            option in Settings.
           </p>
         </div>
       ) : null}

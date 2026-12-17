@@ -13,6 +13,7 @@ type SourceChoice =
 export interface DataStepProps {
   /** The data choice has been written; `notice` says what changed, if anything. */
   readonly onContinue: (notice?: string) => void
+  readonly onBack?: (() => void) | undefined
 }
 
 /**
@@ -20,7 +21,7 @@ export interface DataStepProps {
  * read-only inspection, and offers the labelled sample desk beside it. Nothing
  * is written until Continue, and the sample is never seeded without a click.
  */
-export function DataStep({ onContinue }: DataStepProps): JSX.Element {
+export function DataStep({ onContinue, onBack }: DataStepProps): JSX.Element {
   const [choice, setChoice] = useState<SourceChoice>({ kind: 'unchosen' })
   const [attempt, setAttempt] = useState(0)
   const [applying, setApplying] = useState(false)
@@ -189,7 +190,12 @@ export function DataStep({ onContinue }: DataStepProps): JSX.Element {
         </p>
       ) : null}
 
-      <div className="sticky bottom-0 flex justify-end bg-[var(--surface)] pt-2">
+      <div className="sticky bottom-0 flex justify-end gap-2 bg-[var(--surface)] pt-2">
+        {onBack ? (
+          <button type="button" className={BUTTON} disabled={applying} onClick={onBack}>
+            Back
+          </button>
+        ) : null}
         <button
           type="button"
           className={PRIMARY}

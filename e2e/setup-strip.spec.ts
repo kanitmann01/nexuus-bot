@@ -23,6 +23,7 @@ test('a packaged desk shows the Get started strip after setup, previews the samp
     await expect(dialog).toBeVisible()
 
     // Finish setup without choosing the sample or an AI key.
+    await dialog.getByRole('button', { name: 'Continue on this device' }).click()
     await dialog.getByRole('button', { name: 'Continue' }).click()
     await expect(dialog.getByRole('heading', { name: 'Your AI connection' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Set up later' }).click()

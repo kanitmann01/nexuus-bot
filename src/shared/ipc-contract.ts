@@ -14,6 +14,7 @@ import {
   keyCommitmentGetRequestSchema,
   keyCommitmentSchema,
 } from './key-commitment'
+import { localProfileSchema } from './local-profile'
 import { modelErrorFieldSchema, modelReplySchema } from './model'
 import { onboardingRecordRequestSchema } from './onboarding'
 import { marketplaceEntriesSchema, pluginRunResultSchema, pluginSummariesSchema } from './plugins'
@@ -411,6 +412,10 @@ export const arrivalCompleteRequestSchema = z.void()
 const arrivalCompleteResultSchema = ipcResultSchema(arrivalStateSchema)
 export type ArrivalCompleteResult = z.infer<typeof arrivalCompleteResultSchema>
 
+export const localProfileGetRequestSchema = z.void()
+export const localProfileResultSchema = ipcResultSchema(localProfileSchema)
+export type LocalProfileResult = z.infer<typeof localProfileResultSchema>
+
 /** `sample-desk:use` takes no arguments; the sample folder is created in main. */
 export const sampleDeskUseRequestSchema = z.void()
 const sampleDeskUseResultSchema = ipcResultSchema(
@@ -521,7 +526,10 @@ export type WorkbookClearMappingResult = z.infer<typeof workbookClearMappingResu
 export const briefGetRequestSchema = z.strictObject({})
 export const briefIpcResultSchema = ipcResultSchema(briefSchema)
 export type BriefIpcResult = z.infer<typeof briefIpcResultSchema>
-export const briefNarrativeRequestSchema = z.strictObject({ generatedAt: z.number().int().safe() })
+export const briefNarrativeRequestSchema = z.strictObject({
+  generatedAt: z.number().int().safe(),
+  mode: z.literal('owner-requested').optional(),
+})
 export const briefNarrativeIpcResultSchema = ipcResultSchema(briefNarrativeSchema)
 export type BriefNarrativeIpcResult = z.infer<typeof briefNarrativeIpcResultSchema>
 

@@ -12,6 +12,13 @@ test('the packaged desk shell opens and switches views', async () => {
     const app = await electron.launch({
       executablePath: packagedExecutablePath(),
       args: [`--user-data-dir=${userDataDir}`],
+      env: {
+        ...(process.env as Record<string, string>),
+        NEXUUS_DATA_DIR: '',
+        NEXUUS_MAIL_FOLDER: '',
+        OneDrive: '',
+        OneDriveCommercial: '',
+      },
     })
 
     try {
@@ -57,10 +64,12 @@ test('the packaged desk shell opens and switches views', async () => {
       await expect(
         window.getByText(`Version ${envelope.data.version}`, { exact: true }),
       ).toBeVisible()
-      // #217: an unconfigured endpoint reads as calm prose, not an alert.
-      await expect(window.getByRole('region', { name: 'Opening brief' })).toContainText(
-        'without a connection',
-      )
+      // A new desk doesn't try its provider until the owner requests a
+      // summary. #217 still requires a calm error for a missing connection.
+      const brief = window.getByRole('region', { name: 'Opening brief' })
+      await expect(brief).not.toContainText('without a connection')
+      await brief.getByRole('button', { name: 'Write AI summary' }).click()
+      await expect(brief).toContainText('without a connection')
       await expect(window.getByRole('alert')).toHaveCount(0)
 
       await rail.getByRole('button', { name: 'Memory' }).click()

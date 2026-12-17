@@ -13,7 +13,7 @@ interface FirstRunState {
 }
 
 /**
- * Decides between the desk alone and the desk under the setup modal. The one
+ * Decides between the desk and setup. The one
  * durable marker is `arrival_completed`, written by completing or skipping the
  * modal; a stored AI key is no longer a shortcut past setup, because the data
  * choice comes first.
@@ -21,7 +21,6 @@ interface FirstRunState {
 export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   const [done, setDone] = useState(false)
   const [dismissed, setDismissed] = useState(false)
-  const [session, setSession] = useState(0)
   const [attempt, setAttempt] = useState(0)
 
   const getFirstRun = useCallback(async (): Promise<IpcResult<FirstRunState>> => {
@@ -65,22 +64,11 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
 
   const showModal = !done && !dismissed && !firstRun.data.completed
 
-  return (
-    <>
-      {/* The key remounts the desk after setup, so it reads the chosen data
-          source instead of the one it painted behind the modal. */}
-      <div key={session} className="contents" inert={showModal}>
-        {children}
-      </div>
-      {showModal ? (
-        <OnboardingModal
-          onClose={() => setDismissed(true)}
-          onComplete={() => {
-            setDone(true)
-            setSession((value) => value + 1)
-          }}
-        />
-      ) : null}
-    </>
+  // Do not merely hide a mounted Desk. Its first reads can use AI; nothing
+  // behind this onboarding screen should load before a deliberate open.
+  return showModal ? (
+    <OnboardingModal onClose={() => setDismissed(true)} onComplete={() => setDone(true)} />
+  ) : (
+    <>{children}</>
   )
 }

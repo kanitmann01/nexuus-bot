@@ -3,6 +3,7 @@ import { type LoopStatus, loopStatusSchema } from '../../shared/agent-loop'
 import { type IpcError, type SettingEntry, settingEntrySchema } from '../../shared/ipc-contract'
 import { settingDefinition } from '../../shared/settings'
 import { type EndpointTestResult, EndpointView } from './endpoint-view'
+import { LocalProfileSettings } from './local-profile'
 import { notifyReadinessChanged } from './readiness-refresh'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SETTING_HINTS, SETTING_LABELS } from './settings-meta'
@@ -547,6 +548,8 @@ export function SettingsView({
           </p>
         ) : null}
       </section>
+
+      <LocalProfileSettings />
 
       <section className={CARD} aria-label="Onboarding log export">
         <h3 className="mt-0 mb-3 text-sm font-semibold">Onboarding log</h3>

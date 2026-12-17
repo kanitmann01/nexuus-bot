@@ -90,10 +90,10 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
       const window = await first.firstWindow()
       await enterDesk(window, 'sk-e2e-feedback')
       await expect(window.getByRole('heading', { name: 'Desk', level: 1 })).toBeVisible()
-      // #217: wait for the brief to settle; an unconfigured endpoint is calm, not an alert.
-      await expect(window.getByRole('region', { name: 'Opening brief' })).toContainText(
-        'without a connection',
-      )
+      // #217: an explicitly requested summary with no endpoint is calm, not an alert.
+      const brief = window.getByRole('region', { name: 'Opening brief' })
+      await brief.getByRole('button', { name: 'Write AI summary' }).click()
+      await expect(brief).toContainText('without a connection')
       seedProfile(dir, stub.url)
       stub.release()
       const accepted = await ask(window, 'E2E-APPROVE mark this item')
@@ -224,13 +224,11 @@ test('packaged feedback and cited belief survive relaunch; settled dismissal is 
         'ledger-all-observed-calls-only-configured-endpoint',
         {
           asks: ledger.filter((row) => row.purpose === 'ask' && row.outcome === 'complete').length,
-          hasUnattendedBrief: ledger.some(
-            (row) => row.purpose === 'brief' && row.outcome === 'error',
-          ),
+          hasUnattendedBrief: ledger.some((row) => row.purpose === 'brief'),
           allConfigured: ledger.every((row) => row.endpoint === new URL(stub.url).origin),
           knownPurposes: ledger.every((row) => row.purpose === 'ask' || row.purpose === 'brief'),
         },
-        { asks: 6, hasUnattendedBrief: true, allConfigured: true, knownPurposes: true },
+        { asks: 6, hasUnattendedBrief: false, allConfigured: true, knownPurposes: true },
       )
     } finally {
       await second.close()

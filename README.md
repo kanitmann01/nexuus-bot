@@ -33,7 +33,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
-The first run asks for an AI key and a data folder. The key is encrypted with Electron `safeStorage`; the app needs an available OS secret store. A key alone does not configure a model endpoint: set the base URL and model in Settings, where `Test connection` checks them before you leave.
+You can open Desk without an AI key or data folder. The optional local desk name belongs to this computer account and is not a Nexuus login or app lock. New desks keep automatic AI off; change that in **Settings → Local desk**. Existing desks keep their prior behavior. Ask, **Write AI summary**, and **Test connection** can contact the configured provider. Keys are encrypted with Electron `safeStorage` and require an available OS secret store.
 
 To build and run the local checks:
 

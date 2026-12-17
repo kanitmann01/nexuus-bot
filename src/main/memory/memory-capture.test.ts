@@ -27,6 +27,7 @@ let cards: InboxCardsApi
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 let capture: MemoryCapture
 let sampleActive = false
+let allowAutomaticModel = true
 let extractorReply = JSON.stringify({ facts: [{ text: FACT, kind: 'fact' }] })
 
 const jsonReply = (content: string): Response =>
@@ -75,6 +76,7 @@ beforeEach(() => {
   handlers.set('memory_draft', createMemoryDraftHandler(gate))
   cards = createInboxCardsApi(db, { activity, handlers })
   sampleActive = false
+  allowAutomaticModel = true
   extractorReply = JSON.stringify({ facts: [{ text: FACT, kind: 'fact' }] })
   fetchMock = vi.fn<typeof fetch>(async () => jsonReply(extractorReply))
   const model = createModelClient({
@@ -87,13 +89,15 @@ beforeEach(() => {
     timeoutMs: 1000,
     ledger: createModelCallLedger(db),
   })
-  capture = createMemoryCapture({
+  const captureOptions = {
     database: db,
     model,
     cards,
     activity,
     isSampleActive: () => sampleActive,
-  })
+    allowAutomaticModel: () => allowAutomaticModel,
+  }
+  capture = createMemoryCapture(captureOptions)
 })
 
 afterEach(() => {
@@ -102,6 +106,21 @@ afterEach(() => {
 })
 
 describe('memory capture staging', () => {
+  it('keeps local proposals without a second provider request until automatic AI is allowed', async () => {
+    allowAutomaticModel = false
+    const local = await capture.capture(`${FACT}.`)
+    expect(local).toEqual({ staged: 1, proposed: 1, method: 'direct' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(memoryLedgerRows()).toBe(0)
+
+    allowAutomaticModel = true
+    extractorReply = JSON.stringify({ facts: [{ text: 'I prefer tea', kind: 'preference' }] })
+    const optedIn = await capture.capture('I prefer tea.')
+    expect(optedIn).toEqual({ staged: 1, proposed: 1, method: 'model' })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(memoryLedgerRows()).toBe(1)
+  })
+
   it('stages exactly one draft card from an owner fact and stores nothing yet', async () => {
     seedMemory(`${SENTINEL} pre-existing note about Marta`)
     const result = await capture.capture(`${FACT}.`)
