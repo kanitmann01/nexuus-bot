@@ -14,6 +14,8 @@ export interface DataStepProps {
   /** The data choice has been written; `notice` says what changed, if anything. */
   readonly onContinue: (notice?: string) => void
   readonly onBack?: (() => void) | undefined
+  readonly onSkip?: (() => void) | undefined
+  readonly finishing?: boolean
 }
 
 /**
@@ -21,7 +23,12 @@ export interface DataStepProps {
  * read-only inspection, and offers the labelled sample desk beside it. Nothing
  * is written until Continue, and the sample is never seeded without a click.
  */
-export function DataStep({ onContinue, onBack }: DataStepProps): JSX.Element {
+export function DataStep({
+  onContinue,
+  onBack,
+  onSkip,
+  finishing = false,
+}: DataStepProps): JSX.Element {
   const [choice, setChoice] = useState<SourceChoice>({ kind: 'unchosen' })
   const [attempt, setAttempt] = useState(0)
   const [applying, setApplying] = useState(false)
@@ -107,16 +114,70 @@ export function DataStep({ onContinue, onBack }: DataStepProps): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-base font-semibold">Your data</h2>
+        <h2 className="m-0 text-2xl font-semibold tracking-tight sm:text-3xl">
+          Bring in your sources
+        </h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
-          Choose the folder holding the workbook Nexuus should read.
+          Choose a folder or try fictional data. Change sources later in Settings.
         </p>
       </div>
 
+      <ul aria-label="Sources you can use" className="m-0 grid list-none gap-2 p-0">
+        {[
+          ['Workbook', 'Read updates from a folder you choose.'],
+          ['Calendar', 'See upcoming commitments from a calendar file.'],
+          ['Mail', 'Review messages from a local mail folder.'],
+        ].map(([name, description]) => (
+          <li
+            key={name}
+            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-2"
+          >
+            <span className="text-sm font-semibold">{name}</span>
+            <span className="text-xs leading-relaxed text-[var(--text-2)]">{description}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {dataSource.status === 'success' ? (
+          <>
+            <button
+              type="button"
+              className={PRIMARY}
+              disabled={applying || finishing}
+              onClick={() => void chooseFolder()}
+            >
+              Choose folder
+            </button>
+            <button
+              type="button"
+              className={`${BUTTON} border-[var(--accent)]`}
+              disabled={applying || finishing}
+              aria-pressed={choice.kind === 'sample'}
+              onClick={() => setChoice({ kind: 'sample' })}
+            >
+              Use the sample desk
+            </button>
+          </>
+        ) : null}
+        {onSkip ? (
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={applying || finishing}
+            onClick={onSkip}
+          >
+            {finishing ? 'Saving…' : 'Set up later'}
+          </button>
+        ) : null}
+      </div>
+
       <div className="flex flex-col gap-2">
-        <span className={FIELD_LABEL}>Workbook folder</span>
+        <span className={FIELD_LABEL}>
+          {choice.kind === 'sample' ? 'Sample desk selected' : 'Workbook folder'}
+        </span>
         {dataSource.status === 'loading' ? (
           <p role="status" className="m-0 text-sm text-[var(--muted)]">
             Reading the data source…
@@ -138,47 +199,35 @@ export function DataStep({ onContinue, onBack }: DataStepProps): JSX.Element {
         ) : null}
         {dataSource.status === 'success' ? (
           <>
-            <div className="flex items-center gap-3 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3.5 py-2.5">
-              <p
-                className="m-0 min-w-0 flex-1 truncate text-sm text-[var(--text-2)]"
-                title={choice.kind === 'sample' ? '' : (path ?? '')}
-              >
-                {choice.kind === 'sample'
-                  ? 'Sample desk'
-                  : choice.kind === 'default'
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] px-3 py-1.5">
+              {choice.kind === 'sample' ? (
+                <p className="m-0 min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-2)]">
+                  Continue to load the fictional workbook, calendar and inbox.
+                </p>
+              ) : (
+                <p
+                  className="m-0 min-w-0 flex-1 truncate text-sm text-[var(--text-2)]"
+                  title={path ?? ''}
+                >
+                  {choice.kind === 'default'
                     ? 'Default app data folder'
                     : (path ?? 'Default app data folder')}
-              </p>
-              <button type="button" className={BUTTON} onClick={() => void chooseFolder()}>
-                Choose folder
-              </button>
+                </p>
+              )}
+              {usingDefault ? null : (
+                <button
+                  type="button"
+                  className={`${BUTTON} px-2 py-1 text-xs`}
+                  disabled={applying || finishing}
+                  onClick={() => setChoice({ kind: 'default' })}
+                >
+                  Use the default folder
+                </button>
+              )}
             </div>
             {choice.kind === 'sample' ? null : <SourceCheck path={path} />}
-            {usingDefault ? null : (
-              <button
-                type="button"
-                className={`${BUTTON} self-start`}
-                onClick={() => setChoice({ kind: 'default' })}
-              >
-                Use the default folder
-              </button>
-            )}
-            <button
-              type="button"
-              className={`${BUTTON} self-start`}
-              aria-pressed={choice.kind === 'sample'}
-              onClick={() => setChoice({ kind: 'sample' })}
-            >
-              Use the sample desk
-            </button>
-            {choice.kind === 'sample' ? (
-              <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-                A small labelled workbook and a few inbox lines. Nothing here is your real work.
-              </p>
-            ) : null}
             <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
-              Read-only. Nexuus reads this folder and keeps its own snapshot. It never changes your
-              files.
+              No cloud account. Nexuus reads your source files without moving or changing them.
             </p>
           </>
         ) : null}
@@ -190,16 +239,21 @@ export function DataStep({ onContinue, onBack }: DataStepProps): JSX.Element {
         </p>
       ) : null}
 
-      <div className="sticky bottom-0 flex justify-end gap-2 bg-[var(--surface)] pt-2">
+      <div className="flex flex-wrap justify-end gap-2">
         {onBack ? (
-          <button type="button" className={BUTTON} disabled={applying} onClick={onBack}>
+          <button
+            type="button"
+            className={BUTTON}
+            disabled={applying || finishing}
+            onClick={onBack}
+          >
             Back
           </button>
         ) : null}
         <button
           type="button"
           className={PRIMARY}
-          disabled={applying || dataSource.status !== 'success'}
+          disabled={applying || finishing || dataSource.status !== 'success'}
           onClick={() => void apply()}
         >
           {applying ? 'Saving…' : 'Continue'}
