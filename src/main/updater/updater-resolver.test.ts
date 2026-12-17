@@ -52,6 +52,10 @@ describe('updater with a release resolver', () => {
     await updater.download()
     updater.install()
     updateCurrent()
+    engine.checkForUpdates.mockResolvedValueOnce({
+      isUpdateAvailable: true,
+      updateInfo: { version: '0.2.0-alpha.1' },
+    })
     await updater.rollback()
     expect(engine.setFeedURL).toHaveBeenLastCalledWith(
       'https://github.com/owner/repo/releases/download/v0.2.0-alpha.1/',

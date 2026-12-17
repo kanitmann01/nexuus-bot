@@ -80,7 +80,7 @@ export function UpdatePanel({
   const run = async <T,>(
     operation: () => Promise<IpcResult<T>>,
     success: (data: T) => void,
-    restore?: () => void,
+    restore?: () => void | Promise<void>,
   ) => {
     setError(null)
     setBusy(true)
@@ -88,11 +88,11 @@ export function UpdatePanel({
       const result = await operation()
       if (result.ok) success(result.data)
       else {
-        restore?.()
+        await restore?.()
         setError(result.error)
       }
     } catch {
-      restore?.()
+      await restore?.()
       setError(bridgeError)
     } finally {
       setBusy(false)
@@ -151,6 +151,9 @@ export function UpdatePanel({
       {error && (
         <p role="alert" data-error-code={error.code} className="m-0 text-sm text-[var(--bad)]">
           {error.message}
+          {state.status === 'idle' &&
+            (error.code === 'ROLLBACK_FAILED' || error.code === 'UPDATE_DOWNLOAD_FAILED') &&
+            ' Use Check for updates to refresh the download offer.'}
         </p>
       )}
       {state.status === 'checking' && <p className="m-0 text-sm">Checking...</p>}
@@ -232,7 +235,18 @@ export function UpdatePanel({
               void run(
                 () => window.desk.rollbackUpdate(),
                 setState,
-                () => setState(previous),
+                async () => {
+                  if (previous.status !== 'available' && previous.status !== 'downloaded') return
+                  // Discard the actionable snapshot until we hear whether the
+                  // main process was able to preserve it.
+                  setState({ status: 'idle', version: null })
+                  try {
+                    const result = await window.desk.getUpdateState()
+                    if (result.ok) setState(result.data)
+                  } catch {
+                    // A fresh explicit check can recover from a missed state read.
+                  }
+                },
               )
             }}
           >
