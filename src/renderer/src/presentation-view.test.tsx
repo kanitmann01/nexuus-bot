@@ -6,7 +6,7 @@ import type {
   PresentationSelection,
   SavedPresentationDraft,
 } from '../../shared/presentation'
-import { AgentsView } from './presentation-view'
+import { AgentsView } from './agents-view'
 
 const workbook = (index: number): PresentationEvidence => ({
   id: `evidence-${index}`,

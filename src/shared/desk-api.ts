@@ -14,6 +14,11 @@ import type {
   CommitmentSetStatusRequest,
 } from './commitment'
 import type {
+  FollowThroughEntryResult,
+  FollowThroughRequest,
+  FollowThroughResult,
+} from './follow-through'
+import type {
   InboxCardActionResult,
   InboxCardEditRequest,
   InboxCardIdRequest,
@@ -155,6 +160,8 @@ export interface DeskApi {
   setupProfile(request: AuthSetupRequest): Promise<AuthStateResult>
   login(request: AuthLoginRequest): Promise<AuthStateResult>
   logout(): Promise<AuthStateResult>
+  followThrough(request: FollowThroughRequest): Promise<FollowThroughResult>
+  getFollowThroughEntry(): Promise<FollowThroughEntryResult>
   loadPresentationEvidence(request: PresentationLoad): Promise<PresentationLoadResult>
   buildPresentationOutline(request: PresentationBuild): Promise<PresentationBuildResult>
   reviewPresentation(request: PresentationReview): Promise<PresentationReviewResult>

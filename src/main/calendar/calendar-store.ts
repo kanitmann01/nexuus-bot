@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import type { DatabaseHandle } from '../database/database'
 import { calendarBreakdowns, calendarMeta } from '../database/schema'
@@ -26,6 +27,10 @@ export type CalendarIndex = number | bigint
 
 /** The `meta` key holding the explicitly chosen calendar file. */
 export const CALENDAR_PATH_KEY = 'calendar_path'
+const CALENDAR_CONNECTION_KEY = 'calendar_connection_revision'
+
+export const getCalendarConnectionRevision = (database: CalendarDatabase): string =>
+  getFlag(database, CALENDAR_CONNECTION_KEY) ?? 'legacy'
 
 const checkIndex = (idx: CalendarIndex): CalendarIndex => {
   if (typeof idx === 'bigint') {
@@ -181,7 +186,10 @@ export const getFlag = (database: CalendarDatabase, key: string): string | null 
  * Stored under one fixed key, so a new choice replaces the previous one.
  */
 export const setCalendarPath = (database: CalendarDatabase, path: string): void => {
-  setFlag(database, CALENDAR_PATH_KEY, path)
+  database.orm.transaction((orm) => {
+    setFlag({ ...database, orm }, CALENDAR_PATH_KEY, path)
+    setFlag({ ...database, orm }, CALENDAR_CONNECTION_KEY, randomUUID())
+  })
 }
 
 /** Return the chosen calendar file, or null before one is chosen. */
@@ -195,5 +203,8 @@ export const getCalendarPath = (database: CalendarDatabase): string | null =>
  * breakdown cache are kept, so reconnecting the same file restores them.
  */
 export const clearCalendarPath = (database: CalendarDatabase): void => {
-  database.orm.delete(calendarMeta).where(eq(calendarMeta.key, CALENDAR_PATH_KEY)).run()
+  database.orm.transaction((orm) => {
+    orm.delete(calendarMeta).where(eq(calendarMeta.key, CALENDAR_PATH_KEY)).run()
+    setFlag({ ...database, orm }, CALENDAR_CONNECTION_KEY, randomUUID())
+  })
 }

@@ -7,6 +7,8 @@ const deskApi: DeskApi = {
   setupProfile: (request) => ipcRenderer.invoke(IPC_CHANNELS.authSetup, request),
   login: (request) => ipcRenderer.invoke(IPC_CHANNELS.authLogin, request),
   logout: () => ipcRenderer.invoke(IPC_CHANNELS.authLogout),
+  followThrough: (request) => ipcRenderer.invoke(IPC_CHANNELS.followThrough, request),
+  getFollowThroughEntry: () => ipcRenderer.invoke(IPC_CHANNELS.followThroughEntry),
   loadPresentationEvidence: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationLoad, request),
   buildPresentationOutline: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationBuild, request),

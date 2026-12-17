@@ -242,16 +242,18 @@ export function nudgeIntoView(target: HTMLElement): void {
 export function StarterQuestions({
   starters,
   onPick,
+  revealInDrawer,
 }: {
   starters: readonly StarterQuestion[]
   onPick: (question: string) => void
+  revealInDrawer: boolean
 }): JSX.Element | null {
   const listRef = useRef<HTMLUListElement | null>(null)
   const hasStarters = starters.length > 0
-  // At the minimum window the desk pushes the composer below the fold; nudge the
-  // list into view by the smallest amount, and again if the window is resized.
+  // Only the explicitly opened drawer should reveal its starters automatically.
+  // Inline suggestions must not move the Desk when local results arrive or resize.
   useEffect(() => {
-    if (!hasStarters) return
+    if (!hasStarters || !revealInDrawer) return
     const list = listRef.current
     if (!list) return
     const ensureVisible = (): void => {
@@ -260,7 +262,7 @@ export function StarterQuestions({
     ensureVisible()
     window.addEventListener('resize', ensureVisible)
     return () => window.removeEventListener('resize', ensureVisible)
-  }, [hasStarters])
+  }, [hasStarters, revealInDrawer])
   if (!hasStarters) return null
   return (
     <div className="mt-4 flex flex-col gap-2">

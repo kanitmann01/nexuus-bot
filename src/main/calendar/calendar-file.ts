@@ -56,6 +56,11 @@ export interface CalendarEvent {
   readonly attendeeNames: readonly string[]
 }
 
+// Private parser provenance, never an enumerable field on a renderer event.
+const explicitReviewEvents = new WeakSet<CalendarEvent>()
+export const isExplicitCalendarOccurrence = (event: CalendarEvent): boolean =>
+  explicitReviewEvents.has(event)
+
 /** One read calendar file: its bounded upcoming events plus source facts. */
 export interface CalendarDocument {
   readonly events: CalendarEvent[]
@@ -63,6 +68,13 @@ export interface CalendarDocument {
   readonly generatedAt: number | null
   readonly sourceKind: CalendarSourceKind
 }
+
+const explicitFlowGenerations = new WeakSet<CalendarDocument>()
+export const hasExplicitFlowGeneration = (document: CalendarDocument): boolean =>
+  explicitFlowGenerations.has(document)
+const completeIcsDocuments = new WeakSet<CalendarDocument>()
+export const hasCompleteIcsContainer = (document: CalendarDocument): boolean =>
+  completeIcsDocuments.has(document)
 
 /** The plain refusal every not-a-calendar pick shares. */
 export const CALENDAR_FILE_INVALID_REASON =
@@ -265,6 +277,46 @@ const sortAndCap = (events: CalendarEvent[], limit: number): CalendarEvent[] =>
     )
     .slice(0, limit)
 
+// Exact follow-through never binds floating time, all-day dates, rolled dates,
+// or an offset the ordinary display parser can normalize permissively.
+const validWallTime = (parts: RegExpExecArray): boolean => {
+  const [year, month, day, hour, minute, second] = parts
+    .slice(1, 7)
+    .map((part) => Number(part ?? 0))
+  if (
+    year === undefined ||
+    month === undefined ||
+    day === undefined ||
+    hour === undefined ||
+    minute === undefined ||
+    second === undefined
+  )
+    return false
+  const date = new Date(0)
+  date.setUTCFullYear(year, month - 1, day)
+  return (
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59
+  )
+}
+
+const absoluteIcsDate = (value: string | null): boolean => {
+  const parts =
+    value === null ? null : /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value.trim())
+  return parts !== null && validWallTime(parts)
+}
+
+const absoluteFlowDate = (value: unknown): boolean => {
+  if (typeof value !== 'string') return false
+  const parts = FLOW_DATE_TIME.exec(value.trim())
+  const zone = parts?.[8]
+  if (!parts || !zone || !validWallTime(parts)) return false
+  return zone === 'Z' || (Number(zone.slice(1, 3)) <= 23 && Number(zone.slice(-2)) <= 59)
+}
+
 /** The pure iCalendar part: parse already-read text into a bounded document. */
 const parseIcsDocument = (
   content: string,
@@ -283,11 +335,26 @@ const parseIcsDocument = (
   const horizonEnd = now + horizonMs
   let current: RawEvent | null = null
   let nested = 0
+  const components: string[] = []
+  const cancellation = lines.some((line) => /^METHOD:CANCEL\s*$/i.test(line))
+  const reviewCandidates: CalendarEvent[] = []
+  const ambiguousUids = new Set<string>()
+  const identityFields = new Set(['UID', 'DTSTART', 'DTEND', 'STATUS', 'SUMMARY'])
+  const recurrenceFields = new Set(['RRULE', 'RDATE', 'EXDATE', 'EXRULE', 'RECURRENCE-ID'])
+  const seen = new Set<string>()
+  const eventUids = new Set<string>()
+  let blockedEvent = false
+  let sawRoot = false
+  let closedRoot = false
+  let malformedRoot = false
 
-  const flush = (): void => {
+  const flush = (complete = false): void => {
     if (!current) return
     const event = current
     current = null
+    if (blockedEvent) {
+      for (const uid of eventUids) ambiguousUids.add(uid)
+    }
     const startsRaw = event.starts?.trim() ?? null
     const startsAt = startsRaw === null ? null : parseCalendarDate(startsRaw)
     if (startsAt === null) return
@@ -301,7 +368,7 @@ const parseIcsDocument = (
     if (event.status?.trim().toUpperCase() === 'CANCELLED') return
     if (effectiveEnd < now || startsAt > horizonEnd) return
     const summary = event.summary?.trim() || 'Untitled event'
-    events.push({
+    const occurrence: CalendarEvent = {
       uid: event.uid?.trim() || `${startsAt}:${summary}`,
       summary,
       startsAt,
@@ -310,7 +377,17 @@ const parseIcsDocument = (
       allDay: startsRaw !== null && DATE.test(startsRaw),
       attendees: boundAttendeeCount(event.attendees.length),
       attendeeNames: boundAttendeeNames(event.attendees),
-    })
+    }
+    if (
+      complete &&
+      !cancellation &&
+      !blockedEvent &&
+      event.uid?.trim() &&
+      absoluteIcsDate(startsRaw) &&
+      (event.ends === null || absoluteIcsDate(event.ends))
+    )
+      reviewCandidates.push(occurrence)
+    events.push(occurrence)
   }
 
   for (const line of lines) {
@@ -319,8 +396,16 @@ const parseIcsDocument = (
     const { name, params, value } = property
     const component = value.trim().toUpperCase()
     if (name === 'BEGIN') {
+      if (component === 'VCALENDAR') {
+        if (sawRoot || components.length !== 0) malformedRoot = true
+        sawRoot = true
+      }
+      components.push(component)
       if (component === 'VEVENT' && nested === 0) {
         flush()
+        seen.clear()
+        eventUids.clear()
+        blockedEvent = false
         current = {
           uid: null,
           summary: null,
@@ -336,10 +421,23 @@ const parseIcsDocument = (
       continue
     }
     if (name === 'END') {
+      const complete =
+        component === 'VEVENT' &&
+        components.length === 2 &&
+        components[0] === 'VCALENDAR' &&
+        components[1] === 'VEVENT'
+      if (component === 'VCALENDAR' && components.length === 1 && components[0] === component) {
+        closedRoot = true
+      }
+      const wasInRoot = components.includes('VCALENDAR')
+      if (components.pop() !== component) {
+        if (wasInRoot || component === 'VCALENDAR') malformedRoot = true
+        components.length = 0
+      }
       if (nested > 0) {
         nested--
       } else if (component === 'VEVENT') {
-        flush()
+        flush(complete)
       }
       continue
     }
@@ -349,6 +447,17 @@ const parseIcsDocument = (
       continue
     }
     if (!current || nested > 0) continue
+    if (name === 'UID' && value.trim()) eventUids.add(value.trim())
+    if (identityFields.has(name)) {
+      if (seen.has(name)) blockedEvent = true
+      seen.add(name)
+    }
+    if (
+      recurrenceFields.has(name) ||
+      ((name === 'DTSTART' || name === 'DTEND') &&
+        params.some((param) => /^(?:TZID\s*=|VALUE\s*=\s*(?!DATE-TIME\s*$))/i.test(param)))
+    )
+      blockedEvent = true
     switch (name) {
       case 'UID':
         current.uid = value
@@ -375,12 +484,18 @@ const parseIcsDocument = (
   }
   // A truncated file may end inside an event: keep what was fully read.
   flush()
-
-  return {
+  const document: CalendarDocument = {
     events: sortAndCap(events, limit),
     generatedAt: stamps.length > 0 ? Math.max(...stamps) : null,
     sourceKind: 'ics',
   }
+  if (closedRoot && !malformedRoot) {
+    completeIcsDocuments.add(document)
+    for (const event of reviewCandidates) {
+      if (!ambiguousUids.has(event.uid)) explicitReviewEvents.add(event)
+    }
+  }
+  return document
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -417,8 +532,9 @@ const flowEvent = (item: unknown): CalendarEvent | null => {
   if (endsAt === null && start.allDay) endsAt = nextLocalMidnight(start.at)
   const summary = flowText(item.subject ?? item.summary) || 'Untitled event'
   const attendees = parseFlowAttendees(item.attendees ?? item.attendeeNames ?? item.attendee_names)
-  const uid = flowText(item.id ?? item.uid) || `${start.at}:${summary}`
-  return {
+  const explicitUid = flowText(item.id ?? item.uid)
+  const uid = explicitUid || `${start.at}:${summary}`
+  const occurrence: CalendarEvent = {
     uid,
     summary,
     startsAt: start.at,
@@ -428,6 +544,18 @@ const flowEvent = (item: unknown): CalendarEvent | null => {
     attendees: attendees.count,
     attendeeNames: attendees.names,
   }
+  const end = item.end ?? item.endsAt
+  if (
+    explicitUid &&
+    absoluteFlowDate(item.start ?? item.startsAt) &&
+    (end === undefined || end === null || absoluteFlowDate(end)) &&
+    ![item.cancelled, item.canceled, item.isCancelled, item.isCanceled].some(
+      (flag) => flag === true || flag === 'true',
+    ) &&
+    !['cancelled', 'canceled'].includes(flowText(item.status).toLowerCase())
+  )
+    explicitReviewEvents.add(occurrence)
+  return occurrence
 }
 
 /** The raw flow entries, or a typed unreadable error when the shape is wrong. */
@@ -462,7 +590,15 @@ const parseFlowDocument = (
     .map(flowEvent)
     .filter((event): event is CalendarEvent => event !== null)
     .filter((event) => (event.endsAt ?? event.startsAt) >= now && event.startsAt <= horizonEnd)
-  return { events: sortAndCap(events, limit), generatedAt, sourceKind: 'flow' }
+  const document: CalendarDocument = {
+    events: sortAndCap(events, limit),
+    generatedAt,
+    sourceKind: 'flow',
+  }
+  if (isRecord(parsed) && absoluteFlowDate(parsed.generatedAt)) {
+    explicitFlowGenerations.add(document)
+  }
+  return document
 }
 
 /** True when already-read text is a flow JSON document rather than iCalendar. */

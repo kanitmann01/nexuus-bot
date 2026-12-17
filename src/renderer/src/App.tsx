@@ -1,7 +1,9 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { type ActivityPreset, PRESENTATION_PDF_EXPORTS } from '../../shared/activity-preset'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
+import type { FollowThroughMode } from '../../shared/follow-through'
 import type { IpcError } from '../../shared/ipc-contract'
+import { AgentsView } from './agents-view'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { CalendarSettings } from './calendar-settings'
@@ -12,12 +14,12 @@ import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { useFaceActivity } from './face/useFaceActivity'
+import { FollowThroughDeskEntry } from './follow-through/follow-through-desk-entry'
 import { InboxView } from './inbox-view'
 import { ActivityView } from './ledger-view'
 import { MailSettings } from './mail-settings'
 import { MarketplaceView, PluginDesk } from './marketplace-view'
 import { MemoryView } from './memory-view'
-import { AgentsView } from './presentation-view'
 import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
@@ -44,6 +46,11 @@ const VIEWS = {
 } as const
 
 type ViewId = keyof typeof VIEWS
+type ViewTarget =
+  | InboxTarget
+  | MeetingTarget
+  | ActivityPreset
+  | { followThrough: FollowThroughMode }
 
 const NAV_GROUPS = [
   { label: 'Daily work', views: ['desk', 'inbox', 'calendar'] },
@@ -69,6 +76,8 @@ export function App({
   const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
   const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>()
+  const [followThroughEntry, setFollowThroughEntry] = useState<FollowThroughMode>()
+  const [returnToFollowThrough, setReturnToFollowThrough] = useState(false)
   const routeHeading = useRef<HTMLHeadingElement>(null)
   const focusRoute = useRef<ViewId | undefined>(undefined)
   const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
@@ -76,13 +85,17 @@ export function App({
   // drawer's route to Settings, any shortcut): a Studio write's outcome lives
   // in the screen that started it, so leaving during one loses it.
   const changeView = useCallback(
-    (next: ViewId, target?: InboxTarget | MeetingTarget | ActivityPreset, focus = false) => {
+    (next: ViewId, target?: ViewTarget, focus = false) => {
       if (studioWriteInFlight) return
       setSettingsFocus(null)
       focusRoute.current = focus ? next : undefined
       setActivityPreset(typeof target === 'string' ? target : undefined)
       setInboxTarget(typeof target === 'object' && 'kind' in target ? target : undefined)
       setMeetingTarget(typeof target === 'object' && 'uid' in target ? target : undefined)
+      setFollowThroughEntry(
+        typeof target === 'object' && 'followThrough' in target ? target.followThrough : undefined,
+      )
+      setReturnToFollowThrough(false)
       setActive(next)
     },
     [studioWriteInFlight],
@@ -103,6 +116,7 @@ export function App({
     [studioWriteInFlight],
   )
   const clearSettingsFocus = useCallback(() => setSettingsFocus(null), [])
+  const followThroughFocusReturned = useCallback(() => setReturnToFollowThrough(false), [])
   const [conversation] = useState(createConversationStore)
   useEffect(() => {
     conversation.start()
@@ -270,6 +284,11 @@ export function App({
 
         {active === 'desk' ? (
           <>
+            <FollowThroughDeskEntry
+              open={(followThrough) => changeView('agents', { followThrough })}
+              returnFocus={returnToFollowThrough}
+              onFocusReturned={followThroughFocusReturned}
+            />
             <DeskView
               onOpenCalendar={openCalendar}
               onOpenInbox={(target) => changeView('inbox', target)}
@@ -306,6 +325,15 @@ export function App({
           <CalendarView focusMeeting={meetingTarget} />
         ) : active === 'agents' ? (
           <AgentsView
+            initialFollowThrough={followThroughEntry}
+            onBackToDesk={
+              followThroughEntry
+                ? () => {
+                    changeView('desk')
+                    setReturnToFollowThrough(true)
+                  }
+                : undefined
+            }
             onOpenPdfActivity={() => changeView('ledger', PRESENTATION_PDF_EXPORTS, true)}
             onOpenCalendar={() => changeView('calendar', undefined, true)}
             onOpenInbox={() => changeView('inbox', undefined, true)}

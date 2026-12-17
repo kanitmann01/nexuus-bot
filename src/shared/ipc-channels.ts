@@ -8,6 +8,8 @@ export const IPC_CHANNELS = {
   authLogin: 'auth:login',
   authLogout: 'auth:logout',
   appGetVersion: 'app:get-version',
+  followThrough: 'follow-through:request',
+  followThroughEntry: 'follow-through:entry',
   inboxList: 'inbox:list',
   inboxCards: 'inbox:cards',
   inboxCardSeen: 'inbox:card-seen',
