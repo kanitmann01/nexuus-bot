@@ -830,8 +830,20 @@ describe('DeskView daily digest', () => {
     render(<DeskView onOpenActivity={onOpenActivity} />)
 
     expect(await screen.findByText('Daily digest')).toBeTruthy()
-    expect(screen.getByText(`${today} ${hhmmOf(writtenAt)}`)).toBeTruthy()
-    expect(screen.getByText(TEXT)).toBeTruthy()
+    const snapshot = screen.getByRole('region', { name: 'Daily digest snapshot' })
+    expect(snapshot).toHaveAccessibleDescription(/Saved snapshot .* Counts reflect that pass/)
+    expect(within(snapshot).getByText(`${today} ${hhmmOf(writtenAt)}`)).toHaveAttribute(
+      'datetime',
+      new Date(writtenAt).toISOString(),
+    )
+    expect(within(snapshot).getByText(TEXT)).toBeVisible()
+    expect(screen.getByText(/Latest brief/).parentElement).toHaveTextContent(
+      `${inbox.unreadCount} unread`,
+    )
+    expect(within(snapshot).queryByText(/Latest brief/)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Inbox' }).compareDocumentPosition(snapshot)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Open the activity trail' }))
     expect(onOpenActivity).toHaveBeenCalledTimes(1)

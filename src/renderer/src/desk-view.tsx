@@ -313,10 +313,8 @@ const digestStamp = (digest: BriefDigest, today: Date): string => {
 }
 
 /**
- * The latest daily digest below Key commitment: the stored text clamped
- * with an expand toggle, and one control only, opening the activity trail
- * the digest was counted from. Rendered only when a digest exists and the
- * host wires the trail navigation, so there is never a dead button.
+ * The stored digest is a separate historical snapshot, not the latest Inbox
+ * count. The activity shortcut appears only if the host wires navigation.
  */
 function DigestSection({
   digest,
@@ -326,11 +324,24 @@ function DigestSection({
   readonly onOpenActivity?: (() => void) | undefined
 }): JSX.Element {
   const [expanded, setExpanded] = useState(false)
+  const stampId = useId()
+  const writtenAt = new Date(digest.writtenAt)
   const long = digest.text.length > 200
   return (
-    <div data-brief-digest="true">
-      <h2 className="mb-2 mt-5 text-base font-semibold">Daily digest</h2>
-      <p className="mt-0 mb-2 text-xs text-[var(--muted)]">{digestStamp(digest, new Date())}</p>
+    <section
+      aria-label="Daily digest snapshot"
+      aria-describedby={stampId}
+      data-brief-digest="true"
+      className="mt-6 min-w-0 rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface-2)] p-4 [overflow-wrap:anywhere]"
+    >
+      <h2 className="m-0 mb-1 text-base font-semibold">Daily digest</h2>
+      <p id={stampId} className="mt-0 mb-2 text-xs text-[var(--muted)]">
+        Saved snapshot ·{' '}
+        <time dateTime={Number.isFinite(writtenAt.getTime()) ? writtenAt.toISOString() : undefined}>
+          {digestStamp(digest, new Date())}
+        </time>
+        {' · Counts reflect that pass, not the latest Inbox.'}
+      </p>
       <p className={expanded || !long ? 'm-0' : 'm-0 line-clamp-4'}>{digest.text}</p>
       {long ? (
         <button
@@ -348,7 +359,7 @@ function DigestSection({
           </button>
         </div>
       ) : null}
-    </div>
+    </section>
   )
 }
 
@@ -682,7 +693,10 @@ export function DeskView({
       {state.status === 'success' && (
         <>
           <h2 className="mb-2 mt-5 text-base font-semibold">Inbox</h2>
-          <p>{state.data.inbox.unreadCount} unread</p>
+          <p className="m-0 mb-2 text-sm">
+            <strong>{state.data.inbox.unreadCount} unread</strong>
+            <span className="text-xs text-[var(--muted)]"> · Latest brief</span>
+          </p>
           <ul>
             {state.data.inbox.items.map((item) => (
               <li key={item.id}>
@@ -747,9 +761,6 @@ export function DeskView({
               <p>{state.data.commitment.ownerOpenCount} owner commitments open</p>
             </div>
           ) : null}
-          {state.data.digest ? (
-            <DigestSection digest={state.data.digest} onOpenActivity={onOpenActivity} />
-          ) : null}
           {canWriteSummary ? (
             <div className="mt-3 flex flex-col items-start gap-1">
               <button type="button" className={BUTTON} onClick={requestSummary}>
@@ -773,6 +784,9 @@ export function DeskView({
             </>
           ) : null}
           <CommitmentCard onOpenCalendar={onOpenCalendar} />
+          {state.data.digest ? (
+            <DigestSection digest={state.data.digest} onOpenActivity={onOpenActivity} />
+          ) : null}
         </>
       )}
     </section>
