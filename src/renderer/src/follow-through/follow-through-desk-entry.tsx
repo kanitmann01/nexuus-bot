@@ -1,6 +1,10 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
-import type { FollowThroughEntryResult, FollowThroughMode } from '../../../shared/follow-through'
+import type { FollowThroughEntryResult } from '../../../shared/follow-through'
 import { CAPTION, PANEL, PRIMARY } from './follow-through-ui'
+
+export type FollowThroughDeskTarget =
+  | { mode: 'personal'; reviewOpen: boolean }
+  | { mode: 'sample'; reviewOpen: false }
 
 type DeskEntry = Extract<FollowThroughEntryResult, { ok: true }>['data']
 
@@ -10,7 +14,7 @@ export function FollowThroughDeskEntry({
   returnFocus,
   onFocusReturned,
 }: {
-  open: (mode: FollowThroughMode) => void
+  open: (target: FollowThroughDeskTarget) => void
   returnFocus: boolean
   onFocusReturned: () => void
 }): JSX.Element | null {
@@ -64,7 +68,13 @@ export function FollowThroughDeskEntry({
         ref={focus}
         type="button"
         className={`${PRIMARY} justify-self-start sm:justify-self-end`}
-        onClick={() => open(resumeSample ? 'sample' : 'personal')}
+        onClick={() =>
+          open(
+            resumeSample
+              ? { mode: 'sample', reviewOpen: false }
+              : { mode: 'personal', reviewOpen: openConfirmations > 0 },
+          )
+        }
       >
         {label}
       </button>

@@ -22,7 +22,7 @@ it('offers one first action without seeding sample work or reading calendar', as
   expect(api.getFollowThroughEntry).toHaveBeenCalledOnce()
   expect(api.followThrough).not.toHaveBeenCalled()
   fireEvent.click(button)
-  expect(open).toHaveBeenCalledExactlyOnceWith('personal')
+  expect(open).toHaveBeenCalledExactlyOnceWith({ mode: 'personal', reviewOpen: false })
   expect(api.followThrough).not.toHaveBeenCalled()
 })
 
@@ -37,7 +37,7 @@ it('prefers actual open work and returns keyboard focus from the agent', async (
   expect(button).toHaveFocus()
   expect(onFocusReturned).toHaveBeenCalledOnce()
   fireEvent.click(button)
-  expect(open).toHaveBeenCalledExactlyOnceWith('personal')
+  expect(open).toHaveBeenCalledExactlyOnceWith({ mode: 'personal', reviewOpen: true })
 })
 
 it('resumes only a previously opted-in sample when a desk has no personal projects', async () => {
@@ -45,5 +45,5 @@ it('resumes only a previously opted-in sample when a desk has no personal projec
   const open = vi.fn()
   render(<FollowThroughDeskEntry open={open} returnFocus={false} onFocusReturned={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Continue the fictional follow-up' }))
-  expect(open).toHaveBeenCalledExactlyOnceWith('sample')
+  expect(open).toHaveBeenCalledExactlyOnceWith({ mode: 'sample', reviewOpen: false })
 })
