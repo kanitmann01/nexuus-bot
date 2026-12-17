@@ -132,10 +132,73 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
   engine.autoDownload = false
   engine.autoInstallOnAppQuit = false
   let state: UpdateState = { status: 'idle', version: null }
-  // Single owner of rollback mode: non-null implies a pinned feed and allowDowngrade.
-  let rollbackFeed: string | null = null
-
   const usesResolver = options.feedUrl === undefined && options.resolveFeed !== undefined
+  const check = async (
+    expectedVersion: string | null = null,
+    onEngineChange?: () => void,
+  ): Promise<UpdateState> => {
+    if (state.status === 'checking' || state.status === 'downloading') throw busy()
+    if (state.status === 'downloaded') return state
+    const channel = options.getChannel()
+    state = { status: 'checking', version: null }
+    try {
+      const feedUrl = usesResolver
+        ? await options.resolveFeed?.(channel, expectedVersion ?? undefined)
+        : expectedVersion && options.feedUrl
+          ? versionedFeedUrl(options.feedUrl, expectedVersion)
+          : options.feedUrl
+      if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
+      let url: URL
+      try {
+        url = new URL(feedUrl)
+      } catch {
+        throw new UpdaterError(
+          'UPDATE_FEED_INSECURE',
+          'Update feed must be HTTPS without credentials',
+        )
+      }
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.href.includes('?') ||
+        url.href.includes('#')
+      )
+        throw new UpdaterError(
+          'UPDATE_FEED_INSECURE',
+          'Update feed must be HTTPS without credentials',
+        )
+      onEngineChange?.()
+      engine.allowPrerelease = channel === 'alpha'
+      engine.channel = channel === 'alpha' ? 'alpha' : 'latest'
+      engine.allowDowngrade = expectedVersion !== null
+      engine.setFeedURL(url.toString())
+      const result = await engine.checkForUpdates()
+      if (!result) throw new Error('Updater is inactive')
+      if (expectedVersion !== null && result.updateInfo.version !== expectedVersion)
+        throw new UpdaterError(
+          'ROLLBACK_FAILED',
+          'The rollback feed did not provide the recorded previous version',
+        )
+      const isPrerelease = result.updateInfo.version.split('+')[0]?.includes('-') ?? false
+      const releaseNotes = normalizeReleaseNotes(result.updateInfo.releaseNotes)
+      const releaseDate = normalizeReleaseDate(result.updateInfo.releaseDate)
+      state =
+        result.isUpdateAvailable && (channel === 'alpha' || !isPrerelease)
+          ? {
+              status: 'available',
+              version: result.updateInfo.version,
+              ...(releaseNotes === undefined ? {} : { releaseNotes }),
+              ...(releaseDate === undefined ? {} : { releaseDate }),
+            }
+          : { status: 'not-available', version: null }
+      return state
+    } catch (error) {
+      state = { status: 'idle', version: null }
+      if (error instanceof UpdaterError) throw error
+      throw wrap('UPDATE_CHECK_FAILED', error)
+    }
+  }
   const api: Updater = {
     getState: () => state,
     getFeed: () => {
@@ -163,63 +226,7 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       state = { status: 'idle', version: null }
       return channel
     },
-    check: async () => {
-      if (state.status === 'checking' || state.status === 'downloading') throw busy()
-      if (state.status === 'downloaded') return state
-      const channel = options.getChannel()
-      state = { status: 'checking', version: null }
-      try {
-        const feedUrl = usesResolver
-          ? await options.resolveFeed?.(channel, rollbackFeed ?? undefined)
-          : rollbackFeed && options.feedUrl
-            ? versionedFeedUrl(options.feedUrl, rollbackFeed)
-            : options.feedUrl
-        if (!feedUrl) throw new UpdaterError('UPDATE_NOT_CONFIGURED', 'Update feed not configured')
-        let url: URL
-        try {
-          url = new URL(feedUrl)
-        } catch {
-          throw new UpdaterError(
-            'UPDATE_FEED_INSECURE',
-            'Update feed must be HTTPS without credentials',
-          )
-        }
-        if (
-          url.protocol !== 'https:' ||
-          url.username ||
-          url.password ||
-          url.href.includes('?') ||
-          url.href.includes('#')
-        )
-          throw new UpdaterError(
-            'UPDATE_FEED_INSECURE',
-            'Update feed must be HTTPS without credentials',
-          )
-        engine.allowPrerelease = channel === 'alpha'
-        engine.channel = channel === 'alpha' ? 'alpha' : 'latest'
-        engine.allowDowngrade = rollbackFeed !== null
-        engine.setFeedURL(url.toString())
-        const result = await engine.checkForUpdates()
-        if (!result) throw new Error('Updater is inactive')
-        const isPrerelease = result.updateInfo.version.split('+')[0]?.includes('-') ?? false
-        const releaseNotes = normalizeReleaseNotes(result.updateInfo.releaseNotes)
-        const releaseDate = normalizeReleaseDate(result.updateInfo.releaseDate)
-        state =
-          result.isUpdateAvailable && (channel === 'alpha' || !isPrerelease)
-            ? {
-                status: 'available',
-                version: result.updateInfo.version,
-                ...(releaseNotes === undefined ? {} : { releaseNotes }),
-                ...(releaseDate === undefined ? {} : { releaseDate }),
-              }
-            : { status: 'not-available', version: null }
-        return state
-      } catch (error) {
-        state = { status: 'idle', version: null }
-        if (error instanceof UpdaterError) throw error
-        throw wrap('UPDATE_CHECK_FAILED', error)
-      }
-    },
+    check: () => check(),
     download: async () => {
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (state.status !== 'available')
@@ -250,20 +257,23 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
       if (state.status === 'checking' || state.status === 'downloading') throw busy()
       if (!(options.installSupported ?? true))
         throw new UpdaterError('UPDATE_INSTALL_UNSUPPORTED', 'Installing updates is unsupported')
-      const before = state
-      rollbackFeed = previous
+      let recoveryState = state
       state = { status: 'idle', version: null }
       try {
-        await api.check()
+        await check(previous, () => {
+          // Once the engine is repointed, neither its cached candidate nor its
+          // downloaded artifact can be assumed to belong to the prior offer.
+          if (recoveryState.status === 'available' || recoveryState.status === 'downloaded')
+            recoveryState = { status: 'idle', version: null }
+        })
         await api.download()
         api.install()
         return state
       } catch (error) {
-        state = before
+        state = recoveryState
         if (error instanceof UpdaterError) throw error
         throw wrap('ROLLBACK_FAILED', error)
       } finally {
-        rollbackFeed = null
         engine.allowDowngrade = false
       }
     },

@@ -6,6 +6,7 @@ const setup = (
   state: object = { status: 'idle', version: null },
   platform = 'win32',
   configured = true,
+  previousVersion?: string,
 ) => {
   const ok = (data: unknown) => Promise.resolve({ ok: true, data })
   const desk = {
@@ -17,10 +18,12 @@ const setup = (
         configured,
         host: configured ? 'updates.example.com' : null,
         installSupported: platform !== 'darwin',
+        previousVersion,
       }),
     ),
     checkForUpdate: vi.fn(() => ok({ status: 'not-available', version: null })),
     downloadUpdate: vi.fn(() => ok({ status: 'downloaded', version: '2' })),
+    rollbackUpdate: vi.fn(() => ok({ status: 'idle', version: null })),
     installUpdate: vi.fn(() => ok({ status: 'idle', version: null })),
     setUpdateChannel: vi.fn((channel: string) => ok({ channel })),
   }
@@ -173,4 +176,65 @@ it('disables checks when not configured', async () => {
   expect(await screen.findByText('Updates are not configured in this build')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled()
   expect(container.firstChild).toHaveAttribute('data-update-state', 'not-configured')
+})
+
+it.each([
+  ['available', 'ROLLBACK_FAILED', 'Download'],
+  ['downloaded', 'UPDATE_DOWNLOAD_FAILED', 'Install and restart'],
+])(
+  'requires a fresh explicit check after a rollback invalidates a %s offer',
+  async (status, code, priorAction) => {
+    const { desk } = setup({ status, version: '2.0.0' }, 'win32', true, '1.0.0')
+    desk.rollbackUpdate.mockResolvedValueOnce({
+      ok: false,
+      error: { code, message: 'The rollback failed.' },
+    } as never)
+    desk.getUpdateState.mockResolvedValueOnce({ ok: true, data: { status: 'idle', version: null } })
+    desk.checkForUpdate.mockResolvedValueOnce({
+      ok: true,
+      data: { status: 'available', version: '2.0.0' },
+    })
+    const rollback = await screen.findByRole('button', { name: 'Roll back to 1.0.0' })
+    expect(screen.getByRole('button', { name: priorAction })).toBeVisible()
+    fireEvent.click(rollback)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use Check for updates')
+    expect(screen.queryByRole('button', { name: priorAction })).not.toBeInTheDocument()
+    expect(desk.installUpdate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+    expect(desk.checkForUpdate).not.toHaveBeenCalled()
+    expect(desk.downloadUpdate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeEnabled()
+  },
+)
+
+it('does not allow a second check to race a resync after a rejected rollback request', async () => {
+  const { desk } = setup({ status: 'available', version: '2.0.0' }, 'win32', true, '1.0.0')
+  const rollback = await screen.findByRole('button', { name: 'Roll back to 1.0.0' })
+  const check = screen.getByRole('button', { name: 'Check for updates' })
+  type StateRead = Awaited<ReturnType<typeof desk.getUpdateState>>
+  let resolveStaleRead!: (data: StateRead) => void
+  const staleRead = new Promise<StateRead>((resolve) => {
+    resolveStaleRead = resolve
+  })
+  desk.rollbackUpdate.mockRejectedValueOnce(new Error('Bridge closed'))
+  desk.getUpdateState.mockReturnValueOnce(staleRead)
+  desk.checkForUpdate.mockResolvedValueOnce({
+    ok: true,
+    data: { status: 'available', version: '3.0.0' },
+  })
+
+  await act(async () => fireEvent.click(rollback))
+  expect(desk.getUpdateState).toHaveBeenCalledTimes(2)
+  expect(check).toBeDisabled()
+  fireEvent.click(check)
+  expect(desk.checkForUpdate).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
+
+  await act(async () => resolveStaleRead({ ok: true, data: { status: 'idle', version: null } }))
+  expect(screen.getByRole('alert')).toHaveTextContent('The main process did not respond.')
+  expect(check).toBeEnabled()
+  fireEvent.click(check)
+  expect(await screen.findByText('New version 3.0.0')).toBeVisible()
+  expect(desk.checkForUpdate).toHaveBeenCalledOnce()
 })
