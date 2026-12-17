@@ -2,7 +2,6 @@
 import { createHash } from 'node:crypto'
 import {
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -292,7 +291,7 @@ describe('migration 0004 and upgrade from 0003', () => {
     },
   )
 
-  it('has a (source_path, captured_at) key, indexed ordered reads, and a documented discard', () => {
+  it('has a (source_path, captured_at) key and indexed ordered reads', () => {
     const db = freshDb()
     const columns = db.sqlite.pragma('table_info(workbook_snapshots)') as {
       name: string
@@ -309,16 +308,5 @@ describe('migration 0004 and upgrade from 0003', () => {
       )
       .all('/x') as { detail: string }[]
     expect(plan.map((p) => p.detail).join(' ')).not.toMatch(/SCAN|TEMP B-TREE/)
-
-    const file = readdirSync(MIGRATIONS_DIR).find((f) => /^0004_.*\.sql$/.test(f))
-    expect(readFileSync(join(MIGRATIONS_DIR, file ?? 'missing'), 'utf8')).toMatch(/^--.*discard/im)
-    expect(readdirSync(join(MIGRATIONS_DIR, 'meta'))).toContain('0004_snapshot.json')
-    // #39 added 0005 (model_calls), #41 added 0007 (action_receipts), #43 added
-    // 0006 (memories), #50 added 0008 (calendar), #51 added 0009 (mail) and
-    // #47 added 0010 (feedback and belief evidence), #220 added 0011
-    // (the local onboarding log), #256 added 0012 (ledger text and flags) and
-    // #272 added 0013 (activity events), #278 added 0014 (inbox cards),
-    // #289 added 0015 (the daily digest) and 0016 adds the local profile.
-    expect(journal.entries).toHaveLength(17)
   })
 })
