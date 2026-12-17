@@ -85,6 +85,11 @@ export const ipcErrorCodeSchema = z.enum([
   'CALENDAR_FILE_INVALID',
   'ASK_OVERALL_TIMEOUT',
   'LEDGER_NOT_FOUND',
+  'PRESENTATION_BUSY',
+  'PRESENTATION_STALE',
+  'PRESENTATION_RENDER_FAILED',
+  'PRESENTATION_SAVE_FAILED',
+  'PRESENTATION_FILE_EXISTS',
 ])
 
 export type IpcErrorCode = z.infer<typeof ipcErrorCodeSchema>
