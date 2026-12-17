@@ -22,7 +22,7 @@ import {
 } from '../../shared/presentation'
 import { composePresentationDeck, type PresentationDeck } from '../../shared/presentation-deck'
 import { presentationDocument } from '../../shared/presentation-document'
-import { BUTTON } from './control-styles'
+import { BUTTON, BUTTON_SMALL } from './control-styles'
 import {
   DraftStoreStatus,
   SavedBriefingShelf,
@@ -33,12 +33,17 @@ import {
 const PANEL =
   'min-w-0 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface)] p-5 sm:p-6'
 const REVIEW_PANEL =
-  'grid min-w-0 gap-3 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface)] p-4'
+  'grid min-w-0 content-start gap-3 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] p-4'
+const REVIEW_EYEBROW = 'm-0 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]'
+const PAGER_BUTTON =
+  'grid size-8 cursor-pointer place-items-center rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] text-lg leading-none hover:bg-[var(--accent-tint)] aria-disabled:cursor-not-allowed aria-disabled:opacity-45'
+const QUIET_BUTTON =
+  'cursor-pointer rounded-[var(--r-field)] px-1 py-1 text-left text-sm font-medium text-[var(--muted)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const FIELD =
   'w-full min-w-0 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text)]'
 const CAPTION = 'text-sm leading-relaxed text-[var(--muted)]'
 const PRIMARY =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--canvas)] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50'
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--on-accent)] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50'
 const PREVIEW_HEADING = 'presentation-preview-heading'
 const EDIT_HEADING = 'presentation-edit-heading'
 
@@ -140,9 +145,47 @@ function ReviewSlides({
 }): JSX.Element {
   const slide = deck.slides[index]
   const sourcesTabs = useRef(new Map<number, HTMLButtonElement>())
+  const last = deck.slides.length - 1
   return (
     <>
-      <ol className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Presentation outline">
+      <iframe
+        title={`Slide ${index + 1} preview: ${slide?.title ?? 'Presentation'}`}
+        sandbox=""
+        referrerPolicy="no-referrer"
+        className="block aspect-video w-full min-w-0 rounded-[var(--r-card)] border border-[var(--rule-strong)] bg-[var(--canvas)]"
+        srcDoc={presentationDocument(deck, index)}
+      />
+      <nav aria-label="Slide navigation" className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={PAGER_BUTTON}
+          aria-label="Previous slide"
+          aria-disabled={index === 0}
+          onClick={() => {
+            if (index > 0) select(index - 1)
+          }}
+        >
+          <span aria-hidden="true">‹</span>
+        </button>
+        <p aria-live="polite" className="m-0 px-1 text-sm font-medium tabular-nums">
+          Slide {index + 1} of {deck.slides.length}
+        </p>
+        <button
+          type="button"
+          className={PAGER_BUTTON}
+          aria-label="Next slide"
+          aria-disabled={index === last}
+          onClick={() => {
+            if (index < last) select(index + 1)
+          }}
+        >
+          <span aria-hidden="true">›</span>
+        </button>
+      </nav>
+      <ol
+        className="m-0 flex min-w-0 list-none flex-wrap gap-1.5 border-t border-[var(--rule)] p-0 pt-3"
+        aria-label="Presentation outline"
+      >
         {deck.slides.map((page, pageIndex) => (
           <li key={page.role === 'opening' ? 'opening' : page.title} className="min-w-0">
             <button
@@ -152,7 +195,7 @@ function ReviewSlides({
                 if (node) sourcesTabs.current.set(pageIndex, node)
                 else sourcesTabs.current.delete(pageIndex)
               }}
-              className={`${BUTTON} max-w-full px-2.5 py-1.5 [overflow-wrap:anywhere] aria-[current=step]:border-[var(--accent)] aria-[current=step]:font-semibold`}
+              className={`${BUTTON_SMALL} max-w-full border-[var(--rule-strong)] [overflow-wrap:anywhere] aria-[current=step]:border-[var(--accent)] aria-[current=step]:bg-[var(--accent-tint)] aria-[current=step]:font-semibold`}
               aria-current={index === pageIndex ? 'step' : undefined}
               onClick={() => select(pageIndex)}
             >
@@ -161,13 +204,6 @@ function ReviewSlides({
           </li>
         ))}
       </ol>
-      <iframe
-        title={`Slide ${index + 1} preview: ${slide?.title ?? 'Presentation'}`}
-        sandbox=""
-        referrerPolicy="no-referrer"
-        className="aspect-video w-full rounded-[var(--r-card)] border border-[var(--rule-strong)]"
-        srcDoc={presentationDocument(deck, index)}
-      />
       {slide && (slide.role === 'workbook' || slide.role === 'calendar') ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className={CAPTION}>Trace the evidence:</span>
@@ -176,7 +212,7 @@ function ReviewSlides({
               type="button"
               key={item.id}
               aria-label={`Source S${item.citation}: ${item.title}`}
-              className={BUTTON}
+              className={BUTTON_SMALL}
               onClick={() => {
                 const sourceIndex = deck.slides.findIndex(
                   (page) =>
@@ -207,6 +243,38 @@ function ReviewSlides({
         </ol>
       ) : null}
     </>
+  )
+}
+
+function ReviewEvidenceSummary({
+  evidence,
+}: {
+  evidence: readonly PresentationEvidence[]
+}): JSX.Element {
+  const kinds = PRESENTATION_KINDS.filter((kind) =>
+    evidence.some(({ details }) => details.type === kind),
+  )
+  return (
+    <details className="min-w-0 rounded-[var(--r-card)] border border-[var(--rule)] px-3 py-2">
+      <summary className="cursor-pointer text-sm font-semibold">
+        Evidence
+        <span className="ml-2 text-xs font-normal text-[var(--muted)]">
+          {evidence.length} selected ·{' '}
+          {kinds.map((kind) => PRESENTATION_KIND_LABELS[kind]).join(' + ')}
+        </span>
+      </summary>
+      <p className="mt-2 mb-0 text-xs text-[var(--muted)]">
+        Selected source facts stay as captured.
+      </p>
+      <ul className="mt-2 mb-0 grid min-w-0 list-none gap-2 p-0">
+        {evidence.map((item) => (
+          <li key={item.id} className="min-w-0 text-sm [overflow-wrap:anywhere]" dir="auto">
+            <strong>{item.title}</strong>
+            <span className="block text-xs text-[var(--muted)]">{evidenceDescription(item)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
@@ -418,42 +486,66 @@ export function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Ele
   return (
     <section
       aria-labelledby={headingId}
-      className={`grid w-full min-w-0 gap-4 ${draft ? 'max-w-[76rem]' : 'max-w-5xl'}`}
+      className={`@container/builder grid w-full min-w-0 gap-4 ${draft ? 'max-w-[76rem]' : 'max-w-5xl'}`}
     >
-      <div>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="m-0 text-xs font-semibold uppercase text-[var(--accent-text)]">
-              Presentation Builder / {draft ? 'Review' : 'Plan'}
-            </p>
-            <h2 tabIndex={-1} id={headingId} className="mt-1 mb-1 text-2xl font-semibold">
+      <header className="grid min-w-0 gap-2">
+        <p className={REVIEW_EYEBROW}>Agents / Presentation Builder</p>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2
+              tabIndex={-1}
+              id={headingId}
+              className="m-0 text-3xl leading-tight font-semibold tracking-tight"
+            >
               {draft ? 'Review the briefing' : 'Plan your briefing'}
             </h2>
+            {draft ? (
+              <p
+                dir="auto"
+                className="mt-1 mb-0 text-base text-[var(--text-2)] [overflow-wrap:anywhere]"
+              >
+                {wording.title.trim() || 'Untitled briefing'}
+              </p>
+            ) : null}
           </div>
-          <button type="button" className={BUTTON} onClick={onBack} disabled={busy}>
+          <button type="button" className={QUIET_BUTTON} onClick={onBack} disabled={busy}>
             Back to agents
           </button>
         </div>
-        <p className={`m-0 ${CAPTION}`}>
-          {draft
-            ? 'Review or edit the framing and next step. The cited source facts stay as captured.'
-            : 'Choose an audience, a purpose and the local evidence that belongs in the deck. No AI calls, uploads or automatic sharing.'}
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="rounded-full bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-text)]">
+            {draft ? 'Review · 2 of 2' : 'Plan · 1 of 2'}
+          </span>
+          <span className={CAPTION}>
+            {draft ? 'Local output · nothing is sent' : 'Local sources · no AI calls or uploads'}
+          </span>
+        </div>
         {draft ? (
           <nav
             aria-label="Presentation review shortcuts"
-            className="mt-2.5 flex flex-wrap gap-2 min-[1150px]:hidden"
+            className="flex flex-wrap gap-2 @min-[46rem]/builder:hidden"
           >
             <button
               type="button"
-              className={BUTTON}
+              className={BUTTON_SMALL}
               onClick={() => focusReviewPanel(PREVIEW_HEADING)}
             >
               Go to slide preview
             </button>
+            <button
+              type="button"
+              className={BUTTON_SMALL}
+              onClick={() => focusReviewPanel(EDIT_HEADING)}
+            >
+              Go to wording and export
+            </button>
           </nav>
-        ) : null}
-      </div>
+        ) : (
+          <p className={`m-0 ${CAPTION}`}>
+            Choose an audience, a purpose and the local evidence that belongs in the deck.
+          </p>
+        )}
+      </header>
 
       {!draft ? outcome : null}
       {!draft && savedRecord ? (
@@ -468,102 +560,98 @@ export function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Ele
       ) : null}
 
       {draft && edits ? (
-        <div className="grid min-w-0 items-start gap-4 min-[1150px]:grid-cols-[minmax(0,1fr)_minmax(15rem,0.42fr)]">
-          <section aria-labelledby={PREVIEW_HEADING} className={REVIEW_PANEL}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3
-                tabIndex={-1}
-                id={PREVIEW_HEADING}
-                className="m-0 scroll-mt-4 text-lg font-semibold"
-              >
-                Slide preview
-              </h3>
-              <div className="flex flex-wrap items-center gap-2">
-                {deck ? (
-                  <p aria-live="polite" className="m-0 text-sm text-[var(--muted)]">
-                    Slide {index + 1} of {deck.slides.length}
-                  </p>
-                ) : null}
-                <button
-                  type="button"
-                  className={`${BUTTON} min-[1150px]:hidden`}
-                  onClick={() => focusReviewPanel(EDIT_HEADING)}
+        <div className="grid min-w-0 gap-4 @min-[46rem]/builder:grid-cols-[minmax(0,1.6fr)_minmax(17.5rem,1fr)]">
+          <section aria-label="Slide preview" className={REVIEW_PANEL}>
+            <div className="flex min-w-0 flex-wrap items-end justify-between gap-2">
+              <div className="grid gap-1">
+                <p className={REVIEW_EYEBROW}>Slide preview</p>
+                <h3
+                  tabIndex={-1}
+                  id={PREVIEW_HEADING}
+                  className="m-0 scroll-mt-4 text-lg font-semibold"
                 >
-                  Edit wording
-                </button>
+                  Your briefing
+                </h3>
               </div>
+              <button
+                type="button"
+                className={`${BUTTON_SMALL} @min-[46rem]/builder:hidden`}
+                onClick={() => focusReviewPanel(EDIT_HEADING)}
+              >
+                Edit wording
+              </button>
             </div>
             {deck ? (
               <ReviewSlides deck={deck} index={index} select={setIndex} />
             ) : (
-              <p className="m-0 text-sm text-[var(--muted)]">
-                Add a slide title and a next step to preview this revision.
-              </p>
+              <div className="grid aspect-video place-items-center rounded-[var(--r-card)] border border-dashed border-[var(--rule-strong)] bg-[var(--surface)] p-4 text-center">
+                <p role="status" className={`m-0 ${CAPTION}`}>
+                  Add a slide title and a next step to preview this revision.
+                </p>
+              </div>
             )}
           </section>
-          <div className="grid min-w-0 gap-4">
-            <section aria-labelledby={EDIT_HEADING} className={REVIEW_PANEL}>
+          <section aria-labelledby={EDIT_HEADING} className={REVIEW_PANEL}>
+            <div className="grid gap-1">
+              <p className={REVIEW_EYEBROW}>Edit before exporting</p>
               <h3 tabIndex={-1} id={EDIT_HEADING} className="m-0 scroll-mt-4 text-lg font-semibold">
-                Edit the outline
+                Wording &amp; evidence
               </h3>
-              <fieldset
-                aria-labelledby={EDIT_HEADING}
-                disabled={busy}
-                className="m-0 grid min-w-0 gap-3 border-0 p-0"
-              >
-                <label className="grid gap-1 text-sm">
-                  Slide title
-                  <textarea
-                    className={`${FIELD} resize-y`}
-                    value={edits.title}
-                    rows={2}
-                    maxLength={PRESENTATION_TEXT_CAP.title}
-                    onChange={(event) => edit({ title: event.target.value })}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  <span>
-                    Opening context <span className="text-[var(--muted)]">(optional)</span>
-                  </span>
-                  <textarea
-                    className={`${FIELD} resize-y`}
-                    value={edits.context}
-                    rows={2}
-                    maxLength={PRESENTATION_TEXT_CAP.context}
-                    onChange={(event) => edit({ context: event.target.value })}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  Recommendation or next step
-                  <textarea
-                    className={`${FIELD} resize-y`}
-                    value={edits.nextStep}
-                    rows={2}
-                    maxLength={PRESENTATION_TEXT_CAP.nextStep}
-                    onChange={(event) => edit({ nextStep: event.target.value })}
-                  />
-                </label>
-              </fieldset>
-              <button
-                type="button"
-                className={`${BUTTON} justify-self-start min-[1150px]:hidden`}
-                onClick={() => focusReviewPanel(PREVIEW_HEADING)}
-              >
-                Back to slide preview
-              </button>
-            </section>
-            <section aria-label="Export the reviewed PDF" className={REVIEW_PANEL}>
+            </div>
+            <fieldset
+              aria-labelledby={EDIT_HEADING}
+              disabled={busy}
+              className="m-0 grid min-w-0 gap-2.5 border-0 p-0"
+            >
+              <label className="grid gap-1 text-sm">
+                Opening slide title
+                <textarea
+                  className={`${FIELD} resize-y`}
+                  value={edits.title}
+                  rows={1}
+                  maxLength={PRESENTATION_TEXT_CAP.title}
+                  onChange={(event) => edit({ title: event.target.value })}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                <span>
+                  Opening context <span className="text-[var(--muted)]">(optional)</span>
+                </span>
+                <textarea
+                  className={`${FIELD} resize-y`}
+                  value={edits.context}
+                  rows={2}
+                  maxLength={PRESENTATION_TEXT_CAP.context}
+                  onChange={(event) => edit({ context: event.target.value })}
+                />
+              </label>
+              <label className="grid gap-1 text-sm">
+                Recommendation or next step
+                <textarea
+                  className={`${FIELD} resize-y`}
+                  value={edits.nextStep}
+                  rows={2}
+                  maxLength={PRESENTATION_TEXT_CAP.nextStep}
+                  onChange={(event) => edit({ nextStep: event.target.value })}
+                />
+              </label>
+            </fieldset>
+            <ReviewEvidenceSummary evidence={draft.evidence} />
+            <section
+              aria-label="Export the reviewed PDF"
+              className="grid min-w-0 gap-2.5 border-t border-[var(--rule)] pt-3"
+            >
               <label className="flex cursor-pointer items-start gap-2 text-sm">
                 <input
                   type="checkbox"
-                  className="mt-0.5 accent-[var(--accent)]"
+                  className="mt-0.5 shrink-0 accent-[var(--accent)]"
                   checked={reviewed}
                   disabled={busy || !preview?.success}
                   onChange={(event) => setReviewed(event.target.checked)}
                 />
                 I reviewed this version and its sources
               </label>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex min-w-0 flex-wrap gap-2 @min-[46rem]/builder:flex-col @min-[46rem]/builder:items-start">
                 <button
                   type="button"
                   className={PRIMARY}
@@ -572,29 +660,36 @@ export function PresentationBuilder({ onBack }: { onBack: () => void }): JSX.Ele
                 >
                   Save PDF locally
                 </button>
-                <button
-                  type="button"
-                  className={BUTTON}
-                  disabled={busy}
-                  onClick={() => {
-                    setDraft(undefined)
-                    setReviewed(false)
-                    setError(undefined)
-                    setNotice('')
-                  }}
-                >
-                  Change audience or sources
-                </button>
                 {draftSave}
               </div>
-              <p className={`m-0 ${CAPTION}`}>
-                This is a fixed PDF, not PowerPoint. Saving a draft keeps only your wording on this
-                desk. Leaving discards unsaved edits.
-              </p>
-              {draftStatus}
               {outcome}
+              {draftStatus}
+              <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+                Fixed PDF, not PowerPoint. A saved draft keeps only your wording. Leaving discards
+                unsaved edits.
+              </p>
+              <button
+                type="button"
+                className={`${QUIET_BUTTON} justify-self-start`}
+                disabled={busy}
+                onClick={() => {
+                  setDraft(undefined)
+                  setReviewed(false)
+                  setError(undefined)
+                  setNotice('')
+                }}
+              >
+                Change audience or sources
+              </button>
             </section>
-          </div>
+            <button
+              type="button"
+              className={`${BUTTON_SMALL} justify-self-start @min-[46rem]/builder:hidden`}
+              onClick={() => focusReviewPanel(PREVIEW_HEADING)}
+            >
+              Back to slide preview
+            </button>
+          </section>
         </div>
       ) : (
         <form
