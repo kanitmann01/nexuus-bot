@@ -53,9 +53,11 @@ import {
 import { executeMailFile } from '../mail/mail-watch'
 import type { MemoryGate } from '../memory/memory-gate'
 import type { ModelClient } from '../model/model-client'
+import { isSampleInboxItemId } from '../sample-desk'
 import { isAllowedNavigationTarget, type NavigationTargets } from '../security'
 import { isAskContextError } from './ask-context'
 import { withMemoryCandidates } from './ask-memory'
+import { askSourceBlockMessage, askSourceEpoch } from './ask-source-policy'
 import {
   STORE_READ_DEADLINE_MS,
   STORE_REFUSED_PREFIX,
@@ -76,6 +78,7 @@ interface Input {
   payload: unknown
 }
 interface Job {
+  sourceEpoch: string
   id: string
   question: string
   ownerQuestion: string
@@ -123,6 +126,7 @@ interface DocumentState {
 /** Main's immutable record of one proposal; the only authority to execute it. */
 type PendingProposal = Proposal & {
   readonly doc: DocumentState
+  readonly sourceEpoch: string
   inFlight: boolean
   consumed: boolean
 }
@@ -397,7 +401,7 @@ export const createAskService = ({
     }
     if (!learning) return 'Learning tools are unavailable.'
     if (tool.tool === 'feedback-list') {
-      const all = learning.list()
+      const all = learning.list().filter((event) => !isSampleInboxItemId(event.itemId))
       const events = all.slice(0, FEEDBACK_LIST_LIMIT)
       if (events.length === 0) return 'No owner decisions are stored.'
       const lines = events.map(
@@ -639,7 +643,13 @@ export const createAskService = ({
       payloadHash: actionPayloadHash(action),
       ...(reply === null ? {} : { reply }),
     } as Proposal
-    const pending: PendingProposal = { ...proposal, doc, inFlight: false, consumed: false }
+    const pending: PendingProposal = {
+      ...proposal,
+      doc,
+      sourceEpoch: job.sourceEpoch,
+      inFlight: false,
+      consumed: false,
+    }
     proposals.set(proposal.proposalId, pending)
     doc.proposalId = proposal.proposalId
     if (!live(doc)) {
@@ -771,6 +781,8 @@ export const createAskService = ({
     job.holdback = ''
   }
   const run = async (doc: DocumentState, job: Job): Promise<void> => {
+    const staleSources = (): boolean =>
+      database !== undefined && askSourceEpoch(database) !== job.sourceEpoch
     const timeout = (overall: boolean): void => {
       // The overall limit covers the whole request, tool work included, so it
       // gets its own code and never reads as a model provider timeout.
@@ -824,6 +836,13 @@ export const createAskService = ({
         job.toolSuppressed = false
       }
       while (!job.terminal) {
+        if (staleSources()) {
+          end(doc, job, 'error', {
+            code: 'ASK_SAMPLE_LOCAL',
+            message: askSourceBlockMessage(database),
+          })
+          return
+        }
         let completed = false
         for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
           if (job.terminal) return
@@ -849,6 +868,13 @@ export const createAskService = ({
           }
         }
         if (job.terminal) return
+        if (staleSources()) {
+          end(doc, job, 'error', {
+            code: 'ASK_SAMPLE_LOCAL',
+            message: askSourceBlockMessage(database),
+          })
+          return
+        }
         if (!completed) {
           end(doc, job, 'error', invalid)
           return
@@ -925,6 +951,9 @@ export const createAskService = ({
       const parsed = askRequestSchema.safeParse(input.payload)
       if (!parsed.success)
         return Promise.resolve(failure('INVALID_PAYLOAD', 'The request payload is not valid.'))
+      const sourceEpoch = database ? askSourceEpoch(database) : ''
+      if (sourceEpoch === null)
+        return Promise.resolve(failure('ASK_SAMPLE_LOCAL', askSourceBlockMessage(database)))
       let doc = documents.get(input.sender)
       if (doc && doc.url !== input.senderUrl) {
         dispose(doc)
@@ -961,6 +990,7 @@ export const createAskService = ({
       // a queue slot, can be cancelled, and is ended (and therefore resolved) if the renderer
       // goes away. Gathering in front of the queue left such a request unresolvable.
       const job: Job = {
+        sourceEpoch,
         id: parsed.data.requestId,
         question: parsed.data.question,
         ownerQuestion: parsed.data.question,
@@ -1034,6 +1064,7 @@ export const createAskService = ({
         pending.doc !== doc ||
         pending.consumed ||
         pending.inFlight ||
+        (database !== undefined && askSourceEpoch(database) !== pending.sourceEpoch) ||
         pending.payloadHash !== parsed.data.payloadHash ||
         !live(doc)
       )
@@ -1058,6 +1089,7 @@ export const createAskService = ({
       if (
         pending.consumed ||
         proposals.get(pending.proposalId) !== pending ||
+        (database !== undefined && askSourceEpoch(database) !== pending.sourceEpoch) ||
         documents.get(input.sender) !== pending.doc ||
         !live(pending.doc)
       ) {

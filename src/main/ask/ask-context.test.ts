@@ -432,6 +432,25 @@ describe('ask context: calendar', () => {
   })
 })
 
+it('keeps reserved synthetic Inbox remnants out of fresh Ask without deleting real notes', async () => {
+  const { db, dir } = setup()
+  seedInbox(db, [
+    item('sample-inbox-renewal', 'LEGACY-SAMPLE-REMNANT', T0),
+    item(
+      'mail-thread:Sample mail: Northwind renewal timing',
+      'ALTERED-SAMPLE-MAIL',
+      T0,
+      false,
+      'changed body',
+    ),
+    item('personal', 'PERSONAL-ASK-FIXTURE', T0),
+  ])
+  const context = await gatherAskContext({ database: db, dataSourcePath: dir })
+  expect(context.text).not.toContain('LEGACY-SAMPLE-REMNANT')
+  expect(context.text).not.toContain('ALTERED-SAMPLE-MAIL')
+  expect(context.text).toContain('PERSONAL-ASK-FIXTURE')
+})
+
 it('flags sample data first only while the source is the sample', async () => {
   const { db, dir } = setup()
   setSetting(db, 'sample_data', '1')

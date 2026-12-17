@@ -14,6 +14,7 @@ import { type DatabaseHandle, openDatabase } from '../database/database'
 import { ASK_OVERALL_MS } from '../deadlines'
 import { createLearning } from '../learning/learning'
 import { createMemoryGate } from '../memory/memory-gate'
+import { createSampleDeskApi } from '../sample-desk'
 import { createAskService } from './ask-service'
 import { STORE_READ_DEADLINE_MS, type StoreRead, type StoreReadResult } from './store-reads'
 
@@ -152,6 +153,21 @@ const seedSkill = (name = 'Old name', steps = 'Old steps.', reason = 'old reason
   stored(learning.keepSkill({ name, steps, reason })).id
 
 describe('read-store at the ask seam', () => {
+  it.each([false, true])(
+    'does not send tool evidence after late sample activation (clear=%s)',
+    async (clear) => {
+      const demo = createSampleDeskApi(db, tmp, { get: () => ({ path: tmp, isDefault: true }) })
+      scripted = [tool({ tool: 'read-store', read: { store: 'inbox' } }), 'Done.']
+      rebuild(async () => {
+        demo.use()
+        if (clear) demo.clear()
+        return { text: 'SYNTHETIC-SAMPLE-RESULT', sources: [] }
+      })
+      await ask()
+      expect(seen).toHaveLength(1)
+      expect(endsOf()).toEqual([expect.objectContaining({ reason: 'error' })])
+    },
+  )
   it('counts every read-store call as a tool round, and the fifth stops with the limit notice', async () => {
     // pins: store reads bypassing MAX_TOOL_ROUNDS
     scripted = Array.from({ length: 5 }, () =>

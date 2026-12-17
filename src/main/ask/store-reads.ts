@@ -14,6 +14,7 @@ import {
   readMailFolderReported,
   withThreads,
 } from '../mail/mail-core'
+import { isSampleInboxItemId } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { legacyRowLine, mappedRowLine, workbookSourceName } from '../workbook/workbook-format'
 import { SOURCE_NAME_UNAVAILABLE, truncateBytes } from './ask-context'
@@ -186,7 +187,7 @@ export const createStoreReader = ({
   const traceRead = (target: string, status: string, detailCode?: string): void =>
     recordSafely(activity, { kind: 'File', action: 'read', target, status, detailCode })
   const readInbox = (unreadOnly: boolean): StoreReadResult => {
-    const all = listInboxItems(database)
+    const all = listInboxItems(database).filter((item) => !isSampleInboxItemId(item.id))
     const eligible = unreadOnly ? all.filter((item) => !item.read) : all
     const selected = eligible.slice(0, MAX_INBOX_ITEMS)
     // Counts only: inbox titles and bodies never reach the trail.
