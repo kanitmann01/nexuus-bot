@@ -139,8 +139,41 @@ describe('CommitmentCard', () => {
     const duplicate = await screen.findByRole('checkbox', { name: 'Duplicate agenda step' })
     expect(duplicate).toBeDisabled()
     expect(duplicate).not.toBeChecked()
-    expect(screen.getByText(/Older checkmarks weren.t carried over/)).toBeVisible()
+    expect(
+      screen.getByText(/Older checkmarks weren.t carried over.*Review these steps/),
+    ).toBeVisible()
     expect(desk.setKeyCommitmentCheck).not.toHaveBeenCalled()
+  })
+
+  it('keeps the historical note but stops asking for review once the last check is saved', async () => {
+    let save = (_result: { ok: true; data: { saved: boolean } }): void => {}
+    desk.getKeyCommitment.mockResolvedValue({ ok: true, data: tracked({ needsCheckReview: true }) })
+    desk.setKeyCommitmentCheck.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          save = resolve
+        }),
+    )
+    render(<CommitmentCard />)
+    const task = await screen.findByRole('checkbox', { name: 'Read the pack' })
+    expect(screen.getByText(/Review these steps/)).toBeVisible()
+    fireEvent.click(task)
+    expect(task).toBeChecked()
+    expect(screen.getByText(/Review these steps/)).toBeVisible()
+    save({ ok: true, data: { saved: true } })
+    expect(await screen.findByText(/^Older checkmarks weren.t carried over\.$/)).toBeVisible()
+    expect(screen.queryByText(/Review these steps/)).not.toBeInTheDocument()
+    fireEvent.click(task)
+    expect(await screen.findByText(/Review these steps/)).toBeVisible()
+  })
+
+  it('does not dismiss review when there are no current checkable steps', async () => {
+    desk.getKeyCommitment.mockResolvedValue({
+      ok: true,
+      data: tracked({ needsCheckReview: true, subtaskChecks: [], followupChecks: [] }),
+    })
+    render(<CommitmentCard />)
+    expect(await screen.findByText(/Review these steps/)).toBeVisible()
   })
 
   it('fallback steps are labelled not tracked and render no checkboxes', async () => {

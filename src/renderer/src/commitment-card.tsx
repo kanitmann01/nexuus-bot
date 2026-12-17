@@ -244,6 +244,14 @@ export function CommitmentCard({
     </li>
   )
 
+  const currentChecks =
+    state.status === 'ready' ? [...state.data.subtaskChecks, ...state.data.followupChecks] : []
+  // A pending write, empty list, or ambiguous step cannot confirm a review.
+  const reviewComplete =
+    !busy &&
+    currentChecks.length > 0 &&
+    currentChecks.every(({ checked, target }) => target && checked)
+
   return (
     <section aria-label="Today's key commitment" data-commitment-card="true">
       <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +322,8 @@ export function CommitmentCard({
                   <p className="mt-1 text-xs text-[var(--muted)]">Calendar · tracked checks</p>
                   {state.data.needsCheckReview ? (
                     <p className="text-xs text-[var(--muted)]">
-                      Older checkmarks weren&apos;t carried over. Review these steps.
+                      Older checkmarks weren&apos;t carried over.
+                      {reviewComplete ? '' : ' Review these steps.'}
                     </p>
                   ) : null}
                   <ul className="m-0 pl-5">
