@@ -123,3 +123,58 @@ describe('Follow-through screen (mocked local IPC)', () => {
     expect(screen.queryByText(message)).not.toBeInTheDocument()
   })
 })
+
+it.each([
+  { reviewOpen: true, hasOpen: true, expected: 'Active project' },
+  { reviewOpen: false, hasOpen: true, expected: 'Older project' },
+  { reviewOpen: true, hasOpen: false, expected: 'Older project' },
+])(
+  'initially selects $expected (Desk review $reviewOpen, open item $hasOpen)',
+  async (testCase) => {
+    const now = Date.now()
+    const review = { status: 'unlinked' } as const
+    const learning = { status: 'observing', items: 0, reviews: 0 } as const
+    const snapshot: FollowThroughView = {
+      mode: 'personal',
+      revision: '7af00000-0000-4000-8000-000000000001',
+      checkedAt: now,
+      learningEnabled: true,
+      calendar: 'missing',
+      choices: [],
+      projects: [
+        { id: 'older', name: 'Older project', review, learning },
+        { id: 'active', name: 'Active project', review, learning },
+      ],
+      items: [
+        {
+          id: 'example',
+          projectId: 'active',
+          kind: 'external-confirmation',
+          confirmation: 'Confirm the next owner',
+          dueAt: now + 3600000,
+          closedAt: testCase.hasOpen ? null : now - 1,
+          review,
+          handling: testCase.hasOpen ? 'open' : 'closed',
+          canWait: false,
+          decision: testCase.hasOpen ? { state: 'act', reason: 'no-rule' } : { state: 'closed' },
+        },
+      ],
+    }
+    const followThrough = vi.fn().mockResolvedValue({ ok: true, data: { view: snapshot } })
+    Object.defineProperty(window, 'desk', { configurable: true, value: { followThrough } })
+    render(<FollowThroughViewScreen reviewOpenOnArrival={testCase.reviewOpen} onBack={() => {}} />)
+    expect(await screen.findByRole('heading', { name: testCase.expected })).toBeVisible()
+    const projects = within(
+      screen.getByRole('complementary', { name: 'Projects and confirmations' }),
+    )
+    expect(projects.getByRole('button', { name: testCase.expected })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const opposite = testCase.expected === 'Older project' ? 'Active project' : 'Older project'
+    fireEvent.click(projects.getByRole('button', { name: opposite }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await screen.findByText('Follow-through checked against current local evidence.')
+    expect(projects.getByRole('button', { name: opposite })).toHaveAttribute('aria-pressed', 'true')
+  },
+)

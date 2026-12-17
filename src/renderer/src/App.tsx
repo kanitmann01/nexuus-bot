@@ -1,7 +1,6 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { type ActivityPreset, PRESENTATION_PDF_EXPORTS } from '../../shared/activity-preset'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
-import type { FollowThroughMode } from '../../shared/follow-through'
 import type { IpcError } from '../../shared/ipc-contract'
 import { AgentsView } from './agents-view'
 import { AskDrawer } from './ask-drawer'
@@ -14,7 +13,10 @@ import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
 import { useFaceActivity } from './face/useFaceActivity'
-import { FollowThroughDeskEntry } from './follow-through/follow-through-desk-entry'
+import {
+  FollowThroughDeskEntry,
+  type FollowThroughDeskTarget,
+} from './follow-through/follow-through-desk-entry'
 import { InboxView } from './inbox-view'
 import { ActivityView } from './ledger-view'
 import { MailSettings } from './mail-settings'
@@ -50,7 +52,7 @@ type ViewTarget =
   | InboxTarget
   | MeetingTarget
   | ActivityPreset
-  | { followThrough: FollowThroughMode }
+  | { followThrough: FollowThroughDeskTarget }
 
 const NAV_GROUPS = [
   { label: 'Daily work', views: ['desk', 'inbox', 'calendar'] },
@@ -76,7 +78,7 @@ export function App({
   const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
   const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
   const [activityPreset, setActivityPreset] = useState<ActivityPreset>()
-  const [followThroughEntry, setFollowThroughEntry] = useState<FollowThroughMode>()
+  const [followThroughEntry, setFollowThroughEntry] = useState<FollowThroughDeskTarget>()
   const [returnToFollowThrough, setReturnToFollowThrough] = useState(false)
   const routeHeading = useRef<HTMLHeadingElement>(null)
   const focusRoute = useRef<ViewId | undefined>(undefined)

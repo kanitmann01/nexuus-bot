@@ -1,6 +1,6 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
-import type { FollowThroughMode } from '../../shared/follow-through'
 import { BUTTON } from './control-styles'
+import type { FollowThroughDeskTarget } from './follow-through/follow-through-desk-entry'
 import { FollowThroughEntry, FollowThroughViewScreen } from './follow-through/follow-through-view'
 import { PresentationBuilder } from './presentation-view'
 
@@ -17,7 +17,7 @@ export function AgentsView({
   onOpenCalendar,
   onOpenInbox,
 }: {
-  initialFollowThrough?: FollowThroughMode | undefined
+  initialFollowThrough?: FollowThroughDeskTarget | undefined
   onBackToDesk?: (() => void) | undefined
   onOpenCalendar?: (() => void) | undefined
   onOpenInbox?: (() => void) | undefined
@@ -43,7 +43,8 @@ export function AgentsView({
       <FollowThroughViewScreen
         onBack={onBackToDesk ?? (() => back('open-follow-through'))}
         backLabel={onBackToDesk ? 'Back to Desk' : 'Back to agents'}
-        initialMode={initialFollowThrough ?? 'personal'}
+        initialMode={initialFollowThrough?.mode ?? 'personal'}
+        reviewOpenOnArrival={initialFollowThrough?.reviewOpen ?? false}
         openCalendar={onOpenCalendar}
       />
     )

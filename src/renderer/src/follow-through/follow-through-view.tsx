@@ -132,15 +132,18 @@ export function FollowThroughViewScreen({
   onBack,
   backLabel = 'Back to agents',
   initialMode = 'personal',
+  reviewOpenOnArrival = false,
   openCalendar,
 }: {
   onBack: () => void
   backLabel?: 'Back to Desk' | 'Back to agents'
   initialMode?: FollowThroughMode
+  reviewOpenOnArrival?: boolean
   openCalendar?: (() => void) | undefined
 }): JSX.Element {
   const { view, busy, problem, notice, clearNotice, request } = useFollowThroughView(initialMode)
   const [projectId, setProjectId] = useState<string>()
+  const selectionInitialized = useRef(false)
   const [itemId, setItemId] = useState<string>()
   const [focusDraftId, setFocusDraftId] = useState<string>()
   const [focusDecision, setFocusDecision] = useState(initialMode === 'sample')
@@ -154,6 +157,17 @@ export function FollowThroughViewScreen({
   useEffect(() => heading.current?.focus(), [])
 
   const mode = view?.mode ?? initialMode
+  useEffect(() => {
+    if (!view || selectionInitialized.current) return
+    selectionInitialized.current = true
+    if (!reviewOpenOnArrival || view.mode !== 'personal') return
+    // Use the same open criterion as the Desk count. Keep this an initial
+    // selection only so a refresh, receipt, or manual selection never jumps.
+    const initialProject = view.projects.find(({ id }) =>
+      view.items.some(({ projectId, closedAt }) => projectId === id && closedAt === null),
+    )
+    if (initialProject) setProjectId(initialProject.id)
+  }, [reviewOpenOnArrival, view])
   const project = view?.projects.find(({ id }) => id === projectId) ?? view?.projects[0]
   const items = view?.items.filter((entry) => entry.projectId === project?.id) ?? []
   const item =
