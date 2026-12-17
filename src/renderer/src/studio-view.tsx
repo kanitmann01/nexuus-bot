@@ -4,7 +4,7 @@ import type { StudioPlugin, StudioPublication, StudioPublicationStatus } from '.
 import { BUTTON } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { StudioEditor } from './studio-form'
-import { type RunState, StudioRunResult } from './studio-run'
+import { type StudioRow, StudioRunResult, useStudioRows } from './studio-run'
 import {
   adjustBusy,
   BODY,
@@ -25,12 +25,6 @@ import {
   pruneRefusalReasons,
   setRefusalReason,
 } from './studio-shared'
-
-/**
- * The Studio screen: what is authored on this desk and what is waiting for a
- * review decision. It owns two reads (the plugin list and the publication
- * queue), the inline delete and run results, and the switch into the editor.
- */
 
 // Mirrors the refusal reason bound in the Studio contract.
 const REASON_MAX = 2000
@@ -61,8 +55,14 @@ const checksLine = (publication: StudioPublication): string => {
 export function StudioView(props: {
   readonly onWriteInFlightChange?: ((active: boolean) => void) | undefined
 }): JSX.Element {
-  const [plugins, setPlugins] = useState<StudioPlugin[] | null>(null)
-  const [pluginError, setPluginError] = useState<IpcError | null>(null)
+  const {
+    rows: plugins,
+    error: pluginError,
+    reload,
+    removeRow,
+    runAction,
+    dismiss,
+  } = useStudioRows()
   const [publications, setPublications] = useState<StudioPublication[] | null>(null)
   const [queueError, setQueueError] = useState<IpcError | null>(null)
   const [busy, setBusy] = useState(false)
@@ -75,8 +75,6 @@ export function StudioView(props: {
   const [deleteBusyCounts, setDeleteBusyCounts] = useState<BusyCounts>(() => new Map())
   const [deleteErrors, setDeleteErrors] = useState<Readonly<Record<string, IpcError>>>({})
   const [listNotice, setListNotice] = useState<string | null>(null)
-  const [runStates, setRunStates] = useState<Readonly<Record<string, RunState>>>({})
-  const [runBusy, setRunBusy] = useState<string | null>(null)
   const [refusing, setRefusing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState<string | null>(null)
@@ -104,27 +102,12 @@ export function StudioView(props: {
     mood: 'working',
   })
 
-  const loadPlugins = useCallback(async (): Promise<StudioPlugin[] | null> => {
-    setPluginError(null)
+  const loadPlugins = useCallback(() => {
     setDeleteErrors({})
-    // A refresh is a fresh view: results and notices describe rows as they were.
-    setRunStates({})
     setListNotice(null)
     setConfirmDelete(null)
-    try {
-      const result = await window.desk.listStudioPlugins()
-      if (result.ok) {
-        setPlugins(result.data.plugins)
-        return result.data.plugins
-      }
-      setPlugins(null)
-      setPluginError(result.error)
-    } catch {
-      setPlugins(null)
-      setPluginError(bridgeFailure)
-    }
-    return null
-  }, [])
+    return reload()
+  }, [reload])
 
   const loadQueue = useCallback(async (): Promise<void> => {
     setQueueError(null)
@@ -210,14 +193,14 @@ export function StudioView(props: {
         revision: plugin.revision,
       })
       if (result.ok) {
-        setPlugins((current) => current?.filter((row) => row.id !== plugin.id) ?? current)
+        removeRow(plugin.id)
         deleteStudioDraft(pluginDraftKey(plugin.id))
         setConfirmDelete(null)
         setListNotice(`Deleted '${plugin.id}'.`)
         focus('studio-plugins-heading')
       } else if (result.error.code === 'STUDIO_NOT_FOUND') {
         // Already gone: the row's absence is the outcome the person wanted.
-        setPlugins((current) => current?.filter((row) => row.id !== plugin.id) ?? current)
+        removeRow(plugin.id)
         deleteStudioDraft(pluginDraftKey(plugin.id))
         setConfirmDelete(null)
         setListNotice(`'${plugin.id}' was already removed.`)
@@ -241,26 +224,6 @@ export function StudioView(props: {
       setDeleteErrors((current) => ({ ...current, [plugin.id]: bridgeFailure }))
     } finally {
       setDeleteBusyCounts((current) => adjustBusy(current, plugin.id, -1))
-    }
-  }
-
-  const run = async (plugin: StudioPlugin): Promise<void> => {
-    setRunBusy(plugin.id)
-    setRunStates((current) => {
-      const next = { ...current }
-      delete next[plugin.id]
-      return next
-    })
-    try {
-      const result = await window.desk.runPlugin({ pluginId: plugin.id })
-      setRunStates((current) => ({
-        ...current,
-        [plugin.id]: result.ok ? result.data : { error: result.error },
-      }))
-    } catch {
-      setRunStates((current) => ({ ...current, [plugin.id]: { error: bridgeFailure } }))
-    } finally {
-      setRunBusy(null)
     }
   }
 
@@ -335,7 +298,8 @@ export function StudioView(props: {
     }
   }
 
-  const rowKeyDown = (event: KeyboardEvent<HTMLLIElement>, plugin: StudioPlugin): void => {
+  const rowKeyDown = (event: KeyboardEvent<HTMLLIElement>, row: StudioRow): void => {
+    const { plugin } = row
     if (event.key !== 'Escape') return
     if (confirmDelete === plugin.id) {
       // Escape cannot cancel a write that is already on its way to main.
@@ -345,13 +309,9 @@ export function StudioView(props: {
       document.getElementById(`studio-delete-${plugin.id}`)?.focus()
       return
     }
-    if (runStates[plugin.id] !== undefined) {
+    if (row.phase === 'settled') {
       event.preventDefault()
-      setRunStates((current) => {
-        const next = { ...current }
-        delete next[plugin.id]
-        return next
-      })
+      dismiss(row)
       document.getElementById(`studio-run-${plugin.id}`)?.focus()
     }
   }
@@ -415,7 +375,9 @@ export function StudioView(props: {
                 </div>
               ) : (
                 <ul aria-label="Authored plugins" className="m-0 flex list-none flex-col gap-3 p-0">
-                  {plugins.map((plugin) => {
+                  {plugins.map((row) => {
+                    const { plugin } = row
+                    const launch = runAction(row)
                     const updated = time(plugin.updatedAt)
                     const confirming = confirmDelete === plugin.id
                     return (
@@ -423,7 +385,7 @@ export function StudioView(props: {
                         key={plugin.id}
                         data-plugin-id={plugin.id}
                         className={`${CARD} flex min-w-0 flex-col gap-2`}
-                        onKeyDown={(event) => rowKeyDown(event, plugin)}
+                        onKeyDown={(event) => rowKeyDown(event, row)}
                       >
                         <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
                           <strong className="min-w-0 break-words">{plugin.name}</strong>
@@ -466,8 +428,8 @@ export function StudioView(props: {
                             id={`studio-run-${plugin.id}`}
                             type="button"
                             className={BUTTON}
-                            disabled={runBusy === plugin.id}
-                            onClick={() => void run(plugin)}
+                            disabled={launch === undefined}
+                            onClick={launch}
                           >
                             Run in desk
                           </button>
@@ -518,13 +480,13 @@ export function StudioView(props: {
                             {deleteErrors[plugin.id]?.message}
                           </p>
                         )}
-                        {runStates[plugin.id] === undefined ? null : (
+                        {row.phase === 'settled' ? (
                           <StudioRunResult
                             pluginId={plugin.id}
                             authoredVersion={plugin.version}
-                            output={runStates[plugin.id] as RunState}
+                            output={row.output}
                           />
-                        )}
+                        ) : null}
                       </li>
                     )
                   })}
