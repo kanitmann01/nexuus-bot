@@ -1,8 +1,9 @@
-import { type JSX, useCallback, useState } from 'react'
-import type { WorkSourceId, WorkSourceState } from '../../shared/work-view'
+import { type JSX, useId } from 'react'
+import type { WorkView as WorkData, WorkSourceId, WorkSourceState } from '../../shared/work-view'
 import { BUTTON } from './control-styles'
+import { useFaceWait } from './face/useFaceWait'
 import { type MeetingTarget, meetingKeys, SOURCE_LINK } from './source-target'
-import { useIpcResult } from './use-ipc-result'
+import type { IpcCallState } from './use-ipc-result'
 
 const SOURCE_LABEL: Record<WorkSourceId, string> = {
   workbook: 'Workbook',
@@ -33,29 +34,23 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
   )
 }
 
-/**
- * The combined agent view: workbook, calendar and mail pooled in one reading,
- * with each source's own state kept visible. It reads over `work-view:get`; the
- * renderer never sees a store or a file path.
- *
- * It is a desk note, not a dashboard: one lead sentence, a short margin of
- * source states, then the pooled entries in plain lines.
- */
 export function WorkView({
+  view,
+  retry,
   omitSources = [],
   onOpenCalendar,
 }: {
+  view: IpcCallState<WorkData>
+  retry: () => void
   onOpenCalendar?: ((meeting: MeetingTarget) => void) | undefined
   omitSources?: readonly WorkSourceId[]
-} = {}): JSX.Element {
-  const [revision, setRevision] = useState(0)
-  const getWorkView = useCallback(() => {
-    // `revision` is read on purpose: retry must change the callback identity.
-    void revision
-    return window.desk.getWorkView()
-  }, [revision])
-  const view = useIpcResult(getWorkView, { label: 'Gathering your work' })
-  const retry = (): void => setRevision((value) => value + 1)
+}): JSX.Element {
+  useFaceWait(useId(), {
+    active: view.status === 'loading',
+    label: 'Gathering your work',
+    quiet: view.status === 'error',
+    mood: 'working',
+  })
 
   if (view.status === 'loading') {
     return (

@@ -33,6 +33,7 @@ import { ThemePicker } from './theme-picker'
 import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
+import { useWorkViewSnapshot } from './use-work-view-snapshot'
 import { WorkView } from './work-view'
 import { WorkbookSettings } from './workbook-settings'
 
@@ -74,6 +75,7 @@ export function App({
   onLogout?: (() => Promise<IpcError | null>) | undefined
 } = {}): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
+  const work = useWorkViewSnapshot()
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
   const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
   const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
@@ -280,7 +282,7 @@ export function App({
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {active === 'desk' ? <DeskTourLauncher /> : null}
-            <ReadinessPill />
+            <ReadinessPill work={work.settled} />
           </div>
         </header>
 
@@ -305,7 +307,12 @@ export function App({
             {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
-            <WorkView onOpenCalendar={openCalendar} omitSources={['workbook', 'mail']} />
+            <WorkView
+              view={work.view}
+              retry={work.retry}
+              onOpenCalendar={openCalendar}
+              omitSources={['workbook', 'mail']}
+            />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">

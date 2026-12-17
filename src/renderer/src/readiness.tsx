@@ -1,8 +1,9 @@
 import { type JSX, useEffect, useState } from 'react'
 import type { AiReadinessStatus } from '../../shared/ipc-contract'
-import type { WorkSourceId, WorkSourceState } from '../../shared/work-view'
+import type { WorkSourceId, WorkSourceState, WorkView } from '../../shared/work-view'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { subscribeReadinessChanged } from './readiness-refresh'
+import type { IpcCallState } from './use-ipc-result'
 
 /** What the header pill knows about the AI connection. */
 export type AiConnection =
@@ -128,27 +129,8 @@ const readAiConnection = async (): Promise<AiConnection> => {
   }
 }
 
-const readSources = async (): Promise<SourcesSnapshot> => {
-  if (typeof window.desk.getWorkView !== 'function') return { status: 'error', sources: [] }
-  try {
-    const result = await window.desk.getWorkView()
-    return result.ok
-      ? { status: 'ready', sources: result.data.sources, sample: result.data.sample === true }
-      : { status: 'error', sources: [] }
-  } catch {
-    return { status: 'error', sources: [] }
-  }
-}
-
-/**
- * Reads both halves and re-reads on a signal - a saved setting or key, a mail
- * change, an inbox change - so no restart and no polling is needed. A refresh
- * keeps the last reading until the new one arrives, so returning to the desk
- * never flashes `Checking…`.
- */
-export const useReadiness = (): Readiness => {
+const useAiReadiness = (): AiConnection => {
   const [ai, setAi] = useState<AiConnection>({ status: 'checking' })
-  const [sources, setSources] = useState<SourcesSnapshot>({ status: 'idle', sources: [] })
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -168,17 +150,22 @@ export const useReadiness = (): Readiness => {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a signal bumps revision to re-read.
   useEffect(() => {
     let active = true
-    void Promise.all([readAiConnection(), readSources()]).then(([nextAi, nextSources]) => {
-      if (!active) return
-      setAi(nextAi)
-      setSources(nextSources)
+    void readAiConnection().then((next) => {
+      if (active) setAi(next)
     })
     return () => {
       active = false
     }
   }, [revision])
 
-  return deriveReadiness(ai, sources)
+  return ai
+}
+
+const describeSources = (work: IpcCallState<WorkView>): SourcesSnapshot => {
+  if (work.status === 'success') {
+    return { status: 'ready', sources: work.data.sources, sample: work.data.sample }
+  }
+  return { status: work.status === 'loading' ? 'idle' : 'error', sources: [] }
 }
 
 /**
@@ -187,8 +174,8 @@ export const useReadiness = (): Readiness => {
  * (and inside the live region), so a keyboard user reads it without needing a
  * focus stop or a hover tooltip.
  */
-export function ReadinessPill(): JSX.Element {
-  const readiness = useReadiness()
+export function ReadinessPill({ work }: { work: IpcCallState<WorkView> }): JSX.Element {
+  const readiness = deriveReadiness(useAiReadiness(), describeSources(work))
   return (
     <div
       role="status"

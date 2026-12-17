@@ -5,6 +5,7 @@ import type { WorkSourceState } from '../../shared/work-view'
 import { deriveReadiness, ReadinessPill } from './readiness'
 import { notifyReadinessChanged } from './readiness-refresh'
 import { SettingsView } from './settings-view'
+import { useWorkViewSnapshot } from './use-work-view-snapshot'
 
 const readySources: WorkSourceState[] = [
   { id: 'workbook', status: 'quiet', count: 0, note: 'No workbook changes.', configured: true },
@@ -55,6 +56,11 @@ const installDesk = (overrides: Record<string, unknown> = {}) => {
   }
   Object.defineProperty(window, 'desk', { configurable: true, value: desk })
   return desk
+}
+
+function MountedReadinessPill() {
+  const { settled } = useWorkViewSnapshot()
+  return <ReadinessPill work={settled} />
 }
 
 const pill = (): HTMLElement => {
@@ -157,7 +163,7 @@ describe('deriveReadiness', () => {
 describe('ReadinessPill', () => {
   it('shows Ready with a configured AI connection and no degraded source', async () => {
     installDesk()
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
     expect(pill().textContent).toBe('Ready')
@@ -165,7 +171,7 @@ describe('ReadinessPill', () => {
 
   it('never claims Ready on sample data read from the work view', async () => {
     installDesk({ getWorkView: vi.fn(async () => workView(readySources, true)) })
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
     expect(detail()).toContain('sample data')
@@ -173,7 +179,7 @@ describe('ReadinessPill', () => {
 
   it('never claims Ready for an unreadable stored key', async () => {
     installDesk({ getAiReadiness: vi.fn(async () => readiness('unreadable-key')) })
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
     expect(detail()).toContain('The saved AI key could not be read.')
@@ -181,7 +187,7 @@ describe('ReadinessPill', () => {
 
   it('does not claim Ready when a configured source is unavailable', async () => {
     installDesk({ getWorkView: vi.fn(async () => workView(unavailableCalendar)) })
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
 
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
     expect(detail()).toContain('The calendar is unavailable.')
@@ -193,7 +199,7 @@ describe('ReadinessPill', () => {
       .mockResolvedValueOnce(workView(unavailableCalendar))
       .mockResolvedValue(workView(readySources))
     installDesk({ getWorkView })
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
 
     act(() => notifyReadinessChanged())
@@ -212,7 +218,7 @@ describe('ReadinessPill', () => {
       .mockResolvedValueOnce(workView(readySources))
       .mockReturnValueOnce(pending)
     installDesk({ getWorkView })
-    render(<ReadinessPill />)
+    render(<MountedReadinessPill />)
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'ready'))
 
     act(() => notifyReadinessChanged())
@@ -234,7 +240,7 @@ describe('ReadinessPill', () => {
     render(
       <>
         <SettingsView />
-        <ReadinessPill />
+        <MountedReadinessPill />
       </>,
     )
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))
@@ -266,7 +272,7 @@ describe('ReadinessPill', () => {
     render(
       <>
         <SettingsView />
-        <ReadinessPill />
+        <MountedReadinessPill />
       </>,
     )
     await waitFor(() => expect(pill()).toHaveAttribute('data-readiness', 'partial'))

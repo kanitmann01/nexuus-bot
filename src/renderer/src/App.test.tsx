@@ -12,6 +12,7 @@ import type {
 } from '../../shared/ipc-contract'
 import type { StudioGetResult, StudioPlugin, StudioPublication } from '../../shared/studio'
 import { App } from './App'
+import { notifyReadinessChanged } from './readiness-refresh'
 import { resetStudioDrafts } from './studio-shared'
 import { THEME_KEY } from './theme'
 
@@ -269,6 +270,38 @@ describe('desk shell', () => {
 
     await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'partial'))
     expect(readinessPill()).not.toHaveTextContent('Ready')
+  })
+
+  it('updates the mounted Desk card when the header recognizes a repaired workbook', async () => {
+    let repaired = false
+    getAiReadiness.mockResolvedValue({ ok: true, data: { status: 'ready' } })
+    getWorkView.mockImplementation(async () => ({
+      ok: true,
+      data: {
+        generatedAt: repaired ? 2 : 1,
+        note: repaired ? 'The workbook is available.' : 'The workbook is unavailable.',
+        sources: [
+          {
+            id: 'workbook',
+            status: repaired ? 'quiet' : 'unavailable',
+            count: 0,
+            note: repaired ? 'No workbook changes.' : 'Workbook unavailable.',
+            configured: true,
+          },
+        ],
+        items: [],
+      },
+    }))
+    render(<App />)
+    const combined = await screen.findByRole('region', { name: 'Combined view' })
+    const workbook = combined.querySelector('[data-source="workbook"]')
+    await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'partial'))
+    expect(workbook).toHaveAttribute('data-source-status', 'unavailable')
+
+    repaired = true
+    await act(async () => notifyReadinessChanged())
+    await waitFor(() => expect(readinessPill()).toHaveAttribute('data-readiness', 'ready'))
+    expect(workbook).toHaveAttribute('data-source-status', 'quiet')
   })
 
   it('renders the opening brief on the desk instead of the generic card', async () => {
