@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { passLocalProfileGate } from './onboarding'
+import { dismissDeskTour, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
@@ -31,7 +31,7 @@ test('a packaged desk shows the Get started strip after setup, previews the samp
     await dialog.getByRole('button', { name: 'Set up later' }).click()
     await expect(dialog.getByRole('heading', { name: 'Mail and calendar' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Open my desk' }).click()
-    await expect(dialog).toHaveCount(0)
+    await dismissDeskTour(window)
 
     // After the modal, the strip offers the three steps and the labelled sample.
     const strip = window.getByRole('region', { name: 'Get started' })

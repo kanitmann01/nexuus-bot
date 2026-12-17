@@ -80,16 +80,18 @@ describe('FirstRunGate', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Close setup' }))
     expect(screen.getByText('Desk shell')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Desk tour' })).not.toBeInTheDocument()
     expect(getArrivalState).toHaveBeenCalledTimes(1)
   })
 
-  it('closes the modal after completion without asking again', async () => {
+  it('offers the tour only after successful completion', async () => {
     renderGate()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Finish setup' }))
 
     expect(screen.queryByRole('button', { name: 'Finish setup' })).not.toBeInTheDocument()
     expect(screen.getByText('Desk shell')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Desk tour' })).toBeVisible()
     expect(getArrivalState).toHaveBeenCalledTimes(1)
   })
 })

@@ -7,6 +7,7 @@ import { AskView, createConversationStore } from './ask-view'
 import { CalendarSettings } from './calendar-settings'
 import { CalendarView } from './calendar-view'
 import { DeskHealthStatus } from './desk-health-status'
+import { DeskTourLauncher } from './desk-tour'
 import { DeskView } from './desk-view'
 import FaceSlot from './face/FaceSlot'
 import { AGENT_NAME } from './face/name'
@@ -261,7 +262,10 @@ export function App({
             </h1>
             <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
           </div>
-          <ReadinessPill />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {active === 'desk' ? <DeskTourLauncher /> : null}
+            <ReadinessPill />
+          </div>
         </header>
 
         {active === 'desk' ? (

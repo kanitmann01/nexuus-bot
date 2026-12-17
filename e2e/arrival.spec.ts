@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { _electron as electron, expect, test } from '@playwright/test'
-import { passLocalProfileGate } from './onboarding'
+import { dismissDeskTour, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 import { inspectProcessTree, type ProcessTreeInspection } from './process-tree'
 
@@ -82,7 +82,7 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
       await expect(dialog.getByRole('heading', { name: 'Mail and calendar' })).toBeVisible()
       await dialog.getByRole('button', { name: 'Open my desk' }).click()
 
-      await expect(dialog).toHaveCount(0)
+      await dismissDeskTour(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       deskHeading = (await window.getByRole('heading', { level: 1 }).textContent())?.trim() ?? ''
       // Sample data is never silent: one banner and a Sample chip. The setup
