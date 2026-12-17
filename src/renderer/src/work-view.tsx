@@ -1,6 +1,7 @@
 import { type JSX, useCallback, useState } from 'react'
 import type { WorkSourceId, WorkSourceState } from '../../shared/work-view'
 import { BUTTON } from './control-styles'
+import { type MeetingTarget, meetingKeys, SOURCE_LINK } from './source-target'
 import { useIpcResult } from './use-ipc-result'
 
 const SOURCE_LABEL: Record<WorkSourceId, string> = {
@@ -42,7 +43,9 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
  */
 export function WorkView({
   omitSources = [],
+  onOpenCalendar,
 }: {
+  onOpenCalendar?: ((meeting: MeetingTarget) => void) | undefined
   omitSources?: readonly WorkSourceId[]
 } = {}): JSX.Element {
   const [revision, setRevision] = useState(0)
@@ -82,6 +85,7 @@ export function WorkView({
   const { note, sources, items } = view.data
   // The opening brief already owns some sources on the Desk; each entry is
   // rendered once, by exactly one view.
+  const rowKey = meetingKeys()
   const visible = items.filter((item) => !omitSources.includes(item.source))
   // A partial view is retryable: an unavailable source may just be a file that
   // is temporarily gone, and the note alone would leave the reader stuck.
@@ -123,9 +127,37 @@ export function WorkView({
       ) : (
         <ul aria-label="Pooled items" className="mt-5 mb-0 flex list-none flex-col gap-4 p-0">
           {visible.map((item) => (
-            <li key={item.key} data-source={item.source} className="flex flex-col gap-0.5">
+            <li
+              key={
+                item.source === 'calendar' && item.at !== null
+                  ? rowKey(item.key, item.at)
+                  : item.key
+              }
+              data-source={item.source}
+              className="flex flex-col gap-0.5"
+            >
               <div className="flex items-baseline justify-between gap-3">
-                <p className="m-0 text-sm font-medium text-[var(--text)]">{item.title}</p>
+                {onOpenCalendar &&
+                item.source === 'calendar' &&
+                item.at !== null &&
+                item.key.startsWith('calendar:') ? (
+                  <button
+                    type="button"
+                    className={SOURCE_LINK}
+                    aria-label={`View event: ${item.title}`}
+                    onClick={() => {
+                      if (item.at !== null)
+                        onOpenCalendar({
+                          uid: item.key.slice('calendar:'.length),
+                          startsAt: item.at,
+                        })
+                    }}
+                  >
+                    {item.title}
+                  </button>
+                ) : (
+                  <p className="m-0 text-sm font-medium text-[var(--text)]">{item.title}</p>
+                )}
                 {item.allDay ? (
                   <span className="shrink-0 text-xs text-[var(--muted)]">All day</span>
                 ) : item.at === null ? null : (

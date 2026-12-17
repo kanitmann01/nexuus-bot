@@ -811,3 +811,76 @@ describe('Studio unload guard and write lock', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
   })
 })
+
+// A meeting link is a one-time focus request, not a Calendar search by title or UID.
+it('opens the exact Desk meeting from either source and clears focus on manual navigation', async () => {
+  const meeting = { uid: 'event:a:1', startsAt: Date.now() + 600_000, summary: 'Blue review' }
+  const earlier = { ...meeting, startsAt: meeting.startsAt - 300_000, summary: 'Earlier review' }
+  const dates = [earlier, meeting]
+  getBrief.mockResolvedValue({
+    ok: true,
+    data: {
+      generatedAt: 2,
+      workbook: { status: 'no-baseline' },
+      inbox: { unreadCount: 0, items: [] },
+      commitment: {
+        meetingUid: meeting.uid,
+        meetingStartsAt: meeting.startsAt,
+        meetingSummary: meeting.summary,
+        tracked: true,
+        openItems: [],
+        ownerOpenCount: 0,
+      },
+    },
+  })
+  Object.assign(window.desk, {
+    getCalendar: vi.fn(async () => ({
+      ok: true,
+      data: {
+        connected: true,
+        path: 'example.ics',
+        generatedAt: null,
+        sourceKind: 'ics',
+        events: dates.map((event) => ({
+          ...event,
+          endsAt: null,
+          location: null,
+          allDay: false,
+          attendees: 0,
+          attendeeNames: [],
+          conflict: false,
+          prep: [],
+        })),
+      },
+    })),
+  })
+  getWorkView.mockResolvedValue({
+    ok: true,
+    data: {
+      generatedAt: 1,
+      note: 'Two meetings.',
+      sources: [{ id: 'calendar', status: 'ready', count: 2, note: 'Today' }],
+      items: dates.map((event) => ({
+        source: 'calendar' as const,
+        title: event.summary,
+        key: `calendar:${event.uid}`,
+        detail: '',
+        at: event.startsAt,
+        endsAt: null,
+        allDay: false,
+      })),
+    },
+  })
+  render(<App />)
+  const rail = within(screen.getByRole('navigation', { name: 'Desk navigation' }))
+  for (const name of ['View tracked meeting in Calendar', 'View event: Blue review']) {
+    fireEvent.click(await screen.findByRole('button', { name }))
+    expect(await screen.findByRole('article', { name: meeting.summary })).toHaveFocus()
+    expect(screen.getByRole('article', { name: earlier.summary })).not.toHaveFocus()
+    expect(screen.getByText('From Desk')).toBeVisible()
+    fireEvent.click(rail.getByRole('button', { name: 'Desk' }))
+  }
+  fireEvent.click(rail.getByRole('button', { name: 'Calendar' }))
+  await screen.findByRole('article', { name: meeting.summary })
+  expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+})
