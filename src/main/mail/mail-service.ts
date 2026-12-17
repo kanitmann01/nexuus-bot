@@ -5,6 +5,7 @@ import {
   POWER_AUTOMATE_SIGN_IN_URL,
   POWER_AUTOMATE_TEMPLATE_URL,
 } from '../../shared/mail'
+import { getSetting, MAIL_DISCONNECTED_SETTING_KEY } from '../database/settings-repository'
 import type { MailThreadRef } from './mail-card-handlers'
 import { MailWatch, type MailWatchOptions } from './mail-watch'
 
@@ -83,6 +84,9 @@ export const createMailService = (options: MailServiceOptions): MailService => {
       signInUrl: POWER_AUTOMATE_SIGN_IN_URL,
       selfAddress: gate.selfAddress,
       observedOutbound: gate.observedOutbound,
+      ...(getSetting(options.database, MAIL_DISCONNECTED_SETTING_KEY) === '1'
+        ? { disconnected: true as const }
+        : {}),
     }
   }
 

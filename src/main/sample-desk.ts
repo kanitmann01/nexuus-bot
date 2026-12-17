@@ -15,6 +15,7 @@ import {
   deleteSetting,
   getSetting,
   isSampleDataActive,
+  MAIL_DISCONNECTED_SETTING_KEY,
   MAIL_FOLDER_SETTING_KEY,
   requiresLocalGeneration,
   SAMPLE_DATA_SETTING_KEY,
@@ -437,6 +438,7 @@ export const createSampleDeskApi = (
    * real folder is never silently replaced.
    */
   const mayWireSampleMail = (): boolean => {
+    if (getSetting(database, MAIL_DISCONNECTED_SETTING_KEY) === '1') return false
     const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
     if (stored !== null && stored.trim() !== '') return false
     if ((env.NEXUUS_MAIL_FOLDER ?? '').trim() !== '') return false
