@@ -396,11 +396,23 @@ export const isSampleCalendarFile = (
  * default OneDrive folder); the workbook is an explicit choice that remembers
  * the folder it replaced.
  *
- * `onCleared`, when supplied, runs after a successful clear so the caller can
- * refresh the mail watch: clearing deletes the sample mail folder setting,
- * but the watch keeps its last status until its next poll, and that stale
- * `watching` status would otherwise let sample mail satisfy a setup step.
+ * Source transition callbacks run only after the sample settings commit.
  */
+export const isSampleMailFolder = (
+  database: Pick<DatabaseHandle, 'orm'>,
+  path: string | null,
+): boolean => {
+  const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
+  return (
+    path !== null &&
+    source !== null &&
+    isSampleDataActive(database) &&
+    relative(join(source, SAMPLE_MAIL_FOLDER), path) === ''
+  )
+}
+
+type SampleSourceChanges = { workbook: boolean; calendar: boolean; mail: boolean }
+
 export const createSampleDeskApi = (
   database: DatabaseHandle,
   dataDirectory: string,
@@ -408,7 +420,8 @@ export const createSampleDeskApi = (
   now: () => Date = () => new Date(),
   inboxCards?: InboxCardsApi | undefined,
   env: NodeJS.ProcessEnv = process.env,
-  onCleared?: (() => void) | undefined,
+  onCleared?: ((changed: SampleSourceChanges) => void) | undefined,
+  onActivated?: ((changed: SampleSourceChanges) => void) | undefined,
 ): SampleDeskApi => {
   const folder = resolve(join(dataDirectory, SAMPLE_DESK_FOLDER))
   const workbookPath = join(folder, SAMPLE_WORKBOOK_FILE)
@@ -512,6 +525,7 @@ export const createSampleDeskApi = (
           setSetting(database, SAMPLE_CARDS_SEEDED_SETTING_KEY, '1')
         })
       }
+      onActivated?.({ workbook: true, calendar: wireCalendar, mail: wireMail })
       return { path: folder, active: true }
     },
     clear: () => {
@@ -539,18 +553,22 @@ export const createSampleDeskApi = (
       // folder removal are idempotent, and the retry then lands the rest.
       rmSync(folder, { recursive: true, force: true })
       const calendar = getCalendarPath(database)
-      if (calendar !== null && insideSampleFolder(calendar)) clearCalendarPath(database)
+      const removedCalendar = calendar !== null && insideSampleFolder(calendar)
+      if (removedCalendar) clearCalendarPath(database)
       const mail = getSetting(database, MAIL_FOLDER_SETTING_KEY)
-      if (mail !== null && mail.trim() !== '' && insideSampleFolder(mail)) {
+      const removedMail = mail !== null && mail.trim() !== '' && insideSampleFolder(mail)
+      if (removedMail) {
         deleteSetting(database, MAIL_FOLDER_SETTING_KEY)
       }
       // One transaction: rows, mapping, snapshots, the restored folder and
       // every sample flag land together. All sample keys are deleted (not
       // zeroed), so selecting the sample again afterwards seeds fresh.
+      let restoredWorkbook = false
       database.orm.transaction((orm) => {
         const transaction = { orm }
         const current = getSetting(transaction, DATA_SOURCE_SETTING_KEY)
         if (current !== null && resolve(current) === folder) {
+          restoredWorkbook = true
           setSetting(
             transaction,
             DATA_SOURCE_SETTING_KEY,
@@ -568,7 +586,7 @@ export const createSampleDeskApi = (
         deleteSetting(transaction, SAMPLE_PREVIOUS_SOURCE_SETTING_KEY)
         setSetting(transaction, ASK_SOURCE_EPOCH_KEY, randomUUID())
       })
-      onCleared?.()
+      onCleared?.({ workbook: restoredWorkbook, calendar: removedCalendar, mail: removedMail })
       return { cleared: true }
     },
     isActive,
