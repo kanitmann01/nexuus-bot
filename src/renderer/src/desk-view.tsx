@@ -230,7 +230,7 @@ const gapLine = (gap: NarrativeGap, detail: string): string => {
   if (gap === 'disabled')
     return "AI calls are turned off, so I can't write the summary. Turning them back on is what will help; connecting again won't."
   // The stored-value message already says what to do; adding advice would contradict it.
-  if (gap === 'unreadable') return detail
+  if (gap === 'unreadable' || gap === 'sample') return detail
   if (gap === 'no-key')
     return "I can show you what I have without a connection. The key is what's missing before I can write the summary."
   if (gap === 'invalid-endpoint')

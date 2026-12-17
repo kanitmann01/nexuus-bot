@@ -6,6 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ModelChatOutcome } from '../../shared/model'
 import type { WorkbookDeltaResult, WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import {
+  beginLocalGenerationCheck,
+  deleteSetting,
+  SAMPLE_DATA_SETTING_KEY,
+  SAMPLE_SOURCE_SETTING_KEY,
+  setSetting,
+} from '../database/settings-repository'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import {
   createModelClient,
@@ -75,6 +82,70 @@ const fakeModel = (outcome: ModelChatOutcome) => {
 }
 
 describe('generateBrief: the agent authors the narrative', () => {
+  it('never sends the sample desk or its accompanying real data to the model', async () => {
+    const model = fakeModel(ok('Should not run'))
+    const sample = input({ sample: true })
+    for (const params of [sample, { ...input(), brief: composeBrief(sample) }]) {
+      const result = await generateBrief({ ...params, model, knowledge })
+      expect(result.narrative).toMatchObject({
+        status: 'error',
+        call: null,
+        manifest: [],
+        retryable: false,
+      })
+    }
+    expect(model.chat).not.toHaveBeenCalled()
+  })
+
+  it('keeps unproven cached text and seeded items out of a post-clear request and its manifest', async () => {
+    const model = fakeModel(ok('A genuine item is waiting.'))
+    const receivedAt = NOW - 1000
+    const inbox = [
+      { id: 'sample-inbox-renewal', title: 'RETAINED-INBOX' },
+      { id: 'mail-thread:Sample mail: invoice question', title: 'RETAINED-MAIL' },
+      { id: 'real-item', title: 'Sample: my real project' },
+    ].map((row) => ({ ...row, body: '', source: 'local', receivedAt, read: false }))
+    const original = composeBrief(
+      input({
+        inbox,
+        digest: { day: '2026-03-04', writtenAt: NOW, text: 'RETAINED-DIGEST' },
+        commitment: {
+          meetingUid: 'RETAINED-UID',
+          meetingSummary: 'RETAINED-MEETING',
+          meetingStartsAt: NOW,
+          openItems: ['RETAINED-PREP'],
+          ownerOpenCount: 1,
+          tracked: true,
+        },
+      }),
+    )
+    const result = await generateBrief({
+      ...input({ inbox }),
+      brief: {
+        ...original,
+        narrative: {
+          status: 'ok',
+          text: 'RETAINED-NARRATIVE',
+          manifest: [],
+          call: { id: 'prior', purpose: 'brief' },
+        },
+      },
+      model,
+      knowledge,
+    })
+    expect(result).toMatchObject(original)
+    expect(model.chat).toHaveBeenCalledOnce()
+    expect(model.calls[0]?.prompt).toContain('Sample: my real project')
+    expect(model.calls[0]?.prompt).toContain('"unreadCount":1')
+    expect(model.calls[0]?.prompt).not.toMatch(
+      /RETAINED-|sample-inbox-renewal|Sample mail: invoice question/,
+    )
+    expect(result.narrative?.manifest).toContain('brief:inbox:item:real-item')
+    expect(result.narrative?.manifest.join()).not.toMatch(
+      /RETAINED-|sample-inbox-renewal|Sample mail: invoice question/,
+    )
+  })
+
   it('keeps #36 data and states, links the call, and manifests identifiers only', async () => {
     const model = fakeModel(ok('The invoice matters most; the large change needs a look.'))
     const brief = await generateBrief({ ...input(), model, knowledge, callId: 'call-1' })
@@ -221,6 +292,49 @@ describe('generateBrief: the ledger exists before egress', () => {
       timeoutMs: 1000,
       ledger: createModelCallLedger(db),
     })
+
+  it('never sends stale or unverified reads, and allows a fresh live read after clear', async () => {
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify({ choices: [{ message: { content: 'done' } }] })),
+    )
+    const send = (localOnly: () => boolean) =>
+      generateBrief({ ...input(), localOnly, model: model(fetch), callId: 'call-9' })
+    const blocked = async (localOnly: () => boolean) => {
+      expect((await send(localOnly)).narrative).toMatchObject({
+        cause: 'sample',
+        call: null,
+        retryable: false,
+      })
+      expect(fetch).not.toHaveBeenCalled()
+      expect(ledgerRow()).toBeUndefined()
+    }
+    // Sample at capture, after a source read, or only by dispatch.
+    setSetting(db, SAMPLE_DATA_SETTING_KEY, '1')
+    const startedOnSample = beginLocalGenerationCheck(db)
+    deleteSetting(db, SAMPLE_DATA_SETTING_KEY)
+    await blocked(startedOnSample)
+    const becameSample = beginLocalGenerationCheck(db)
+    setSetting(db, SAMPLE_DATA_SETTING_KEY, '1')
+    expect(becameSample()).toBe(true)
+    deleteSetting(db, SAMPLE_DATA_SETTING_KEY)
+    await blocked(becameSample)
+    const switchedAfterRead = beginLocalGenerationCheck(db)
+    setSetting(db, SAMPLE_DATA_SETTING_KEY, '1')
+    await blocked(switchedAfterRead)
+    setSetting(db, SAMPLE_DATA_SETTING_KEY, 'unrecognized')
+    await blocked(beginLocalGenerationCheck(db))
+    deleteSetting(db, SAMPLE_DATA_SETTING_KEY)
+    setSetting(db, SAMPLE_SOURCE_SETTING_KEY, 'old sample folder')
+    await blocked(beginLocalGenerationCheck(db))
+    deleteSetting(db, SAMPLE_SOURCE_SETTING_KEY)
+    const unreadable = beginLocalGenerationCheck(db)
+    db.sqlite.exec('ALTER TABLE meta RENAME TO unavailable_meta')
+    await blocked(unreadable)
+    db.sqlite.exec('ALTER TABLE unavailable_meta RENAME TO meta')
+    await blocked(unreadable)
+    expect((await send(beginLocalGenerationCheck(db))).narrative?.status).toBe('ok')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
 
   it('writes purpose brief before provider invocation and finalizes byte counts', async () => {
     let duringCall: Record<string, unknown> | undefined

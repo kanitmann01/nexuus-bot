@@ -9,8 +9,9 @@ import {
   MAX_FOLLOWUP_DEADLINE,
 } from '../../shared/key-commitment'
 import { listCommitments } from '../commitment/commitments-store'
+import { requiresLocalGeneration } from '../database/settings-repository'
 import type { ModelClient } from '../model/model-client'
-import { type CalendarEvent, readCalendarDocument } from './calendar-file'
+import { type CalendarEvent, CalendarFileError, readCalendarDocument } from './calendar-file'
 import {
   type CalendarDatabase,
   cachedBreakdown,
@@ -183,10 +184,18 @@ export const readCommitmentEvents = async (input: {
   const path = getCalendarPath(input.database)
   if (path === null) return { connected: false, events: [] }
   const document = await readCalendarDocument({ path, now: input.now - GRACE_MS })
+  if (path !== getCalendarPath(input.database)) {
+    throw new CalendarFileError('unreadable', 'The calendar changed while being read. Try again.')
+  }
   return { connected: true, events: document.events }
 }
 
 export interface KeyCommitmentService {
+  /** Capture sample status before reading the selected calendar. */
+  readCurrent(input: {
+    readonly now: number
+    readonly mode: KeyCommitmentMode
+  }): Promise<KeyCommitment>
   /** Compose the card read model from already-read events. `mode` gates egress. */
   read(input: {
     readonly connected: boolean
@@ -248,7 +257,7 @@ export const createKeyCommitmentService = (input: {
   ): Promise<{ breakdown: Breakdown; tracked: boolean }> => {
     const cacheKey = cacheKeyFor(event)
     const cached = readCached(input.database, cacheKey)
-    if (mode === 'cache-only') {
+    if (mode === 'cache-only' || requiresLocalGeneration(input.database)) {
       // Post-action reloads and any no-egress read: serve the cache (or the
       // labelled fallback on a miss) without ever calling the model.
       return cached
@@ -277,7 +286,15 @@ export const createKeyCommitmentService = (input: {
     }
   }
 
-  return {
+  const service: KeyCommitmentService = {
+    async readCurrent({ now, mode }) {
+      // The sample calendar may outlive the selected sample workbook. Check
+      // before file I/O and again in ensureBreakdown just before generation.
+      const localOnly = requiresLocalGeneration(input.database)
+      const calendar = await readCommitmentEvents({ database: input.database, now })
+      return service.read({ ...calendar, now, mode: localOnly ? 'cache-only' : mode })
+    },
+
     async read({ connected, events, now, mode = 'ensure' }) {
       pruneBreakdowns(input.database, now)
       const owners = ownerLists()
@@ -402,4 +419,5 @@ export const createKeyCommitmentService = (input: {
       return true
     },
   }
+  return service
 }

@@ -16,6 +16,7 @@ import {
   MAIL_FOLDER_SETTING_KEY,
   SAMPLE_DATA_SETTING_KEY,
   SAMPLE_DESK_SEEDED_SETTING_KEY,
+  SAMPLE_SOURCE_SETTING_KEY,
   setSetting,
 } from './database/settings-repository'
 import {
@@ -55,9 +56,6 @@ const HOUR_MS = 3_600_000
 
 /** The body-only sentinel: proofs check it never reaches a card, prompt or trail row. */
 const SAMPLE_MAIL_BODY_SENTINEL = 'SAMPLE-MAIL-BODY-SENTINEL-283'
-
-/** The folder the flag refers to, so labelling never trusts the flag alone. */
-const SAMPLE_SOURCE_SETTING_KEY = 'sample_source_path'
 
 /** What the desk read before the sample, restored when the sample is cleared. */
 const SAMPLE_PREVIOUS_SOURCE_SETTING_KEY = 'sample_previous_source_path'
@@ -276,6 +274,10 @@ const sampleEml = (mail: SampleMail, seedNow: Date, index: number): string => {
 /** The inbox item id the mail watch files one sample thread under. */
 const sampleMailThreadItemIds = (): string[] =>
   SAMPLE_MAILS.map((mail) => `${MAIL_THREAD_ITEM_PREFIX}${mail.subject.trim() || '(no subject)'}`)
+
+/** Reserved identities, not titles: edited samples stay local, real labels may overlap. */
+const sampleItemIds = [...SAMPLE_INBOX_IDS, ...sampleMailThreadItemIds()]
+export const isSampleInboxItemId = (id: string): boolean => sampleItemIds.includes(id)
 
 const sampleInboxItems = (now: Date) => {
   const at = (minutesAgo: number): Date => new Date(now.getTime() - minutesAgo * 60_000)
@@ -509,10 +511,7 @@ export const createSampleDeskApi = (
         }
         clearWorkbookMapping(transaction, folder)
         clearSnapshots(transaction, folder)
-        orm
-          .delete(inboxItems)
-          .where(inArray(inboxItems.id, [...SAMPLE_INBOX_IDS, ...sampleMailThreadItemIds()]))
-          .run()
+        orm.delete(inboxItems).where(inArray(inboxItems.id, sampleItemIds)).run()
         deleteSetting(transaction, SAMPLE_DATA_SETTING_KEY)
         deleteSetting(transaction, SAMPLE_DESK_SEEDED_SETTING_KEY)
         deleteSetting(transaction, SAMPLE_CARDS_SEEDED_SETTING_KEY)

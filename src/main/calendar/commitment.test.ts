@@ -6,9 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelChatOutcome } from '../../shared/model'
 import { addCommitment } from '../commitment/commitments-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
-import { setSetting } from '../database/settings-repository'
+import {
+  DATA_SOURCE_SETTING_KEY,
+  deleteSetting,
+  getSetting,
+  SAMPLE_DATA_SETTING_KEY,
+  setSetting,
+} from '../database/settings-repository'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import { createModelClient, type ModelCallRequest } from '../model/model-client'
+import { createSampleDeskApi } from '../sample-desk'
 import { type CalendarEvent, readCalendarDocument } from './calendar-file'
 import { cachedBreakdown, pruneBreakdowns, saveBreakdown, setCalendarPath } from './calendar-store'
 import {
@@ -367,6 +374,75 @@ describe('key commitment service', () => {
 })
 
 describe('generation modes (no unlisted egress)', () => {
+  it('keeps a seeded calendar local after a workbook switch and a restart', async () => {
+    const folder = freshDir()
+    const realFolder = freshDir()
+    const data = join(folder, 'data')
+    const chat = modelReturning(goodJson)
+    for (const first of [true, false]) {
+      const database = openDatabase(data)
+      try {
+        const sample = createSampleDeskApi(
+          database,
+          folder,
+          {
+            get: () => ({
+              path: getSetting(database, DATA_SOURCE_SETTING_KEY) ?? realFolder,
+              isDefault: false,
+            }),
+          },
+          () => new Date(NOW),
+          undefined,
+          {},
+        )
+        if (first) {
+          sample.use()
+          expect(sample.isActive()).toBe(true)
+          setSetting(database, DATA_SOURCE_SETTING_KEY, realFolder)
+        }
+        expect(sample.isActive()).toBe(false)
+        const service = createKeyCommitmentService({ database, model: { chat } })
+        for (const mode of ['ensure', 'refresh'] as const) {
+          const result = await service.readCurrent({ now: NOW, mode })
+          expect(result.meeting?.summary).toBe('Sample: Northwind renewal call')
+          expect(chat).not.toHaveBeenCalled()
+          expect(result.breakdown?.fallback).toBe(true)
+        }
+        if (!first) {
+          deleteSetting(database, SAMPLE_DATA_SETTING_KEY)
+          const result = await service.readCurrent({ now: NOW, mode: 'refresh' })
+          expect(result.meeting?.summary).toBe('Sample: Northwind renewal call')
+          expect(chat).not.toHaveBeenCalled()
+        }
+      } finally {
+        database.close()
+      }
+    }
+  })
+
+  it('keeps the sample desk local on first read and refresh, then resumes after clear', async () => {
+    const database = open(freshDir())
+    const chat = modelReturning(goodJson)
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, '1')
+    // Switching workbooks alone does not clear the previously seeded calendar.
+    setSetting(database, DATA_SOURCE_SETTING_KEY, join(freshDir(), 'real'))
+    const service = createKeyCommitmentService({
+      database,
+      model: { chat },
+    })
+    const request = { connected: true, events: [event()], now: NOW }
+    for (const mode of ['ensure', 'refresh'] as const) {
+      const result = await service.read({ ...request, mode })
+      expect(result.breakdown?.fallback).toBe(true)
+      expect(result.entries).toEqual([])
+    }
+    expect(chat).not.toHaveBeenCalled()
+    expect(cachedBreakdown(database, cacheKeyFor(event()))).toBeNull()
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
+    expect((await service.read(request)).breakdown?.fallback).toBe(false)
+    expect(chat).toHaveBeenCalledTimes(1)
+  })
+
   it('cache-only never calls the model, even on a miss in fallback state', async () => {
     const db = open(freshDir())
     const chat = modelFailing()
@@ -516,6 +592,54 @@ describe('grace end to end through the real calendar reader', () => {
     setCalendarPath(db, path)
     return path
   }
+
+  it('uses local-only prep when a sample is cleared during an asynchronous read', async () => {
+    const database = open(freshDir())
+    writeCalendar(database, icsEvent('sample-review', '20261213T100000', '20261213T104600'))
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, '1')
+    const chat = modelReturning(goodJson)
+    const service = createKeyCommitmentService({ database, model: { chat } })
+    const reading = service.readCurrent({ now: NOW, mode: 'refresh' })
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, '0')
+    const result = await reading
+    expect(result.breakdown?.fallback).toBe(true)
+    expect(chat).not.toHaveBeenCalled()
+  })
+
+  it('rechecks sample status after reading and before dispatch, then allows a fresh real refresh', async () => {
+    const database = open(freshDir())
+    writeCalendar(database, icsEvent('live-review', '20261213T100000', '20261213T104600'))
+    const chat = modelReturning(goodJson)
+    const service = createKeyCommitmentService({ database, model: { chat } })
+    const reading = service.readCurrent({ now: NOW, mode: 'refresh' })
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, '1')
+    expect((await reading).breakdown?.fallback).toBe(true)
+    setSetting(database, SAMPLE_DATA_SETTING_KEY, 'unknown')
+    await service.readCurrent({ now: NOW, mode: 'refresh' })
+    expect(chat).not.toHaveBeenCalled()
+    deleteSetting(database, SAMPLE_DATA_SETTING_KEY)
+    database.sqlite.exec('ALTER TABLE meta RENAME TO unavailable_meta')
+    expect((await service.readCurrent({ now: NOW, mode: 'refresh' })).breakdown?.fallback).toBe(
+      true,
+    )
+    expect(chat).not.toHaveBeenCalled()
+    database.sqlite.exec('ALTER TABLE unavailable_meta RENAME TO meta')
+    expect((await service.readCurrent({ now: NOW, mode: 'refresh' })).breakdown?.fallback).toBe(
+      false,
+    )
+    expect(chat).toHaveBeenCalledTimes(1)
+  })
+
+  it('never posts stale events after a path replacement during read', async () => {
+    const database = open(freshDir())
+    writeCalendar(database, icsEvent('previous', '20261213T100000', '20261213T104600'))
+    const chat = modelReturning(goodJson)
+    const service = createKeyCommitmentService({ database, model: { chat } })
+    const reading = service.readCurrent({ now: NOW, mode: 'ensure' })
+    setCalendarPath(database, join(freshDir(), 'new.ics'))
+    await expect(reading).rejects.toThrow('calendar changed')
+    expect(chat).not.toHaveBeenCalled()
+  })
 
   it('a meeting that ended 14 minutes ago is still the key commitment and in the brief', async () => {
     const db = open(freshDir())
