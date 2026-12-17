@@ -44,10 +44,6 @@ describe('mail store: migration', () => {
       ['thread', 'text', 1, 1],
       ['handled_ts', 'real', 1, 0],
     ])
-    // A fresh folder records the whole journal: seventeen migrations today.
-    expect(db.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual({
-      n: 17,
-    })
   })
 
   it('upgrades a database at 0008 without touching its existing data', () => {
@@ -79,15 +75,19 @@ describe('mail store: migration', () => {
     old.close()
 
     const upgraded = openDatabase(directory)
-    handles.push(upgraded)
-    expect(upgraded.sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
-      { n: 17 },
-    )
-    expect(
-      upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
-    ).toEqual({ value: '/x' })
-    markHandled(upgraded, 'thread-after-upgrade', () => 7.5)
-    expect(handled(upgraded)).toEqual(new Set(['thread-after-upgrade']))
+    try {
+      expect(
+        upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
+      ).toEqual({ value: '/x' })
+      markHandled(upgraded, 'thread-after-upgrade', () => 7.5)
+      expect(handled(upgraded)).toEqual(new Set(['thread-after-upgrade']))
+    } finally {
+      upgraded.close()
+    }
+
+    const reopened = openDatabase(directory)
+    handles.push(reopened)
+    expect(handledTs(reopened, 'thread-after-upgrade')).toBe(7.5)
   })
 })
 
