@@ -164,6 +164,7 @@ import {
 import {
   type ActivityRecorder,
   buildActivityCsv,
+  calendarCheckReceipt,
   createActivityRecorder,
   listActivity,
   listActivityForExport,
@@ -1566,13 +1567,13 @@ export const handleKeyCommitmentCheckRequest = async (input: {
       'Those steps are not tracked, so there is nothing to check off.',
     )
   }
-  // Event id and position only: no subject, text, or attendee reaches the trail.
+  // A missing source UID falls back to "<start>:<subject>". Keep the actual
+  // ID for the checks store only, and record an opaque reference here.
   recordSafely(input.activity, {
     kind: 'Decision',
     action: 'commitment-check',
-    target: parsed.data.eventId,
+    ...calendarCheckReceipt(parsed.data.eventId, parsed.data.idx),
     status: parsed.data.checked ? 'checked' : 'unchecked',
-    detailCode: `idx:${parsed.data.idx}`,
   })
   return { ok: true, data: { saved: true } }
 }

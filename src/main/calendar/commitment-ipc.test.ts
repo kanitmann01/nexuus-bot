@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ import {
   handleKeyCommitmentRequest,
   handleOwnerCommitmentRequest,
 } from '../ipc'
+import { readCalendarEvents } from './calendar-file'
 
 const APP_URL = 'file:///C:/app/out/renderer/index.html'
 const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
@@ -242,12 +243,56 @@ describe('activity recording for owner commitment actions', () => {
     })
     expect(checked.ok).toBe(true)
     const afterCheck = listActivity(db.sqlite)
-    expect(
-      afterCheck.rows.some(
-        (entry) => entry.action === 'commitment-check' && entry.target === 'evt-1',
-      ),
-    ).toBe(true)
+    expect(afterCheck.rows.find((entry) => entry.action === 'commitment-check')).toMatchObject({
+      target: expect.stringMatching(/^calendar:[a-f0-9]{16}$/),
+      detailCode: 'idx:0',
+      status: 'checked',
+    })
     expect(JSON.stringify(afterCheck.rows)).not.toContain(sentinel)
     expect(JSON.stringify(afterCheck.rows)).not.toContain('Budget review')
+  })
+
+  it('keeps a synthesized UID for storage but never records its embedded title in Activity', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexuus-calendar-activity-'))
+    directories.push(dir)
+    const db = openDatabase(dir)
+    handles.push(db)
+    const activity = createActivityRecorder({ database: db })
+    const path = join(dir, 'meeting.json')
+    const subject = 'PRIVATE-CALENDAR-SUBJECT'
+    const now = Date.UTC(2026, 3, 1, 8)
+    writeFileSync(path, JSON.stringify({ events: [{ subject, start: '2026-04-01T09:00:00Z' }] }))
+    const [event] = await readCalendarEvents({ path, now })
+    if (!event) throw new Error('Missing fixture')
+    expect(event.uid).toContain(subject)
+    const toggleCheck = vi.fn(() => true)
+    for (const checked of [true, false]) {
+      const payload = { eventId: event.uid, idx: 1, checked }
+      const result = await handleKeyCommitmentCheckRequest({
+        senderUrl: APP_URL,
+        payload,
+        navigationTargets,
+        keyCommitment: { read: async () => readModel, toggleCheck },
+        activity,
+      })
+      expect(result.ok).toBe(true)
+      expect(toggleCheck).toHaveBeenCalledWith(payload)
+    }
+    const raw = db.sqlite
+      .prepare("SELECT target, detail_code FROM activity_events WHERE action = 'commitment-check'")
+      .all()
+    expect(raw).toHaveLength(2)
+    expect(raw[0]).toEqual({
+      target: expect.stringMatching(/^calendar:[a-f0-9]{16}$/),
+      detail_code: 'calendar-v1:idx:1',
+    })
+    expect(raw[0]).toEqual(raw[1])
+    const visible = listActivity(db.sqlite)
+    expect(visible.rows.map((row) => row.detailCode)).toEqual(['idx:1', 'idx:1'])
+    expect(listActivity(db.sqlite, { search: 'calendar-v1:' }).total).toBe(0)
+    expect(visible.rows[0]?.target).toBe(visible.rows[1]?.target)
+    expect(visible.rows[0]?.target).toMatch(/^calendar:[a-f0-9]{16}$/)
+    expect(JSON.stringify(raw)).not.toContain(subject)
+    expect(buildActivityCsv(listActivityForExport(db.sqlite, {}))).not.toContain(subject)
   })
 })
