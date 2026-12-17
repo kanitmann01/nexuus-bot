@@ -68,11 +68,13 @@ import {
   type LedgerClearResult,
   type LedgerDetailResult,
   type LedgerListResult,
+  type LocalProfileResult,
   ledgerClearRequestSchema,
   ledgerDetailRequestSchema,
   ledgerDetailSchema,
   ledgerEntrySchema,
   ledgerListRequestSchema,
+  localProfileGetRequestSchema,
   type MailConnectResult,
   type MailDownloadFlowResult,
   type MailGetStateResult,
@@ -146,6 +148,7 @@ import {
   keyCommitmentGetRequestSchema,
   keyCommitmentSchema,
 } from '../shared/key-commitment'
+import { localProfileSchema } from '../shared/local-profile'
 import { type ModelErrorKind, modelChatRequestSchema } from '../shared/model'
 import type { MarketplaceEntry, PluginRunResult, PluginSummary } from '../shared/plugins'
 import { SETTINGS_IN_EFFECT } from '../shared/settings'
@@ -194,6 +197,7 @@ import {
   handleInboxCardSnooze,
   handleInboxCards,
 } from './inbox/inbox-cards-ipc'
+import { ensureFirstRunProfile, readLocalProfile, saveLocalProfile } from './local-profile'
 import { MAIL_FOLDER_MESSAGES, MailFolderError } from './mail/mail-core'
 import type { MailService } from './mail/mail-service'
 import type { MemoryGate, MemoryRecord, MemoryResult } from './memory/memory-gate'
@@ -316,7 +320,10 @@ export interface IpcHandlerOptions {
     options: WorkbookReadOptions,
   ) => WorkbookDeltaResult | Promise<WorkbookDeltaResult>
   readonly readBrief: () => Brief | Promise<Brief>
-  readonly readBriefNarrative?: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
+  readonly readBriefNarrative?: (
+    generatedAt: number,
+    mode?: 'owner-requested',
+  ) => Promise<NonNullable<Brief['narrative']>>
   readonly readWorkView: () => Promise<WorkView>
   readonly readCalendarView: () => Promise<CalendarView>
   readonly calendar?: CalendarConnectApi | undefined
@@ -850,8 +857,32 @@ export const handleCompleteArrival = (input: ArrivalInput): ArrivalCompleteResul
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.database) return failure('INTERNAL', 'Arrival state is unavailable.')
-  markArrivalCompleted(input.database)
+  input.database.orm.transaction((orm) => {
+    const transaction = { orm }
+    ensureFirstRunProfile(transaction)
+    markArrivalCompleted(transaction)
+  })
   return { ok: true, data: { completed: true } }
+}
+
+export const handleLocalProfile = (
+  input: ArrivalInput & { readonly operation: 'get' | 'save' },
+): LocalProfileResult => {
+  const untrusted = trustedArrivalSender(input)
+  if (untrusted) return { ok: false, error: untrusted }
+  if (!input.database) return failure('INTERNAL', 'The local desk profile is unavailable.')
+  if (input.operation === 'get') {
+    if (!localProfileGetRequestSchema.safeParse(input.payload).success)
+      return failure('INVALID_PAYLOAD', 'The profile request is not valid.')
+    return { ok: true, data: readLocalProfile(input.database) }
+  }
+  const parsed = localProfileSchema.safeParse(input.payload)
+  if (!parsed.success)
+    return failure(
+      'INVALID_PAYLOAD',
+      'Use a short desk name without line breaks or control characters.',
+    )
+  return { ok: true, data: saveLocalProfile(input.database, parsed.data) }
 }
 
 export interface SampleDeskInput {
@@ -1214,7 +1245,10 @@ export const handleBriefNarrativeRequest = async (input: {
   readonly senderUrl: string | null
   readonly payload: unknown
   readonly navigationTargets: NavigationTargets
-  readonly readBriefNarrative: (generatedAt: number) => Promise<NonNullable<Brief['narrative']>>
+  readonly readBriefNarrative: (
+    generatedAt: number,
+    mode?: 'owner-requested',
+  ) => Promise<NonNullable<Brief['narrative']>>
 }): Promise<BriefNarrativeIpcResult> => {
   if (!input.senderUrl || !isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)) {
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
@@ -1223,7 +1257,11 @@ export const handleBriefNarrativeRequest = async (input: {
   if (!parsed.success) return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   return {
     ok: true,
-    data: briefNarrativeSchema.parse(await input.readBriefNarrative(parsed.data.generatedAt)),
+    data: briefNarrativeSchema.parse(
+      await (parsed.data.mode
+        ? input.readBriefNarrative(parsed.data.generatedAt, parsed.data.mode)
+        : input.readBriefNarrative(parsed.data.generatedAt)),
+    ),
   }
 }
 
@@ -2538,6 +2576,23 @@ export const registerIpcHandlers = (ipcMain: IpcMain, options: IpcHandlerOptions
       }),
     ),
   )
+
+  for (const [channel, operation] of [
+    [IPC_CHANNELS.localProfileGet, 'get'],
+    [IPC_CHANNELS.localProfileSave, 'save'],
+  ] as const) {
+    ipcMain.handle(channel, (event, payload: unknown) =>
+      guardIpcHandler(() =>
+        handleLocalProfile({
+          senderUrl: event.senderFrame === event.sender.mainFrame ? event.senderFrame.url : null,
+          payload,
+          navigationTargets: options.navigationTargets,
+          database: options.database,
+          operation,
+        }),
+      ),
+    )
+  }
 
   ipcMain.handle(IPC_CHANNELS.onboardingRecord, (event, payload: unknown) =>
     guardIpcHandler(() =>

@@ -61,6 +61,14 @@ const settings: SettingEntry[] = [
   { key: 'llm_key', kind: 'secret', value: '', hasValue: false },
 ]
 const listSettings = vi.fn(async () => ({ ok: true as const, data: settings }))
+const getLocalProfile = vi.fn(async () => ({
+  ok: true as const,
+  data: { name: '', backgroundAi: false },
+}))
+const saveLocalProfile = vi.fn(async (data: { name: string; backgroundAi: boolean }) => ({
+  ok: true as const,
+  data,
+}))
 
 beforeEach(() => {
   for (const mock of [
@@ -76,6 +84,8 @@ beforeEach(() => {
     listSettings,
     getMailState,
     getCalendar,
+    getLocalProfile,
+    saveLocalProfile,
   ]) {
     mock.mockClear()
   }
@@ -110,6 +120,8 @@ beforeEach(() => {
       listSettings,
       getMailState,
       getCalendar,
+      getLocalProfile,
+      saveLocalProfile,
     },
   })
 })
@@ -121,21 +133,33 @@ const renderModal = () => {
   return onComplete
 }
 
+const openDataStep = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue on this device' }))
+  await screen.findByRole('heading', { name: 'Your data' })
+  await screen.findByText(defaultPath)
+}
+
 describe('OnboardingModal', () => {
-  it('opens on the data step with the folder and its read-only check', async () => {
+  it('opens on the local profile and stores an optional device-only label before showing the workbook', async () => {
     renderModal()
 
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true')
     expect(screen.getByRole('heading', { level: 1, name: 'Set up your desk' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your local desk' })).toBeInTheDocument()
+    fireEvent.change(await screen.findByLabelText('Desk name'), {
+      target: { value: 'Fixture desk' },
+    })
+    await openDataStep()
+    expect(saveLocalProfile).toHaveBeenCalledWith({ name: 'Fixture desk', backgroundAi: false })
     expect(await screen.findByText(defaultPath)).toBeInTheDocument()
     expect(await screen.findByText('Workbook found.')).toBeInTheDocument()
     expect(screen.queryByText(/progress/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/sign in|account creation/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument()
   })
 
   it('uses the sample desk only when it is chosen, then moves on', async () => {
     renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     expect(activateSampleDesk).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Use the sample desk' }))
@@ -148,7 +172,7 @@ describe('OnboardingModal', () => {
 
   it('keeps the sample choice when Back returns to the data step', async () => {
     renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     fireEvent.click(screen.getByRole('button', { name: 'Use the sample desk' }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -163,7 +187,7 @@ describe('OnboardingModal', () => {
 
   it('clears samples in one action when a real folder is chosen', async () => {
     renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
     await screen.findByText(pickedPath)
@@ -178,7 +202,7 @@ describe('OnboardingModal', () => {
 
   it('saves the optional key and finishes with the connection', async () => {
     const onComplete = renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     const key = await screen.findByLabelText('AI key')
@@ -193,7 +217,7 @@ describe('OnboardingModal', () => {
 
   it('finishes honestly when the connection is left for later', async () => {
     const onComplete = renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Set up later' }))
@@ -243,7 +267,7 @@ describe('OnboardingModal', () => {
 
   it('moves focus into the next step instead of dropping it on the body', async () => {
     renderModal()
-    await screen.findByText(defaultPath)
+    await openDataStep()
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 

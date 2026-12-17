@@ -206,7 +206,7 @@ export function App(): JSX.Element {
             <ThemePicker compact />
           </div>
           <div className="mx-2.5 flex flex-col gap-1 text-xs leading-relaxed text-[var(--muted)]">
-            <p className="m-0">Local only. Nothing leaves this machine.</p>
+            <p className="m-0">Local sources. AI uses your configured provider.</p>
             {version.status === 'success' ? (
               <p className="m-0">Version {version.data.version}</p>
             ) : null}

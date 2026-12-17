@@ -146,10 +146,10 @@ describe('CommitmentCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
     expect(desk.reopenCommitment).toHaveBeenCalledWith({ id: owner().id })
     await vi.waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Refresh' })).not.toBeDisabled(),
+      expect(screen.getByRole('button', { name: 'Refresh prep with AI' })).not.toBeDisabled(),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh prep with AI' }))
     expect(desk.getKeyCommitment).toHaveBeenCalledWith('refresh')
   })
 

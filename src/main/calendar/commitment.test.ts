@@ -606,6 +606,33 @@ describe('grace end to end through the real calendar reader', () => {
     expect(chat).not.toHaveBeenCalled()
   })
 
+  it('rechecks automatic consent after file I/O and still permits an explicit refresh', async () => {
+    const database = open(freshDir())
+    writeCalendar(database, icsEvent('fixture-review', '20261213T100000', '20261213T104600'))
+    const chat = modelReturning(goodJson)
+    let allowed = true
+    const options = { database, model: { chat }, allowAutomaticModel: () => allowed }
+    const service = createKeyCommitmentService(options)
+
+    const automatic = service.readCurrent({ now: NOW, mode: 'ensure' })
+    // The real file reader awaits I/O. Revoke before that promise settles,
+    // without timeouts, network requests or arbitrary sleeps.
+    allowed = false
+    expect((await automatic).breakdown?.fallback).toBe(true)
+    expect(chat).not.toHaveBeenCalled()
+
+    const stillLocal = service.readCurrent({ now: NOW, mode: 'ensure' })
+    allowed = true
+    expect((await stillLocal).breakdown?.fallback).toBe(true)
+    expect(chat).not.toHaveBeenCalled()
+
+    allowed = false
+    expect((await service.readCurrent({ now: NOW, mode: 'refresh' })).breakdown?.fallback).toBe(
+      false,
+    )
+    expect(chat).toHaveBeenCalledOnce()
+  })
+
   it('rechecks sample status after reading and before dispatch, then allows a fresh real refresh', async () => {
     const database = open(freshDir())
     writeCalendar(database, icsEvent('live-review', '20261213T100000', '20261213T104600'))

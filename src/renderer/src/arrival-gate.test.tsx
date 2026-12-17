@@ -38,11 +38,11 @@ const renderGate = (): void => {
 }
 
 describe('FirstRunGate', () => {
-  it('shows the setup modal over the desk when setup has not been completed', async () => {
+  it('does not mount the desk while new setup is open', async () => {
     renderGate()
 
     expect(await screen.findByRole('button', { name: 'Finish setup' })).toBeInTheDocument()
-    expect(screen.getByText('Desk shell')).toBeInTheDocument()
+    expect(screen.queryByText('Desk shell')).not.toBeInTheDocument()
     expect(getArrivalState).toHaveBeenCalledTimes(1)
   })
 
@@ -78,12 +78,8 @@ describe('FirstRunGate', () => {
   it('hands the desk back when the modal is closed with Escape', async () => {
     renderGate()
 
-    const wrapper = (await screen.findByText('Desk shell')).parentElement
-    expect(wrapper).toHaveAttribute('inert')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close setup' }))
-
-    expect(wrapper).not.toHaveAttribute('inert')
+    fireEvent.click(await screen.findByRole('button', { name: 'Close setup' }))
+    expect(screen.getByText('Desk shell')).toBeInTheDocument()
     expect(getArrivalState).toHaveBeenCalledTimes(1)
   })
 

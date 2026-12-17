@@ -235,9 +235,12 @@ export function CommitmentCard({
           disabled={busy || state.status === 'loading'}
           onClick={() => void load('refresh')}
         >
-          Refresh
+          Refresh prep with AI
         </button>
       </div>
+      <p className="m-0 text-xs text-[var(--muted)]">
+        A refresh can send relevant meeting details to your configured AI provider.
+      </p>
       {actionError ? (
         <p role="alert" className="m-0 mb-2 text-xs text-[var(--bad)]">
           {actionError}

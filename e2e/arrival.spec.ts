@@ -54,12 +54,19 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
       const window = await app.firstWindow()
       const dialog = window.getByRole('dialog')
 
-      // A fresh profile opens the one setup modal, over the desk.
+      // A fresh profile opens setup before mounting the Desk.
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole('heading', { level: 1 })).toHaveText('Set up your desk')
       modalHeading = (await dialog.getByRole('heading', { level: 1 }).textContent())?.trim() ?? ''
 
-      // Data first: keep the existing folder mechanism and offer the labelled sample.
+      await expect(window.getByRole('navigation', { name: 'Desk navigation' })).toHaveCount(0)
+      await expect(dialog.getByRole('heading', { name: 'Your local desk' })).toBeVisible()
+      const profileShot = testInfo.outputPath('local-profile.png')
+      await window.screenshot({ path: profileShot })
+      await testInfo.attach('local-profile.png', { path: profileShot, contentType: 'image/png' })
+      await dialog.getByLabel('Desk name').fill('Fixture desk')
+      await dialog.getByRole('button', { name: 'Continue on this device' }).click()
+      // Keep the existing folder mechanism and offer the labelled sample.
       await expect(dialog.getByText('Workbook folder')).toBeVisible()
       await expect(dialog.getByRole('button', { name: 'Choose folder' })).toBeVisible()
       await dialog.getByRole('button', { name: 'Use the sample desk' }).click()
@@ -130,6 +137,13 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
         window.getByText('You are looking at sample data.', { exact: true }),
       ).toBeVisible()
 
+      await window
+        .getByRole('navigation', { name: 'Desk navigation' })
+        .getByRole('button', { name: 'Settings' })
+        .click()
+      const profile = window.getByRole('region', { name: 'Local desk' })
+      await expect(profile.getByLabel('Desk name')).toHaveValue('Fixture desk')
+      await expect(profile.getByRole('checkbox', { name: 'Allow automatic AI' })).not.toBeChecked()
       const evidence: ArrivalEvidence = {
         recordedAt: new Date().toISOString(),
         appVersion: runtime.appVersion,

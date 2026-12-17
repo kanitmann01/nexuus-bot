@@ -35,23 +35,23 @@ export function ExtrasStep({ finishing, onFinish, onBack }: ExtrasStepProps): JS
         : mail.data.status.state === 'error'
           ? `Mail could not be checked: ${mail.data.status.lastError || 'unknown error'}.`
           : mail.data.status.state === 'unconfigured'
-            ? 'Not connected. You can connect a mail folder later in Settings.'
-            : `Connected to ${mail.data.status.folder ?? 'your mail folder'}.`
+            ? 'No mail folder is being read. Choose an export folder later in Settings.'
+            : 'Reading a local export folder. This does not sign you in to Outlook.'
   const calendarState =
     calendar.status === 'loading'
       ? 'Checking…'
       : calendar.status === 'error'
         ? 'Could not check the calendar right now.'
         : calendar.data.connected
-          ? `Connected to ${calendar.data.path ?? 'your calendar file'}.`
-          : 'Not connected. You can add a calendar file later in Settings.'
+          ? 'Reading a local calendar file. This does not connect a calendar account.'
+          : 'No calendar file is selected. You can choose one later in Settings.'
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="m-0 text-base font-semibold">Mail and calendar</h2>
         <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
-          Both are optional and can wait until you have seen the desk.
+          Both are optional. If you try the sample desk, its examples do not connect your accounts.
         </p>
       </div>
 
@@ -59,6 +59,10 @@ export function ExtrasStep({ finishing, onFinish, onBack }: ExtrasStepProps): JS
         <Row title="Mail" state={mailState} />
         <Row title="Calendar" state={calendarState} />
       </ul>
+      <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">
+        The optional Outlook flow saves full exports to your OneDrive. Nexuus reads the headers in
+        your chosen folder.
+      </p>
 
       <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 bg-[var(--surface)] pt-2">
         <button type="button" className={BUTTON} onClick={onBack}>

@@ -54,6 +54,7 @@ import type {
   LedgerDetailResult,
   LedgerListRequest,
   LedgerListResult,
+  LocalProfileResult,
   MailConnectResult,
   MailDownloadFlowResult,
   MailGetStateResult,
@@ -103,6 +104,7 @@ import type {
   WorkViewIpcResult,
 } from './ipc-contract'
 import type { KeyCommitmentCheckRequest, KeyCommitmentMode } from './key-commitment'
+import type { LocalProfile } from './local-profile'
 import type { ModelChatRequest } from './model'
 import type {
   MarketplaceInstallRequest,
@@ -180,6 +182,8 @@ export interface DeskApi {
   deleteSecret(name: string): Promise<SecretDeleteResult>
   getArrivalState(): Promise<ArrivalGetResult>
   completeArrival(): Promise<ArrivalCompleteResult>
+  getLocalProfile(): Promise<LocalProfileResult>
+  saveLocalProfile(profile: LocalProfile): Promise<LocalProfileResult>
   activateSampleDesk(): Promise<SampleDeskUseResult>
   clearSampleDesk(): Promise<SampleDeskClearResult>
   chatWithModel(request: ModelChatRequest): Promise<ModelChatResult>
@@ -189,7 +193,7 @@ export interface DeskApi {
   setWorkbookMapping(request: WorkbookSetMappingRequest): Promise<WorkbookSetMappingResult>
   clearWorkbookMapping(): Promise<WorkbookClearMappingResult>
   getBrief(): Promise<BriefIpcResult>
-  getBriefNarrative(generatedAt: number): Promise<BriefNarrativeIpcResult>
+  getBriefNarrative(generatedAt: number, mode?: 'owner-requested'): Promise<BriefNarrativeIpcResult>
   getUpdateState(): Promise<UpdateStateResult>
   checkForUpdate(): Promise<UpdateStateResult>
   downloadUpdate(): Promise<UpdateStateResult>

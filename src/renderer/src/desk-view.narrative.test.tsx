@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Brief } from '../../shared/brief'
 import type { BriefIpcResult, BriefNarrativeIpcResult } from '../../shared/ipc-contract'
 import { DeskView } from './desk-view'
+import { notifyInboxChanged } from './inbox-refresh'
 
 const base: Brief = {
   generatedAt: 1_772_611_200_000,
@@ -23,6 +24,27 @@ beforeEach(() => {
 })
 
 describe('DeskView: the agent-authored narrative', () => {
+  it('reads a new local-only desk without AI, then sends one explicit summary', async () => {
+    getBrief.mockResolvedValue(ok({ ...base, backgroundAi: false }))
+    getBriefNarrative.mockResolvedValue({
+      ok: true,
+      data: {
+        status: 'ok',
+        text: 'Explicit summary.',
+        manifest: [],
+        call: { id: 'fake', purpose: 'brief' },
+      },
+    })
+    render(<DeskView />)
+    await screen.findByRole('button', { name: 'Write AI summary' })
+    expect(getBriefNarrative).not.toHaveBeenCalled()
+    await act(async () => notifyInboxChanged())
+    expect(getBriefNarrative).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Write AI summary' }))
+    expect(await screen.findByText('Explicit summary.')).toBeVisible()
+    expect(getBriefNarrative).toHaveBeenCalledExactlyOnceWith(base.generatedAt, 'owner-requested')
+  })
+
   it('shows the narrative and what it used by name, never as raw identifiers or prompt text', async () => {
     getBrief.mockResolvedValue(
       ok({

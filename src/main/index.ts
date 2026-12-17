@@ -52,6 +52,7 @@ import {
 } from './inbox/inbox-card-handlers'
 import { createInboxCardsApi } from './inbox/inbox-card-service'
 import { registerIpcHandlers } from './ipc'
+import { canRunBackgroundAi } from './local-profile'
 import { AgentLoop } from './loop/agent-loop'
 import { createDigestStep } from './loop/digest-step'
 import { createRecommendStep } from './loop/recommend-step'
@@ -448,11 +449,16 @@ void app.whenReady().then(() => {
     cards: inboxCards,
     activity,
     isSampleActive: () => sampleDesk.isActive(),
+    allowAutomaticModel: () => canRunBackgroundAi(opened) && !beginLocalGenerationCheck(opened)(),
   })
   // Today's key commitment: generation runs only when the Desk card is read
   // (first read or explicit refresh), through the ledgered model client. The
   // brief section below reads its cache and never calls this service's model.
-  const keyCommitmentService = createKeyCommitmentService({ database: opened, model })
+  const keyCommitmentService = createKeyCommitmentService({
+    database: opened,
+    model,
+    allowAutomaticModel: () => canRunBackgroundAi(opened),
+  })
   // Commitment reads use the lookback reader so a just-ended meeting stays
   // selectable inside its grace window; the Calendar page reads separately.
   const readCalendarEvents = (): Promise<{
@@ -466,6 +472,7 @@ void app.whenReady().then(() => {
       brief: ReturnType<typeof composeBrief>
       workbookEpoch: string
       localOnly: () => boolean
+      backgroundAi: boolean
     }
   >()
   let lastBriefTime = 0
@@ -551,6 +558,7 @@ void app.whenReady().then(() => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now
       const localOnly = beginLocalGenerationCheck(opened)
+      const beganWithAutomaticAi = canRunBackgroundAi(opened)
       // Cache-only commitment section: a calendar failure must not break the
       // brief, and this read never makes a model call.
       let commitmentSection: ReturnType<(typeof keyCommitmentService)['briefSection']>
@@ -590,14 +598,16 @@ void app.whenReady().then(() => {
         ...(digestSection ? { digest: digestSection } : {}),
         now,
       }
-      const brief = composeBrief(input)
+      const composed = composeBrief(input)
+      const backgroundAi = beganWithAutomaticAi && canRunBackgroundAi(opened)
+      const brief = backgroundAi ? composed : { ...composed, backgroundAi: false as const }
       localOnly()
-      briefSnapshots.set(now, { input, brief, workbookEpoch, localOnly })
+      briefSnapshots.set(now, { input, brief, workbookEpoch, localOnly, backgroundAi })
       if (briefSnapshots.size > 32)
         briefSnapshots.delete(briefSnapshots.keys().next().value as number)
       return brief
     },
-    readBriefNarrative: async (generatedAt) => {
+    readBriefNarrative: async (generatedAt, mode) => {
       const snapshot = briefSnapshots.get(generatedAt)
       briefSnapshots.delete(generatedAt)
       if (!snapshot) throw new Error('Brief snapshot unavailable')
@@ -610,11 +620,21 @@ void app.whenReady().then(() => {
           retryable: false,
         }
       }
+      if (mode !== 'owner-requested' && (!snapshot.backgroundAi || !canRunBackgroundAi(opened))) {
+        return {
+          status: 'error',
+          message: 'This desk uses AI summaries only when you request one.',
+          manifest: [],
+          call: null,
+          retryable: false,
+        }
+      }
       const listed = listCommitments(opened)
       const result = await generateBrief({
         ...snapshot.input,
         brief: snapshot.brief,
-        localOnly: snapshot.localOnly,
+        localOnly: () =>
+          snapshot.localOnly() || (mode !== 'owner-requested' && !canRunBackgroundAi(opened)),
         model,
         knowledge: readBriefKnowledge(memory),
         ...(listed.ok ? { commitments: listed.data } : { commitmentsError: listed.error.code }),
@@ -644,7 +664,11 @@ void app.whenReady().then(() => {
       reopen: (id) => commitmentEnvelope(reopenCommitment(opened, { id, now: Date.now() })),
     },
     keyCommitment: {
-      read: (mode) => keyCommitmentService.readCurrent({ now: Date.now(), mode }),
+      read: (mode) =>
+        keyCommitmentService.readCurrent({
+          now: Date.now(),
+          mode: mode === 'ensure' && !canRunBackgroundAi(opened) ? 'cache-only' : mode,
+        }),
       toggleCheck: async ({ eventId, idx, checked }) => {
         const calendar = await readCalendarEvents()
         return keyCommitmentService.toggleCheck({

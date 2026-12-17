@@ -626,6 +626,8 @@ export interface MemoryCaptureOptions {
   readonly activity?: ActivityRecorder | undefined
   /** True while the sample desk is active: capture pauses entirely. */
   readonly isSampleActive?: (() => boolean) | undefined
+  /** The profile may keep deterministic suggestions without making an extra provider call. */
+  readonly allowAutomaticModel?: (() => boolean) | undefined
 }
 
 /**
@@ -668,13 +670,15 @@ export const createMemoryCapture = (options: MemoryCaptureOptions) => {
           reason: reasonFor(item.kind),
         }))
         try {
-          const prompt = `${EXTRACTOR_PROMPT}\n\n${OWNER_MESSAGE_OPEN}\n${escapeOwnerForPrompt(ownerText)}\n${OWNER_MESSAGE_CLOSE}`
-          const outcome = await options.model.chat({ prompt, purpose: 'memory' })
-          if (outcome.ok) {
-            const parsed = parseExtractorReply(outcome.data.text)
-            if (parsed !== null) {
-              method = 'model'
-              candidates = postFilter(parsed, ownerText)
+          if (options.allowAutomaticModel?.() !== false) {
+            const prompt = `${EXTRACTOR_PROMPT}\n\n${OWNER_MESSAGE_OPEN}\n${escapeOwnerForPrompt(ownerText)}\n${OWNER_MESSAGE_CLOSE}`
+            const outcome = await options.model.chat({ prompt, purpose: 'memory' })
+            if (outcome.ok && options.allowAutomaticModel?.() !== false) {
+              const parsed = parseExtractorReply(outcome.data.text)
+              if (parsed !== null) {
+                method = 'model'
+                candidates = postFilter(parsed, ownerText)
+              }
             }
           }
         } catch {

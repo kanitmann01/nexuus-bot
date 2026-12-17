@@ -9,7 +9,7 @@ import {
   MAX_FOLLOWUP_DEADLINE,
 } from '../../shared/key-commitment'
 import { listCommitments } from '../commitment/commitments-store'
-import { requiresLocalGeneration } from '../database/settings-repository'
+import { beginLocalGenerationCheck, requiresLocalGeneration } from '../database/settings-repository'
 import type { ModelClient } from '../model/model-client'
 import { type CalendarEvent, CalendarFileError, readCalendarDocument } from './calendar-file'
 import {
@@ -222,6 +222,7 @@ export interface KeyCommitmentService {
 export const createKeyCommitmentService = (input: {
   readonly database: CalendarDatabase
   readonly model: Pick<ModelClient, 'chat'>
+  readonly allowAutomaticModel?: () => boolean
 }): KeyCommitmentService => {
   const inFlight = new Map<string, Promise<Breakdown>>()
 
@@ -257,7 +258,11 @@ export const createKeyCommitmentService = (input: {
   ): Promise<{ breakdown: Breakdown; tracked: boolean }> => {
     const cacheKey = cacheKeyFor(event)
     const cached = readCached(input.database, cacheKey)
-    if (mode === 'cache-only' || requiresLocalGeneration(input.database)) {
+    if (
+      mode === 'cache-only' ||
+      requiresLocalGeneration(input.database) ||
+      (mode === 'ensure' && input.allowAutomaticModel?.() === false)
+    ) {
       // Post-action reloads and any no-egress read: serve the cache (or the
       // labelled fallback on a miss) without ever calling the model.
       return cached
@@ -290,9 +295,14 @@ export const createKeyCommitmentService = (input: {
     async readCurrent({ now, mode }) {
       // The sample calendar may outlive the selected sample workbook. Check
       // before file I/O and again in ensureBreakdown just before generation.
-      const localOnly = requiresLocalGeneration(input.database)
+      const localOnly = beginLocalGenerationCheck(input.database)
+      const permittedBeforeRead = mode !== 'ensure' || input.allowAutomaticModel?.() !== false
       const calendar = await readCommitmentEvents({ database: input.database, now })
-      return service.read({ ...calendar, now, mode: localOnly ? 'cache-only' : mode })
+      return service.read({
+        ...calendar,
+        now,
+        mode: localOnly() || !permittedBeforeRead ? 'cache-only' : mode,
+      })
     },
 
     async read({ connected, events, now, mode = 'ensure' }) {

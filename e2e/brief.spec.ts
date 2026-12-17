@@ -54,6 +54,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       await expect(root.getByRole('button', { name: 'Choose folder' })).toBeVisible()
       await expect(root.getByRole('button', { name: 'Use the sample desk' })).toBeVisible()
       // #217: an unconfigured connection is calm, not a red narrative alert.
+      await root.getByRole('button', { name: 'Write AI summary' }).click()
       await expect(root).toContainText('without a connection')
       await expect(window.getByRole('alert')).toHaveCount(0)
     } finally {
@@ -101,6 +102,7 @@ test('the opening brief greets the desk unasked: first look, no baseline, then w
       expect(text).toContain('12.50')
       expect(text).toContain('-45.50')
       // #217: no connection still gets a calm line, never an alert.
+      await root.getByRole('button', { name: 'Write AI summary' }).click()
       await expect(root).toContainText('without a connection')
       await expect(window.getByRole('alert')).toHaveCount(0)
 

@@ -195,6 +195,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
       const root = await expectBrief(window, state, [...texts, 'Inbox', '2 unread'])
       await expect(retry(window)).toBeVisible()
       // #217: the missing connection is calm, not a red narrative alert.
+      await root.getByRole('button', { name: 'Write AI summary' }).click()
       await expect(root).toContainText('without a connection')
       await expect(window.getByRole('alert')).toHaveCount(0)
       return root

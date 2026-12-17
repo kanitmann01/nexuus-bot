@@ -131,6 +131,8 @@ export const briefSchema = z.strictObject({
   generatedAt: z.number().int().safe(),
   /** True when the desk is the labelled sample, never the user's own workbook. */
   sample: z.boolean().optional(),
+  /** False when this desk reads locally until its owner requests an AI summary. */
+  backgroundAi: z.literal(false).optional(),
   workbook: briefWorkbookSchema,
   inbox: briefInboxSchema,
   commitment: briefCommitmentSchema.optional(),

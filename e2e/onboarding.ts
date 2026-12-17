@@ -12,6 +12,10 @@ export const enterDesk = async (window: Page, key?: string): Promise<void> => {
   await window.locator('[role="dialog"], nav[aria-label="Desk navigation"]').first().waitFor()
   if ((await dialog.count()) === 0) return
   await expect(dialog).toBeVisible()
+  const profile = dialog.getByRole('heading', { name: 'Your local desk' })
+  if (await profile.isVisible()) {
+    await dialog.getByRole('button', { name: 'Continue on this device' }).click()
+  }
   await dialog.getByRole('button', { name: 'Continue' }).click()
   await expect(dialog.getByRole('heading', { name: 'Your AI connection' })).toBeVisible()
   if (key !== undefined) await dialog.getByLabel('AI key').fill(key)
