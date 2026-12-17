@@ -65,7 +65,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
       'button:not([disabled]), input:not([disabled]), select, textarea, a[href]',
     )
     const target = next ?? dialog.current
-    target?.focus()
+    target?.focus({ preventScroll: true })
   }, [step, closed])
 
   const finish = async (outcome: 'completed' | 'skipped'): Promise<void> => {
@@ -125,71 +125,154 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
         tabIndex={-1}
         data-focus-ring="none"
         onKeyDown={handleKeyDown}
-        className="flex max-h-[calc(100dvh-3rem)] w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface)]"
+        className="flex max-h-[calc(100dvh-3rem)] w-full max-w-[1000px] flex-col overflow-hidden rounded-[var(--r-modal)] border border-[var(--rule)] bg-[var(--surface)]"
       >
-        <header className="flex flex-none items-start justify-between gap-4 px-8 pt-6">
+        <header className="flex flex-none items-start justify-between gap-4 px-5 py-4 sm:px-8">
           <div className="flex items-center gap-2.5">
-            <FaceSlot slot="modal" />
+            <div className="min-[760px]:hidden">
+              <FaceSlot slot="modal" />
+            </div>
             <h1 id={titleId} className="m-0 text-xl font-semibold tracking-tight">
               Set up your desk
             </h1>
           </div>
-          <button
-            type="button"
-            className={`${BUTTON} px-2.5 py-1.5 text-xs`}
-            disabled={finishing}
-            onClick={() => void finish('skipped')}
-          >
-            Skip for now
-          </button>
+          {step !== 'data' ? (
+            <button
+              type="button"
+              className={`${BUTTON} px-2.5 py-1.5 text-xs`}
+              disabled={finishing}
+              onClick={() => void finish('skipped')}
+            >
+              Skip for now
+            </button>
+          ) : null}
         </header>
 
-        <div ref={body} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-8 py-6">
-          {notice ? (
-            <p role="status" className="m-0 text-xs leading-relaxed text-[var(--accent-text)]">
-              {notice}
+        <div className="flex min-h-0 flex-1 border-t border-[var(--rule)]">
+          <aside className="hidden w-[29%] flex-none flex-col justify-center gap-5 border-r border-[var(--rule)] bg-[var(--surface-2)] px-6 py-8 min-[760px]:flex">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 152 152"
+              className="mx-auto w-full max-w-36 text-[var(--accent-text)]"
+            >
+              <circle
+                cx="76"
+                cy="76"
+                r="73"
+                fill="currentColor"
+                fillOpacity=".08"
+                stroke="currentColor"
+                strokeOpacity=".32"
+              />
+              <circle
+                cx="76"
+                cy="76"
+                r="52"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity=".30"
+              />
+              <circle
+                cx="76"
+                cy="76"
+                r="34"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity=".30"
+              />
+              <circle cx="76" cy="76" r="20" fill="currentColor" />
+              <g fill="currentColor">
+                <circle cx="42" cy="61" r="4" />
+                <circle cx="125" cy="55" r="4" />
+                <circle cx="55" cy="124" r="3" />
+              </g>
+              <g fill="var(--surface)">
+                <circle cx="71" cy="76" r="3" />
+                <circle cx="81" cy="76" r="3" />
+              </g>
+            </svg>
+            <p className="m-0 text-xl font-semibold leading-tight lg:text-2xl">
+              Your work, <span className="text-[var(--accent-text)]">on this device.</span>
             </p>
-          ) : null}
+            <p className="m-0 text-sm leading-relaxed text-[var(--text-2)]">
+              Nexuus keeps your profile and drafts here. Connecting AI is optional.
+            </p>
+          </aside>
+          <div
+            ref={body}
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto bg-[var(--surface)] px-5 py-4 sm:px-8"
+          >
+            <ol
+              aria-label="Setup progress"
+              className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-[var(--muted)]"
+            >
+              {(
+                [
+                  ['profile', 'Local profile'],
+                  ['data', 'Sources'],
+                  ['connection', 'Optional AI'],
+                  ['extras', 'Mail and calendar'],
+                ] as const
+              ).map(([key, label]) => (
+                <li
+                  key={key}
+                  aria-current={step === key ? 'step' : undefined}
+                  className={step === key ? 'font-semibold text-[var(--accent-text)]' : undefined}
+                >
+                  {label}
+                </li>
+              ))}
+            </ol>
+            {notice ? (
+              <p role="status" className="m-0 text-xs leading-relaxed text-[var(--accent-text)]">
+                {notice}
+              </p>
+            ) : null}
 
-          {/* Every step stays mounted: Back keeps the chosen folder, the sample choice
+            {/* Every step stays mounted: Back keeps the chosen folder, the sample choice
               and a typed key instead of silently resetting the form. */}
-          <div data-onboarding-step="profile" hidden={step !== 'profile'}>
-            <LocalProfileStep onContinue={() => setStep('data')} />
-          </div>
+            <div data-onboarding-step="profile" hidden={step !== 'profile'}>
+              <LocalProfileStep onContinue={() => setStep('data')} />
+            </div>
 
-          <div data-onboarding-step="data" hidden={step !== 'data'}>
-            <DataStep
-              onBack={() => setStep('profile')}
-              onContinue={(applied) => {
-                if (applied) setNotice(applied)
-                setStep('connection')
-              }}
-            />
-          </div>
+            <div data-onboarding-step="data" hidden={step !== 'data'}>
+              <DataStep
+                onBack={() => setStep('profile')}
+                onSkip={() => void finish('skipped')}
+                finishing={finishing}
+                onContinue={(applied) => {
+                  if (applied) setNotice(applied)
+                  setStep('connection')
+                }}
+              />
+            </div>
 
-          <div data-onboarding-step="connection" hidden={step !== 'connection'}>
-            <ConnectionStep onBack={() => setStep('data')} onContinue={() => setStep('extras')} />
-          </div>
+            <div data-onboarding-step="connection" hidden={step !== 'connection'}>
+              <ConnectionStep onBack={() => setStep('data')} onContinue={() => setStep('extras')} />
+            </div>
 
-          <div data-onboarding-step="extras" hidden={step !== 'extras'}>
-            <ExtrasStep
-              finishing={finishing}
-              onBack={() => setStep('connection')}
-              onFinish={() => void finish('completed')}
-            />
-          </div>
+            <div data-onboarding-step="extras" hidden={step !== 'extras'}>
+              <ExtrasStep
+                finishing={finishing}
+                onBack={() => setStep('connection')}
+                onFinish={() => void finish('completed')}
+              />
+            </div>
 
-          {error ? (
-            <p role="alert" className="m-0 text-sm text-[var(--bad)]">
-              {error}
-            </p>
-          ) : null}
+            {error ? (
+              <p role="alert" className="m-0 text-sm text-[var(--bad)]">
+                {error}
+              </p>
+            ) : null}
+          </div>
         </div>
 
-        <p className="m-0 flex-none border-t border-[var(--rule)] px-8 py-4 text-xs leading-relaxed text-[var(--muted)]">
-          No cloud account. Your local profile and files stay on this machine. Your selected source
-          files stay in place. Optional providers have their own connection steps.
-        </p>
+        {step !== 'data' ? (
+          <p className="m-0 flex-none border-t border-[var(--rule)] px-8 py-4 text-xs leading-relaxed text-[var(--muted)]">
+            No cloud account. Your local profile and files stay on this machine. Your selected
+            source files stay in place. Optional providers have their own connection steps.
+          </p>
+        ) : null}
       </section>
     </div>
   )

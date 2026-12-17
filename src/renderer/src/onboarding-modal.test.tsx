@@ -135,7 +135,7 @@ const renderModal = () => {
 
 const openDataStep = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Continue on this device' }))
-  await screen.findByRole('heading', { name: 'Your data' })
+  await screen.findByRole('heading', { name: 'Bring in your sources' })
   await screen.findByText(defaultPath)
 }
 
@@ -276,6 +276,25 @@ describe('OnboardingModal', () => {
     await waitFor(() =>
       expect(panel.closest('[data-onboarding-step]')?.contains(document.activeElement)).toBe(true),
     )
+  })
+
+  it('keeps the three source choices visible without wiring anything on source-step skip', async () => {
+    const done = renderModal()
+    await openDataStep()
+    expect(screen.getByRole('list', { name: 'Sources you can use' })).toHaveTextContent(
+      /Workbook.*Calendar.*Mail/,
+    )
+    expect(
+      screen.getByRole('list', { name: 'Setup progress' }).querySelector('[aria-current="step"]'),
+    ).toHaveTextContent('Sources')
+    expect(screen.getByRole('button', { name: 'Choose folder' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Use the sample desk' }))
+    expect(activateSampleDesk).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up later' }))
+    await waitFor(() => expect(done).toHaveBeenCalledOnce())
+    expect(activateSampleDesk).not.toHaveBeenCalled()
+    expect(setDataSource).not.toHaveBeenCalled()
+    expect(setSecret).not.toHaveBeenCalled()
   })
 
   it('keeps the modal open and names the failure when completion cannot be stored', async () => {
