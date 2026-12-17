@@ -12,7 +12,13 @@ const setup = (
     getVersion: vi.fn(() => ok({ version: '1.2.3', platform })),
     getUpdateChannel: vi.fn(() => ok({ channel: 'alpha' })),
     getUpdateState: vi.fn(() => ok(state)),
-    getUpdateFeed: vi.fn(() => ok({ configured, host: configured ? 'updates.example.com' : null })),
+    getUpdateFeed: vi.fn(() =>
+      ok({
+        configured,
+        host: configured ? 'updates.example.com' : null,
+        installSupported: platform !== 'darwin',
+      }),
+    ),
     checkForUpdate: vi.fn(() => ok({ status: 'not-available', version: null })),
     downloadUpdate: vi.fn(() => ok({ status: 'downloaded', version: '2' })),
     installUpdate: vi.fn(() => ok({ status: 'idle', version: null })),
@@ -61,9 +67,12 @@ it('shows release notes as text and dismisses the offer across a remount', async
   expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument()
 })
 
-it('disables installation on macOS', async () => {
+it('does not offer installation on macOS', async () => {
   const { desk } = setup({ status: 'downloaded', version: '2' }, 'darwin')
-  expect(await screen.findByRole('button', { name: 'Install and restart' })).toBeDisabled()
+  expect(
+    await screen.findByText('This build cannot install or roll back updates from Settings.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
   expect(desk.installUpdate).not.toHaveBeenCalled()
 })
 

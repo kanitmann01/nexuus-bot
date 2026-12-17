@@ -10,6 +10,7 @@ const setup = (
     platform?: string
     rollback?: ReturnType<typeof vi.fn>
     state?: object
+    installSupported?: boolean
   } = {},
 ) => {
   const desk = {
@@ -22,6 +23,7 @@ const setup = (
       ok({
         configured: true,
         host: 'updates.example.com',
+        installSupported: options.installSupported ?? options.platform !== 'darwin',
         ...(options.previous ? { previousVersion: options.previous } : {}),
       }),
     ),
@@ -64,19 +66,24 @@ it('shows a typed code when the rollback fails and keeps the panel usable', asyn
   expect(container.firstChild).toHaveAttribute('data-update-state', 'error')
 })
 
-it('disables rollback on platforms where installs are unsupported', async () => {
+it('does not advertise rollback on builds where installs are unsupported', async () => {
   setup({ previous: '1.0.0', platform: 'darwin' })
-  expect(await screen.findByRole('button', { name: 'Roll back to 1.0.0' })).toBeDisabled()
+  expect(
+    await screen.findByText('This build cannot install or roll back updates from Settings.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Roll back to 1.0.0' })).toBeNull()
 })
 
-it('explains an unsupported install once when install and rollback are both offered', async () => {
+it('hides Install and rollback even on a portable build reporting Windows', async () => {
   setup({
     previous: '1.0.0',
-    platform: 'darwin',
+    platform: 'win32',
+    installSupported: false,
     state: { status: 'downloaded', version: '2.0.0' },
   })
-  await screen.findByRole('button', { name: 'Install and restart' })
   expect(
-    screen.getAllByText('Installing updates is not supported on this build yet.'),
-  ).toHaveLength(1)
+    await screen.findByText('This build cannot install or roll back updates from Settings.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Roll back to/ })).toBeNull()
 })

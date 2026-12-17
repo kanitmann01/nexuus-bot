@@ -70,7 +70,12 @@ export interface UpdateEngine {
 
 export interface Updater {
   getState(): UpdateState
-  getFeed(): { configured: boolean; host: string | null; previousVersion?: string }
+  getFeed(): {
+    configured: boolean
+    host: string | null
+    previousVersion?: string
+    installSupported?: boolean
+  }
   check(): Promise<UpdateState>
   download(): Promise<UpdateState>
   install(): void
@@ -135,7 +140,12 @@ export const createUpdater = (engine: UpdateEngine, options: UpdaterOptions): Up
     getState: () => state,
     getFeed: () => {
       const previousVersion = safeVersion(options.getPreviousVersion?.() ?? null)
-      const recorded = previousVersion ? { previousVersion } : {}
+      const recorded = {
+        ...(previousVersion ? { previousVersion } : {}),
+        ...(options.installSupported === undefined
+          ? {}
+          : { installSupported: options.installSupported }),
+      }
       if (usesResolver) {
         return { configured: true, host: options.feedHost ?? 'github.com', ...recorded }
       }

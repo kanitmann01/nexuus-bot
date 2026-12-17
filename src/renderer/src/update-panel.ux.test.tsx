@@ -10,7 +10,13 @@ const setup = (platform: string, status: 'available' | 'downloaded' = 'available
     getVersion: vi.fn(() => ok({ version: '1.0.0', platform })),
     getUpdateChannel: vi.fn(() => ok({ channel: 'alpha' })),
     getUpdateState: vi.fn(() => ok(state)),
-    getUpdateFeed: vi.fn(() => ok({ configured: true, host: 'updates.example.com' })),
+    getUpdateFeed: vi.fn(() =>
+      ok({
+        configured: true,
+        host: 'updates.example.com',
+        installSupported: platform !== 'darwin',
+      }),
+    ),
     checkForUpdate: vi.fn(() => ok({ status: 'available', version: '2.0.0' })),
     downloadUpdate: vi.fn(),
     installUpdate: vi.fn(),

@@ -6,7 +6,6 @@ import { app, BrowserWindow, dialog, ipcMain, powerMonitor, shell } from 'electr
 import { autoUpdater } from 'electron-updater'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AppInfo, IpcResult } from '../shared/ipc-contract'
-import { isInstallSupported } from '../shared/update-platform'
 import { createActionConfirm } from './action/action-confirm'
 import { createActivityRecorder, pruneActivity } from './activity/activity-store'
 import { createSaveActivityExport } from './activity/save-activity-export'
@@ -96,6 +95,7 @@ import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { SourceWatch } from './sources/source-watch'
 import { createStudioStore } from './studio/studio-store'
 import { createGitHubReleaseSource, UPDATE_FEED_HOST } from './updater/github-releases'
+import { isInstallTargetSupported } from './updater/install-target'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { createWorkbookConnectApi } from './workbook/workbook-connect'
@@ -759,7 +759,13 @@ void app.whenReady().then(() => {
               createGitHubReleaseSource().resolve(channel, version),
             feedHost: UPDATE_FEED_HOST,
           }),
-      installSupported: isInstallSupported(process.platform),
+      installSupported: isInstallTargetSupported({
+        isPackaged: app.isPackaged,
+        platform: process.platform,
+        resourcesPath: process.resourcesPath,
+        execPath: process.execPath,
+        env: process.env,
+      }),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
       getPreviousVersion: () => getRollbackTarget(opened, app.getVersion()),

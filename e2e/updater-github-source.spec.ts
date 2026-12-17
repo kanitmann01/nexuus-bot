@@ -18,12 +18,18 @@ test('packaged build without an override resolves the GitHub update source', asy
     })
     try {
       const window = await app.firstWindow()
-      await enterDesk(window, 'sk-e2e-unconfigured')
+      await enterDesk(window)
       await window.getByRole('button', { name: 'Settings', exact: true }).click()
       const panel = window.getByRole('region', { name: 'Updates' })
       await expect(panel).toHaveAttribute('data-update-state', 'idle')
       await expect(panel.getByText('Checks github.com when you press Check')).toBeVisible()
       await expect(panel.getByRole('button', { name: 'Check for updates' })).toBeEnabled()
+      await expect(
+        panel.getByText('This build cannot install or roll back updates from Settings.'),
+      ).toBeVisible()
+      await expect(
+        panel.getByRole('button', { name: /Install and restart|Roll back to/ }),
+      ).toHaveCount(0)
       const feed = await window.evaluate(() =>
         (
           globalThis as unknown as {
@@ -31,7 +37,10 @@ test('packaged build without an override resolves the GitHub update source', asy
           }
         ).desk.getUpdateFeed(),
       )
-      expect(feed).toMatchObject({ ok: true, data: { configured: true, host: 'github.com' } })
+      expect(feed).toMatchObject({
+        ok: true,
+        data: { configured: true, host: 'github.com', installSupported: false },
+      })
     } finally {
       await app.close()
     }
