@@ -24,7 +24,7 @@ export interface ProjectLearning {
   reviews: number
 }
 
-const plan = (item: DecisionItem, review: ReviewEvidence, uncertain: boolean) => {
+const plan = (item: DecisionItem, reviewSummary: string, uncertain: boolean) => {
   if (item.decision.state === 'closed')
     return { title: 'Confirmation received', why: 'You marked this item received.' }
   if (item.decision.state === 'wait') {
@@ -43,7 +43,7 @@ const plan = (item: DecisionItem, review: ReviewEvidence, uncertain: boolean) =>
     }
   }
   if (item.decision.state === 'review')
-    return { title: 'Check the linked evidence', why: evidenceSummary(review) }
+    return { title: 'Check the linked evidence', why: reviewSummary }
   switch (item.decision.reason) {
     case 'due-now':
       return {
@@ -106,6 +106,7 @@ export function DecisionWorkspace({
   onWait,
   onDraft,
   focusDraft = false,
+  fictionalReviewWindowEnded = false,
   headingRef,
 }: {
   item: DecisionItem
@@ -117,10 +118,12 @@ export function DecisionWorkspace({
   onWait: () => void
   onDraft: () => void
   focusDraft?: boolean
+  fictionalReviewWindowEnded?: boolean
   headingRef?: Ref<HTMLHeadingElement> | undefined
 }): JSX.Element {
   const heading = useId()
-  const recommendation = plan(item, review, uncertain)
+  const reviewSummary = evidenceSummary(review, fictionalReviewWindowEnded)
+  const recommendation = plan(item, reviewSummary, uncertain)
   const waiting = item.decision.state === 'wait' && !uncertain
   const drafted = item.handling === 'drafted'
   const closed = item.handling === 'closed'
@@ -155,7 +158,7 @@ export function DecisionWorkspace({
             {uncertain ? 'Last checked review: ' : 'Linked review: '}
           </dt>
           <dd className="inline m-0" dir="auto">
-            {evidenceSummary(review)}
+            {reviewSummary}
           </dd>
         </div>
       </dl>

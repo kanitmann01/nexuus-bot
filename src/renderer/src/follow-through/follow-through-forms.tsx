@@ -5,6 +5,7 @@ import {
   CAPTION,
   evidenceSummary,
   FIELD,
+  fictionalReviewsEnded,
   instant,
   PANEL,
   PRIMARY,
@@ -127,13 +128,20 @@ export function ReviewPicker({
   openCalendar?: (() => void) | undefined
 }): JSX.Element {
   const [choice, setChoice] = useState('')
+  const fictionalReviewWindowEnded = fictionalReviewsEnded(view)
+  const emptyReviewMessage =
+    view.mode === 'personal'
+      ? 'No eligible future timed occurrence is available. Use a fresh calendar export with a time zone and explicit event identifiers.'
+      : fictionalReviewWindowEnded
+        ? 'The fictional reviews have passed. Your sample work is still saved. You can review it here or go back to personal projects.'
+        : 'No fictional review is available right now.'
   return (
     <section className={PANEL} aria-label="Project review">
       <h3 id={REVIEW_HEADING_ID} tabIndex={-1} className="m-0 scroll-mt-4 text-base font-semibold">
         Link this project’s review
       </h3>
       <p className={`${CAPTION} [overflow-wrap:anywhere]`} dir="auto">
-        {evidenceSummary(project.review)}
+        {evidenceSummary(project.review, fictionalReviewWindowEnded)}
       </p>
       {view.mode === 'sample' && view.choices.length > 0 ? (
         <p className={CAPTION}>
@@ -178,10 +186,7 @@ export function ReviewPicker({
           </button>
         </form>
       ) : (
-        <p className={CAPTION}>
-          No eligible future timed occurrence is available. Use a fresh calendar export with a time
-          zone and explicit event identifiers.
-        </p>
+        <p className={CAPTION}>{emptyReviewMessage}</p>
       )}
       {view.mode === 'personal' && openCalendar ? (
         <button
