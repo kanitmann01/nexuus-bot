@@ -210,21 +210,15 @@ export function InboxCardsSection({ revision }: { revision: number }): JSX.Eleme
   }, [revision])
   const cards = useIpcResult(load)
   const hasBridge = typeof window.desk.listInboxCards === 'function'
-  // The new-since watermark advances only once a count has actually been
-  // displayed, through the dedicated seen acknowledgement. The read itself
-  // never consumes it, so a discarded first read (StrictMode double effect
-  // in development) cannot hide the count from the read that survives.
+  const newSinceLooked = cards.status === 'success' ? cards.data.newSinceLooked : null
+  const receipt = newSinceLooked?.receipt
   const ackedFor = useRef<string | null>(null)
   useEffect(() => {
-    if (cards.status !== 'success' || cards.data.newSinceLooked <= 0) return
+    if (!receipt || ackedFor.current === receipt) return
     if (typeof window.desk.markInboxCardsSeen !== 'function') return
-    const key = `${revision}:${cards.data.waiting.map((card) => card.id).join(',')}`
-    if (ackedFor.current === key) return
-    ackedFor.current = key
-    void window.desk.markInboxCardsSeen().catch(() => {
-      // The count simply shows again next time; never break the rail for it.
-    })
-  }, [cards, revision])
+    ackedFor.current = receipt
+    void window.desk.markInboxCardsSeen({ receipt }).catch(() => {})
+  }, [receipt])
   if (!hasBridge) return null
 
   const runAction = (cardId: string, run: CardAction): void => {
@@ -258,9 +252,9 @@ export function InboxCardsSection({ revision }: { revision: number }): JSX.Eleme
 
   return (
     <section aria-label="Suggestions" className="mb-3 flex max-w-[620px] flex-col gap-3">
-      {cards.data.newSinceLooked > 0 ? (
+      {newSinceLooked ? (
         <p role="status" className="m-0 text-sm text-[var(--muted)]">
-          {`${cards.data.newSinceLooked} new since you last looked.`}
+          {`${newSinceLooked.count}${newSinceLooked.more ? '+' : ''} new since you last looked.`}
         </p>
       ) : null}
       {message ? (

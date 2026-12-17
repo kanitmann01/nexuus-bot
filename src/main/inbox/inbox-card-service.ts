@@ -4,17 +4,13 @@ import {
   INBOX_CARD_META_MAX_BYTES,
   type InboxCard,
   type InboxCardActionData,
+  type InboxCardSeenReceipt,
   type InboxCardsData,
 } from '../../shared/inbox-cards'
 import type { ActivityRecorder } from '../activity/activity-store'
 import { recordSafely } from '../activity/activity-store'
 import type { DatabaseHandle } from '../database/database'
-import {
-  markLookedAt,
-  readLastLookedAt,
-  spendNotification,
-  tomorrowMorning,
-} from './inbox-card-budget'
+import { spendNotification, tomorrowMorning } from './inbox-card-budget'
 import {
   createDefaultCardHandlers,
   type InboxCardHandler,
@@ -39,7 +35,7 @@ import {
   serializeMeta,
 } from './inbox-card-store'
 
-const NEW_SINCE_CAP = 999
+import { createInboxLookReceipts, unreadInboxCardIds } from './inbox-look-receipts'
 
 export type AddCardResult =
   | { readonly outcome: 'added'; readonly card: InboxCard }
@@ -47,9 +43,9 @@ export type AddCardResult =
   | { readonly outcome: 'invalid'; readonly reason: string }
 
 export interface InboxCardsApi {
-  list(): InboxCardsData
-  /** Advances the last-looked watermark after a new-since count was displayed. */
-  acknowledgeLooked(): void
+  list(owner?: object): InboxCardsData
+  acknowledgeLooked(owner: object, receipt: InboxCardSeenReceipt): boolean
+  retireLookReceipts(): void
   /**
    * Inserts a batch and runs `recordIds` inside the same transaction, so the
    * recorded ids and any flags the caller writes there commit or roll back
@@ -137,6 +133,7 @@ export const createInboxCardsApi = (
   const now = options.now ?? (() => new Date())
   const handlers = options.handlers ?? createDefaultCardHandlers()
   const activity = options.activity
+  const lookReceipts = createInboxLookReceipts(sqlite)
   const view = (card: InboxCardRecord): InboxCard => toView(card, handlers)
   const recordActivity = (
     action: string,
@@ -180,11 +177,11 @@ export const createInboxCardsApi = (
   }
 
   const api: InboxCardsApi = {
-    list: () => {
+    list: (owner) => {
       const at = now()
       const nowMs = at.getTime()
       const returned: InboxCardRecord[] = []
-      let newSinceLooked = 0
+      let unread: string[] = []
       let waiting: InboxCardRecord[] = []
       let dismissed: InboxCardRecord[] = []
       sqlite.transaction(() => {
@@ -201,17 +198,7 @@ export const createInboxCardsApi = (
           if (card !== null) returned.push(card)
         }
         notifyPending(at)
-        const lastSeen = readLastLookedAt(sqlite)
-        const row = sqlite
-          .prepare(
-            `SELECT count(*) AS count FROM inbox_cards
-             WHERE status = 'waiting' AND notified_at IS NOT NULL AND created_at > ?`,
-          )
-          .get(lastSeen) as { readonly count: number }
-        newSinceLooked = Math.min(row.count, NEW_SINCE_CAP)
-        // The watermark is NOT advanced here: the read path must stay
-        // idempotent so a discarded first read cannot consume the count.
-        // The renderer acknowledges through acknowledgeLooked once shown.
+        if (owner) unread = unreadInboxCardIds(sqlite)
         waiting = listWaitingCards(sqlite, nowMs)
         dismissed = listDismissedCards(sqlite)
       })()
@@ -221,7 +208,7 @@ export const createInboxCardsApi = (
       return {
         waiting: waiting.map(view),
         dismissed: dismissed.map(view),
-        newSinceLooked,
+        newSinceLooked: owner ? lookReceipts.issue(owner, unread) : null,
       }
     },
 
@@ -284,12 +271,8 @@ export const createInboxCardsApi = (
       return found === null ? null : view(found)
     },
 
-    acknowledgeLooked: () => {
-      const at = now()
-      sqlite.transaction(() => {
-        markLookedAt(sqlite, at.getTime())
-      })()
-    },
+    acknowledgeLooked: lookReceipts.acknowledge,
+    retireLookReceipts: lookReceipts.retire,
 
     seedBatch: (inputs, recordIds) => {
       const at = now()

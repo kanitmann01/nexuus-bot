@@ -24,9 +24,11 @@ let directory: string
 let database: DatabaseHandle
 let cards: InboxCardsApi
 let cardId: string
+const owner = {}
 
 const input = (payload: unknown, overrides: Record<string, unknown> = {}) => ({
   senderUrl: appFileUrl,
+  owner,
   payload,
   navigationTargets,
   cards,
@@ -93,9 +95,16 @@ describe('inbox card IPC', () => {
 
     const restored = handleInboxCardRestore(input({ id: cardId }))
     expect(restored.ok && restored.data.outcome).toBe('restored')
-    expect(handleInboxCardSeen(input(undefined))).toEqual({
+    const visible = handleInboxCards(input(undefined))
+    if (!visible.ok || !visible.data.newSinceLooked) throw new Error('Expected a displayed count')
+    const request = { receipt: visible.data.newSinceLooked.receipt }
+    expect(handleInboxCardSeen(input(request))).toEqual({
       ok: true,
       data: { acknowledged: true },
+    })
+    expect(handleInboxCardSeen(input(request))).toMatchObject({
+      ok: true,
+      data: { acknowledged: false },
     })
     expect(handleInboxCardSeen(input({ unexpected: true })).ok).toBe(false)
     expect(handleInboxCardSeen(input(undefined, { senderUrl: 'https://evil.example' })).ok).toBe(

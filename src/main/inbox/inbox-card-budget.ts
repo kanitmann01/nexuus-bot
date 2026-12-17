@@ -1,9 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { InboxCardSqlite } from './inbox-card-store'
 
-/** The meta key holding when the user last looked at the inbox cards. */
-export const INBOX_CARDS_LAST_SEEN_KEY = 'inbox_cards_last_seen_at'
-
 const QUIET_START_HOUR = 18
 const QUIET_END_HOUR = 8
 const DEFAULT_DAILY_CAP = 3
@@ -25,15 +22,6 @@ const readMeta = (sqlite: InboxCardSqlite, key: string): string | null => {
     | { readonly value: string }
     | undefined
   return row?.value ?? null
-}
-
-const writeMeta = (sqlite: InboxCardSqlite, key: string, value: string, nowMs: number): void => {
-  sqlite
-    .prepare(
-      `INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    )
-    .run(key, value, nowMs)
 }
 
 /** The budget settings as stored: quiet_hours defaults on, daily_cap defaults to 3. */
@@ -99,17 +87,6 @@ export const spendNotification = (
     )
     .run(randomUUID(), localDayKey(now), now.getTime(), stamped.length, stamped.length > 1 ? 1 : 0)
   return stamped
-}
-
-/** When the user last looked at the cards, epoch ms (0 when never). */
-export const readLastLookedAt = (sqlite: InboxCardSqlite): number => {
-  const raw = readMeta(sqlite, INBOX_CARDS_LAST_SEEN_KEY)
-  const parsed = raw === null ? 0 : Number.parseInt(raw, 10)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
-}
-
-export const markLookedAt = (sqlite: InboxCardSqlite, nowMs: number): void => {
-  writeMeta(sqlite, INBOX_CARDS_LAST_SEEN_KEY, String(nowMs), nowMs)
 }
 
 /**

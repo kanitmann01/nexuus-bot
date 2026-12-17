@@ -31,6 +31,8 @@ interface CardInput {
   readonly cards?: InboxCardsApi | undefined
 }
 
+type LookInput = CardInput & { readonly owner: object }
+
 const trusted = (input: CardInput): boolean =>
   input.senderUrl !== null && isAllowedNavigationTarget(input.senderUrl, input.navigationTargets)
 
@@ -38,26 +40,28 @@ const INVALID = (): InboxCardActionResult =>
   failure('INVALID_PAYLOAD', 'The request payload is not valid.')
 
 /** `inbox:cards`: the read returns due snoozes and may spend the budget once. */
-export const handleInboxCards = (input: CardInput): InboxCardsResult => {
+export const handleInboxCards = (input: LookInput): InboxCardsResult => {
   if (!trusted(input))
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
   if (!inboxCardsRequestSchema.safeParse(input.payload).success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.cards) return failure('INTERNAL', 'Suggestion cards are unavailable.')
-  return { ok: true, data: inboxCardsDataSchema.parse(input.cards.list()) }
+  return { ok: true, data: inboxCardsDataSchema.parse(input.cards.list(input.owner)) }
 }
 
-/** `inbox:card-seen`: advance the last-looked watermark after a count was shown. */
-export const handleInboxCardSeen = (input: CardInput): InboxCardSeenResult => {
+export const handleInboxCardSeen = (input: LookInput): InboxCardSeenResult => {
   if (!trusted(input))
     return failure('UNTRUSTED_SENDER', 'The request did not come from the app renderer.')
-  if (!inboxCardSeenRequestSchema.safeParse(input.payload).success) {
+  const request = inboxCardSeenRequestSchema.safeParse(input.payload)
+  if (!request.success) {
     return failure('INVALID_PAYLOAD', 'The request payload is not valid.')
   }
   if (!input.cards) return failure('INTERNAL', 'Suggestion cards are unavailable.')
-  input.cards.acknowledgeLooked()
-  return { ok: true, data: { acknowledged: true } }
+  return {
+    ok: true,
+    data: { acknowledged: input.cards.acknowledgeLooked(input.owner, request.data.receipt) },
+  }
 }
 
 const decide = (

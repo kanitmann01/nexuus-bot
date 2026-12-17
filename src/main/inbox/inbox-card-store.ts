@@ -38,9 +38,7 @@ export interface InboxCardRecord {
   readonly meta: Readonly<Record<string, unknown>>
 }
 
-/** What a producer hands the store. `id` is only for recorded internal seeds. */
 export interface NewInboxCard {
-  readonly id?: string | undefined
   readonly kind: string
   readonly origin: string
   readonly title: string
@@ -163,7 +161,7 @@ export const insertCard = (
   card: NewInboxCard,
   nowMs: number,
 ): InboxCardRecord => {
-  const id = card.id ?? randomUUID()
+  const id = randomUUID()
   sqlite
     .prepare(
       `INSERT INTO inbox_cards (id, kind, origin, title, body, action_label, status, created_at,

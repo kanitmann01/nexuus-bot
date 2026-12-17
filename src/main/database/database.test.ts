@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
+import { createInboxCardsApi } from '../inbox/inbox-card-service'
 import { DATABASE_FILE_NAME, type DatabaseHandle, openDatabase } from './database'
 import journal from './migrations/meta/_journal.json'
 import { meta } from './schema'
@@ -54,6 +55,45 @@ const databaseThrough = (directory: string, tag: string): Database.Database => {
 }
 
 describe('openDatabase', () => {
+  it('upgrades a 0016 inbox without re-announcing cards the old watermark had covered', () => {
+    const directory = freshDirectory()
+    const watermark = new Date(2026, 11, 13, 10).getTime()
+    const old = databaseThrough(directory, '0016_local_profile')
+    try {
+      old
+        .prepare("INSERT INTO meta (key,value,updated_at) VALUES ('inbox_cards_last_seen_at',?,?)")
+        .run(String(watermark), watermark)
+      const insert = old.prepare(
+        `INSERT INTO inbox_cards (id,kind,origin,title,body,action_label,created_at,notified_at)
+         VALUES (?,'suggestion','fixture',?,'synthetic','Done',?,?)`,
+      )
+      insert.run('older', 'Older', watermark - 1, watermark - 1)
+      insert.run('boundary', 'At the boundary', watermark, watermark)
+      insert.run('pending', 'Quiet earlier', watermark - 1, null)
+      insert.run('new', 'Later', watermark + 1, watermark + 1)
+    } finally {
+      old.close()
+    }
+
+    const upgraded = openDatabase(directory)
+    try {
+      const cards = createInboxCardsApi(upgraded, { now: () => new Date(watermark + 2) })
+      const owner = {}
+      const displayed = cards.list(owner)
+      expect(displayed.waiting.map((card) => card.title).sort()).toEqual([
+        'At the boundary',
+        'Later',
+        'Older',
+        'Quiet earlier',
+      ])
+      expect(displayed.newSinceLooked).toMatchObject({ count: 1, more: false })
+      if (!displayed.newSinceLooked) throw new Error('Expected one new card after upgrade')
+      expect(cards.acknowledgeLooked(owner, displayed.newSinceLooked.receipt)).toBe(true)
+      expect(cards.list(owner).newSinceLooked).toBeNull()
+    } finally {
+      upgraded.close()
+    }
+  })
   it('creates the database file in a fresh folder and applies the schema', () => {
     const directory = join(freshDirectory(), 'nested', 'data')
     const handle = openDatabase(directory)
@@ -127,7 +167,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(17)
+      expect(migrationCount(upgraded)).toBe(journal.entries.length)
     } finally {
       upgraded.close()
     }
@@ -170,7 +210,7 @@ describe('openDatabase', () => {
         request_truncated: 0,
         response_truncated: 0,
       })
-      expect(migrationCount(upgraded)).toBe(17)
+      expect(migrationCount(upgraded)).toBe(journal.entries.length)
     } finally {
       upgraded.close()
     }
@@ -203,7 +243,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT title FROM inbox_items WHERE id='keep-me'").get(),
       ).toEqual({ title: 'Keep' })
-      expect(migrationCount(upgraded)).toBe(17)
+      expect(migrationCount(upgraded)).toBe(journal.entries.length)
     } finally {
       upgraded.close()
     }
@@ -245,7 +285,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(17)
+      expect(migrationCount(upgraded)).toBe(journal.entries.length)
     } finally {
       upgraded.close()
     }
