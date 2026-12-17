@@ -1,7 +1,8 @@
-import { type JSX, useCallback, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarEventView } from '../../shared/calendar'
 import type { IpcError } from '../../shared/ipc-contract'
 import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
+import { BUTTON } from './control-styles'
 import { PlacePlaceholder } from './place'
 import { notifyReadinessChanged } from './readiness-refresh'
 import { type MeetingTarget, meetingKeys } from './source-target'
@@ -108,19 +109,34 @@ const focusOnMount = (node: HTMLElement | null): void => node?.focus()
 const EventCard = ({
   event,
   focused,
+  fromSearch,
+  focusRevision,
 }: {
   event: CalendarEventView
   focused: boolean
+  fromSearch: boolean
+  focusRevision: number
 }): JSX.Element => {
   const attendees = attendeesText(event)
+  const focus = useCallback(
+    (node: HTMLElement | null) => {
+      void focusRevision
+      focusOnMount(node)
+    },
+    [focusRevision],
+  )
   return (
     <article
-      className={`${CARD} flex flex-col gap-1.5`}
+      className={`${CARD} flex flex-col gap-1.5 [overflow-wrap:anywhere]`}
       aria-label={event.summary}
       tabIndex={focused ? -1 : undefined}
-      ref={focused ? focusOnMount : undefined}
+      ref={focused ? focus : undefined}
     >
-      {focused ? <p className="m-0 text-sm text-[var(--text-2)]">From Desk</p> : null}
+      {focused ? (
+        <p className="m-0 text-sm text-[var(--text-2)]">
+          {fromSearch ? 'From calendar search' : 'From Desk'}
+        </p>
+      ) : null}
       <h2 className="m-0 text-base font-semibold">{event.summary}</h2>
       <p className="m-0 text-sm text-[var(--text-2)]">
         <time dateTime={new Date(event.startsAt).toISOString()}>{when(event)}</time>
@@ -163,6 +179,15 @@ export function CalendarView({
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<IpcError | null>(null)
   const [notice, setNotice] = useState('')
+  const [query, setQuery] = useState('')
+  const [applied, setApplied] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<MeetingTarget>()
+  const [focusRevision, setFocusRevision] = useState(0)
+  const [invalidated, setInvalidated] = useState(false)
+  const searchWasOpen = useRef(false)
+  const searchPanel = useRef<HTMLElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const restoreSearchFocus = useRef(false)
 
   const getCalendar = useCallback(() => {
     // `attempt` is read on purpose: a change must change the callback identity.
@@ -171,9 +196,26 @@ export function CalendarView({
   }, [attempt])
   const calendar = useIpcResult(getCalendar, { label: 'Reading the calendar' })
 
+  const invalidate = useCallback((): void => {
+    if (searchPanel.current?.contains(document.activeElement)) restoreSearchFocus.current = true
+    if (searchWasOpen.current) setInvalidated(true)
+    searchWasOpen.current = false
+    setApplied(null)
+    setChosen(undefined)
+    setAttempt((value) => value + 1)
+  }, [])
+  useEffect(() => window.desk.onSourcesChanged?.(invalidate), [invalidate])
+  useEffect(() => {
+    if (calendar.status === 'loading') return
+    if (restoreSearchFocus.current && document.activeElement === document.body) {
+      searchInput.current?.focus()
+    }
+    restoreSearchFocus.current = false
+  }, [calendar])
+
   const changed = (): void => {
     // Both the place and the header pill re-read from the new connection.
-    setAttempt((value) => value + 1)
+    invalidate()
     notifyReadinessChanged()
   }
 
@@ -286,7 +328,7 @@ export function CalendarView({
   const events = calendar.data.events
   // UIDs may repeat across occurrences. Only the original opening request
   // targets a meeting: never carry its identity over to a replacement file.
-  const target = attempt === 0 ? focusMeeting : undefined
+  const target = chosen ?? (attempt === 0 ? focusMeeting : undefined)
   const matches = target
     ? events.filter((event) => event.uid === target.uid && event.startsAt === target.startsAt)
     : []
@@ -322,6 +364,11 @@ export function CalendarView({
 
   const sections = groupByDay(events, new Date())
   const rowKey = meetingKeys()
+  const hits =
+    applied === null
+      ? []
+      : events.filter((event) => event.summary.toLowerCase().includes(applied.toLowerCase()))
+  const hitKey = meetingKeys()
 
   return (
     <div className="flex flex-col gap-3">
@@ -337,6 +384,88 @@ export function CalendarView({
           Calendar file updated {dayAndTime(calendar.data.generatedAt)}.
         </p>
       ) : null}
+      <section
+        ref={searchPanel}
+        aria-label="Find in local calendar"
+        className="flex max-w-[620px] flex-col gap-2"
+      >
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!query.trim() || busy) return
+            searchWasOpen.current = true
+            setInvalidated(false)
+            setApplied(query.trim())
+            setChosen(undefined)
+          }}
+        >
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+            Find in local calendar
+            <input
+              type="search"
+              ref={searchInput}
+              maxLength={160}
+              value={query}
+              className="min-w-0 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2"
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setApplied(null)
+              }}
+            />
+          </label>
+          <button type="submit" className={BUTTON} disabled={!query.trim() || busy}>
+            {invalidated ? 'Find again' : 'Find'}
+          </button>
+        </form>
+        <p className="m-0 text-xs text-[var(--text-2)]">
+          Titles only, from the upcoming calendar shown here. No AI or other sources.
+        </p>
+        {invalidated ? (
+          <p role="status" className="m-0 text-sm">
+            Sources refreshed. Find again to check the latest calendar view.
+          </p>
+        ) : null}
+        {applied !== null ? (
+          <>
+            <p role="status" className="m-0 text-sm">
+              {hits.length === 0
+                ? 'No calendar titles matched.'
+                : `${plural(hits.length, 'matching title')} in ${name}.`}
+            </p>
+            <ul className="m-0 flex list-none flex-col gap-2 p-0">
+              {hits.map((event) => {
+                const exact = events.filter(
+                  (candidate) =>
+                    candidate.uid === event.uid && candidate.startsAt === event.startsAt,
+                )
+                return (
+                  <li key={hitKey(event.uid, event.startsAt)} className="[overflow-wrap:anywhere]">
+                    {exact.length === 1 ? (
+                      <button
+                        type="button"
+                        className={BUTTON}
+                        disabled={busy}
+                        onClick={() => {
+                          setChosen({ uid: event.uid, startsAt: event.startsAt })
+                          setFocusRevision((value) => value + 1)
+                        }}
+                      >
+                        Open {event.summary} · {when(event)}
+                      </button>
+                    ) : (
+                      <p className="m-0 text-sm">
+                        {event.summary} · {when(event)} · Duplicate occurrence; cannot open an exact
+                        match.
+                      </p>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </>
+        ) : null}
+      </section>
       {sections.map((section) => (
         <section key={section.key} aria-label={section.label} className="flex flex-col gap-3">
           <h2 className="m-0 max-w-[620px] text-base font-semibold">{section.label}</h2>
@@ -349,7 +478,12 @@ export function CalendarView({
             >
               {section.events.map((event) => (
                 <li key={rowKey(event.uid, event.startsAt)}>
-                  <EventCard event={event} focused={event === linked} />
+                  <EventCard
+                    event={event}
+                    focused={event === linked}
+                    fromSearch={chosen !== undefined}
+                    focusRevision={event === linked ? focusRevision : 0}
+                  />
                 </li>
               ))}
             </ul>

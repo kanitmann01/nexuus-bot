@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarView as CalendarData } from '../../shared/calendar'
 import type {
@@ -86,6 +86,100 @@ afterEach(() => {
 })
 
 describe('CalendarView', () => {
+  it('invalidates before first Find and discards superseded results even if the latest refresh fails', async () => {
+    let notify = (): void => {}
+    Object.assign(window.desk, {
+      onSourcesChanged: (listener: () => void) => {
+        notify = listener
+        return () => {}
+      },
+    })
+    render(<CalendarView />)
+    const input = await screen.findByRole('searchbox', { name: 'Find in local calendar' })
+    fireEvent.change(input, { target: { value: 'Standup' } })
+    input.focus()
+    let finish: (value: CalendarViewResult) => void = () => {}
+    getCalendar.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    await act(async () => notify())
+    expect(screen.queryByRole('button', { name: 'Find' })).toBeNull()
+    getCalendar.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'Fixture refresh refused.' },
+    })
+    await act(async () => notify())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Fixture refresh refused.')
+    await act(async () => finish({ ok: true, data: connected }))
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('article', { name: 'Standup' })).toBeNull()
+    getCalendar.mockResolvedValueOnce({ ok: true, data: { ...replaced, path: connected.path } })
+    await act(async () => notify())
+    expect(await screen.findByRole('searchbox')).toHaveValue('Standup')
+    fireEvent.click(screen.getByRole('button', { name: 'Find' }))
+    expect(screen.getByText('No calendar titles matched.')).toBeVisible()
+  })
+
+  it('restores search input focus after a successful observed refresh', async () => {
+    let notify = (): void => {}
+    Object.assign(window.desk, {
+      onSourcesChanged: (listener: () => void) => {
+        notify = listener
+        return () => {}
+      },
+    })
+    render(<CalendarView />)
+    const input = await screen.findByRole('searchbox')
+    input.focus()
+    await act(async () => notify())
+    expect(await screen.findByRole('searchbox')).toHaveFocus()
+  })
+
+  it('finds literal titles, focuses an exact occurrence, and drops results on a source change', async () => {
+    const first = connected.events[0]
+    if (!first) throw new Error('Missing test meeting')
+    const next = { ...first, startsAt: START + 3_600_000, summary: 'Second standup' }
+    getCalendar.mockResolvedValueOnce({ ok: true, data: { ...connected, events: [first, next] } })
+    let notify = (): void => {}
+    Object.assign(window.desk, {
+      onSourcesChanged: (listener: () => void) => {
+        notify = listener
+        return () => {}
+      },
+    })
+    render(<CalendarView />)
+    const search = await screen.findByRole('region', { name: 'Find in local calendar' })
+    const field = within(search).getByRole('searchbox')
+    expect(within(search).getByRole('button', { name: 'Find' })).toBeDisabled()
+    fireEvent.change(field, { target: { value: 'Room 1' } })
+    fireEvent.click(within(search).getByRole('button', { name: 'Find' }))
+    expect(within(search).getByText('No calendar titles matched.')).toBeVisible()
+    fireEvent.change(field, { target: { value: ' STANDUP ' } })
+    fireEvent.click(within(search).getByRole('button', { name: 'Find' }))
+    fireEvent.click(within(search).getByRole('button', { name: /Open Second standup/ }))
+    const found = screen.getByRole('article', { name: 'Second standup' })
+    expect(found).toHaveFocus()
+    expect(found).toHaveTextContent('From calendar search')
+    expect(getCalendar).toHaveBeenCalledTimes(1)
+    getCalendar.mockResolvedValueOnce({ ok: true, data: { ...replaced, path: connected.path } })
+    await act(async () => notify())
+    expect(screen.queryByRole('button', { name: /Open Second standup/ })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Find again' })).toBeVisible()
+    expect(pickCalendarFile).not.toHaveBeenCalled()
+  })
+
+  it('does not offer exact links for duplicate occurrence keys', async () => {
+    const first = connected.events[0]
+    if (!first) throw new Error('Missing test meeting')
+    getCalendar.mockResolvedValueOnce({
+      ok: true,
+      data: { ...connected, events: [first, { ...first, summary: 'Other standup' }] },
+    })
+    render(<CalendarView />)
+    const search = await screen.findByRole('region', { name: 'Find in local calendar' })
+    fireEvent.change(within(search).getByRole('searchbox'), { target: { value: 'standup' } })
+    fireEvent.click(within(search).getByRole('button', { name: 'Find' }))
+    expect(within(search).getAllByText(/duplicate occurrence/i)).toHaveLength(2)
+    expect(within(search).queryByRole('button', { name: /^Open / })).toBeNull()
+  })
   it('focuses the exact occurrence linked from Desk even when an earlier meeting shares its uid', async () => {
     const first = connected.events[0]
     if (!first) throw new Error('Missing test meeting')
