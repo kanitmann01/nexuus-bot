@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { desc, inArray } from 'drizzle-orm'
+import { desc, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { commitmentTextSchema } from '../../shared/commitment'
 import type { DatabaseHandle } from '../database/database'
+import { DECISION_TARGET } from '../database/feedback-target'
 import { type FeedbackEventRow, feedbackEvents } from '../database/schema'
 import type { MemoryGate, MemoryRecord, MemoryResult } from '../memory/memory-gate'
 
@@ -120,19 +121,25 @@ export const createFeedbackLedger = ({ database }: { readonly database: Database
     orm.insert(feedbackEvents).values(event).run()
     return event
   }
-  const list = (): FeedbackEvent[] =>
+  // These reads can feed a model. Do not materialize a legacy raw target
+  // even transiently in the feedback list or in cited evidence.
+  const visible = () =>
     orm
-      .select()
+      .select({
+        id: feedbackEvents.id,
+        kind: feedbackEvents.kind,
+        action: feedbackEvents.action,
+        itemId: sql<string>`${sql.raw(DECISION_TARGET)}`,
+        proposalId: feedbackEvents.proposalId,
+        createdAt: feedbackEvents.createdAt,
+      })
       .from(feedbackEvents)
-      .orderBy(desc(feedbackEvents.createdAt), desc(feedbackEvents.id))
-      .all()
-      .map(toEvent)
+  const list = (): FeedbackEvent[] =>
+    visible().orderBy(desc(feedbackEvents.createdAt), desc(feedbackEvents.id)).all().map(toEvent)
   const byIds = (ids: readonly string[]): FeedbackEvent[] =>
     ids.length === 0
       ? []
-      : orm
-          .select()
-          .from(feedbackEvents)
+      : visible()
           .where(inArray(feedbackEvents.id, [...ids]))
           .all()
           .map(toEvent)

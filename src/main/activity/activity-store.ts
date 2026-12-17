@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseHandle } from '../database/database'
+import { DECISION_TARGET } from '../database/feedback-target'
 
 /**
  * The one activity trail: a read model over the stores that already record
@@ -217,21 +218,8 @@ interface UnionRow {
  * memory content, mail subjects and bodies are never read here, so search
  * cannot find them either. A source whose table is absent (an older database
  * before its migration, a partial test double) contributes no rows.
- *
- * Decision targets are masked in SQL (search runs on the masked target, so a
- * legacy row cannot leak through search either): text-bearing actions
- * (commitment.add text, mail.send/mail.reply content JSON) show their
- * proposal id; a legacy mail-thread item id (which embeds the subject) shows
- * a legacy marker plus proposal-id prefix. New rows store digests (ask
- * service), which pass through untouched. Plain ids show as themselves.
+ * The same masked feedback targets are used for Ask, search and export.
  */
-const DECISION_TARGET = `CASE
-    WHEN action IN ('commitment.add', 'mail.send', 'mail.reply') THEN proposal_id
-    WHEN action IN ('inbox.mark_read', 'mail.file') AND item_id LIKE 'mail-thread:%'
-      THEN 'mail-thread:legacy-' || substr(proposal_id, 1, 8)
-    ELSE item_id
-  END`
-
 // A legacy raw UID and an untagged digest cannot be distinguished safely.
 // Show neither, including to search and CSV. The public detail stays "idx:n".
 const CHECK_DETAIL = `e.detail_code GLOB '${CHECK_PREFIX}idx:[0-4]'`

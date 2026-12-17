@@ -8,8 +8,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
+import { listActivity } from '../activity/activity-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
+import { createFeedbackLedger } from '../learning/learning'
 import { createMemoryGate } from '../memory/memory-gate'
 import { createModelCallLedger } from '../model/model-call-ledger'
 import { createModelClient } from '../model/model-client'
@@ -119,6 +121,51 @@ afterEach(() => {
 })
 
 describe('accept/dismiss changes the next run', () => {
+  it('only gives Ask the masked Activity target, retaining original legacy deduplication', async () => {
+    const ledger = createFeedbackLedger({ database: db })
+    const events = [
+      ['commitment.add', 'PRIVATE-plan'],
+      ['mail.send', '["PRIVATE@example.invalid","PRIVATE-subject","PRIVATE-body"]'],
+      ['mail.reply', '["mail-thread:PRIVATE-subject","PRIVATE-reply"]'],
+      ['mail.file', 'mail-thread:PRIVATE-file'],
+      ['inbox.mark_read', 'mail-thread:PRIVATE-read'],
+      ['inbox.mark_read', 'welcome'],
+      ['mail.file', `v1:${'a'.repeat(64)}`],
+      ['card.mail_digest', 'safe-card-id'],
+      ['mail.file', `mail-thread:v1:${'a'.repeat(64)}`],
+    ] as const
+    const saved = events.map(([action, itemId], i) =>
+      ledger.record(i % 2 === 0 ? 'accepted' : 'dismissed', {
+        action,
+        itemId,
+        proposalId: `p-${i}`,
+      }),
+    )
+    let prompt = ''
+    reply = (question) => {
+      if (!question.includes('Tool feedback-list result'))
+        return '```nexuus-tool\n{"tool":"feedback-list"}\n```'
+      prompt = question
+      return 'Checked.'
+    }
+    await ask()
+    expect(prompt).not.toContain('PRIVATE')
+    const evidence = ledger.byIds(saved.map((event) => event.id))
+    expect(evidence).toHaveLength(saved.length)
+    expect(JSON.stringify(evidence)).not.toContain('PRIVATE')
+    expect(prompt).not.toContain('mail-thread:v1:')
+    const trail = listActivity(db.sqlite, { kind: 'Decision' }).rows
+    for (const event of saved) {
+      const row = trail.find((entry) => entry.id === `decision:${event.id}`)
+      expect(prompt).toContain(`${event.id} ${event.kind} ${event.action} ${row?.target}`)
+      expect(evidence.find((cited) => cited.id === event.id)?.itemId).toBe(row?.target)
+      expect(ledger.wasDecided(event.action, event.itemId)).toBe(true)
+    }
+    expect(prompt).toContain('inbox.mark_read welcome')
+    expect(prompt).toContain(`mail.file v1:${'a'.repeat(64)}`)
+    expect(prompt).toContain('card.mail_digest safe-card-id')
+  })
+
   it('records a dismissal and never proposes that action again', async () => {
     // pins: dismissed-action repetition
     await ask()
