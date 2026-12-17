@@ -33,7 +33,7 @@ interface Request {
 }
 const transportError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
 
-const FIELD =
+const PROMPT_FIELD =
   'w-full rounded-[var(--r-field)] border border-[var(--muted)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--muted)] focus:border-[var(--focus)]'
 const MEASURE = 'max-w-[620px]'
 const QUESTION_TEXT = 'm-0 break-words text-sm font-semibold text-[var(--text)]'
@@ -310,7 +310,7 @@ export function AskView({
               {answer.text ? <p className={ANSWER_TEXT}>{answer.text}</p> : null}
               {answer.state === 'complete' ? (
                 <section className="flex flex-col gap-1">
-                  <h3 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                  <h3 className="m-0 type-caps text-xs font-semibold text-[var(--muted)] uppercase">
                     Sources
                   </h3>
                   {answer.sources?.length ? (
@@ -397,7 +397,7 @@ export function AskView({
       <form onSubmit={submit} className={`mt-4 flex flex-col gap-2 ${MEASURE}`}>
         <label
           htmlFor={inputId}
-          className="text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase"
+          className="type-caps text-xs font-semibold text-[var(--muted)] uppercase"
         >
           Ask a question
         </label>
@@ -405,7 +405,7 @@ export function AskView({
           id={inputId}
           ref={inputRef}
           data-ask-question
-          className={FIELD}
+          className={PROMPT_FIELD}
           placeholder="What would you like to know?"
           value={question}
           onChange={(event) => conversation.setDraft(event.target.value)}

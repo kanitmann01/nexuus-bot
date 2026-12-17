@@ -12,6 +12,7 @@ import { createActivityRecorder, pruneActivity } from './activity/activity-store
 import { createSaveActivityExport } from './activity/save-activity-export'
 import { gatherAskContext } from './ask/ask-context'
 import { createStoreReader } from './ask/store-reads'
+import { createAuthService } from './auth/auth-service'
 import { generateBrief, readBriefKnowledge } from './brief/agent-brief'
 import {
   type ComposeBriefInput,
@@ -86,7 +87,7 @@ import { createSecretStore } from './secrets/secrets'
 import { isAllowedNavigationTarget, type NavigationTargets } from './security'
 import { SourceWatch } from './sources/source-watch'
 import { createStudioStore } from './studio/studio-store'
-import { resolveUpdateFeedUrl } from './updater/feed-url'
+import { createGitHubReleaseSource, UPDATE_FEED_HOST } from './updater/github-releases'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { createWorkbookConnectApi } from './workbook/workbook-connect'
@@ -228,7 +229,7 @@ const createWindow = (onReady?: () => void): void => {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    backgroundColor: '#101114',
+    backgroundColor: '#060609',
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -291,6 +292,7 @@ void app.whenReady().then(() => {
   }
 
   const appDataDir = resolveDataDirectory()
+  const auth = createAuthService({ database: opened })
   const onboarding = createOnboardingLog({ database: opened })
   const dataSource = createDataSourceApi(opened, appDataDir, pickDataSourceFolder)
   const commitmentEnvelope = <T>(result: CommitmentsResult<T>): IpcResult<T> =>
@@ -359,7 +361,7 @@ void app.whenReady().then(() => {
     },
   })
   powerMonitor.on('resume', () => {
-    void sources.resume()
+    if (auth.isUnlocked()) void sources.resume()
   })
   // The supervised loop: fresh sources first, then pre-meeting briefs. It
   // reads the interval setting at every due evaluation and makes no model
@@ -387,6 +389,22 @@ void app.whenReady().then(() => {
       }
     },
   })
+  const startBackgroundWork = (): void => {
+    mail.start()
+    stopMailPolling = () => mail.stop()
+    sources.start()
+    stopSourceWatching = () => sources.stop()
+    agentLoop.start()
+    stopAgentLoop = () => agentLoop.stop()
+  }
+  const stopBackgroundWork = (): void => {
+    mail.stop()
+    stopMailPolling = null
+    sources.stop()
+    stopSourceWatching = null
+    agentLoop.stop()
+    stopAgentLoop = null
+  }
   // Plugins live under the app data directory. A missing trust directory is
   // fail-closed (the default policy requires a signature); a present but
   // broken one becomes a verifier that refuses everything with its typed
@@ -520,11 +538,15 @@ void app.whenReady().then(() => {
     drafts: createPresentationDraftStore(opened),
     navigationTargets: rendererNavigationTargets(),
     getOwner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+    isUnlocked: () => auth.isUnlocked(),
   })
 
   registerIpcHandlers(ipcMain, {
     appInfo: appInfo(),
     navigationTargets: rendererNavigationTargets(),
+    auth,
+    onAuthUnlocked: startBackgroundWork,
+    onAuthLocked: stopBackgroundWork,
     listInbox: () => listInboxItems(opened),
     inboxCards,
     dataSource,
@@ -686,11 +708,13 @@ void app.whenReady().then(() => {
     model,
     studio: createStudioStore(join(resolveDataDirectory(), 'studio')),
     updater: createUpdater(autoUpdater, {
-      feedUrl: resolveUpdateFeedUrl({
-        env: process.env,
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-      }),
+      ...(process.env.NEXUUS_UPDATE_FEED_URL
+        ? { feedUrl: process.env.NEXUUS_UPDATE_FEED_URL }
+        : {
+            resolveFeed: (channel, version) =>
+              createGitHubReleaseSource().resolve(channel, version),
+            feedHost: UPDATE_FEED_HOST,
+          }),
       installSupported: isInstallSupported(process.platform),
       getChannel: () => getUpdateChannel(opened),
       setChannel: (channel) => setUpdateChannel(opened, channel),
@@ -708,11 +732,7 @@ void app.whenReady().then(() => {
     saveOnboardingExport,
     saveActivityExport,
   })
-  sources.start()
-  agentLoop.start()
-  stopAgentLoop = () => agentLoop.stop()
-  stopSourceWatching = () => sources.stop()
-  stopMailPolling = () => mail.stop()
+  // Background work starts only after the local profile is unlocked.
   // The upgraded-from version becomes last known good only once a window loads.
   createWindow(() => confirmRunningVersion(opened, previousRun, app.getVersion()))
 

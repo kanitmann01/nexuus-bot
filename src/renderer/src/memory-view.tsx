@@ -1,14 +1,8 @@
 import { type JSX, useCallback, useState } from 'react'
 import type { IpcError, IpcResult, MemoryEntry } from '../../shared/ipc-contract'
+import { BUTTON_SMALL as BUTTON, CARD, FIELD } from './control-styles'
 import { PlacePlaceholder } from './place'
 import { useIpcResult } from './use-ipc-result'
-
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--text)] disabled:cursor-default disabled:opacity-50'
-const FIELD =
-  'w-full rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]'
 
 const KIND_LABEL: Readonly<Record<MemoryEntry['kind'], string>> = {
   belief: 'Belief',
@@ -161,7 +155,7 @@ export function MemoryView(): JSX.Element {
                   </label>
                   <input
                     id={`memory-${entry.id}`}
-                    className={FIELD}
+                    className={`${FIELD} w-full`}
                     value={draft}
                     maxLength={2000}
                     onChange={(event) => setDraft(event.target.value)}
@@ -186,7 +180,7 @@ export function MemoryView(): JSX.Element {
                 </form>
               ) : (
                 <>
-                  <p className="m-0 break-words text-sm leading-[1.6] text-[var(--text-2)]">
+                  <p className="leading-body m-0 break-words text-sm text-[var(--text-2)]">
                     {entry.content}
                   </p>
                   {entry.reason ? (

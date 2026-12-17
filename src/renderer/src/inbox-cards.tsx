@@ -49,14 +49,14 @@ function InboxCardRow({
         ) : null}
       </div>
       <p
-        className={`m-0 text-sm leading-[1.6] text-[var(--text-2)] ${
+        className={`m-0 text-sm leading-body text-[var(--text-2)] ${
           card.kind === 'mail_digest' || card.kind === 'mail_follow_up' ? 'whitespace-pre-line' : ''
         }`}
       >
         {card.body}
       </p>
       {card.draft ? (
-        <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">Your draft: {card.draft}</p>
+        <p className="m-0 text-sm leading-body text-[var(--text-2)]">Your draft: {card.draft}</p>
       ) : null}
       {savedInstruction ? (
         <p className="m-0 text-xs leading-relaxed text-[var(--muted)]">

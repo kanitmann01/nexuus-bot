@@ -1,13 +1,11 @@
 import { type JSX, useCallback, useEffect, useState } from 'react'
 import type { IpcError } from '../../shared/ipc-contract'
 import { isMailThreadItemId } from '../../shared/mail'
+import { CARD } from './control-styles'
 import { InboxCardsSection } from './inbox-cards'
 import { notifyInboxChanged, subscribeInboxChanged } from './inbox-refresh'
 import type { InboxTarget } from './source-target'
 import { useIpcResult } from './use-ipc-result'
-
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
 
 const formatReceivedAt = (receivedAt: number): string =>
   new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(receivedAt)
@@ -90,7 +88,7 @@ export function InboxView({
         {missing}
         <section className={CARD} aria-label="Inbox">
           <h2 className="mt-0 mb-2 text-base font-semibold">Nothing waiting</h2>
-          <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
+          <p className="leading-body m-0 text-sm text-[var(--text-2)]">
             Messages and requests for me will appear here. The inbox is empty.
           </p>
         </section>
@@ -159,7 +157,7 @@ export function InboxView({
                   </span>
                 )}
               </div>
-              <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{item.body}</p>
+              <p className="leading-body m-0 text-sm text-[var(--text-2)]">{item.body}</p>
               <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
                 <p className="m-0 flex items-center gap-2">
                   <span>

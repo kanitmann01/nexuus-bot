@@ -18,7 +18,7 @@ function SourceLine({ source }: { source: WorkSourceState }): JSX.Element {
     <li
       data-source={source.id}
       data-source-status={source.status}
-      className="flex gap-3 text-xs leading-[1.5]"
+      className="leading-meta flex gap-3 text-xs"
     >
       <span className="w-[68px] shrink-0 font-medium text-[var(--text-2)]">
         {SOURCE_LABEL[source.id]}
@@ -97,7 +97,7 @@ export function WorkView({
       className="max-w-[620px] text-sm leading-relaxed"
     >
       <h2 className="mt-0 mb-2 text-base font-semibold">In one view</h2>
-      <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">{note}</p>
+      <p className="leading-body m-0 text-sm text-[var(--text-2)]">{note}</p>
 
       <ul
         aria-label="Sources"
@@ -169,7 +169,7 @@ export function WorkView({
                   </time>
                 )}
               </div>
-              <p className="m-0 text-xs leading-[1.5] text-[var(--muted)]">
+              <p className="leading-meta m-0 text-xs text-[var(--muted)]">
                 <span className="text-[var(--text-2)]">
                   {SOURCE_LABEL[item.source]}
                   {item.detail ? ' · ' : null}

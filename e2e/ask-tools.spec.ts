@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { APPROVE_TITLE, launch, seedProfile, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const READ_STORE_CALL =
@@ -49,6 +49,7 @@ test('packaged ask: a read-store tool round feeds the item back and the answer n
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await window.getByLabel('Ask a question').fill('What is the newest inbox item?')
       await window.getByRole('button', { name: 'Ask' }).click()

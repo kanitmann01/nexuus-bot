@@ -264,7 +264,7 @@ export function StarterQuestions({
   if (!hasStarters) return null
   return (
     <div className="mt-4 flex flex-col gap-2">
-      <h2 className="m-0 text-xs font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+      <h2 className="type-caps m-0 text-xs font-semibold text-[var(--muted)] uppercase">
         On your desk now
       </h2>
       <ul

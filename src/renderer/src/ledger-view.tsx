@@ -1,14 +1,11 @@
 import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ActivityPreset } from '../../shared/activity-preset'
 import type { ActivityEntry, ActivityKind, IpcError, LedgerDetail } from '../../shared/ipc-contract'
+import { BUTTON, BUTTON_SMALL, CARD } from './control-styles'
 import { useFaceWait } from './face/useFaceWait'
 import { ledgerTime, outcomeLabel, purposeLabel } from './ledger-time'
 
 type LedgerEntry = ActivityEntry
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] disabled:cursor-default disabled:opacity-50'
 const PAGE_SIZE = 50
 /** Mirrors MAX_TEXT_BYTES in the ledger writer; the renderer bundle cannot import main. */
 const KEPT_TEXT = '256 KiB'
@@ -626,7 +623,7 @@ export function ActivityView({
                       <h2 className="m-0 text-sm font-semibold">Call details</h2>
                       <button
                         type="button"
-                        className={`${BUTTON} px-2 py-1 text-xs`}
+                        className={BUTTON_SMALL}
                         onClick={() => {
                           setSelectedId(null)
                           document.getElementById(`ledger-row-${row.id}`)?.focus()

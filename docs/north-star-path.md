@@ -58,7 +58,7 @@ no run yet), **not proven** (no behavioural evidence yet).
 | 5 | **It improves.** Weights never change; memory, beliefs and skills change from Kanit's interactions and the agent's own runs, and it can explain why. | Not proven | Eval scaffolding: `pnpm eval` runner and wiring, and accept/dismiss learning tools (`src/main/learning/learning.ts`), with plumbing and safety proof only (D88). | No recorded real-model run. D88: the criterion stays unmet until `pnpm eval` runs against an owner-configured endpoint. |
 | 6 | **Interconnected.** Workbook, calendar and mail inform each other in one view of the work. | Partial | Packaged `e2e/statement-6.spec.ts`: workbook, calendar and mail on one shared subject appear in one view, an ask is answered from them, and one failed source is labelled; the Windows `smoke` job writes its screenshots and JSON, retained only on failure. Only the model endpoint is stubbed; the test places the calendar file itself (calendar store, D87). Packaged `e2e/calendar-connect.spec.ts` proves a real profile can choose, refuse, persist and recover a calendar file. | No macOS or real-model run. |
 | 7 | **Nothing leaves.** Data stays local; only the configured model endpoint is called; what was sent is visible. | Partial | Model-call ledger storing each call's request body and response text (bounded), the Ledger screen with lazy detail, Copy and Clear history, the unconfigured-endpoint block (`MODEL_NOT_CONFIGURED`) and a source guard against unledgered egress (`src/main/model/model-egress.test.ts`); the packaged statement-7 proof compares the screen byte for byte with the loopback stub's wire body and reply (#256). | What was sent is now visible and proven on packaged Windows. Cross-platform runs remain, and a network observer cannot prove absence of egress (section 2). |
-| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). Installed builds now bake their feed URL, and on a tag push the release workflow is set up to deploy the channel metadata to GitHub Pages (#259); `e2e/updater-unconfigured.spec.ts` shows unpacked builds are unconfigured with Check disabled on every platform. The Windows `real-install` job runs real installers of two throwaway builds. | No dogfood run of an update from the deployed feed yet (Pages must be enabled and a release deployed first). Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
+| 8 | **Self-healing.** A fix or update shows its diff and a rollback. | Partial | Packaged `e2e/update-statement-8.spec.ts` (Windows only): the panel shows the new version and what changed, the updater verifies the download and rollback selects the previous version; only the final install launch is stubbed (D8, D82). Explicit checks resolve the public GitHub Releases by default (D114); `NEXUUS_UPDATE_FEED_URL` remains a test override. The Windows `real-install` job runs real installers of two throwaway builds. | No installed-build update proof is recorded against the GitHub source yet. Install is disabled on macOS until signing lands (D22); Linux has no updater path. |
 
 ## 4. The dogfood ritual
 
@@ -91,9 +91,10 @@ endpoint editor (provider, base URL, model and key) with a `Test connection`
 action, so a fresh install can be configured in the app; a real-model run is
 still needed to exercise statements 2 to 5, and the log must say so. The app
 can choose a calendar file, so statement 6 no longer needs a seeded profile.
-The Ledger shows what was sent and what came back (statement 7), and installed
-builds now know their update feed, though the Pages site it points at is
-deployed only once it is enabled (statement 8). Statement 5 is about
+The Ledger shows what was sent and what came back (statement 7), and explicit
+checks resolve the public GitHub Releases by default (statement 8), though no
+installed build has yet proved an update from that source. A local profile now
+has to be created and unlocked before onboarding. Statement 5 is about
 improvement over time and cannot be shown in one sitting. Record each of these
 as `blocked`, not `pass`.
 
@@ -116,6 +117,10 @@ to search it.
   only the package build. Linux has packaged end-to-end tests but no updater or
   install path, and the real Linux icon contract is a follow-up. The Linux points
   are recorded in [todos.md](engagement/todos.md).
+- **Local profile gate.** Every launch now starts at the local profile login and
+  every first run creates a passphrase before onboarding (D114). This adds a
+  step to statement 1, so the "only AI key and data" arrival wording needs the
+  owner's next revision.
 
 ## 6. How this document stays honest
 

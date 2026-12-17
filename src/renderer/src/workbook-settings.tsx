@@ -327,7 +327,7 @@ export function WorkbookSettings({
   return (
     <section className={CARD} aria-label="Workbook">
       <h2 className="mt-0 mb-2 text-base font-semibold">Workbook</h2>
-      <p className="mt-0 mb-0 text-sm leading-[1.6] text-[var(--text-2)]" role="status">
+      <p className="mt-0 mb-0 text-sm leading-body text-[var(--text-2)]" role="status">
         {statusLine}
       </p>
       {paused === false && typeof window.desk.setSetting === 'function' ? (

@@ -2,17 +2,13 @@ import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { CalendarEventView } from '../../shared/calendar'
 import type { IpcError } from '../../shared/ipc-contract'
 import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
-import { BUTTON } from './control-styles'
+import { BUTTON, CARD } from './control-styles'
 import { PlacePlaceholder } from './place'
 import { notifyReadinessChanged } from './readiness-refresh'
 import { type MeetingTarget, meetingKeys } from './source-target'
 import { useIpcResult } from './use-ipc-result'
 
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-
 const bridgeError: IpcError = { code: 'INTERNAL', message: 'The main process did not respond.' }
-
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`
 

@@ -1,11 +1,8 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { IpcError, MailStateViewIpc } from '../../shared/ipc-contract'
+import { BUTTON, CARD } from './control-styles'
 import type { SettingsFocusTarget } from './settings-focus'
 
-const CARD =
-  'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const BUTTON =
-  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--text)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
 const PRIMARY =
   'cursor-pointer rounded-[var(--r-field)] border border-transparent bg-[var(--accent)] px-3 py-1.5 text-sm font-semibold text-[var(--on-accent)] transition-opacity motion-reduce:transition-none hover:opacity-80 disabled:cursor-default disabled:opacity-50'
 const FIELD =
@@ -297,7 +294,7 @@ export function MailSettings({
       </p>
 
       {status ? (
-        <div className="mt-4 border-t border-[var(--rule)] pt-4 text-sm leading-[1.6]">
+        <div className="leading-body mt-4 border-t border-[var(--rule)] pt-4 text-sm">
           {status.state === 'unconfigured' ? (
             <p className="m-0 text-[var(--text-2)]">
               {mail?.disconnected

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 test('sample Ask stays local and a fresh Ask works after Clear samples', async () => {
@@ -17,6 +17,7 @@ test('sample Ask stays local and a fresh Ask works after Clear samples', async (
     const app = await launch(profile)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       const question = window.getByLabel('Ask a question')
       const ask = window.getByRole('button', { name: 'Ask', exact: true })
       await window.getByRole('button', { name: 'Try sample data' }).click()

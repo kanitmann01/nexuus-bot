@@ -11,7 +11,7 @@ import {
   WORKBOOK_V1,
   WORKBOOK_V2,
 } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -87,7 +87,9 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
       writeFileSync(workbookA, workbook)
       const app = await launch(userDataDir)
       try {
-        await expectBrief(await app.firstWindow(), state, texts)
+        const window = await app.firstWindow()
+        await passLocalProfileGate(window)
+        await expectBrief(window, state, texts)
       } finally {
         await app.close()
       }
@@ -109,6 +111,7 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
     const covered = await launch(userDataDir)
     try {
       const window = await covered.firstWindow()
+      await passLocalProfileGate(window)
       const root = await expectBrief(window, 'ok-changes-uncovered', [
         'Since ',
         ...CHANGES,
@@ -133,6 +136,7 @@ test('24h delta semantics survive restarts and are per data source; renderer loa
     const app = await launch(userDataDir)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await expectBrief(window, 'ok-empty-uncovered', ['Nothing changed since', ...INBOX])
       await expect(window.locator('[data-brief-state]')).not.toContainText(
         'Nothing changed in the last 24 hours',
@@ -234,6 +238,7 @@ test('degraded desk states: missing, over-size and malformed workbooks show copy
     const second = await launch(userDataDir)
     try {
       const window = await second.firstWindow()
+      await passLocalProfileGate(window)
       await expectDegraded(window, 'invalid', [BODY_COPY])
       // The brief copy is shared with malformed CSV; the workbook channel tells the causes apart.
       const refusal = await window.evaluate(async () => {

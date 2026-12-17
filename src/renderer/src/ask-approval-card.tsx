@@ -2,6 +2,7 @@ import { type JSX, useEffect, useState } from 'react'
 import { extractAddress, MAIL_PREVIEW_MAX, type Proposal } from '../../shared/action'
 import type { Commitment } from '../../shared/commitment'
 import type { InboxItem, IpcResult } from '../../shared/ipc-contract'
+import { BUTTON, CARD } from './control-styles'
 import { notifyInboxChanged } from './inbox-refresh'
 
 export type CardState =
@@ -119,12 +120,8 @@ type TitleLookup =
   | { status: 'hit'; title: string }
   | { status: 'miss' }
 
-const CARD =
-  'flex max-w-[620px] flex-col gap-2 rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
-const BUTTON =
-  'cursor-pointer rounded-lg border border-[var(--rule)] bg-[var(--surface-3)] px-3 py-1.5 text-sm text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 const QUIET_BUTTON =
-  'cursor-pointer rounded-lg border border-[var(--rule)] bg-transparent px-3 py-1.5 text-sm text-[var(--text-2)] disabled:cursor-not-allowed disabled:opacity-50'
+  'cursor-pointer rounded-[var(--r-field)] border border-[var(--rule)] bg-transparent px-3 py-2 text-sm text-[var(--text-2)] transition-colors motion-reduce:transition-none hover:border-[var(--muted)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50'
 
 /**
  * One proposed action. The card is never authority: Approve asks main to run
@@ -273,7 +270,11 @@ export function AskApprovalCard({
         : null
 
   return (
-    <section aria-label="Proposed action" aria-busy={busy} className={CARD}>
+    <section
+      aria-label="Proposed action"
+      aria-busy={busy}
+      className={`${CARD} flex flex-col gap-2`}
+    >
       <p className="m-0 text-sm font-semibold text-[var(--text)]">
         {ACTION_LABELS[proposal.action]}
       </p>

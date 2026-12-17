@@ -106,7 +106,7 @@ export function CalendarSettings(): JSX.Element {
     <section className={CARD} aria-label="Calendar">
       <h2 className="mt-0 mb-2 text-base font-semibold">Calendar</h2>
 
-      <p className="mt-0 mb-0 text-sm leading-[1.6] text-[var(--text-2)]" role="status">
+      <p className="mt-0 mb-0 text-sm leading-body text-[var(--text-2)]" role="status">
         {!loaded
           ? 'Reading the calendar…'
           : loadError !== null

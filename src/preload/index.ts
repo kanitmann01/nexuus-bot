@@ -3,6 +3,10 @@ import type { DeskApi } from '../shared/desk-api'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 
 const deskApi: DeskApi = {
+  getAuthState: () => ipcRenderer.invoke(IPC_CHANNELS.authStatus),
+  setupProfile: (request) => ipcRenderer.invoke(IPC_CHANNELS.authSetup, request),
+  login: (request) => ipcRenderer.invoke(IPC_CHANNELS.authLogin, request),
+  logout: () => ipcRenderer.invoke(IPC_CHANNELS.authLogout),
   loadPresentationEvidence: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationLoad, request),
   buildPresentationOutline: (request) =>
     ipcRenderer.invoke(IPC_CHANNELS.presentationBuild, request),

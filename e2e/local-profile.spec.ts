@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { launch, startModelStub } from './ask-helpers'
 import type { RendererGlobal } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 test('a named local desk opens offline, stays isolated and uses AI only on request', async () => {
@@ -14,6 +14,7 @@ test('a named local desk opens offline, stays isolated and uses AI only on reque
     const app = await launch(first)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       const dialog = window.getByRole('dialog')
       await expect(dialog.getByRole('heading', { name: 'Your local desk' })).toBeVisible()
       await expect(window.getByRole('navigation', { name: 'Desk navigation' })).toHaveCount(0)
@@ -61,6 +62,7 @@ test('a named local desk opens offline, stays isolated and uses AI only on reque
     const reopened = await launch(first)
     try {
       const window = await reopened.firstWindow()
+      await passLocalProfileGate(window)
       const rail = window.getByRole('navigation', { name: 'Desk navigation' })
       await rail.getByRole('button', { name: 'Settings', exact: true }).click()
       const profile = window.getByRole('region', { name: 'Local desk' })
@@ -78,6 +80,7 @@ test('a named local desk opens offline, stays isolated and uses AI only on reque
     const independent = await launch(second)
     try {
       const window = await independent.firstWindow()
+      await passLocalProfileGate(window)
       const local = window.getByRole('dialog')
       await expect(local.getByRole('heading', { name: 'Your local desk' })).toBeVisible()
       await expect(local.getByLabel('Desk name')).toHaveValue('')

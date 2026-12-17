@@ -127,7 +127,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(16)
+      expect(migrationCount(upgraded)).toBe(17)
     } finally {
       upgraded.close()
     }
@@ -170,7 +170,7 @@ describe('openDatabase', () => {
         request_truncated: 0,
         response_truncated: 0,
       })
-      expect(migrationCount(upgraded)).toBe(16)
+      expect(migrationCount(upgraded)).toBe(17)
     } finally {
       upgraded.close()
     }
@@ -203,7 +203,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT title FROM inbox_items WHERE id='keep-me'").get(),
       ).toEqual({ title: 'Keep' })
-      expect(migrationCount(upgraded)).toBe(16)
+      expect(migrationCount(upgraded)).toBe(17)
     } finally {
       upgraded.close()
     }
@@ -245,7 +245,7 @@ describe('openDatabase', () => {
       expect(
         upgraded.sqlite.prepare("SELECT value FROM meta WHERE key='data_source_path'").get(),
       ).toEqual({ value: '/x' })
-      expect(migrationCount(upgraded)).toBe(16)
+      expect(migrationCount(upgraded)).toBe(17)
     } finally {
       upgraded.close()
     }

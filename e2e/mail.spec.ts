@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launch, type RendererGlobal } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const BODY_SENTINEL = 'PACKAGED-BODY-SENTINEL-DO-NOT-STORE'
@@ -62,6 +62,7 @@ test('local mail picker and disconnect persist without a mailbox sign-in', async
     const reopened = await launch(profile, { ...noDefault, NEXUUS_MAIL_FOLDER: folder })
     try {
       const window = await reopened.firstWindow()
+      await passLocalProfileGate(window)
       const polled = await window.evaluate(() => (globalThis as RendererGlobal).desk?.pollMail())
       expect(polled).toMatchObject({ ok: true, data: { status: { state: 'unconfigured' } } })
       await window.getByRole('button', { name: 'Settings', exact: true }).click()

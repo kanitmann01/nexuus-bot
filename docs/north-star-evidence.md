@@ -60,10 +60,9 @@ does not upload its results. A green job is therefore not a retained proof.
    `smoke`, writing `statement-8*.png` and `statement-8*.json`; it skips on
    macOS and Linux and also skips without OpenSSL. Its final install launch is
    stubbed. Windows `real-install` separately exercises real NSIS installs and
-   rollback of throwaway builds, without retaining its results. Installed
-   builds now bake their update feed URL and the release workflow is set up to
-   deploy the channel metadata to GitHub Pages, but the deploy job has not run
-   on a real tag push and Pages is not enabled yet.
-   `e2e/updater-unconfigured.spec.ts` shows an unpacked build has no feed and a
-   disabled Check on every platform. There is still no shipped-build update
-   proof; macOS install is disabled until signing and Linux has no updater path.
+   rollback of throwaway builds, without retaining its results. Builds resolve
+   explicit update checks from the public GitHub Releases by default (D114), and
+   `e2e/updater-github-source.spec.ts` shows an unpacked build with no override
+   reports the github.com feed and leaves Check enabled. There is still no
+   shipped-build update proof; macOS install is disabled until signing and Linux
+   has no updater path.

@@ -31,6 +31,9 @@ import type {
   AppGetVersionResult,
   ArrivalCompleteResult,
   ArrivalGetResult,
+  AuthLoginRequest,
+  AuthSetupRequest,
+  AuthStateResult,
   BriefIpcResult,
   BriefNarrativeIpcResult,
   CalendarDisconnectResult,
@@ -148,6 +151,10 @@ import type {
  * Named functions only - the renderer never sees `ipcRenderer`.
  */
 export interface DeskApi {
+  getAuthState(): Promise<AuthStateResult>
+  setupProfile(request: AuthSetupRequest): Promise<AuthStateResult>
+  login(request: AuthLoginRequest): Promise<AuthStateResult>
+  logout(): Promise<AuthStateResult>
   loadPresentationEvidence(request: PresentationLoad): Promise<PresentationLoadResult>
   buildPresentationOutline(request: PresentationBuild): Promise<PresentationBuildResult>
   reviewPresentation(request: PresentationReview): Promise<PresentationReviewResult>

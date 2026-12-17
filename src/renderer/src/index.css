@@ -90,6 +90,35 @@
   --font-mono: "Geist Mono", "Consolas", monospace;
   --shadow-card: none;
   --shadow-card-hover: none;
+  --type-page: 26px;
+  --type-rail: 15px;
+  --leading-body: 1.6;
+  --leading-meta: 1.5;
+  --tracking-page: -0.01em;
+  --tracking-rail: 0.02em;
+  --tracking-caps: 0.08em;
+}
+
+.type-page {
+  font-size: var(--type-page);
+  letter-spacing: var(--tracking-page);
+}
+
+.type-rail {
+  font-size: var(--type-rail);
+  letter-spacing: var(--tracking-rail);
+}
+
+.type-caps {
+  letter-spacing: var(--tracking-caps);
+}
+
+.leading-body {
+  line-height: var(--leading-body);
+}
+
+.leading-meta {
+  line-height: var(--leading-meta);
 }
 
 :focus-visible {

@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test'
 import { xlsxOf } from '../src/main/workbook/__fixtures__/xlsx-builder'
 import { briefRoot, launch } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const STYLES = [
@@ -153,6 +153,7 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     await app.close()
     app = await launch(userDataDir)
     const reopened = await app.firstWindow()
+    await passLocalProfileGate(reopened)
     await reopened.getByRole('button', { name: 'Workbook settings', exact: true }).click()
     const reopenedCard = reopened.getByRole('region', { name: 'Workbook' })
     await expect(

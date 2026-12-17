@@ -209,7 +209,7 @@ export function ConnectionStep({ onContinue, onBack }: ConnectionStepProps): JSX
               autoComplete="off"
               spellCheck={false}
               aria-describedby={`${keyOptionalId} ${keyHintId}`}
-              className="w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--faint)] focus:border-[var(--focus)]"
+              className="w-full rounded-[var(--r-field)] border border-[var(--rule)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] transition-colors motion-reduce:transition-none placeholder:text-[var(--muted)] focus:border-[var(--focus)]"
             />
             <p id={keyHintId} className="m-0 text-xs leading-relaxed text-[var(--muted)]">
               Saved encrypted in your local profile by this computer’s secure storage. If secure

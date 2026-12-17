@@ -42,12 +42,14 @@ export const registerPresentationIpc = ({
   getOwner,
   service,
   drafts,
+  isUnlocked,
 }: {
   ipcMain: Pick<IpcMain, 'handle'>
   navigationTargets: NavigationTargets
   getOwner: () => WebContents | null
   service: PresentationService
   drafts: PresentationDraftStore
+  isUnlocked?: () => boolean
 }): void => {
   const handle = <Request, Response>(
     channel: IpcChannel,
@@ -66,6 +68,15 @@ export const registerPresentationIpc = ({
         return {
           ok: false,
           error: { code: 'UNTRUSTED_SENDER', message: 'Open this tool from the Desk window.' },
+        }
+      }
+      if (isUnlocked && !isUnlocked()) {
+        return {
+          ok: false,
+          error: {
+            code: 'LOCKED',
+            message: 'The app is locked. Unlock your local profile to continue.',
+          },
         }
       }
       const parsed = schema.safeParse(payload)

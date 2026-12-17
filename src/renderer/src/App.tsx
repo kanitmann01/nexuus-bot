@@ -1,6 +1,7 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import { type ActivityPreset, PRESENTATION_PDF_EXPORTS } from '../../shared/activity-preset'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
+import type { IpcError } from '../../shared/ipc-contract'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
 import { CalendarSettings } from './calendar-settings'
@@ -24,6 +25,7 @@ import type { InboxTarget, MeetingTarget } from './source-target'
 import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
+import { Tooltip } from './tooltip'
 import { UpdatePanel } from './update-panel'
 import { useIpcResult } from './use-ipc-result'
 import { WorkView } from './work-view'
@@ -56,7 +58,11 @@ const RAIL_ITEM_ACTIVE = 'bg-[var(--surface-3)] font-semibold text-[var(--text)]
 const isMacPlatform = (): boolean =>
   /mac/i.test(navigator.platform) || /mac/i.test(navigator.userAgent)
 
-export function App(): JSX.Element {
+export function App({
+  onLogout,
+}: {
+  onLogout?: (() => Promise<IpcError | null>) | undefined
+} = {}): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
   const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
@@ -185,7 +191,7 @@ export function App(): JSX.Element {
       >
         <div className="flex items-center gap-2.5 px-2.5 py-1">
           <FaceSlot slot="rail" />
-          <span className="text-[15px] font-semibold tracking-[0.02em]">{AGENT_NAME}</span>
+          <span className="type-rail font-semibold">{AGENT_NAME}</span>
         </div>
         <DeskHealthStatus health={deskHealth} />
 
@@ -196,20 +202,26 @@ export function App(): JSX.Element {
                 {label}
               </p>
               {views.map((id) => (
-                <button
+                <Tooltip
                   key={id}
-                  type="button"
-                  title={id === active ? undefined : VIEWS[id].hint}
-                  className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
-                  aria-current={id === active ? 'page' : undefined}
-                  disabled={studioWriteInFlight}
-                  onClick={() => {
-                    // A focus request belongs to the opening action; a rail move abandons it.
-                    changeView(id)
-                  }}
+                  content={id === active ? '' : VIEWS[id].hint}
+                  side="right"
+                  className="flex"
                 >
-                  {VIEWS[id].label}
-                </button>
+                  <button
+                    type="button"
+                    title={id === active ? undefined : VIEWS[id].hint}
+                    className={`${id === active ? `${RAIL_ITEM} ${RAIL_ITEM_ACTIVE}` : RAIL_ITEM} w-full`}
+                    aria-current={id === active ? 'page' : undefined}
+                    disabled={studioWriteInFlight}
+                    onClick={() => {
+                      // A focus request belongs to the opening action; a rail move abandons it.
+                      changeView(id)
+                    }}
+                  >
+                    {VIEWS[id].label}
+                  </button>
+                </Tooltip>
               ))}
             </section>
           ))}
@@ -244,11 +256,7 @@ export function App(): JSX.Element {
       >
         <header className="flex items-start justify-between gap-4">
           <div>
-            <h1
-              ref={routeHeading}
-              tabIndex={-1}
-              className="m-0 text-[26px] font-semibold tracking-[-0.01em]"
-            >
+            <h1 ref={routeHeading} tabIndex={-1} className="type-page m-0 font-semibold">
               {view.label}
             </h1>
             <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
@@ -300,7 +308,11 @@ export function App(): JSX.Element {
           />
         ) : (
           <>
-            <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
+            <SettingsView
+              focusTarget={settingsFocus}
+              onFocusTargetHandled={clearSettingsFocus}
+              onLogout={onLogout}
+            />
             <MailSettings focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <CalendarSettings />
             <WorkbookSettings

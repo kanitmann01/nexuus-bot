@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { APPROVE_ITEM, actionFence, launch, seedProfile, startModelStub } from './ask-helpers'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const ledgerRowCount = (dir: string): number => {
@@ -100,6 +100,7 @@ test('packaged activity trail shows each call text and blocks unconfigured calls
     const app = await launch(configured)
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       const question = 'E2E-APPROVE ledger payload proof π'
       await window.getByLabel('Ask a question').fill(question)

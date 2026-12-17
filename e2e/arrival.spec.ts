@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { _electron as electron, expect, test } from '@playwright/test'
+import { passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 import { inspectProcessTree, type ProcessTreeInspection } from './process-tree'
 
@@ -52,6 +53,7 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
 
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       const dialog = window.getByRole('dialog')
 
       // A fresh profile opens setup before mounting the Desk.
@@ -131,6 +133,7 @@ test('a packaged app sets up the desk once and does not ask again', async ({}, t
     const relaunched = await launch()
     try {
       const window = await relaunched.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('dialog')).toHaveCount(0)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       await expect(

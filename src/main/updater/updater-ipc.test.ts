@@ -121,12 +121,13 @@ describe('updater IPC', () => {
     expect(updater.install).toHaveBeenCalledOnce()
   })
   // The entry point is excluded from coverage, so its wiring is pinned as source text.
-  it('wires the resolved feed into the updater instead of reading the env var inline', () => {
+  it('wires the env override or GitHub release resolver into the updater', () => {
     const source = readFileSync(resolve('src/main/index.ts'), 'utf8')
-    expect(source).toMatch(/feedUrl:\s*resolveUpdateFeedUrl\(\{/)
-    expect(source).toContain('env: process.env')
-    expect(source).toContain('isPackaged: app.isPackaged')
-    expect(source).not.toContain('feedUrl: process.env.NEXUUS_UPDATE_FEED_URL')
+    expect(source).toMatch(/process\.env\.NEXUUS_UPDATE_FEED_URL/)
+    expect(source).toMatch(/resolveFeed:\s*\(channel,\s*version\)\s*=>/)
+    expect(source).toContain('createGitHubReleaseSource()')
+    expect(source).toContain('feedHost: UPDATE_FEED_HOST')
+    expect(source).not.toContain('feedUrl: resolveUpdateFeedUrl(')
   })
   it('maps rollback failures and returns the state after a successful rollback', async () => {
     const updater = createFake()

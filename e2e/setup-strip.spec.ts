@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixtures argument to be destructured.
@@ -19,6 +20,7 @@ test('a packaged desk shows the Get started strip after setup, previews the samp
 
   try {
     const window = await app.firstWindow()
+    await passLocalProfileGate(window)
     const dialog = window.getByRole('dialog')
     await expect(dialog).toBeVisible()
 

@@ -23,10 +23,10 @@ const FOCUSABLE =
  * First-run setup: local profile, data, optional AI, then mail and calendar.
  * Skip and Open my desk both write the same
  * completion marker, so the modal never returns on a later launch. Escape only
- * closes it for this session; it never records a skip. There is no account, no
- * tour and no progress percentage.
+ * closes it for this session; it never records a skip. There is no cloud
+ * account and no password sign-in here; the local profile gate runs before it.
  */
-export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): JSX.Element {
+export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): JSX.Element | null {
   const [step, setStep] = useState<Step>('profile')
   const [notice, setNotice] = useState<string | null>(null)
   const [finishing, setFinishing] = useState(false)
@@ -113,7 +113,7 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
     }
   }
 
-  if (closed) return <></>
+  if (closed) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-6">
@@ -187,8 +187,8 @@ export function OnboardingModal({ onClose, onComplete }: OnboardingModalProps): 
         </div>
 
         <p className="m-0 flex-none border-t border-[var(--rule)] px-8 py-4 text-xs leading-relaxed text-[var(--muted)]">
-          Your selected source files stay in place. Optional providers have their own connection
-          steps.
+          No cloud account. Your local profile and files stay on this machine. Your selected source
+          files stay in place. Optional providers have their own connection steps.
         </p>
       </section>
     </div>

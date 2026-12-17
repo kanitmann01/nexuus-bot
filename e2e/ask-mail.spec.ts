@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { launch, seedProfile, startModelStub, withoutCarriedEvidence } from './ask-helpers'
 import type { RendererGlobal } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 const THREAD_ID = 'mail-thread:North contract'
@@ -61,6 +61,7 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
     let shellCalls: string[] = []
     try {
       const window = await app.firstWindow()
+      await passLocalProfileGate(window)
       await expect(window.getByRole('heading', { level: 1 })).toHaveText('Desk')
       // Record every shell hand-off (any call is a failure below) and grant
       // clipboard permissions so the renderer can read back what Copy wrote.

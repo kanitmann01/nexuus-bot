@@ -565,4 +565,28 @@ describe('SettingsView', () => {
     expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
     expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument()
   })
+
+  it('logs out from the local profile section', async () => {
+    install()
+    const onLogout = vi.fn(async () => null)
+    render(<SettingsView onLogout={onLogout} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    await waitFor(() => expect(onLogout).toHaveBeenCalledOnce())
+  })
+
+  it('keeps the logout button usable and shows the error when logout fails', async () => {
+    install()
+    const onLogout = vi.fn(async () => ({
+      code: 'INTERNAL' as const,
+      message: 'The main process did not respond.',
+    }))
+    render(<SettingsView onLogout={onLogout} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('The main process did not respond.')
+    expect(alert).toHaveAttribute('data-error-code', 'INTERNAL')
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeEnabled()
+  })
 })

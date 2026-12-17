@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { DeskApi } from '../src/shared/desk-api'
+import { enterDesk } from './onboarding'
 import { makeUserDataDir, packagedExecutablePath, removeUserDataDir } from './packaged-executable'
 
 test('packaged workbook and updater run while YAML works without its CLI dependency', async () => {
@@ -19,6 +20,7 @@ test('packaged workbook and updater run while YAML works without its CLI depende
     })
     try {
       const window = await app.firstWindow()
+      await enterDesk(window)
       // The opening brief reads the workbook and captures its first snapshot. Let
       // it settle before switching folders, so the explicit inspection below is
       // the first reader of the new source instead of racing the brief.

@@ -270,6 +270,21 @@ export const agentDigest = sqliteTable('agent_digest', {
   text: text('text').notNull(),
 })
 
+/**
+ * The single local profile. Only the salt and scrypt verifier are stored; the
+ * passphrase itself never reaches the database or the renderer.
+ */
+export const localProfile = sqliteTable('local_profile', {
+  id: integer('id').primaryKey(),
+  salt: text('salt').notNull(),
+  verifier: text('verifier').notNull(),
+  cost: integer('cost').notNull(),
+  blockSize: integer('block_size').notNull(),
+  parallelization: integer('parallelization').notNull(),
+  keyLength: integer('key_length').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
 export type Meta = typeof meta.$inferSelect
 export type NewMeta = typeof meta.$inferInsert
 export type InboxItemRow = typeof inboxItems.$inferSelect
@@ -284,3 +299,4 @@ export type InboxCardRow = typeof inboxCards.$inferSelect
 export type NewInboxCardRow = typeof inboxCards.$inferInsert
 export type InboxNotificationRow = typeof inboxNotifications.$inferSelect
 export type AgentDigestRow = typeof agentDigest.$inferSelect
+export type LocalProfileRow = typeof localProfile.$inferSelect
