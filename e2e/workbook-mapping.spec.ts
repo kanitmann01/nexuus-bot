@@ -145,3 +145,58 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     removeUserDataDir(userDataDir)
   }
 })
+
+test('wide CSV: keep a non-suggested amount across Settings and refresh its file immediately', async () => {
+  const userDataDir = makeUserDataDir()
+  const csv = join(userDataDir, 'pipeline-wide.csv')
+  const input = (revenue: number, notesOnly: boolean) =>
+    [
+      'Deal,Region,Stage,Amount,Close date,F,G,H,I,J,K,L,Net revenue,Notes',
+      ['Cascade', 'EU', 'Open', 10, '2026-03-03', '', '', '', '', '', '', '', revenue, ''].join(
+        ',',
+      ),
+      ...(notesOnly ? [',,,,,,,,,,,,,New note without any mapped cells'] : []),
+      '',
+    ].join('\n')
+  let app: ElectronApplication | undefined
+  try {
+    writeFileSync(csv, input(12000, false))
+    app = await launch(userDataDir)
+    const window = await app.firstWindow()
+    await enterDesk(window)
+    await openPlace(window, 'Settings')
+    const card = window.getByRole('region', { name: 'Workbook' })
+    await answerWorkbookDialog(app, csv)
+    await card.getByRole('button', { name: 'Choose workbook file' }).click()
+    await expect(card.getByText(/preview shows the first 12 columns/)).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Assign column Net revenue' })).toHaveCount(0)
+    await card.getByLabel('Deal column').selectOption('Deal')
+    await card.getByLabel('Region column').selectOption('Region')
+    await card.getByLabel('Stage column').selectOption('Stage')
+    await card.getByLabel('Amount column').selectOption('Net revenue')
+    await card.getByLabel('Close date column').selectOption('Close date')
+    await card.getByRole('button', { name: 'Save mapping' }).click()
+    await expect(card.getByText(/Mapping saved/)).toBeVisible()
+    await openPlace(window, 'Desk')
+    const root = briefRoot(window)
+    await expect(root).toHaveAttribute('data-brief-state', 'no-baseline')
+    const fresh = window.locator('[data-source-row="workbook"]')
+    await expect(fresh).toHaveAttribute('data-source-state', 'fresh')
+    await expect(fresh).toContainText('pipeline-wide.csv')
+    await openPlace(window, 'Settings')
+    await expect(card.getByLabel('Amount column')).toHaveValue('Net revenue')
+    await card.getByRole('button', { name: 'Save mapping' }).click()
+    await expect(card.getByText(/baseline is unchanged/)).toBeVisible()
+    writeFileSync(csv, input(15500, true))
+    await openPlace(window, 'Desk')
+    await expect(root).toContainText('1 changed')
+    await expect(root).toContainText('Cascade')
+    await expect(root).toContainText('15,500.00')
+    await expect(root).toContainText('(+3,500.00)')
+    await expect(root).not.toContainText('1 added')
+    await expect(window.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await app?.close().catch(() => {})
+    removeUserDataDir(userDataDir)
+  }
+})

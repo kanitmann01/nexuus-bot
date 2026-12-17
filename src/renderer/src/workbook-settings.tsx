@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IpcError, WorkbookPreviewData } from '../../shared/ipc-contract'
 import {
   suggestColumns,
@@ -7,6 +7,8 @@ import {
   type WorkbookRoleColumns,
 } from '../../shared/workbook'
 import { notifyReadinessChanged } from './readiness-refresh'
+import { refreshSource } from './refresh-source'
+import type { SettingsFocusTarget } from './settings-focus'
 
 const CARD =
   'max-w-[620px] rounded-[var(--r-panel)] border border-[var(--rule)] bg-[var(--surface-2)] px-6 py-[22px]'
@@ -27,6 +29,15 @@ const ROLE_LABEL: Record<WorkbookRole, string> = {
 
 type RoleChoice = Partial<Record<WorkbookRole, string>>
 
+const MAX_CHOICES = 200
+const columnNames = (data: WorkbookPreviewData): string[] =>
+  data.mappingColumns ?? data.columns.map((column) => column.trim()).filter(Boolean)
+
+const workbookChanged = (): void => {
+  notifyReadinessChanged()
+  void refreshSource('workbook')
+}
+
 /**
  * The Workbook card in Settings: the chosen sales file by name, a bounded
  * preview of one sheet, and the five-role column mapping. Clicking a preview
@@ -36,7 +47,13 @@ type RoleChoice = Partial<Record<WorkbookRole, string>>
  * (a missing column, a text amount column); a saved change starts a fresh
  * baseline, which the card says out loud.
  */
-export function WorkbookSettings(): JSX.Element {
+export function WorkbookSettings({
+  focusTarget = null,
+  onFocusTargetHandled,
+}: {
+  focusTarget?: SettingsFocusTarget | null
+  onFocusTargetHandled?: (() => void) | undefined
+} = {}): JSX.Element {
   const [preview, setPreview] = useState<WorkbookPreviewData | null>(null)
   const [loadError, setLoadError] = useState<IpcError | null>(null)
   const [actionError, setActionError] = useState<IpcError | null>(null)
@@ -45,19 +62,48 @@ export function WorkbookSettings(): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState<string>('')
   const [choice, setChoice] = useState<RoleChoice>({})
+  const [filter, setFilter] = useState('')
+  const picker = useRef<HTMLButtonElement>(null)
+  const headers = useMemo(() => (preview ? columnNames(preview) : []), [preview])
+  // Keep even very wide worksheets cheap to render. Filtering never hides
+  // the owner's current choices, including a selection made on a prior search.
+  const visibleHeaders = useMemo(() => {
+    const needle = filter.trim().toLowerCase()
+    const matching = needle ? headers.filter((h) => h.toLowerCase().includes(needle)) : headers
+    const selected = Object.values(choice).filter((h) => headers.includes(h))
+    return [...new Set([...matching.slice(0, MAX_CHOICES), ...selected])]
+  }, [filter, headers, choice])
+
+  useEffect(() => {
+    if (!loaded || focusTarget !== 'workbook') return
+    picker.current?.focus({ focusVisible: true })
+    picker.current?.scrollIntoView?.({ block: 'center' })
+    onFocusTargetHandled?.()
+  }, [focusTarget, loaded, onFocusTargetHandled])
 
   const applyPreview = useCallback((data: WorkbookPreviewData): void => {
     setPreview(data)
+    setLoadError(null)
+    setFilter('')
     // The selected sheet is the sheet this preview actually read. Saved
     // choices are only restored when that is the sheet they were saved for;
     // any other sheet starts from suggestions, never from another sheet's
     // mapping.
     const readSheet = data.sheet ?? ''
     setSheet(readSheet)
-    if (data.mapping?.columns && data.mapping.sheet === readSheet) {
-      setChoice({ ...data.mapping.columns })
+    if (data.mapping?.columns && data.mapping.sheet === data.sheet) {
+      // CSV has no sheet. Comparing null to the select's empty string
+      // would replace deliberate CSV mappings with guesses after every load.
+      const saved = data.mapping.columns
+      const available = new Set(columnNames(data))
+      const restored: RoleChoice = {}
+      for (const role of WORKBOOK_ROLES) {
+        const name = saved[role].trim()
+        if (available.has(name)) restored[role] = name
+      }
+      setChoice(restored)
     } else {
-      setChoice(suggestColumns(data.columns))
+      setChoice(suggestColumns(columnNames(data)))
     }
   }, [])
 
@@ -67,7 +113,6 @@ export function WorkbookSettings(): JSX.Element {
         const result = await window.desk.previewWorkbook(sheetName ? { sheet: sheetName } : {})
         if (result.ok) {
           applyPreview(result.data)
-          setLoadError(null)
         } else {
           // A failed load clears the preview: stale cells from a previous
           // sheet must never sit under the new sheet's name with Save live.
@@ -104,7 +149,7 @@ export function WorkbookSettings(): JSX.Element {
       }
       applyPreview(result.data.preview)
       setNotice('Workbook file chosen. Map its columns, then save.')
-      notifyReadinessChanged()
+      workbookChanged()
     } catch {
       setActionError(bridgeError)
     } finally {
@@ -113,9 +158,14 @@ export function WorkbookSettings(): JSX.Element {
   }
 
   const changeSheet = async (name: string): Promise<void> => {
-    setSheet(name)
+    setBusy(true)
     setActionError(null)
-    await load(name)
+    setNotice('')
+    try {
+      await load(name)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const clearToLegacy = async (): Promise<void> => {
@@ -130,7 +180,7 @@ export function WorkbookSettings(): JSX.Element {
       }
       applyPreview(result.data)
       setNotice('Legacy workbook mode restored. The next read starts a fresh baseline.')
-      notifyReadinessChanged()
+      workbookChanged()
     } catch {
       setActionError(bridgeError)
     } finally {
@@ -144,7 +194,7 @@ export function WorkbookSettings(): JSX.Element {
   }
 
   const save = async (): Promise<void> => {
-    if (!preview?.fileName) return
+    if (busy || !preview?.fileName) return
     const columns: Partial<WorkbookRoleColumns> = {}
     for (const role of WORKBOOK_ROLES) {
       const value = choice[role]
@@ -182,9 +232,17 @@ export function WorkbookSettings(): JSX.Element {
         setActionError(result.error)
         return
       }
+      const prior = preview.mapping
+      const same =
+        prior?.sheet === (sheet || null) &&
+        WORKBOOK_ROLES.every((role) => prior.columns?.[role] === columns[role])
       applyPreview(result.data)
-      setNotice('Mapping saved. The next read starts a fresh baseline.')
-      notifyReadinessChanged()
+      setNotice(
+        same
+          ? 'Mapping checked. The existing baseline is unchanged.'
+          : 'Mapping saved. The next read starts a fresh baseline.',
+      )
+      workbookChanged()
     } catch {
       setActionError(bridgeError)
     } finally {
@@ -194,15 +252,19 @@ export function WorkbookSettings(): JSX.Element {
 
   const shownError = actionError ?? loadError
   const mapped = preview?.mapping?.columns != null
+  const savedSheet = preview?.mapping?.sheet
+  const tabMissing = savedSheet && preview?.sheets.length && !preview.sheets.includes(savedSheet)
   const statusLine = !loaded
     ? 'Reading the workbook…'
     : loadError !== null
       ? 'The workbook could not be read.'
-      : preview?.fileName
-        ? mapped
-          ? `Mapped to ${preview.fileName} · ${preview.mapping?.sheet ?? preview.sheet ?? 'sheet'}.`
-          : `${preview.fileName} is chosen but not mapped yet.`
-        : 'No workbook file is chosen.'
+      : tabMissing
+        ? `Saved sheet “${savedSheet}” no longer exists. Review “${preview?.sheet}” and save to use it.`
+        : preview?.fileName
+          ? mapped
+            ? `Mapped to ${preview.fileName} · ${preview.mapping?.sheet ?? preview.sheet ?? 'sheet'}.`
+            : `${preview.fileName} is chosen but not mapped yet.`
+          : 'No workbook file is chosen.'
 
   return (
     <section className={CARD} aria-label="Workbook">
@@ -219,6 +281,7 @@ export function WorkbookSettings(): JSX.Element {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
+            ref={picker}
             className={BUTTON}
             disabled={busy}
             onClick={() => {
@@ -257,7 +320,9 @@ export function WorkbookSettings(): JSX.Element {
               <thead>
                 <tr>
                   {preview.columns.map((column, index) => {
-                    const role = WORKBOOK_ROLES.find((candidate) => choice[candidate] === column)
+                    const role = WORKBOOK_ROLES.find(
+                      (candidate) => choice[candidate] === column.trim(),
+                    )
                     return (
                       <th
                         // biome-ignore lint/suspicious/noArrayIndexKey: preview columns are positional and names can repeat.
@@ -268,7 +333,8 @@ export function WorkbookSettings(): JSX.Element {
                           type="button"
                           className="cursor-pointer text-left"
                           aria-label={`Assign column ${column}`}
-                          onClick={() => assignHeader(column)}
+                          disabled={busy || !headers.includes(column.trim())}
+                          onClick={() => assignHeader(column.trim())}
                         >
                           {column}
                           {role ? ` (${ROLE_LABEL[role]})` : ''}
@@ -297,6 +363,27 @@ export function WorkbookSettings(): JSX.Element {
             </table>
           </div>
 
+          {headers.length > preview.columns.length ? (
+            <p className="m-0 text-xs text-[var(--text-2)]">
+              The preview shows the first {preview.columns.length} columns. Use the role lists to
+              map the rest.
+            </p>
+          ) : null}
+          {headers.length > MAX_CHOICES ? (
+            <label className="flex flex-col gap-1 text-sm">
+              Filter column names
+              <input
+                type="search"
+                className={FIELD}
+                value={filter}
+                disabled={busy}
+                onChange={(event) => setFilter(event.target.value)}
+              />
+              <span className="text-xs text-[var(--text-2)]">
+                Showing up to {MAX_CHOICES} matches and your selected columns.
+              </span>
+            </label>
+          ) : null}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {WORKBOOK_ROLES.map((role) => (
               <label key={role} className="flex items-center justify-between gap-2 text-sm">
@@ -311,9 +398,8 @@ export function WorkbookSettings(): JSX.Element {
                   }
                 >
                   <option value="">Not chosen</option>
-                  {preview.columns.map((column, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: preview columns are positional and names can repeat.
-                    <option key={`${column}-${index}`} value={column}>
+                  {visibleHeaders.map((column) => (
+                    <option key={column} value={column}>
                       {column}
                     </option>
                   ))}

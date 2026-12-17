@@ -48,6 +48,6 @@ export const createDataSourceApi = (
       const picked = await pickFolder()
       return picked === null ? null : resolve(picked)
     },
-    check: (path) => checkWorkbookFolder(path === null ? normalizedDefault : path),
+    check: (path) => checkWorkbookFolder(path === null ? normalizedDefault : path, database),
   }
 }

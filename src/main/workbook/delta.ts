@@ -83,9 +83,16 @@ const pairKey = (row: MappedRow): string => JSON.stringify([row.deal.display, ro
  * added/removed lists are returned.
  */
 export const computeMappedDelta = (
-  baseline: MappedRow[],
-  current: MappedRow[],
+  previousRows: MappedRow[],
+  currentRows: MappedRow[],
 ): MappedWorkbookDelta => {
+  // Older snapshots also captured rows whose only content was in an
+  // unmapped column. Ignore those on either side, including the writer's
+  // equality check, so upgrading cannot invent a removal or a new capture.
+  const hasValue = (row: MappedRow): boolean =>
+    ROLE_ORDER.some((role) => row[role].display.trim() !== '')
+  const baseline = previousRows.filter(hasValue)
+  const current = currentRows.filter(hasValue)
   const countByKey = (rows: MappedRow[]): Map<string, number> => {
     const counts = new Map<string, number>()
     for (const row of rows) counts.set(mappedRowKey(row), (counts.get(mappedRowKey(row)) ?? 0) + 1)

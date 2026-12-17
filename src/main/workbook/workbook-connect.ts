@@ -15,7 +15,7 @@ import {
 } from './workbook-delta-service'
 
 const SAMPLE_REFUSAL =
-  'The sample desk uses its own workbook. Choose a real data folder to map a sales workbook.'
+  'The sample desk uses its own workbook. Go to Desk and choose Clear samples before mapping a real workbook.'
 
 import { parseCsvGrid } from './workbook-mapping'
 import { WorkbookParseError } from './workbook-row'
@@ -95,6 +95,7 @@ export const createWorkbookConnectApi = ({
       sheets: preview.sheets,
       sheet: preview.sheet,
       columns: preview.columns,
+      ...(preview.mappingColumns ? { mappingColumns: preview.mappingColumns } : {}),
       rows: preview.rows,
       mapping: preview.mapping,
       ...(preview.formattingUnreadable ? { formattingUnreadable: true } : {}),
@@ -106,6 +107,9 @@ export const createWorkbookConnectApi = ({
   }
   return {
     pickFile: async () => {
+      // Do not ask for a real workbook the sample cannot use. Check once
+      // more below because the active folder can change during a dialog.
+      if (refuseSample()) throw new WorkbookDeltaError('mapping_invalid', SAMPLE_REFUSAL)
       const picked = await pickFile()
       // A cancel changes nothing and reads nothing.
       if (picked === null) return { changed: false }
@@ -131,6 +135,8 @@ export const createWorkbookConnectApi = ({
     clearMapping: async () => {
       const folder = dataSourcePath()
       if (folder === null) throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
+      if (isSampleDataSource(database, folder))
+        throw new WorkbookDeltaError('mapping_invalid', SAMPLE_REFUSAL)
       clearSavedWorkbookMapping({ db: database, dataSourcePath: folder })
       return toPreviewData()
     },

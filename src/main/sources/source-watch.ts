@@ -55,7 +55,7 @@ export interface SourceWatchOptions {
   readonly tempDir: string
   /** Epoch milliseconds; injected so tests never read the wall clock. */
   readonly clock: () => number
-  /** Called only when a source state bucket changes, never per unchanged poll. */
+  /** Called when a state bucket or visible source changes, never per unchanged poll. */
   readonly onChanged?: ((freshness: SourcesFreshness) => void) | undefined
   /** Trail recorder: basename, status and count or error code only. */
   readonly activity?: ActivityRecorder | undefined
@@ -218,9 +218,26 @@ export class SourceWatch {
   }
 
   private async runPass(id: SourceId): Promise<SourceFreshnessRow> {
-    if (id === 'workbook') return this.pollWorkbook()
-    if (id === 'calendar') return this.pollCalendar()
-    return this.pollMail()
+    if (id === 'mail') return this.pollMail()
+    // A Settings refresh can join a pass that was already reading the
+    // previous file. Read its replacement once, still single-flight. If
+    // selection changes again, show the honest initial state until retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (id === 'workbook') {
+        const selected = this.workbookChoice()
+        const result = await this.pollWorkbook(selected.resolved, selected.folder)
+        if (JSON.stringify(selected) === JSON.stringify(this.workbookChoice())) return result
+        this.lastGoodWorkbook = null
+        this.workbookState = this.initialWorkbookRow()
+      } else {
+        const selected = this.calendarPath()
+        const result = await this.pollCalendar(selected)
+        if (selected === this.calendarPath()) return result
+        this.lastGoodCalendar = null
+        this.calendarState = this.initialCalendarRow()
+      }
+    }
+    return id === 'workbook' ? this.workbookState : this.calendarState
   }
 
   private emitIfBucketChanged(): void {
@@ -232,7 +249,14 @@ export class SourceWatch {
   }
 
   private signature(freshness: SourcesFreshness): string {
-    return freshness.sources.map((entry) => `${entry.id}:${entry.state}`).join(',')
+    return JSON.stringify(
+      freshness.sources.map(({ id, state, fileName, sourceAt }) => [
+        id,
+        state,
+        fileName,
+        id === 'mail' ? null : sourceAt,
+      ]),
+    )
   }
 
   private applyResume(entry: SourceFreshnessRow): SourceFreshnessRow {
@@ -302,11 +326,17 @@ export class SourceWatch {
     }
   }
 
-  private resolveWorkbook(): ResolvedWorkbookSource | null {
-    if (this.options.resolveWorkbook !== undefined) return this.options.resolveWorkbook()
-    const dataSourcePath = this.options.dataSourcePath()
-    if (dataSourcePath === null) return null
-    return resolveWorkbookSource(this.options.database, dataSourcePath)
+  private workbookChoice(): { folder: string | null; resolved: ResolvedWorkbookSource | null } {
+    const folder = this.options.dataSourcePath()
+    try {
+      if (this.options.resolveWorkbook) return { folder, resolved: this.options.resolveWorkbook() }
+      return {
+        folder,
+        resolved: folder === null ? null : resolveWorkbookSource(this.options.database, folder),
+      }
+    } catch {
+      return { folder, resolved: null }
+    }
   }
 
   private mailRow(): SourceFreshnessRow {
@@ -377,7 +407,13 @@ export class SourceWatch {
     const good = this.lastGoodWorkbook
     if (good === null) return
     if (resolved !== null) {
-      if (resolved.path !== good.path) this.lastGoodWorkbook = null
+      const folder = this.options.dataSourcePath()
+      if (
+        resolved.path !== good.path ||
+        (folder !== null && resolvePath(folder) !== good.folderPath) ||
+        JSON.stringify(resolved.mapping) !== good.signature
+      )
+        this.lastGoodWorkbook = null
       return
     }
     const folder = this.options.dataSourcePath()
@@ -423,9 +459,12 @@ export class SourceWatch {
     })
   }
 
-  private async pollWorkbook(): Promise<SourceFreshnessRow> {
+  private async pollWorkbook(
+    resolved: ResolvedWorkbookSource | null,
+    folder: string | null,
+  ): Promise<SourceFreshnessRow> {
     const now = this.options.clock()
-    if (this.options.dataSourcePath() === null && this.options.resolveWorkbook === undefined) {
+    if (folder === null && this.options.resolveWorkbook === undefined) {
       this.lastGoodWorkbook = null
       this.workbookState = row({
         id: 'workbook',
@@ -437,12 +476,6 @@ export class SourceWatch {
       })
       this.recordFile('workbook', 'not-configured', 'error=not-configured')
       return this.workbookState
-    }
-    let resolved: ResolvedWorkbookSource | null
-    try {
-      resolved = this.resolveWorkbook()
-    } catch {
-      resolved = null
     }
     this.dropWorkbookGoodIfSourceChanged(resolved)
     if (resolved === null) {
@@ -481,7 +514,6 @@ export class SourceWatch {
         const data = await readBytes(copyPath)
         return countRows(resolved.name, data, resolved.mapping)
       })
-      const folder = this.options.dataSourcePath()
       this.lastGoodWorkbook = {
         fileName: resolved.name,
         path: resolved.path,
@@ -489,7 +521,7 @@ export class SourceWatch {
         sourceAt: Math.trunc(info.mtimeMs),
         lastReadAt: now,
         count,
-        signature: '',
+        signature: JSON.stringify(resolved.mapping),
       }
       this.workbookState = row({
         id: 'workbook',
@@ -567,9 +599,8 @@ export class SourceWatch {
     })
   }
 
-  private async pollCalendar(): Promise<SourceFreshnessRow> {
+  private async pollCalendar(path: string | null): Promise<SourceFreshnessRow> {
     const now = this.options.clock()
-    const path = this.calendarPath()
     if (path === null) {
       this.lastGoodCalendar = null
       this.calendarState = row({

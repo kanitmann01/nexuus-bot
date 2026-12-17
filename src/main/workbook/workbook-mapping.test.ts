@@ -253,3 +253,23 @@ describe('parseCsvGrid single-record bound', () => {
     expect(grid[1]?.[0]?.display).toBe('Acme\nCorp')
   })
 })
+
+it('refuses ambiguous mapped headers after trimming, but ignores unused duplicates', () => {
+  const rows = parseCsvGrid(
+    'Deal,Region,Stage,Amount,Close date, Amount \nA,EU,Open,2,2026-01-01,20000\n',
+  )
+  expect(mappingProblem(rows, columns)).toMatch(/amount column .*more than once/)
+  const extras = parseCsvGrid(
+    'Deal,Region,Stage,Amount,Close date,Info,Info\nA,EU,Open,2,2026-01-01,B,C\n',
+  )
+  expect(mappingProblem(extras, columns)).toBeNull()
+  expect(mappingProblem(extras, { ...columns, deal: '  ' })).toContain('deal')
+})
+
+it('ignores rows containing only notes outside the five mapped columns', () => {
+  const sales = parseCsvGrid(
+    'Deal,Region,Stage,Amount,Close date,Notes\nA,EU,Open,2,2026-01-01,x\n,,,,,Follow up\n',
+  )
+  const projected = projectMappedRows(sales, columns)
+  expect(projected.ok && projected.rows.map((row) => row.deal.display)).toEqual(['A'])
+})

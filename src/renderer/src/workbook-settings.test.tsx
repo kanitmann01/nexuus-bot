@@ -267,3 +267,164 @@ describe('WorkbookSettings: failed sheet switch', () => {
     expect(screen.queryByText('Acme')).not.toBeInTheDocument()
   })
 })
+
+describe('WorkbookSettings: wide sheets and source changes', () => {
+  it('restores a non-suggested CSV role and offers every valid header beyond the preview', async () => {
+    const handled = vi.fn()
+    const mapping = {
+      fileName: 'sales.csv',
+      sheet: null,
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Net revenue',
+        close: 'Close date',
+      },
+    }
+    previewWorkbook.mockResolvedValue({
+      ok: true,
+      data: {
+        ...previewData,
+        fileName: mapping.fileName,
+        sheet: null,
+        mappingColumns: [...previewData.columns, 'Net revenue', 'Forecast'],
+        sheets: [],
+        mapping,
+      },
+    })
+    setWorkbookMapping.mockResolvedValue({ ok: true, data: previewData })
+    const poll = vi.fn().mockRejectedValue(new Error('busy'))
+    Object.assign(window.desk, { readSourceNow: poll })
+    render(<WorkbookSettings focusTarget="workbook" onFocusTargetHandled={handled} />)
+    const picker = await screen.findByRole('button', { name: 'Choose a different file' })
+    // The preview mounts the picker before its focus effect runs.
+    await waitFor(() => expect(picker).toHaveFocus())
+    expect(handled).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText('Amount column')).toHaveValue('Net revenue')
+    fireEvent.change(screen.getByLabelText('Amount column'), { target: { value: 'Forecast' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
+    await waitFor(() => expect(poll).toHaveBeenCalledWith({ source: 'workbook' }))
+    expect(setWorkbookMapping).toHaveBeenCalledWith({
+      ...mapping,
+      columns: { ...mapping.columns, amount: 'Forecast' },
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('cannot save the previous roles under a new sheet while its preview is pending', async () => {
+    let finish: (result: WorkbookPreviewResult) => void = () => {}
+    const next = new Promise<WorkbookPreviewResult>((resolve) => {
+      finish = resolve
+    })
+    previewWorkbook
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { ...previewData, sheets: ['Pipeline', 'Archive'] },
+      })
+      .mockReturnValueOnce(next)
+    render(<WorkbookSettings />)
+    fireEvent.change(await screen.findByLabelText('Workbook sheet'), {
+      target: { value: 'Archive' },
+    })
+    const save = screen.getByRole('button', { name: 'Save mapping' })
+    expect(save).toBeDisabled()
+    fireEvent.click(save)
+    expect(setWorkbookMapping).not.toHaveBeenCalled()
+    finish({ ok: true, data: { ...previewData, sheet: 'Archive', rows: [['Zeta']] } })
+    await screen.findByText('Zeta')
+    expect(save).toBeEnabled()
+  })
+
+  it('clears an old load error once a new workbook is picked', async () => {
+    previewWorkbook.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'WORKBOOK_INVALID', message: 'Broken workbook' },
+    })
+    pickWorkbookFile.mockResolvedValue({ ok: true, data: { changed: true, preview: previewData } })
+    render(<WorkbookSettings />)
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose workbook file' }))
+    await screen.findByText('Acme')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('WorkbookSettings: repairing a saved mapping', () => {
+  const mapped = {
+    ...previewData,
+    mapping: {
+      fileName: 'sales.xlsx',
+      sheet: 'Pipeline',
+      columns: {
+        deal: 'Deal',
+        region: 'Region',
+        stage: 'Stage',
+        amount: 'Amount',
+        close: 'Close date',
+      },
+    },
+  }
+  it('clears a vanished saved column so the replacement header fills the right role', async () => {
+    previewWorkbook.mockResolvedValue({
+      ok: true,
+      data: {
+        ...mapped,
+        columns: ['Deal', 'Region', 'Stage', 'New amount', 'Close date'],
+      },
+    })
+    render(<WorkbookSettings />)
+    const amount = await screen.findByLabelText('Amount column')
+    expect(amount).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Save mapping' }))
+    expect(setWorkbookMapping).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/choose.+amount/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Assign column New amount' }))
+    expect(amount).toHaveValue('New amount')
+    expect(screen.getByLabelText('Region column')).toHaveValue('Region')
+  })
+
+  it('names a missing saved sheet and asks for confirmation before using its replacement', async () => {
+    previewWorkbook.mockResolvedValue({
+      ok: true,
+      data: {
+        ...mapped,
+        sheets: ['Replacement'],
+        sheet: 'Replacement',
+      },
+    })
+    render(<WorkbookSettings />)
+    expect(await screen.findByText(/Pipeline.+no longer.+Replacement.+save/i)).toBeVisible()
+    expect(screen.queryByText(/Mapped to sales.xlsx/)).not.toBeInTheDocument()
+    expect(setWorkbookMapping).not.toHaveBeenCalled()
+  })
+
+  it('keeps deliberate choices while filtering a sheet with over 200 columns', async () => {
+    const headers = [
+      ...mapped.columns,
+      ...Array.from({ length: 205 }, (_, n) => String(n)),
+      'Projected revenue',
+    ]
+    previewWorkbook.mockResolvedValue({ ok: true, data: { ...mapped, mappingColumns: headers } })
+    render(<WorkbookSettings />)
+    const search = await screen.findByRole('searchbox', { name: /Filter column names/ })
+    const amount = screen.getByLabelText('Amount column')
+    expect(amount.querySelectorAll('option')).toHaveLength(201)
+    fireEvent.change(search, { target: { value: 'ReVenUE' } })
+    expect(amount).toHaveValue('Amount')
+    fireEvent.change(amount, { target: { value: 'Projected revenue' } })
+    fireEvent.change(search, { target: { value: 'not found' } })
+    expect(amount).toHaveValue('Projected revenue')
+    expect(screen.getByLabelText('Deal column')).toHaveValue('Deal')
+    fireEvent.change(search, { target: { value: '' } })
+    expect(amount).toHaveValue('Projected revenue')
+  })
+
+  it('does not claim a fresh baseline for an unchanged mapping', async () => {
+    previewWorkbook.mockResolvedValue({ ok: true, data: mapped })
+    setWorkbookMapping.mockResolvedValue({ ok: true, data: mapped })
+    render(<WorkbookSettings />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mapping' }))
+    expect(await screen.findByText(/baseline is unchanged/)).toBeVisible()
+  })
+})
