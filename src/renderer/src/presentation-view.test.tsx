@@ -156,10 +156,12 @@ it('previews one slide, keeps citation keyboard focus, cancels a save and requir
   expect(review).toHaveBeenCalledWith({ draftId: 'draft', edits: draft.edits, reviewed: true })
   expect(exportPdf).toHaveBeenCalledWith({ approvalId: 'approved' })
 
-  fireEvent.change(screen.getByLabelText('Slide title'), { target: { value: '' } })
+  fireEvent.change(screen.getByLabelText('Opening slide title'), { target: { value: '' } })
   expect(screen.getByText(/Add a slide title/)).toBeInTheDocument()
   expect(save).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Slide title'), { target: { value: 'Edited briefing' } })
+  fireEvent.change(screen.getByLabelText('Opening slide title'), {
+    target: { value: 'Edited briefing' },
+  })
   fireEvent.change(screen.getByLabelText(/Opening context/), { target: { value: 'Owner context' } })
   fireEvent.change(screen.getByLabelText('Recommendation or next step'), {
     target: { value: 'Reserve the launch window.' },
@@ -190,18 +192,18 @@ it('leads with the preview and moves between wording and the same slide without 
   start()
   await buildDraft()
   const preview = screen.getByRole('region', { name: 'Slide preview' })
-  const editor = screen.getByRole('region', { name: 'Edit the outline' })
+  const editor = screen.getByRole('region', { name: 'Wording & evidence' })
   expect(preview.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   click('2. Workbook evidence')
   const evidence = screen.getByRole('button', { name: '2. Workbook evidence' })
   expect(evidence).toHaveAttribute('aria-current', 'step')
   click('Edit wording')
-  expect(within(editor).getByRole('heading', { name: 'Edit the outline' })).toHaveFocus()
+  expect(within(editor).getByRole('heading', { name: 'Wording & evidence' })).toHaveFocus()
   fireEvent.change(within(editor).getByLabelText('Recommendation or next step'), {
     target: { value: 'Agree on the next milestone.' },
   })
   click('Back to slide preview')
-  const heading = within(preview).getByRole('heading', { name: 'Slide preview' })
+  const heading = within(preview).getByRole('heading', { name: 'Your briefing' })
   expect(heading).toHaveFocus()
   expect(evidence).toHaveAttribute('aria-current', 'step')
   click('1. Opening')
@@ -351,4 +353,71 @@ it('blocks overlapping changes and retains the saved copy when its replacement f
   expect(screen.getByText('Draft saved on this desk: Saved fictional decision')).toBeVisible()
   expect(screen.getByLabelText('Presentation title')).toHaveValue('Decision')
   expect(saveLocalDraft).toHaveBeenCalledTimes(1)
+})
+
+it('uses a bounded slide pager and shows only the selected evidence in the wording panel', async () => {
+  start()
+  await buildDraft()
+  const preview = within(screen.getByRole('region', { name: 'Slide preview' }))
+  const nav = within(preview.getByRole('navigation', { name: 'Slide navigation' }))
+  const previous = nav.getByRole('button', { name: 'Previous slide' })
+  const next = nav.getByRole('button', { name: 'Next slide' })
+  expect(previous).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(previous)
+  expect(nav.getByText('Slide 1 of 4')).toBeVisible()
+  next.focus()
+  for (let slide = 2; slide <= 4; slide++) {
+    fireEvent.click(next)
+    expect(nav.getByText(`Slide ${slide} of 4`)).toBeVisible()
+  }
+  expect(next).toHaveFocus()
+  expect(next).toHaveAttribute('aria-disabled', 'true')
+  fireEvent.click(next)
+  expect(nav.getByText('Slide 4 of 4')).toBeVisible()
+  fireEvent.click(previous)
+  expect(nav.getByText('Slide 3 of 4')).toBeVisible()
+  expect(preview.getByRole('button', { name: '3. Decision to make' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  )
+
+  const editor = within(screen.getByRole('region', { name: 'Wording & evidence' }))
+  expect(editor.getByText('1 selected · Workbook')).toBeVisible()
+  const summary = editor.getByText('Evidence', { exact: true, selector: 'summary' })
+  fireEvent.click(summary)
+  expect(editor.getByText('Deal 1', { exact: true })).toBeVisible()
+  expect(editor.queryByText('Deal 2', { exact: true })).not.toBeInTheDocument()
+  expect(review).not.toHaveBeenCalled()
+  expect(exportPdf).not.toHaveBeenCalled()
+})
+
+it('places immediate save feedback and a focused error beside the reviewed PDF controls', async () => {
+  start()
+  await buildDraft()
+  const save = screen.getByRole('button', { name: 'Save PDF locally' })
+  let finish: (value: unknown) => void = () => {}
+  exportPdf.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  check('I reviewed this version and its sources')
+  click('Save PDF locally')
+  const output = within(screen.getByRole('region', { name: 'Export the reviewed PDF' }))
+  expect(output.getByRole('status')).toHaveTextContent('Preparing the reviewed PDF…')
+  expect(save).toBeDisabled()
+  expect(screen.getByLabelText('Opening slide title')).toBeDisabled()
+  await waitFor(() => expect(exportPdf).toHaveBeenCalledOnce())
+  await act(async () =>
+    finish({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'The PDF could not be saved. Choose another folder.' },
+    }),
+  )
+  const problem = output.getByRole('alert')
+  expect(problem).toHaveTextContent('The PDF could not be saved.')
+  expect(problem).toHaveFocus()
+  expect(output.queryByRole('status')).not.toBeInTheDocument()
+  expect(save).toBeEnabled()
 })
