@@ -21,8 +21,11 @@ import {
   countWorkbookRowsInBytes,
   MAX_WORKBOOK_BYTES,
   type ResolvedWorkbookSource,
+  requireWorkbookActive,
   resolveWorkbookSource,
   WorkbookDeltaError,
+  workbookIsPaused,
+  workbookReadEpoch,
 } from '../workbook/workbook-delta-service'
 import {
   isLockedFsError,
@@ -126,12 +129,14 @@ export class SourceWatch {
   private readonly timers = new Map<SourceId, TimerHandle>()
   private readonly resumePending = new Set<SourceId>()
   private workbookState: SourceFreshnessRow
+  private workbookEpoch: string
   private calendarState: SourceFreshnessRow
   private lastGoodWorkbook: LastGood | null = null
   private lastGoodCalendar: LastGood | null = null
   private lastEmittedSignature: string
 
   constructor(private readonly options: SourceWatchOptions) {
+    this.workbookEpoch = workbookReadEpoch(this.options.database)
     this.workbookState = this.initialWorkbookRow()
     this.calendarState = this.initialCalendarRow()
     this.lastEmittedSignature = this.signature(this.snapshot())
@@ -141,7 +146,7 @@ export class SourceWatch {
   snapshot(): SourcesFreshness {
     return {
       sources: [
-        this.applyResume(this.workbookState),
+        this.applyResume(this.syncWorkbookPause()),
         this.applyResume(this.calendarState),
         this.applyResume(this.mailRow()),
       ],
@@ -224,8 +229,15 @@ export class SourceWatch {
     // selection changes again, show the honest initial state until retry.
     for (let attempt = 0; attempt < 2; attempt++) {
       if (id === 'workbook') {
+        const epoch = workbookReadEpoch(this.options.database)
+        this.syncWorkbookPause()
+        if (workbookIsPaused(epoch)) return this.workbookState
         const selected = this.workbookChoice()
-        const result = await this.pollWorkbook(selected.resolved, selected.folder)
+        const result = await this.pollWorkbook(selected.resolved, selected.folder, epoch)
+        if (epoch !== workbookReadEpoch(this.options.database)) {
+          this.syncWorkbookPause()
+          continue
+        }
         if (JSON.stringify(selected) === JSON.stringify(this.workbookChoice())) return result
         this.lastGoodWorkbook = null
         this.workbookState = this.initialWorkbookRow()
@@ -276,6 +288,15 @@ export class SourceWatch {
   }
 
   private initialWorkbookRow(): SourceFreshnessRow {
+    if (workbookIsPaused(workbookReadEpoch(this.options.database)))
+      return row({
+        id: 'workbook',
+        state: 'paused',
+        lastReadAt: null,
+        sourceAt: null,
+        fileName: null,
+        note: 'Mapping and history are kept. Resume in Settings.',
+      })
     if (this.options.dataSourcePath() === null) {
       return row({
         id: 'workbook',
@@ -294,6 +315,16 @@ export class SourceWatch {
       fileName: null,
       note: 'Not read yet.',
     })
+  }
+
+  private syncWorkbookPause(): SourceFreshnessRow {
+    const epoch = workbookReadEpoch(this.options.database)
+    if (epoch !== this.workbookEpoch) {
+      this.workbookEpoch = epoch
+      this.lastGoodWorkbook = null
+      this.workbookState = this.initialWorkbookRow()
+    }
+    return this.workbookState
   }
 
   private initialCalendarRow(): SourceFreshnessRow {
@@ -462,6 +493,7 @@ export class SourceWatch {
   private async pollWorkbook(
     resolved: ResolvedWorkbookSource | null,
     folder: string | null,
+    epoch: string,
   ): Promise<SourceFreshnessRow> {
     const now = this.options.clock()
     if (folder === null && this.options.resolveWorkbook === undefined) {
@@ -510,10 +542,14 @@ export class SourceWatch {
     const readBytes = this.options.readBytes ?? ((path: string) => readFile(path))
     const countRows = this.options.countWorkbookRows ?? countWorkbookRowsInBytes
     try {
+      requireWorkbookActive(this.options.database, epoch)
       const count = await shadow(resolved.path, this.options.tempDir, async (copyPath) => {
+        requireWorkbookActive(this.options.database, epoch)
         const data = await readBytes(copyPath)
+        requireWorkbookActive(this.options.database, epoch)
         return countRows(resolved.name, data, resolved.mapping)
       })
+      requireWorkbookActive(this.options.database, epoch)
       this.lastGoodWorkbook = {
         fileName: resolved.name,
         path: resolved.path,
@@ -534,6 +570,7 @@ export class SourceWatch {
       this.recordFile(resolved.name, 'fresh', `rows=${count}`)
       return this.workbookState
     } catch (error) {
+      if (epoch !== workbookReadEpoch(this.options.database)) return this.syncWorkbookPause()
       if (isLockedFsError(error) || (error instanceof Error && isLockedFsError(error))) {
         this.workbookState = this.workbookLockedRow(resolved.name)
       } else if (isMissingFsError(error)) {

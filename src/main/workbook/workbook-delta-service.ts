@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
+import { isWorkbookPauseMarker } from '../../shared/settings'
 import {
   isMappedRow,
   type MappedRow,
@@ -71,6 +72,7 @@ export const SOURCE_CHANGED_MESSAGE =
 export type WorkbookDeltaErrorCode =
   | 'no_data_source'
   | 'source_changed'
+  | 'paused'
   | 'file_missing'
   // Kept from the CSV-only reader: either format failed to parse.
   | 'invalid_csv'
@@ -87,6 +89,21 @@ export class WorkbookDeltaError extends Error {
     super(message)
     this.name = 'WorkbookDeltaError'
   }
+}
+
+export const workbookReadEpoch = (db: SettingsDatabase): string =>
+  getSetting(db, 'workbook_paused') ?? '0'
+
+export const workbookIsPaused = isWorkbookPauseMarker
+
+export const WORKBOOK_PAUSED_MESSAGE = 'Workbook reading is paused. Resume it in Settings.'
+
+export const requireWorkbookActive = (db: SettingsDatabase, expected?: string): string => {
+  const epoch = workbookReadEpoch(db)
+  if (workbookIsPaused(epoch)) throw new WorkbookDeltaError('paused', WORKBOOK_PAUSED_MESSAGE)
+  if (expected !== undefined && expected !== epoch)
+    throw new WorkbookDeltaError('source_changed', SOURCE_CHANGED_MESSAGE)
+  return epoch
 }
 
 /** The workbook file to read for a folder: the mapped choice, else the accepted names. */
@@ -292,6 +309,7 @@ const sourceIdentity = (db: SettingsDatabase, sourcePath: string) => {
   if (!file) return { mapping, fingerprint: null }
   const { dev, ino, size, mtimeNs, ctimeNs } = statSync(file.path, { bigint: true })
   const fingerprint = JSON.stringify({
+    readEpoch: requireWorkbookActive(db),
     selectedFolder,
     mapping,
     path: file.path,
@@ -350,12 +368,14 @@ const readMappedRows = async (
  * the next brief. Do not read, advance or prune historical snapshots here.
  */
 export const inspectWorkbook = async (db: SettingsDatabase, folder: string): Promise<void> => {
+  const epoch = requireWorkbookActive(db)
   const sourcePath = resolve(folder)
   const mapping = safeMapping(db, sourcePath)
   const rows = isMapped(mapping)
     ? await readMappedRows(sourcePath, mapping)
     : await readWorkbookRows(sourcePath)
   assertSnapshotSized(rows)
+  requireWorkbookActive(db, epoch)
 }
 
 /** The workbook file the freshness watcher must shadow-copy, resolved exactly as a brief read resolves it. */
@@ -453,6 +473,7 @@ export const readWorkbookDelta = async ({
   /** Test seam: runs after the rows are read, before any capture transaction. */
   afterRowsRead?: (() => void | Promise<void>) | undefined
 }): Promise<WorkbookDeltaResult> => {
+  const epoch = db.orm.transaction((orm) => requireWorkbookActive({ orm }))
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
@@ -463,6 +484,7 @@ export const readWorkbookDelta = async ({
     : await readWorkbookRows(sourcePath)
   assertSnapshotSized(rows)
   await afterRowsRead?.()
+  db.orm.transaction((orm) => requireWorkbookActive({ orm }, epoch))
   const result = (snapshots: Snapshot[], first = snapshots.length === 0): WorkbookDeltaResult => {
     const emptyMapped = { added: [], removed: [], changed: [] }
     if (first)
@@ -610,6 +632,7 @@ export const previewWorkbook = async ({
   dataSourcePath: string | null
   sheet?: string | undefined
 }): Promise<WorkbookPreview> => {
+  const epoch = requireWorkbookActive(db)
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
@@ -654,6 +677,7 @@ export const previewWorkbook = async ({
   // preview may fall back; an explicit tab request, a live delta and the
   // saved mapping remain strict until the owner confirms a replacement.
   const wanted = sheet ?? (savedSheet && sheets.includes(savedSheet) ? savedSheet : undefined)
+  requireWorkbookActive(db, epoch)
   if (wanted !== undefined && sheets.length > 0 && !sheets.includes(wanted))
     throw new WorkbookDeltaError('mapping_invalid', `No sheet named "${wanted}" in the workbook.`)
   const read = parseGridDetailed(file.name, data, wanted)
@@ -685,6 +709,8 @@ export const saveWorkbookMapping = async ({
   mapping: WorkbookMapping
   now: number
 }): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const epoch = workbookReadEpoch(db)
+  if (workbookIsPaused(epoch)) return { ok: false, reason: WORKBOOK_PAUSED_MESSAGE }
   if (dataSourcePath === null) return { ok: false, reason: 'No data source is set.' }
   const sourcePath = resolve(dataSourcePath)
   // The renderer sends the file name only. Main accepts exactly two sources
@@ -735,6 +761,7 @@ export const saveWorkbookMapping = async ({
     const problem = mappingProblem(grid, mapping.columns)
     if (problem !== null) return { ok: false, reason: problem }
   }
+  if (workbookReadEpoch(db) !== epoch) return { ok: false, reason: SOURCE_CHANGED_MESSAGE }
   db.orm.transaction((orm) => {
     setWorkbookMapping({ orm }, sourcePath, stored, new Date(now))
     if (!sameMapping(previous, stored)) clearSnapshots({ orm }, sourcePath)

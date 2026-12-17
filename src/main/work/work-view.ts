@@ -13,7 +13,10 @@ import { isSampleDataSource } from '../sample-desk'
 import {
   readWorkbookDelta,
   SOURCE_CHANGED_MESSAGE,
+  WORKBOOK_PAUSED_MESSAGE,
   WorkbookDeltaError,
+  workbookIsPaused,
+  workbookReadEpoch,
 } from '../workbook/workbook-delta-service'
 import { workbookPath } from '../workbook/workbook-files'
 import { getWorkbookMapping } from '../workbook/workbook-mapping'
@@ -58,6 +61,7 @@ const when = (at: number): string =>
 const WORKBOOK_NOTES: Record<WorkbookDeltaError['code'], string> = {
   no_data_source: 'No data folder is set.',
   source_changed: SOURCE_CHANGED_MESSAGE,
+  paused: WORKBOOK_PAUSED_MESSAGE,
   file_missing: 'The workbook file was not found.',
   invalid_csv: 'The workbook could not be read.',
   file_too_large: 'The workbook is too large to read.',
@@ -96,9 +100,11 @@ const sourceConfigured = (
   }
   if (!workbook) {
     try {
-      const mapping = getWorkbookMapping(database, dataSourcePath)
-      const path = mapping !== null ? mapping.filePath : workbookPath(dataSourcePath)
-      workbook = statSync(path).isFile()
+      if (!workbookIsPaused(workbookReadEpoch(database))) {
+        const mapping = getWorkbookMapping(database, dataSourcePath)
+        const path = mapping !== null ? mapping.filePath : workbookPath(dataSourcePath)
+        workbook = statSync(path).isFile()
+      }
     } catch {
       workbook = false
     }
@@ -142,6 +148,14 @@ const isolate = async (
       state: { id, status: 'unavailable', count: 0, note: UNREADABLE_NOTE[id] },
       items: [],
     }
+  }
+}
+
+const currentWorkbookEpoch = (database: DatabaseHandle): string | null => {
+  try {
+    return workbookReadEpoch(database)
+  } catch {
+    return null
   }
 }
 
@@ -243,7 +257,9 @@ const readWorkbook = async (
     if (!tolerated(error)) throw error
     const note =
       error instanceof WorkbookDeltaError ? WORKBOOK_NOTES[error.code] : UNREADABLE_NOTE.workbook
-    return { state: { id: 'workbook', status: 'unavailable', count: 0, note }, items: [] }
+    const status =
+      error instanceof WorkbookDeltaError && error.code === 'paused' ? 'paused' : 'unavailable'
+    return { state: { id: 'workbook', status, count: 0, note }, items: [] }
   }
 }
 
@@ -348,11 +364,27 @@ export const composeWorkView = async ({
   dataSourcePath: string
   now: number
 }): Promise<WorkView> => {
+  const workbookEpoch = currentWorkbookEpoch(database)
   const readings = await Promise.all([
     isolate('workbook', () => readWorkbook(database, dataSourcePath, now)),
     isolate('calendar', () => readCalendar(database, now)),
     isolate('mail', () => readMail(database)),
   ])
+  // Calendar I/O may outlast the workbook. Its rows were valid when read,
+  // but must not reach the renderer if the owner paused in the meantime.
+  const latestEpoch = currentWorkbookEpoch(database)
+  if (latestEpoch === null || latestEpoch !== workbookEpoch) {
+    const paused = latestEpoch !== null && workbookIsPaused(latestEpoch)
+    readings[0] = {
+      state: {
+        id: 'workbook',
+        status: paused ? 'paused' : 'unavailable',
+        count: 0,
+        note: paused ? WORKBOOK_PAUSED_MESSAGE : SOURCE_CHANGED_MESSAGE,
+      },
+      items: [],
+    }
+  }
   const configured = sourceConfigured(database, dataSourcePath)
   const sources = readings.map((reading) => ({
     ...reading.state,

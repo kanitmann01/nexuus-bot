@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 import type { MappedRow, WorkbookRow } from '../../shared/workbook'
 import type { SettingsDatabase } from '../database/settings-repository'
+import { workbookIsPaused, workbookReadEpoch } from './workbook-delta-service'
 import { workbookPath } from './workbook-files'
 import { getWorkbookMapping } from './workbook-mapping'
 
@@ -11,6 +12,7 @@ import { getWorkbookMapping } from './workbook-mapping'
  */
 export const workbookSourceName = (db: SettingsDatabase, folder: string): string => {
   try {
+    if (workbookIsPaused(workbookReadEpoch(db))) return 'workbook'
     const mapping = getWorkbookMapping(db, folder)
     // Only a completed mapping names the source; a picked-but-unmapped file
     // is not yet the workbook the desk reads.

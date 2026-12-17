@@ -264,7 +264,10 @@ export function App(): JSX.Element {
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <MailSettings focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />
             <CalendarSettings />
-            <WorkbookSettings />
+            <WorkbookSettings
+              focusTarget={settingsFocus}
+              onFocusTargetHandled={clearSettingsFocus}
+            />
             <UpdatePanel
               dismissedUpdateVersion={dismissedUpdateVersion}
               onDismiss={setDismissedUpdateVersion}

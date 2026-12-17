@@ -130,16 +130,45 @@ test('workbook mapping: choose, map, save and re-read a real sales workbook', as
     const root = briefRoot(window)
     await expect(root).toHaveAttribute('data-brief-state', 'no-baseline')
 
-    // Edit the amount on the same deal and close date, then re-read the desk.
-    writeFileSync(salesPath, salesWorkbook(15500))
     await openPlace(window, 'Settings')
+    await card.getByRole('button', { name: 'Pause workbook' }).click()
+    await expect(card.getByRole('button', { name: 'Resume workbook' })).toBeVisible()
     await openPlace(window, 'Desk')
+    await expect(
+      window
+        .getByRole('region', { name: 'Source freshness' })
+        .locator('[data-source-row="workbook"]'),
+    ).toHaveAttribute('data-source-state', 'paused')
 
-    await expect(root).toContainText('1 changed')
-    await expect(root).toContainText('Acme')
-    await expect(root).toContainText('15,500.00')
-    await expect(root).toContainText('(+3,500.00)')
-    await expect(window.getByRole('alert')).toHaveCount(0)
+    await expect(root).toHaveAttribute('data-brief-state', 'paused')
+    await expect(root.getByRole('button', { name: 'Choose folder' })).toHaveCount(0)
+    await expect(root.locator('[data-source-row="workbook"] button')).toBeDisabled()
+    await expect(root.locator('[data-source-row="workbook"]')).not.toContainText('Never read')
+    await expect(window.locator('[data-readiness-detail]')).toContainText(
+      'Workbook reading is paused.',
+    )
+
+    // Edits while paused must not advance the baseline, even across restart.
+    writeFileSync(salesPath, salesWorkbook(15500))
+    await app.close()
+    app = await launch(userDataDir)
+    const reopened = await app.firstWindow()
+    await reopened.getByRole('button', { name: 'Workbook settings', exact: true }).click()
+    const reopenedCard = reopened.getByRole('region', { name: 'Workbook' })
+    await expect(
+      reopenedCard.getByText('Reading is paused. Your mapping and history are kept.'),
+    ).toBeVisible()
+    await expect(reopenedCard.getByText('15,500.00')).toHaveCount(0)
+    await expect(reopenedCard.getByRole('button', { name: 'Resume workbook' })).toBeFocused()
+    await reopenedCard.getByRole('button', { name: 'Resume workbook' }).click()
+    await expect(reopenedCard.getByText('Mapped to sales.xlsx · Archive.')).toBeVisible()
+    await openPlace(reopened, 'Desk')
+    const updated = briefRoot(reopened)
+    await expect(updated).toContainText('1 changed')
+    await expect(updated).toContainText('Acme')
+    await expect(updated).toContainText('15,500.00')
+    await expect(updated).toContainText('(+3,500.00)')
+    await expect(reopened.getByRole('alert')).toHaveCount(0)
   } finally {
     await app?.close().catch(() => {})
     removeUserDataDir(userDataDir)

@@ -81,7 +81,7 @@ import { resolveUpdateFeedUrl } from './updater/feed-url'
 import { createUpdater } from './updater/updater'
 import { composeWorkView } from './work/work-view'
 import { createWorkbookConnectApi } from './workbook/workbook-connect'
-import { readWorkbookDelta } from './workbook/workbook-delta-service'
+import { readWorkbookDelta, workbookReadEpoch } from './workbook/workbook-delta-service'
 
 const rendererNavigationTargets = (): NavigationTargets => ({
   devServerUrl: process.env.ELECTRON_RENDERER_URL,
@@ -452,7 +452,12 @@ void app.whenReady().then(() => {
   }> => readCommitmentEvents({ database: opened, now: Date.now() })
   const briefSnapshots = new Map<
     number,
-    { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief>; localOnly: () => boolean }
+    {
+      input: ComposeBriefInput
+      brief: ReturnType<typeof composeBrief>
+      workbookEpoch: string
+      localOnly: () => boolean
+    }
   >()
   let lastBriefTime = 0
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
@@ -538,6 +543,7 @@ void app.whenReady().then(() => {
       }
       // The active workbook folder may have changed during the calendar read.
       const dataSourcePath = dataSource.get().path
+      const workbookEpoch = workbookReadEpoch(opened)
       const input = {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
@@ -552,7 +558,7 @@ void app.whenReady().then(() => {
       }
       const brief = composeBrief(input)
       localOnly()
-      briefSnapshots.set(now, { input, brief, localOnly })
+      briefSnapshots.set(now, { input, brief, workbookEpoch, localOnly })
       if (briefSnapshots.size > 32)
         briefSnapshots.delete(briefSnapshots.keys().next().value as number)
       return brief
@@ -561,6 +567,15 @@ void app.whenReady().then(() => {
       const snapshot = briefSnapshots.get(generatedAt)
       briefSnapshots.delete(generatedAt)
       if (!snapshot) throw new Error('Brief snapshot unavailable')
+      if (snapshot.workbookEpoch !== workbookReadEpoch(opened)) {
+        return {
+          status: 'error',
+          message: 'Workbook reading permissions changed. Refresh the Desk and try again.',
+          manifest: [],
+          call: null,
+          retryable: false,
+        }
+      }
       const listed = listCommitments(opened)
       const result = await generateBrief({
         ...snapshot.input,

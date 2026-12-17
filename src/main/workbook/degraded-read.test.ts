@@ -28,7 +28,11 @@ it.each([
 ])('%s', async (_regression, size, read, workbook) => {
   fs.stat.mockReturnValue({ size, isFile: () => true })
   fs.read.mockImplementation(read)
-  const input = { db: {} as never, dataSourcePath: '/data', now: 1 }
+  const orm = {
+    select: () => ({ from: () => ({ where: () => ({ get: () => undefined }) }) }),
+    transaction: <T>(fn: (tx: unknown) => T): T => fn(orm),
+  }
+  const input = { db: { orm } as never, dataSourcePath: '/data', now: 1 }
 
   const brief = composeBrief({
     workbook: await captureWorkbook(() => readWorkbookDelta(input)),

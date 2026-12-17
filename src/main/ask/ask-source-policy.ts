@@ -19,7 +19,8 @@ export const askSourceEpoch = (db: SettingsDatabase): string | null => {
       getSetting(db, 'sample_card_ids') !== null
     )
       return null
-    return getSetting(db, ASK_SOURCE_EPOCH_KEY) ?? ''
+    // A pause/resume invalidates queued evidence and a pending approval too.
+    return JSON.stringify([getSetting(db, ASK_SOURCE_EPOCH_KEY), getSetting(db, 'workbook_paused')])
   } catch {
     return null
   }

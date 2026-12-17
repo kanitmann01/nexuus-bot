@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { setSetting } from '../database/settings-repository'
+import { setSettingEntry } from '../settings/settings-store'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -76,6 +77,30 @@ afterEach(() => {
 })
 
 describe('onOwnerTurn hook', () => {
+  it.each([false, true])(
+    'does not dispatch queued workbook evidence after reading permission changes (resumed: %s)',
+    async (resume) => {
+      const service = createAskService({
+        provider: provider as never,
+        navigationTargets,
+        database: db,
+        gatherContext: async () => {
+          setSettingEntry(db, 'workbook_paused', true)
+          if (resume) setSettingEntry(db, 'workbook_paused', false)
+          return { text: SENTINEL, sources: [] }
+        },
+      })
+      await service.start({
+        sender: sender as never,
+        senderUrl: APP_URL,
+        payload: {
+          requestId: '00000000-0000-4000-8000-000000000002',
+          question: 'Summarize workbook changes',
+        },
+      })
+      expect(streamPrompt).toBe('')
+    },
+  )
   it('does not dispatch Ask while sample sources survive a workbook switch', async () => {
     setSetting(db, 'sample_data', '1')
     setSetting(db, 'sample_source_path', join(tmp, 'sample-desk'))

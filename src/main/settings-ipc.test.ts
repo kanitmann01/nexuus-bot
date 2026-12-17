@@ -64,7 +64,8 @@ describe('settings IPC', () => {
     })
     expect(before.ok).toBe(true)
     if (!before.ok) throw new Error('list failed')
-    expect(before.data).toHaveLength(47)
+    expect(before.data).toHaveLength(48)
+    expect(before.data).toContainEqual({ key: 'workbook_paused', kind: 'boolean', value: false })
 
     const saved = handleSettingsSet({
       senderUrl: appFileUrl,

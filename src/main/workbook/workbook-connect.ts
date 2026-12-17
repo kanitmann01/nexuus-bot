@@ -10,6 +10,7 @@ import {
   clearSavedWorkbookMapping,
   MAX_WORKBOOK_BYTES,
   previewWorkbook,
+  requireWorkbookActive,
   saveWorkbookMapping,
   WorkbookDeltaError,
 } from './workbook-delta-service'
@@ -107,6 +108,7 @@ export const createWorkbookConnectApi = ({
   }
   return {
     pickFile: async () => {
+      const epoch = requireWorkbookActive(database)
       // Do not ask for a real workbook the sample cannot use. Check once
       // more below because the active folder can change during a dialog.
       if (refuseSample()) throw new WorkbookDeltaError('mapping_invalid', SAMPLE_REFUSAL)
@@ -118,7 +120,9 @@ export const createWorkbookConnectApi = ({
       if (isSampleDataSource(database, folder))
         throw new WorkbookDeltaError('mapping_invalid', SAMPLE_REFUSAL)
       const path = resolve(picked)
+      requireWorkbookActive(database, epoch)
       await validatePickedFile(path)
+      requireWorkbookActive(database, epoch)
       chooseWorkbookFile({ db: database, dataSourcePath: folder, filePath: path, now: now() })
       return { changed: true, preview: await toPreviewData() }
     },
@@ -133,6 +137,7 @@ export const createWorkbookConnectApi = ({
       })
     },
     clearMapping: async () => {
+      requireWorkbookActive(database)
       const folder = dataSourcePath()
       if (folder === null) throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
       if (isSampleDataSource(database, folder))

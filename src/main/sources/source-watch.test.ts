@@ -8,6 +8,7 @@ import { emptyMailStatus } from '../../shared/mail'
 import type { ActivityEventInput, ActivityRecorder } from '../activity/activity-store'
 import { type CalendarDocument, CalendarFileError } from '../calendar/calendar-file'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { setSettingEntry } from '../settings/settings-store'
 import {
   chooseWorkbookFile,
   resolveWorkbookSource,
@@ -157,6 +158,29 @@ const workbookOk: Pick<
 }
 
 describe('source watch intervals and lifecycle', () => {
+  it('does not resolve or read paused workbooks until a new explicit permission', async () => {
+    const { database } = fresh()
+    let resolutions = 0
+    const { watch } = makeWatch({
+      ...workbookOk,
+      database,
+      resolveWorkbook: () => {
+        resolutions++
+        return workbookOk.resolveWorkbook?.() ?? null
+      },
+    })
+    setSettingEntry(database, 'workbook_paused', true)
+    watch.start()
+    await flush()
+    expect(resolutions).toBe(0)
+    expect(byId(watch, 'workbook')).toMatchObject({ state: 'paused', lastReadAt: null })
+    setSettingEntry(database, 'workbook_paused', false)
+    expect(byId(watch, 'workbook')).toMatchObject({ state: 'never-read', lastReadAt: null })
+    await watch.resume()
+    expect(resolutions).toBeGreaterThan(0)
+    expect(byId(watch, 'workbook').state).toBe('fresh')
+    watch.stop()
+  })
   it('polls every source at startup and registers the agreed intervals', async () => {
     const reads = { workbook: 0, calendar: 0, mail: 0 }
     const harness = makeWatch({

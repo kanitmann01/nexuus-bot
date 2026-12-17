@@ -18,6 +18,7 @@ interface SetupState {
   readonly arrivalCompleted: boolean
   readonly aiDone: boolean
   readonly workbookDone: boolean
+  readonly workbookPaused: boolean
   readonly mailDone: boolean
   readonly sampleActive: boolean
   /** A real workbook is behind the work-view workbook source. */
@@ -72,13 +73,16 @@ const readSetup = async (previous: SetupState | null): Promise<SetupState | null
       : !sampleActive &&
         workbook !== undefined &&
         workbook.configured !== false &&
-        workbook.status !== 'unavailable'
+        workbook.status !== 'unavailable' &&
+        workbook.status !== 'paused'
   const mailState =
     mailData === null ? (previous?.mailState ?? 'unconfigured') : mailData.status.state
   return {
     arrivalCompleted: arrivalData?.completed ?? previous?.arrivalCompleted ?? false,
     aiDone: aiData === null ? (previous?.aiDone ?? false) : aiData.status === 'ready',
     workbookDone,
+    workbookPaused:
+      workViewData === null ? (previous?.workbookPaused ?? false) : workbook?.status === 'paused',
     mailDone:
       mailData === null
         ? !sampleActive && (previous?.mailDone ?? false)
@@ -245,7 +249,12 @@ export function SetupStrip({
 
   const steps: readonly SetupStep[] = [
     { id: 'ai', label: 'AI', done: state.aiDone, action: 'Add AI key' },
-    { id: 'workbook', label: 'Workbook', done: state.workbookDone, action: 'Choose folder' },
+    {
+      id: 'workbook',
+      label: state.workbookPaused ? 'Workbook: paused' : 'Workbook',
+      done: state.workbookDone,
+      action: state.workbookPaused ? 'Workbook settings' : 'Choose folder',
+    },
     {
       id: 'mail',
       label: 'Connect Outlook',
@@ -256,6 +265,7 @@ export function SetupStrip({
   const act = (id: SetupStep['id']): void => {
     if (id === 'ai') onOpenSettings('ai-key')
     else if (id === 'mail') onOpenSettings('mail')
+    else if (state.workbookPaused) onOpenSettings('workbook')
     else void chooseWorkbookFolder()
   }
   // The sample offer belongs to a desk with no real workbook present and mail
@@ -269,6 +279,7 @@ export function SetupStrip({
   // re-read sets the known flags and can reveal the offer.
   const showSampleOffer =
     !state.sampleActive &&
+    !state.workbookPaused &&
     !state.workbookPresent &&
     state.mailState === 'unconfigured' &&
     state.workbookKnown &&

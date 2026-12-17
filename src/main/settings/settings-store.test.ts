@@ -91,9 +91,13 @@ const readValue = (database: DatabaseHandle, key: string) =>
   listSettingEntries(database).find((entry) => entry.key === key)?.value
 
 describe('the v0.1.2 settings surface', () => {
-  it('has exactly the oracle keys, each with its oracle default', () => {
+  it('preserves the oracle keys and defaults alongside the new workbook control', () => {
     const database = open(freshDirectory())
-    const entries = listSettingEntries(database, noSecrets)
+    const all = listSettingEntries(database, noSecrets)
+    expect(all.filter(({ key }) => key === 'workbook_paused')).toEqual([
+      { key: 'workbook_paused', kind: 'boolean', value: false },
+    ])
+    const entries = all.filter(({ key }) => key !== 'workbook_paused')
     const keys = entries.map((entry) => entry.key)
     expect(keys.sort()).toEqual(
       [...Object.keys(ORACLE_TOGGLES), ...Object.keys(ORACLE_OTHER), ...ORACLE_SECRETS].sort(),

@@ -11,6 +11,7 @@ const STATE_WORDS: Record<SourceState, string> = {
   missing: 'Missing',
   'not-configured': 'Not set up',
   'never-read': 'Not read yet',
+  paused: 'Paused',
 }
 
 const SOURCE_NAMES: Record<SourceId, string> = {
@@ -81,7 +82,7 @@ export function SourceFreshnessPanel(): JSX.Element | null {
               {entry.fileName !== null ? <span> ({entry.fileName})</span> : null}
               {entry.lastReadAt !== null ? (
                 <span> · Last read {formatTime(entry.lastReadAt)}</span>
-              ) : (
+              ) : entry.state === 'paused' ? null : (
                 <span> · Never read</span>
               )}
               {entry.sourceAt !== null && entry.sourceAt !== entry.lastReadAt ? (
@@ -92,7 +93,7 @@ export function SourceFreshnessPanel(): JSX.Element | null {
             <button
               type="button"
               className={`${BUTTON} px-2.5 py-1 text-xs`}
-              disabled={busy !== null}
+              disabled={busy !== null || entry.state === 'paused'}
               onClick={() => void readNow(entry.id)}
             >
               {busy === entry.id ? 'Reading…' : 'Read now'}

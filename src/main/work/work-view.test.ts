@@ -3,11 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as calendar from '../calendar/calendar-file'
 import { setCalendarPath } from '../calendar/calendar-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems, workbookSnapshots } from '../database/schema'
 import { setSetting } from '../database/settings-repository'
 import { markHandled } from '../mail/mail-store'
+import { setSettingEntry } from '../settings/settings-store'
+import * as workbook from '../workbook/workbook-delta-service'
 import { composeWorkView, MAX_WORK_ITEMS } from './work-view'
 
 const NOW = Date.UTC(2026, 3, 1, 9)
@@ -111,6 +114,35 @@ describe('composeWorkView: one view of three sources', () => {
     })
     expect(other.sample).toBe(false)
   })
+
+  it.each([false, true])(
+    'drops completed workbook rows while waiting for calendar (resumed: %s)',
+    async (resume) => {
+      const { db, dir } = setup()
+      seedWorkbook(
+        db,
+        dir,
+        [row('r1', 'before')],
+        [row('r1', 'private-change', '110', '2026-03-02T00:00:00Z')],
+      )
+      seedMail(db, [{ id: 'm', title: 'Independent mail', at: NOW }])
+      setCalendarPath(db, calendarFile(dir, []))
+      const read = vi.spyOn(workbook, 'readWorkbookDelta')
+      vi.spyOn(calendar, 'readCalendarEvents').mockImplementationOnce(async () => {
+        // The workbook reader has finished. Its own epoch check already passed.
+        const result = await read.mock.results[0]?.value
+        expect(result?.delta.changed).toHaveLength(1)
+        setSettingEntry(db, 'workbook_paused', true)
+        if (resume) setSettingEntry(db, 'workbook_paused', false)
+        return []
+      })
+
+      const view = await composeWorkView({ database: db, dataSourcePath: dir, now: NOW })
+      expect(view.sources[0]).toMatchObject({ status: resume ? 'unavailable' : 'paused', count: 0 })
+      expect(view.items.map((item) => item.title)).toEqual(['Independent mail'])
+      expect(JSON.stringify(view)).not.toContain('private-change')
+    },
+  )
 
   it('shows every unavailable source instead of hiding it', async () => {
     const { db, dir } = setup()
