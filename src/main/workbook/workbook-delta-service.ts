@@ -11,7 +11,11 @@ import {
   type WorkbookMapping,
   type WorkbookRow,
 } from '../../shared/workbook'
-import type { SettingsDatabase } from '../database/settings-repository'
+import {
+  DATA_SOURCE_SETTING_KEY,
+  getSetting,
+  type SettingsDatabase,
+} from '../database/settings-repository'
 import {
   clearSnapshots,
   listSnapshots,
@@ -61,8 +65,12 @@ const isMissingFile = (error: unknown): boolean =>
   'code' in error &&
   (error.code === 'ENOENT' || error.code === 'EISDIR' || error.code === 'ENOTDIR')
 
+export const SOURCE_CHANGED_MESSAGE =
+  'The workbook changed during this read. Refresh and try again.'
+
 export type WorkbookDeltaErrorCode =
   | 'no_data_source'
+  | 'source_changed'
   | 'file_missing'
   // Kept from the CSV-only reader: either format failed to parse.
   | 'invalid_csv'
@@ -271,25 +279,43 @@ const assertSnapshotSized = (rows: SnapshotRow[]): void => {
   }
 }
 
-/**
- * What a capture is allowed to trust: the mapping in force and the source
- * file's identity (path, size, modification time). The capture transaction
- * re-reads both and compares; a mapping saved (or a file replaced) between
- * the row read and the transaction inserts nothing and reports no baseline,
- * instead of storing rows read under rules that no longer hold.
- */
-const sourceFingerprint = (sourcePath: string, mapping: StoredWorkbookMapping | null): string => {
-  const file = resolveSourceFile(sourcePath, mapping)
-  let stat: string | null = null
-  if (file !== null) {
-    try {
-      const info = statSync(file.path)
-      stat = `${info.size}:${info.mtimeMs}`
-    } catch {
-      stat = null
-    }
+// Pin the active folder and mapping in a single transaction. Reject a stale
+// caller before even resolving the file, including when the old file still exists.
+const sourceIdentity = (db: SettingsDatabase, sourcePath: string) => {
+  const selectedFolder = getSetting(db, DATA_SOURCE_SETTING_KEY)
+  if (selectedFolder !== null && resolve(selectedFolder) !== sourcePath)
+    throw new WorkbookDeltaError('source_changed', SOURCE_CHANGED_MESSAGE)
+  const mapping = getWorkbookMapping(db, sourcePath)
+  // A pending picker is not a mapping. Detect atomic replacements even when
+  // the editor preserved the old file size and modification time.
+  const file = resolveSourceFile(sourcePath, isMapped(mapping) ? mapping : null)
+  if (!file) return { mapping, fingerprint: null }
+  const { dev, ino, size, mtimeNs, ctimeNs } = statSync(file.path, { bigint: true })
+  const fingerprint = JSON.stringify({
+    selectedFolder,
+    mapping,
+    path: file.path,
+    stat: [dev, ino, size, mtimeNs, ctimeNs].join(':'),
+  })
+  return { mapping, fingerprint }
+}
+
+const beginSourceRead = (db: SettingsDatabase, path: string) => {
+  try {
+    return db.orm.transaction((orm) => sourceIdentity({ orm }, path))
+  } catch (error) {
+    if (error instanceof WorkbookDeltaError) throw error
+    // Preserve file errors, but never return or store unverified rows.
+    return { mapping: safeMapping(db, path), fingerprint: null }
   }
-  return JSON.stringify({ mapping, path: file?.path ?? null, stat })
+}
+
+const sourceFingerprint = (db: SettingsDatabase, path: string): string | null => {
+  try {
+    return sourceIdentity(db, path).fingerprint
+  } catch {
+    return null
+  }
 }
 
 const isMapped = (
@@ -430,9 +456,8 @@ export const readWorkbookDelta = async ({
   if (dataSourcePath === null)
     throw new WorkbookDeltaError('no_data_source', 'No data source is set.')
   const sourcePath = resolve(dataSourcePath)
-  const mapping = safeMapping(db, sourcePath)
+  const { mapping, fingerprint } = beginSourceRead(db, sourcePath)
   const mapped = isMapped(mapping)
-  const fingerprint = sourceFingerprint(sourcePath, mapping)
   const rows = mapped
     ? await readMappedRows(sourcePath, mapping)
     : await readWorkbookRows(sourcePath)
@@ -496,17 +521,18 @@ export const readWorkbookDelta = async ({
   }
   if (readOnly)
     return db.orm.transaction((orm) => {
-      const stored = listSnapshots({ orm }, sourcePath)
-      return result(stored)
+      const reading = result(listSnapshots({ orm }, sourcePath))
+      const current = sourceFingerprint({ orm }, sourcePath)
+      if (fingerprint === null || current !== fingerprint)
+        throw new WorkbookDeltaError('source_changed', SOURCE_CHANGED_MESSAGE)
+      return reading
     })
-  // Capture and retention must succeed or roll back together. The mapping
-  // and source fingerprint are re-read inside the transaction: if either
-  // changed since the rows were read, nothing is inserted and the honest
-  // answer is no baseline (the next read starts fresh under the new rules).
+  // Capture and retention commit together for the same folder, file and
+  // mapping. A changed selection inserts nothing and starts fresh next time.
   return db.orm.transaction((orm) => {
     const transaction = { orm }
-    const current = sourceFingerprint(sourcePath, safeMapping(transaction, sourcePath))
-    if (current !== fingerprint) return result([], true)
+    const current = sourceFingerprint(transaction, sourcePath)
+    if (fingerprint === null || current !== fingerprint) return result([], true)
     const stored = listSnapshots(transaction, sourcePath)
     const first = stored.length === 0
     const saved = saveSnapshotIfChanged(transaction, now, rows, sourcePath, stored)

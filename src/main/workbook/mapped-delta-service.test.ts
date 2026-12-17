@@ -387,6 +387,49 @@ describe('pairing at scale', () => {
 })
 
 describe('capture race, snapshot cap, and filename guard (negative controls)', () => {
+  it('withholds old rows from inspection after a mapped file changes', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', salesFile(V1))
+    await saveMapping(db, folder)
+    await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+    const before = listSnapshots(db, resolve(folder))
+    writeSales(folder, 'sales.xlsx', salesFile(V2))
+    await expect(
+      readWorkbookDelta({
+        db,
+        dataSourcePath: folder,
+        now: T0 + HOUR_MS,
+        readOnly: true,
+        afterRowsRead: () => writeSales(folder, 'sales.xlsx', salesFile(V1)),
+      }),
+    ).rejects.toMatchObject({ code: 'source_changed' })
+    expect(listSnapshots(db, resolve(folder))).toEqual(before)
+  })
+
+  it('refuses an inspection instead of mixing the previous mapping with a newly saved one', async () => {
+    const db = freshDatabase()
+    const folder = sourceWith('sales.xlsx', salesFile(V1))
+    await saveMapping(db, folder)
+    await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+    await expect(
+      readWorkbookDelta({
+        db,
+        dataSourcePath: folder,
+        now: T0 + HOUR_MS,
+        readOnly: true,
+        afterRowsRead: async () => {
+          await saveWorkbookMapping({
+            db,
+            dataSourcePath: folder,
+            mapping: { fileName: 'sales.xlsx', sheet: null, columns: COLUMNS },
+            now: T0 + HOUR_MS,
+          })
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'source_changed' })
+    expect(listSnapshots(db, resolve(folder))).toEqual([])
+  })
+
   it('inserts nothing when the mapping changes between row read and capture', async () => {
     const db = freshDatabase()
     const folder = sourceWith('sales.xlsx', salesFile(V1))
