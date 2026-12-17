@@ -4,6 +4,7 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { CalendarConnectControls, type CalendarConnectionState } from './calendar-connect'
 import { PlacePlaceholder } from './place'
 import { notifyReadinessChanged } from './readiness-refresh'
+import { type MeetingTarget, meetingKeys } from './source-target'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -100,10 +101,26 @@ const attendeesText = (event: CalendarEventView): string => {
   return event.attendees > 0 ? `${count}: ${names}` : names
 }
 
-const EventCard = ({ event }: { event: CalendarEventView }): JSX.Element => {
+// Focus scrolls the exact source into view for keyboard and pointer navigation
+// alike. A stable ref does not steal focus back on later state updates.
+const focusOnMount = (node: HTMLElement | null): void => node?.focus()
+
+const EventCard = ({
+  event,
+  focused,
+}: {
+  event: CalendarEventView
+  focused: boolean
+}): JSX.Element => {
   const attendees = attendeesText(event)
   return (
-    <article className={`${CARD} flex flex-col gap-1.5`}>
+    <article
+      className={`${CARD} flex flex-col gap-1.5`}
+      aria-label={event.summary}
+      tabIndex={focused ? -1 : undefined}
+      ref={focused ? focusOnMount : undefined}
+    >
+      {focused ? <p className="m-0 text-sm text-[var(--text-2)]">From Desk</p> : null}
       <h2 className="m-0 text-base font-semibold">{event.summary}</h2>
       <p className="m-0 text-sm text-[var(--text-2)]">
         <time dateTime={new Date(event.startsAt).toISOString()}>{when(event)}</time>
@@ -137,7 +154,11 @@ const EventCard = ({ event }: { event: CalendarEventView }): JSX.Element => {
  * seven days by local date. The events are what the one agent can actually
  * read, never a guess.
  */
-export function CalendarView(): JSX.Element {
+export function CalendarView({
+  focusMeeting,
+}: {
+  focusMeeting?: MeetingTarget | undefined
+}): JSX.Element {
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<IpcError | null>(null)
@@ -263,11 +284,32 @@ export function CalendarView(): JSX.Element {
 
   const name = calendarFileName(calendar.data.path)
   const events = calendar.data.events
+  // UIDs may repeat across occurrences. Only the original opening request
+  // targets a meeting: never carry its identity over to a replacement file.
+  const target = attempt === 0 ? focusMeeting : undefined
+  const matches = target
+    ? events.filter((event) => event.uid === target.uid && event.startsAt === target.startsAt)
+    : []
+  const linked = matches.length === 1 ? matches[0] : undefined
+  const missing =
+    target && !linked ? (
+      <p
+        tabIndex={-1}
+        ref={focusOnMount}
+        role="status"
+        className="m-0 text-sm text-[var(--text-2)]"
+      >
+        {matches.length > 1
+          ? 'More than one calendar entry matches this meeting. Check the entries below.'
+          : 'This meeting is no longer in the upcoming calendar. It may have ended, moved or been removed.'}
+      </p>
+    ) : null
   // Connected and empty is a successful read with nothing ahead, never the
   // unreadable error above: the file was read and simply has nothing soon.
   if (events.length === 0) {
     return (
       <div className="flex max-w-[620px] flex-col items-start gap-3">
+        {missing}
         <PlacePlaceholder title={`Nothing on ${name} in the next 7 days`}>
           I read the calendar and found no upcoming events, so there is nothing to remind you of.
         </PlacePlaceholder>
@@ -279,9 +321,11 @@ export function CalendarView(): JSX.Element {
   }
 
   const sections = groupByDay(events, new Date())
+  const rowKey = meetingKeys()
 
   return (
     <div className="flex flex-col gap-3">
+      {missing}
       {controls('connected')}
       {actionAlert}
       {actionNotice}
@@ -304,8 +348,8 @@ export function CalendarView(): JSX.Element {
               className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0"
             >
               {section.events.map((event) => (
-                <li key={event.uid}>
-                  <EventCard event={event} />
+                <li key={rowKey(event.uid, event.startsAt)}>
+                  <EventCard event={event} focused={event === linked} />
                 </li>
               ))}
             </ul>

@@ -86,6 +86,57 @@ afterEach(() => {
 })
 
 describe('CalendarView', () => {
+  it('focuses the exact occurrence linked from Desk even when an earlier meeting shares its uid', async () => {
+    const first = connected.events[0]
+    if (!first) throw new Error('Missing test meeting')
+    const next = { ...first, startsAt: START + 3_600_000, endsAt: null, summary: 'Second standup' }
+    getCalendar.mockResolvedValueOnce({
+      ok: true,
+      data: { ...connected, events: [...connected.events, next] },
+    })
+    render(<CalendarView focusMeeting={{ uid: 'standup', startsAt: next.startsAt }} />)
+
+    const match = await screen.findByRole('article', { name: 'Second standup' })
+    expect(match).toHaveFocus()
+    expect(match).toHaveTextContent('From Desk')
+    expect(screen.getByRole('article', { name: 'Standup' })).not.toHaveFocus()
+  })
+
+  it('keeps both entries and explains an ambiguous Desk link instead of picking the first', async () => {
+    const first = connected.events[0]
+    if (!first) throw new Error('Missing test meeting')
+    getCalendar.mockResolvedValueOnce({
+      ok: true,
+      data: { ...connected, events: [first, { ...first, summary: 'Conflicting export' }] },
+    })
+    render(<CalendarView focusMeeting={{ uid: 'standup', startsAt: START }} />)
+
+    await screen.findByRole('article', { name: 'Conflicting export' })
+    expect(screen.getByRole('article', { name: 'Standup' })).toBeVisible()
+    expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+    expect(screen.getByText(/more than one calendar entry matches/i)).toHaveFocus()
+  })
+
+  it('explains a moved or ended Desk meeting without focusing a different occurrence', async () => {
+    render(<CalendarView focusMeeting={{ uid: 'standup', startsAt: START + 1 }} />)
+
+    const missing = await screen.findByText(/no longer in the upcoming calendar/i)
+    expect(missing).toHaveFocus()
+    expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+    getCalendar.mockResolvedValue({ ok: true, data: replaced })
+    pickCalendarFile.mockResolvedValue({ ok: true, data: { changed: true, view: replaced } })
+    fireEvent.click(screen.getByRole('button', { name: 'Replace file' }))
+    await screen.findByText('Design review')
+    expect(screen.queryByText(/no longer in the upcoming calendar/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps a source-link miss explicit even when the upcoming list is empty', async () => {
+    getCalendar.mockResolvedValueOnce({ ok: true, data: { ...connected, events: [] } })
+    render(<CalendarView focusMeeting={{ uid: 'standup', startsAt: START }} />)
+    expect(await screen.findByText(/no longer in the upcoming calendar/i)).toHaveFocus()
+    expect(screen.getByText('Nothing on work.ics in the next 7 days')).toBeInTheDocument()
+  })
+
   it('shows the upcoming events the one agent can read', async () => {
     render(<CalendarView />)
 

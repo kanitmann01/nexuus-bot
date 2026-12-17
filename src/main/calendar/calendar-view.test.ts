@@ -103,6 +103,39 @@ describe('composeCalendarView', () => {
     ])
   })
 
+  it('flags only the overlapping occurrence of a recurring event, never its entire series', async () => {
+    const { db, dir } = setup()
+    const path = join(dir, 'work.ics')
+    const calendar = ICS.replace('UID:holiday', 'UID:standup').replace(
+      'END:VCALENDAR',
+      [
+        'BEGIN:VEVENT',
+        'UID:other',
+        'SUMMARY:Overlap',
+        'DTSTART:20260401T093000Z',
+        'DTEND:20260401T100000Z',
+        'END:VEVENT',
+        'BEGIN:VEVENT',
+        'UID:standup',
+        'SUMMARY:Later standup',
+        'DTSTART:20260403T091500Z',
+        'DTEND:20260403T094500Z',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+    )
+    writeFileSync(path, calendar)
+    setCalendarPath(db, path)
+
+    const { events } = await composeCalendarView({ database: db, now: NOW })
+    expect(events.map((event) => [event.summary, event.conflict])).toEqual([
+      ['Standup', true],
+      ['Overlap', true],
+      ['Holiday', false],
+      ['Later standup', false],
+    ])
+  })
+
   it('keeps a chosen file that cannot be read a typed calendar error', async () => {
     const { db, dir } = setup()
     setCalendarPath(db, join(dir, 'missing.ics'))

@@ -6,6 +6,7 @@ import {
   type KeyCommitmentMode,
 } from '../../shared/key-commitment'
 import { BUTTON } from './control-styles'
+import type { MeetingTarget } from './source-target'
 
 type State =
   | { status: 'loading' }
@@ -30,7 +31,11 @@ const SMALL_BUTTON = `${BUTTON} px-2 py-1 text-xs`
  * Calendar page's deterministic Prep stays there and distinct; no checkbox
  * is duplicated here for it.
  */
-export function CommitmentCard(): JSX.Element | null {
+export function CommitmentCard({
+  onOpenCalendar,
+}: {
+  onOpenCalendar?: ((meeting: MeetingTarget) => void) | undefined
+}): JSX.Element | null {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [draft, setDraft] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -259,6 +264,18 @@ export function CommitmentCard(): JSX.Element | null {
                 {state.data.meeting.summary}{' '}
                 <span className="text-[var(--muted)]">({meetingLine(state.data.meeting)})</span>
               </p>
+              {onOpenCalendar ? (
+                <button
+                  type="button"
+                  className={SMALL_BUTTON}
+                  onClick={() => {
+                    const meeting = state.data.meeting
+                    if (meeting) onOpenCalendar({ uid: meeting.uid, startsAt: meeting.startsAt })
+                  }}
+                >
+                  Open meeting in Calendar
+                </button>
+              ) : null}
               {state.data.breakdown?.fallback ? (
                 <>
                   <p className="mt-2 mb-1 text-sm text-[var(--muted)]">

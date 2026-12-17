@@ -18,6 +18,7 @@ import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
 import { SetupStrip } from './setup-strip'
+import type { MeetingTarget } from './source-target'
 import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
@@ -60,18 +61,21 @@ const isMacPlatform = (): boolean =>
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
+  const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
   const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
   // One guard for every path that changes the screen (the rail, the Ask
   // drawer's route to Settings, any shortcut): a Studio write's outcome lives
   // in the screen that started it, so leaving during one loses it.
   const changeView = useCallback(
-    (next: ViewId) => {
+    (next: ViewId, meeting?: MeetingTarget) => {
       if (studioWriteInFlight) return
       setSettingsFocus(null)
+      setMeetingTarget(meeting)
       setActive(next)
     },
     [studioWriteInFlight],
   )
+  const openCalendar = (meeting: MeetingTarget): void => changeView('calendar', meeting)
   const openSettingsAt = useCallback(
     (focus: SettingsFocusTarget): boolean => {
       if (studioWriteInFlight) return false
@@ -225,7 +229,11 @@ export function App(): JSX.Element {
 
         {active === 'desk' ? (
           <>
-            <DeskView onHealthChange={setDeskHealth} onOpenActivity={() => setActive('ledger')} />
+            <DeskView
+              onOpenCalendar={openCalendar}
+              onHealthChange={setDeskHealth}
+              onOpenActivity={() => setActive('ledger')}
+            />
             <SetupStrip
               dismissed={setupDismissed}
               onDismiss={() => setSetupDismissed(true)}
@@ -234,7 +242,7 @@ export function App(): JSX.Element {
             {askOpen ? null : <AskView store={conversation} onOpenSettings={openSettingsAt} />}
             <PluginDesk />
             <MarketplaceView />
-            <WorkView omitSources={['workbook', 'mail']} />
+            <WorkView onOpenCalendar={openCalendar} omitSources={['workbook', 'mail']} />
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">
@@ -247,7 +255,7 @@ export function App(): JSX.Element {
         ) : active === 'memory' ? (
           <MemoryView />
         ) : active === 'calendar' ? (
-          <CalendarView />
+          <CalendarView focusMeeting={meetingTarget} />
         ) : (
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />

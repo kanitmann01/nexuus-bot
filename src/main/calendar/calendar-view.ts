@@ -31,11 +31,12 @@ export const prepForEvent = (event: CalendarEvent): string[] => {
 }
 
 /**
- * Uids of timed events that overlap another timed event. All-day events never
- * conflict, and an event with no end lasts only at its start instant here.
+ * Keep the actual overlapping occurrences: distinct events in the same
+ * series can share a UID. All-day events never conflict, and an event with
+ * no end lasts only at its start instant here.
  */
-export const conflictUids = (events: readonly CalendarEvent[]): ReadonlySet<string> => {
-  const flagged = new Set<string>()
+const conflictsFor = (events: readonly CalendarEvent[]): ReadonlySet<CalendarEvent> => {
+  const flagged = new Set<CalendarEvent>()
   const timed = events.filter((event) => !event.allDay)
   for (let index = 0; index < timed.length; index += 1) {
     const first = timed[index]
@@ -46,8 +47,8 @@ export const conflictUids = (events: readonly CalendarEvent[]): ReadonlySet<stri
       if (!second) continue
       const secondEnd = second.endsAt ?? second.startsAt
       if (first.startsAt < secondEnd && second.startsAt < firstEnd) {
-        flagged.add(first.uid)
-        flagged.add(second.uid)
+        flagged.add(first)
+        flagged.add(second)
       }
     }
   }
@@ -57,7 +58,7 @@ export const conflictUids = (events: readonly CalendarEvent[]): ReadonlySet<stri
 /** The event fields the renderer may see; nothing else crosses the bridge. */
 const toView = (
   event: CalendarEvent,
-  conflicts: ReadonlySet<string>,
+  conflicts: ReadonlySet<CalendarEvent>,
 ): CalendarView['events'][number] => ({
   uid: event.uid,
   summary: event.summary,
@@ -67,7 +68,7 @@ const toView = (
   allDay: event.allDay,
   attendees: event.attendees,
   attendeeNames: [...event.attendeeNames].slice(0, MAX_ATTENDEE_NAMES),
-  conflict: conflicts.has(event.uid),
+  conflict: conflicts.has(event),
   prep: prepForEvent(event),
 })
 
@@ -90,7 +91,7 @@ export const composeCalendarView = async ({
     return { connected: false, path: null, events: [], generatedAt: null, sourceKind: null }
   }
   const document = await readCalendarDocument({ path, now })
-  const conflicts = conflictUids(document.events)
+  const conflicts = conflictsFor(document.events)
   return {
     connected: true,
     // The persisted path belongs to main. win32 accepts both separators.

@@ -10,6 +10,7 @@ import { SourceFreshnessPanel } from './freshness-panel'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { recordOnboardingEvent } from './onboarding-events'
 import { notifyReadinessChanged } from './readiness-refresh'
+import { type MeetingTarget, SOURCE_LINK } from './source-target'
 
 type State =
   | { status: 'loading' }
@@ -346,7 +347,9 @@ function DigestSection({
 export function DeskView({
   onHealthChange,
   onOpenActivity,
+  onOpenCalendar,
 }: {
+  readonly onOpenCalendar?: ((meeting: MeetingTarget) => void) | undefined
   readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
   readonly onOpenActivity?: (() => void) | undefined
 }): JSX.Element {
@@ -670,6 +673,19 @@ export function DeskView({
                 {state.data.commitment.meetingSummary} at{' '}
                 {formatTimestamp(state.data.commitment.meetingStartsAt)} (tracked)
               </p>
+              {onOpenCalendar ? (
+                <button
+                  type="button"
+                  className={SOURCE_LINK}
+                  onClick={() => {
+                    const meeting = state.data.commitment
+                    if (meeting)
+                      onOpenCalendar({ uid: meeting.meetingUid, startsAt: meeting.meetingStartsAt })
+                  }}
+                >
+                  View tracked meeting in Calendar
+                </button>
+              ) : null}
               {state.data.commitment.openItems.length > 0 ? (
                 <ul>
                   {state.data.commitment.openItems.map((item) => (
@@ -697,7 +713,7 @@ export function DeskView({
               ) : null}
             </>
           ) : null}
-          <CommitmentCard />
+          <CommitmentCard onOpenCalendar={onOpenCalendar} />
         </>
       )}
     </section>

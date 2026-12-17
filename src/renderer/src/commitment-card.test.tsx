@@ -63,6 +63,14 @@ beforeEach(() => {
 })
 
 describe('CommitmentCard', () => {
+  it('opens the source meeting by occurrence, without sending its contents or regenerating', async () => {
+    const onOpenCalendar = vi.fn()
+    render(<CommitmentCard onOpenCalendar={onOpenCalendar} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open meeting in Calendar' }))
+    expect(onOpenCalendar).toHaveBeenCalledWith({ uid: 'evt-1', startsAt: 1_772_614_000_000 })
+    expect(desk.getKeyCommitment).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the key meeting with tracked checkboxes and owner commitments', async () => {
     render(<CommitmentCard />)
     expect(await screen.findByText(/Budget review/)).toBeTruthy()
