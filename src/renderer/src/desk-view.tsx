@@ -2,6 +2,7 @@ import { type JSX, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Brief, BriefDigest, BriefNarrativeCause } from '../../shared/brief'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
+import { isMailThreadItemId } from '../../shared/mail'
 import { CommitmentCard } from './commitment-card'
 import { BUTTON } from './control-styles'
 import { DeskDataRecovery } from './desk-data-recovery'
@@ -10,7 +11,7 @@ import { SourceFreshnessPanel } from './freshness-panel'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { recordOnboardingEvent } from './onboarding-events'
 import { notifyReadinessChanged } from './readiness-refresh'
-import { type MeetingTarget, SOURCE_LINK } from './source-target'
+import { type InboxTarget, type MeetingTarget, SOURCE_LINK } from './source-target'
 
 type State =
   | { status: 'loading' }
@@ -348,7 +349,9 @@ export function DeskView({
   onHealthChange,
   onOpenActivity,
   onOpenCalendar,
+  onOpenInbox,
 }: {
+  readonly onOpenInbox?: ((target: InboxTarget) => void) | undefined
   readonly onOpenCalendar?: ((meeting: MeetingTarget) => void) | undefined
   readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
   readonly onOpenActivity?: (() => void) | undefined
@@ -650,7 +653,20 @@ export function DeskView({
           <ul>
             {state.data.inbox.items.map((item) => (
               <li key={item.id}>
-                {item.title} — {item.source}
+                {onOpenInbox ? (
+                  <button
+                    type="button"
+                    className={`${SOURCE_LINK} max-w-full [overflow-wrap:anywhere]`}
+                    aria-label={`Open message: ${item.title}`}
+                    onClick={() => onOpenInbox({ kind: 'item', id: item.id })}
+                  >
+                    {item.title} — {isMailThreadItemId(item.id) ? 'mail' : item.source}
+                  </button>
+                ) : (
+                  <>
+                    {item.title} — {item.source}
+                  </>
+                )}
               </li>
             ))}
           </ul>

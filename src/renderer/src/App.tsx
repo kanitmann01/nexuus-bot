@@ -18,7 +18,7 @@ import { ReadinessPill } from './readiness'
 import type { SettingsFocusTarget } from './settings-focus'
 import { SettingsView } from './settings-view'
 import { SetupStrip } from './setup-strip'
-import type { MeetingTarget } from './source-target'
+import type { InboxTarget, MeetingTarget } from './source-target'
 import { hasAnyStudioDraft } from './studio-shared'
 import { StudioView } from './studio-view'
 import { ThemePicker } from './theme-picker'
@@ -61,16 +61,18 @@ const isMacPlatform = (): boolean =>
 export function App(): JSX.Element {
   const [active, setActive] = useState<ViewId>('desk')
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
+  const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
   const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
   const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
   // One guard for every path that changes the screen (the rail, the Ask
   // drawer's route to Settings, any shortcut): a Studio write's outcome lives
   // in the screen that started it, so leaving during one loses it.
   const changeView = useCallback(
-    (next: ViewId, meeting?: MeetingTarget) => {
+    (next: ViewId, target?: InboxTarget | MeetingTarget) => {
       if (studioWriteInFlight) return
       setSettingsFocus(null)
-      setMeetingTarget(meeting)
+      setInboxTarget(target && 'kind' in target ? target : undefined)
+      setMeetingTarget(target && 'uid' in target ? target : undefined)
       setActive(next)
     },
     [studioWriteInFlight],
@@ -231,6 +233,7 @@ export function App(): JSX.Element {
           <>
             <DeskView
               onOpenCalendar={openCalendar}
+              onOpenInbox={(target) => changeView('inbox', target)}
               onHealthChange={setDeskHealth}
               onOpenActivity={() => setActive('ledger')}
             />
@@ -246,7 +249,7 @@ export function App(): JSX.Element {
           </>
         ) : active === 'inbox' ? (
           <div aria-live="polite">
-            <InboxView />
+            <InboxView focusTarget={inboxTarget} />
           </div>
         ) : active === 'ledger' ? (
           <ActivityView />

@@ -3,6 +3,7 @@ import type { IpcError } from '../../shared/ipc-contract'
 import { isMailThreadItemId } from '../../shared/mail'
 import { InboxCardsSection } from './inbox-cards'
 import { notifyInboxChanged, subscribeInboxChanged } from './inbox-refresh'
+import type { InboxTarget } from './source-target'
 import { useIpcResult } from './use-ipc-result'
 
 const CARD =
@@ -20,8 +21,25 @@ const BRIDGE_FAILURE: IpcError = {
  * The first real store on screen: reads the local inbox over `inbox:list` and
  * renders the rows, an empty state, or the typed IPC error.
  */
-export function InboxView(): JSX.Element {
+export function InboxView({
+  focusTarget,
+}: {
+  focusTarget?: InboxTarget | undefined
+} = {}): JSX.Element {
   const [revision, setRevision] = useState(0)
+  // Do not consume a link until its row or an explanation actually mounts.
+  // A superseded first read can finish late; later refreshes must not steal focus.
+  const [arrivedAt, setArrivedAt] = useState<number>()
+  const itemId = arrivedAt === undefined || arrivedAt === revision ? focusTarget?.id : undefined
+  const focusOnArrival = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) {
+        node.focus()
+        setArrivedAt(revision)
+      }
+    },
+    [revision],
+  )
   const [actionError, setActionError] = useState<IpcError | null>(null)
   const [handling, setHandling] = useState<string | null>(null)
   useEffect(() => subscribeInboxChanged(() => setRevision((value) => value + 1)), [])
@@ -47,16 +65,29 @@ export function InboxView(): JSX.Element {
 
   if (inbox.status === 'error') {
     return (
-      <p role="alert" data-error-code={inbox.error.code} className="m-0 text-sm text-[var(--bad)]">
+      <p
+        ref={itemId ? focusOnArrival : undefined}
+        tabIndex={itemId ? -1 : undefined}
+        role="alert"
+        data-error-code={inbox.error.code}
+        className="m-0 text-sm text-[var(--bad)]"
+      >
         {inbox.error.message}
       </p>
     )
   }
 
+  const missing =
+    itemId && !inbox.data.some((item) => item.id === itemId) ? (
+      <p role="status" tabIndex={-1} ref={focusOnArrival}>
+        That message is no longer in your inbox.
+      </p>
+    ) : null
   if (inbox.data.length === 0) {
     return (
       <>
         <InboxCardsSection revision={revision} />
+        {missing}
         <section className={CARD} aria-label="Inbox">
           <h2 className="mt-0 mb-2 text-base font-semibold">Nothing waiting</h2>
           <p className="m-0 text-sm leading-[1.6] text-[var(--text-2)]">
@@ -74,6 +105,7 @@ export function InboxView(): JSX.Element {
   return (
     <>
       <InboxCardsSection revision={revision} />
+      {missing}
       <p className="m-0 mb-3 max-w-[620px] text-sm text-[var(--muted)]" data-agent-summary>
         {`I see ${inbox.data.length} ${
           inbox.data.length === 1 ? 'message' : 'messages'
@@ -99,7 +131,15 @@ export function InboxView(): JSX.Element {
       <ul aria-label="Inbox items" className="m-0 flex max-w-[620px] list-none flex-col gap-3 p-0">
         {inbox.data.map((item) => (
           <li key={item.id}>
-            <article className={`${CARD} flex flex-col gap-1.5`}>
+            <article
+              className={`${CARD} flex flex-col gap-1.5`}
+              aria-label={item.id === itemId ? item.title : undefined}
+              tabIndex={item.id === itemId ? -1 : undefined}
+              ref={item.id === itemId ? focusOnArrival : undefined}
+            >
+              {item.id === itemId ? (
+                <span className="text-xs text-[var(--muted)]">From Desk</span>
+              ) : null}
               <div className="flex items-baseline justify-between gap-4">
                 <h2 className="m-0 min-w-0 break-words text-base font-semibold">{item.title}</h2>
                 {item.receivedAt > 0 ? (

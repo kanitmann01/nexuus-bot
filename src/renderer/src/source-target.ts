@@ -3,6 +3,11 @@ import type { CalendarEventView } from '../../shared/calendar'
 /** A one-time renderer focus request, never persisted or sent to a provider. */
 export type MeetingTarget = Pick<CalendarEventView, 'uid' | 'startsAt'>
 
+export interface InboxTarget {
+  readonly kind: 'item'
+  readonly id: string
+}
+
 export const SOURCE_LINK =
   'cursor-pointer text-left text-sm text-[var(--text)] underline decoration-[var(--muted)] underline-offset-4 hover:decoration-current'
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InboxItem, InboxListResult } from '../../shared/ipc-contract'
 import { InboxView } from './inbox-view'
@@ -34,6 +34,42 @@ beforeEach(() => {
 })
 
 describe('InboxView', () => {
+  it('keeps the arrival target during a superseded list read and never steals focus back', async () => {
+    let refresh = (): void => {}
+    Object.assign(window.desk, {
+      onMailChanged: (listener: () => void) => {
+        refresh = listener
+        return () => {}
+      },
+    })
+    let resolveFirst: ((result: InboxListResult) => void) | undefined
+    const first = new Promise<InboxListResult>((resolve) => {
+      resolveFirst = resolve
+    })
+    listInbox.mockReturnValueOnce(first)
+    render(
+      <>
+        <button type="button">Keep focus here</button>
+        <InboxView focusTarget={{ kind: 'item', id: 'reply' }} />
+      </>,
+    )
+    expect(listInbox).toHaveBeenCalledOnce()
+    act(() => refresh())
+    const row = await screen.findByRole('article', { name: 'A reply arrived' })
+    expect(row).toHaveFocus()
+    await act(async () => {
+      resolveFirst?.({ ok: true, data: [] })
+      await first
+    })
+    expect(row).toHaveFocus()
+    const button = screen.getByRole('button', { name: 'Keep focus here' })
+    button.focus()
+    act(() => refresh())
+    expect(await screen.findByText('Here is what your agent found.')).toBeVisible()
+    expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+  })
+
   it('renders the rows read from the store', async () => {
     render(<InboxView />)
 

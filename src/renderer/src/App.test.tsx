@@ -884,3 +884,54 @@ it('opens the exact Desk meeting from either source and clears focus on manual n
   await screen.findByRole('article', { name: meeting.summary })
   expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
 })
+
+describe('Desk to Inbox', () => {
+  const item = { id: 'mail-thread:blue [1]', title: 'Blue', source: 'blue [1]', receivedAt: 5 }
+  const other = { ...item, id: 'different', body: 'Same title, different thread', read: false }
+
+  beforeEach(() => {
+    getBrief.mockResolvedValue({
+      ok: true,
+      data: {
+        generatedAt: 2,
+        workbook: { status: 'no-baseline' },
+        inbox: { unreadCount: 1, items: [item] },
+      },
+    })
+  })
+
+  it('focuses the chosen ID without handling it and resets on ordinary navigation', async () => {
+    listInbox.mockResolvedValue({
+      ok: true,
+      data: [other, { ...item, body: 'Original thread', read: false }],
+    })
+    const decide = vi.fn()
+    Object.assign(window.desk, { markMailHandled: decide })
+    render(<App />)
+    const link = await screen.findByRole('button', { name: 'Open message: Blue' })
+    expect(link).toHaveTextContent('Blue — mail')
+    expect(link).not.toHaveTextContent(item.source)
+    fireEvent.click(link)
+    const target = await screen.findByRole('article', { name: 'Blue' })
+    expect(target).toHaveFocus()
+    expect(target).toHaveTextContent('Original thread')
+    expect(target).toHaveTextContent('unread')
+    expect(decide).not.toHaveBeenCalled()
+    const rail = within(screen.getByRole('navigation', { name: 'Desk navigation' }))
+    fireEvent.click(rail.getByRole('button', { name: 'Desk' }))
+    fireEvent.click(rail.getByRole('button', { name: 'Inbox' }))
+    await screen.findByText('Original thread')
+    expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])(
+    'focuses a missing-item notice instead of guessing (empty=%s)',
+    async (empty) => {
+      listInbox.mockResolvedValue({ ok: true, data: empty ? [] : [other] })
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open message: Blue' }))
+      expect(await screen.findByText('That message is no longer in your inbox.')).toHaveFocus()
+      expect(screen.queryByText('From Desk')).not.toBeInTheDocument()
+    },
+  )
+})
