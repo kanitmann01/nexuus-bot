@@ -22,8 +22,10 @@ const register = (
   const ipcMain = {
     handle: (channel: string, listener: Listener) => listeners.set(channel, listener),
   } as unknown as IpcMain
+  const session = Symbol('fixture-session')
   const auth = {
     isUnlocked: unlocked,
+    unlockedSession: () => (unlocked() ? session : null),
     getState: vi.fn(() => ({
       state: (unlocked() ? 'unlocked' : 'locked') as 'unlocked' | 'locked',
     })),

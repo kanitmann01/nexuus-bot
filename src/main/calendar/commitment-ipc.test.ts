@@ -2,34 +2,51 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { IpcMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { IpcResult } from '../../shared/ipc-contract'
-import type { KeyCommitment } from '../../shared/key-commitment'
+import { IPC_CHANNELS, type IpcResult } from '../../shared/ipc-contract'
+import {
+  type KeyCommitment,
+  type KeyCommitmentCheckRequest,
+  keyCommitmentCheckTargetSchema,
+} from '../../shared/key-commitment'
 import {
   buildActivityCsv,
   createActivityRecorder,
   listActivity,
   listActivityForExport,
 } from '../activity/activity-store'
+import { createAuthService } from '../auth/auth-service'
 import { addCommitment, type CommitmentsResult } from '../commitment/commitments-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import {
   handleKeyCommitmentCheckRequest,
   handleKeyCommitmentRequest,
   handleOwnerCommitmentRequest,
+  registerIpcHandlers,
 } from '../ipc'
 import { readCalendarEvents } from './calendar-file'
+import { saveBreakdown, setCalendarPath } from './calendar-store'
+import { cacheKeyFor, createKeyCommitmentService, readCommitmentEvents } from './commitment'
 
 const APP_URL = 'file:///C:/app/out/renderer/index.html'
 const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
 const ID = '11111111-1111-4111-8111-111111111111'
 
+const target = keyCommitmentCheckTargetSchema.parse({
+  planRevision: 'a'.repeat(64),
+  itemId: 'b'.repeat(64),
+})
+const isActionCurrent = () => true
+const saved = { eventId: 'evt-1', idx: 0 }
+
 const readModel: KeyCommitment = {
   connected: true,
   meeting: { uid: 'evt-1', summary: 'Budget review', startsAt: 1, endsAt: 2, attendeeCount: 3 },
   breakdown: { subtasks: ['Read the pack'], followups: [], fallback: false },
-  subtaskChecks: [{ idx: 0, text: 'Read the pack', deadline: '', checked: false }],
+  subtaskChecks: [{ idx: 0, text: 'Read the pack', deadline: '', checked: false, target }],
   followupChecks: [],
+  needsCheckReview: false,
   entries: [{ source: 'calendar', idx: 0, text: 'Read the pack', checked: false }],
   ownerCommitments: [],
   setAsideCommitments: [],
@@ -43,7 +60,7 @@ describe('handleKeyCommitmentRequest', () => {
       senderUrl: APP_URL,
       payload: { mode: 'refresh' },
       navigationTargets,
-      keyCommitment: { read, toggleCheck: () => true },
+      keyCommitment: { read, toggleCheck: () => saved },
     })
     expect(result).toEqual({ ok: true, data: readModel })
     expect(read).toHaveBeenCalledWith('refresh')
@@ -54,7 +71,7 @@ describe('handleKeyCommitmentRequest', () => {
 
   it('rejects foreign senders and bad payloads before reading', async () => {
     const read = vi.fn(async () => readModel)
-    const keyCommitment = { read, toggleCheck: () => true }
+    const keyCommitment = { read, toggleCheck: () => saved }
     expect(
       await handleKeyCommitmentRequest({
         senderUrl: 'https://evil.example/',
@@ -77,23 +94,25 @@ describe('handleKeyCommitmentRequest', () => {
 
 describe('handleKeyCommitmentCheckRequest', () => {
   it('persists a check for a tracked event and refuses untracked steps', async () => {
-    const toggleCheck = vi.fn(() => true)
+    const toggleCheck = vi.fn(() => saved)
     expect(
       await handleKeyCommitmentCheckRequest({
+        isActionCurrent,
         senderUrl: APP_URL,
-        payload: { eventId: 'evt-1', idx: 3, checked: true },
+        payload: { ...target, checked: true },
         navigationTargets,
         keyCommitment: { read: async () => readModel, toggleCheck },
       }),
     ).toEqual({ ok: true, data: { saved: true } })
-    expect(toggleCheck).toHaveBeenCalledWith({ eventId: 'evt-1', idx: 3, checked: true })
+    expect(toggleCheck).toHaveBeenCalledWith({ ...target, checked: true }, isActionCurrent)
 
     expect(
       await handleKeyCommitmentCheckRequest({
+        isActionCurrent,
         senderUrl: APP_URL,
-        payload: { eventId: 'evt-1', idx: 0, checked: true },
+        payload: { ...target, checked: true },
         navigationTargets,
-        keyCommitment: { read: async () => readModel, toggleCheck: () => false },
+        keyCommitment: { read: async () => readModel, toggleCheck: () => null },
       }),
     ).toEqual({
       ok: false,
@@ -101,12 +120,13 @@ describe('handleKeyCommitmentCheckRequest', () => {
     })
   })
 
-  it('rejects an out-of-range position before touching the store', async () => {
-    const toggleCheck = vi.fn(() => true)
+  it('rejects positional requests before touching the store', async () => {
+    const toggleCheck = vi.fn(() => saved)
     expect(
       await handleKeyCommitmentCheckRequest({
+        isActionCurrent,
         senderUrl: APP_URL,
-        payload: { eventId: 'evt-1', idx: 9, checked: true },
+        payload: { ...target, eventId: 'evt-1', idx: 9, checked: true },
         navigationTargets,
         keyCommitment: { read: async () => readModel, toggleCheck },
       }),
@@ -235,10 +255,11 @@ describe('activity recording for owner commitment actions', () => {
     expect(csv).not.toContain(sentinel)
 
     const checked = await handleKeyCommitmentCheckRequest({
+      isActionCurrent,
       senderUrl: APP_URL,
-      payload: { eventId: 'evt-1', idx: 0, checked: true },
+      payload: { ...target, checked: true },
       navigationTargets,
-      keyCommitment: { read: async () => readModel, toggleCheck: () => true },
+      keyCommitment: { read: async () => readModel, toggleCheck: () => saved },
       activity,
     })
     expect(checked.ok).toBe(true)
@@ -251,6 +272,107 @@ describe('activity recording for owner commitment actions', () => {
     expect(JSON.stringify(afterCheck.rows)).not.toContain(sentinel)
     expect(JSON.stringify(afterCheck.rows)).not.toContain('Budget review')
   })
+
+  it.each(['lock and unlock', 'document replacement'])(
+    'retires an authorized Calendar check during %s',
+    async (transition) => {
+      const directory = mkdtempSync(join(tmpdir(), 'nexuus-calendar-session-'))
+      directories.push(directory)
+      const database = openDatabase(directory)
+      handles.push(database)
+      const now = new Date(2026, 11, 13, 9).getTime()
+      const path = join(directory, 'calendar.json')
+      writeFileSync(
+        path,
+        JSON.stringify({
+          events: [
+            {
+              id: 'fixture',
+              subject: 'Review',
+              start: new Date(now + 3_600_000).toISOString(),
+            },
+          ],
+        }),
+      )
+      setCalendarPath(database, path)
+      const source = () => readCommitmentEvents({ database, now })
+      const [meeting] = (await source()).events
+      if (!meeting) throw new Error('Missing synthetic meeting')
+      saveBreakdown(database, cacheKeyFor(meeting), {
+        subtasks: ['Read the agenda'],
+        followups: [],
+        fallback: false,
+      })
+      const service = createKeyCommitmentService({
+        database,
+        model: {
+          chat: async () => {
+            throw new Error('Unexpected provider call')
+          },
+        },
+      })
+      const view = async () => service.read({ ...(await source()), now, mode: 'cache-only' })
+      const target = (await view()).subtaskChecks[0]?.target
+      if (!target) throw new Error('Missing displayed task')
+
+      const auth = createAuthService({
+        database,
+        params: { cost: 1024, blockSize: 8, parallelization: 1, keyLength: 32 },
+      })
+      await auth.setup('only a synthetic passphrase')
+      const frame = { url: APP_URL }
+      const event = { sender: { mainFrame: frame }, senderFrame: frame }
+      type Handler = (event: unknown, request?: unknown) => unknown
+      const handlers = new Map<string, Handler>()
+      const ipcMain = {
+        handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
+      } as unknown as IpcMain
+      let documentGeneration = {}
+      let finishRead: () => void = () => undefined
+      const calendarReadGate = new Promise<void>((resolve) => {
+        finishRead = resolve
+      })
+      registerIpcHandlers(ipcMain, {
+        navigationTargets,
+        auth,
+        database,
+        model: {},
+        captureCalendarCheckOwner: () => {
+          const captured = documentGeneration
+          return () => captured === documentGeneration
+        },
+        keyCommitment: {
+          read: view,
+          toggleCheck: async (
+            request: KeyCommitmentCheckRequest,
+            isActionCurrent: () => boolean,
+          ) => {
+            await calendarReadGate
+            return service.toggleCheck({ ...(await source()), ...request, now, isActionCurrent })
+          },
+        },
+      } as never)
+      const click = handlers.get(IPC_CHANNELS.keyCommitmentCheck)
+      if (!click) throw new Error('Missing Calendar check handler')
+      const request = { ...target, checked: true }
+      const beforeTransition = click(event, request)
+      if (transition === 'lock and unlock') {
+        auth.logout()
+        await auth.login('only a synthetic passphrase')
+      } else {
+        documentGeneration = {}
+      }
+      finishRead()
+      await expect(beforeTransition).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'LOCKED' },
+      })
+      expect((await view()).subtaskChecks[0]?.checked).toBe(false)
+      expect(listActivity(database.sqlite).rows).toEqual([])
+      await expect(click(event, request)).resolves.toEqual({ ok: true, data: { saved: true } })
+      expect((await view()).subtaskChecks[0]?.checked).toBe(true)
+    },
+  )
 
   it('keeps a synthesized UID for storage but never records its embedded title in Activity', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexuus-calendar-activity-'))
@@ -265,10 +387,11 @@ describe('activity recording for owner commitment actions', () => {
     const [event] = await readCalendarEvents({ path, now })
     if (!event) throw new Error('Missing fixture')
     expect(event.uid).toContain(subject)
-    const toggleCheck = vi.fn(() => true)
+    const toggleCheck = vi.fn(() => ({ eventId: event.uid, idx: 1 }))
     for (const checked of [true, false]) {
-      const payload = { eventId: event.uid, idx: 1, checked }
+      const payload = { ...target, checked }
       const result = await handleKeyCommitmentCheckRequest({
+        isActionCurrent,
         senderUrl: APP_URL,
         payload,
         navigationTargets,
@@ -276,7 +399,7 @@ describe('activity recording for owner commitment actions', () => {
         activity,
       })
       expect(result.ok).toBe(true)
-      expect(toggleCheck).toHaveBeenCalledWith(payload)
+      expect(toggleCheck).toHaveBeenCalledWith(payload, isActionCurrent)
     }
     const raw = db.sqlite
       .prepare("SELECT target, detail_code FROM activity_events WHERE action = 'commitment-check'")

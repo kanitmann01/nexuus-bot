@@ -20,7 +20,6 @@ import {
   composeBrief,
 } from './brief/compose-brief'
 import { createCalendarConnectApi } from './calendar/calendar-connect'
-import type { CalendarEvent } from './calendar/calendar-file'
 import { getCalendarPath } from './calendar/calendar-store'
 import { composeCalendarView } from './calendar/calendar-view'
 import { createKeyCommitmentService, readCommitmentEvents } from './calendar/commitment'
@@ -216,6 +215,7 @@ const prepareFlowPackage = async (): Promise<string | null> => {
 }
 
 let mainWindow: BrowserWindow | null = null
+let calendarDocumentGeneration = Symbol('calendar-document')
 let presentation: PresentationService | undefined
 let followThrough: FollowThroughService | undefined
 let stopMailPolling: (() => void) | null = null
@@ -257,6 +257,7 @@ const createWindow = (onReady?: () => void): void => {
     if (mainWindow === window) mainWindow = null
   })
   bindPresentationOwner(window.webContents, (id) => {
+    if (mainWindow === window) calendarDocumentGeneration = Symbol('calendar-document')
     presentation?.close(id)
     followThrough?.retire()
   })
@@ -509,10 +510,6 @@ void app.whenReady().then(() => {
   })
   // Commitment reads use the lookback reader so a just-ended meeting stays
   // selectable inside its grace window; the Calendar page reads separately.
-  const readCalendarEvents = (): Promise<{
-    connected: boolean
-    events: readonly CalendarEvent[]
-  }> => readCommitmentEvents({ database: opened, now: Date.now() })
   const briefSnapshots = new Map<
     number,
     {
@@ -587,6 +584,14 @@ void app.whenReady().then(() => {
     navigationTargets: rendererNavigationTargets(),
     auth,
     onAuthUnlocked: startBackgroundWork,
+    captureCalendarCheckOwner: (sender) => {
+      const generation = calendarDocumentGeneration
+      return () =>
+        calendarDocumentGeneration === generation &&
+        mainWindow !== null &&
+        !mainWindow.isDestroyed() &&
+        mainWindow.webContents === sender
+    },
     onAuthLocked: () => {
       followThrough?.retire('LOCKED')
       stopBackgroundWork()
@@ -631,9 +636,9 @@ void app.whenReady().then(() => {
       // brief, and this read never makes a model call.
       let commitmentSection: ReturnType<(typeof keyCommitmentService)['briefSection']>
       try {
-        const calendar = await readCalendarEvents()
+        const calendar = await readCommitmentEvents({ database: opened, now })
         commitmentSection = calendar.connected
-          ? keyCommitmentService.briefSection({ events: calendar.events, now })
+          ? keyCommitmentService.briefSection({ ...calendar, now })
           : undefined
       } catch {
         commitmentSection = undefined
@@ -737,14 +742,13 @@ void app.whenReady().then(() => {
           now: Date.now(),
           mode: mode === 'ensure' && !canRunBackgroundAi(opened) ? 'cache-only' : mode,
         }),
-      toggleCheck: async ({ eventId, idx, checked }) => {
-        const calendar = await readCalendarEvents()
+      toggleCheck: async (request, isActionCurrent) => {
+        const calendar = await readCommitmentEvents({ database: opened, now: Date.now() })
         return keyCommitmentService.toggleCheck({
-          eventId,
-          idx,
-          checked,
+          ...request,
+          ...calendar,
           now: Date.now(),
-          events: calendar.events,
+          isActionCurrent,
         })
       },
     },

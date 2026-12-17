@@ -29,9 +29,8 @@ const build = (
   buildBriefCandidates({
     now: NOW,
     events: [event()],
-    breakdownForEvent: () => null,
+    openPrepForEvent: () => [],
     allBreakdowns: [],
-    checksForEvent: () => new Map(),
     ownerCommitmentTexts: [],
     hasBrief: () => false,
     ...overrides,
@@ -73,21 +72,17 @@ describe('buildBriefCandidates actionable lines', () => {
     expect(build({ events: [event({ attendeeNames: [], attendees: 0 })] })).toHaveLength(0)
   })
 
-  it('never cites a fallback breakdown, own or followed up', () => {
+  it('never pulls a follow-up chip from a fallback breakdown', () => {
     const fallback = breakdown({
       subtasks: ['Generic step one'],
       followups: [{ text: 'Ask Ada Lovelace about it', deadline: '' }],
       fallback: true,
     })
-    expect(build({ breakdownForEvent: () => fallback, allBreakdowns: [fallback] })).toHaveLength(0)
+    expect(build({ allBreakdowns: [fallback] })).toHaveLength(0)
   })
 
-  it('cites only unchecked subtasks of the real own breakdown', () => {
-    const own = breakdown({ subtasks: ['Done already', 'Still open task'] })
-    const found = build({
-      breakdownForEvent: () => own,
-      checksForEvent: () => new Map([[0, true]]),
-    })
+  it('cites the calendar projection’s open prep items', () => {
+    const found = build({ openPrepForEvent: () => ['Still open task'] })
     expect(found).toHaveLength(1)
     expect(found[0]?.card.body).toContain('Open commitment: Still open task')
     expect(found[0]?.card.body).not.toContain('Done already')

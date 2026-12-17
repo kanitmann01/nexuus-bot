@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Commitment } from '../../shared/commitment'
-import type { KeyCommitment } from '../../shared/key-commitment'
+import { type KeyCommitment, keyCommitmentCheckTargetSchema } from '../../shared/key-commitment'
 import { CommitmentCard } from './commitment-card'
 
 const owner = (overrides: Partial<Commitment> = {}): Commitment => ({
@@ -12,6 +12,12 @@ const owner = (overrides: Partial<Commitment> = {}): Commitment => ({
   updatedAt: 1,
   ...overrides,
 })
+
+const target = (item: string, revision = 'a') =>
+  keyCommitmentCheckTargetSchema.parse({
+    planRevision: revision.repeat(64),
+    itemId: item.repeat(64),
+  })
 
 const tracked = (overrides: Partial<KeyCommitment> = {}): KeyCommitment => ({
   connected: true,
@@ -27,8 +33,13 @@ const tracked = (overrides: Partial<KeyCommitment> = {}): KeyCommitment => ({
     followups: [{ text: 'Send numbers', deadline: 'tomorrow' }],
     fallback: false,
   },
-  subtaskChecks: [{ idx: 0, text: 'Read the pack', deadline: '', checked: false }],
-  followupChecks: [{ idx: 3, text: 'Send numbers', deadline: 'tomorrow', checked: true }],
+  subtaskChecks: [
+    { idx: 0, text: 'Read the pack', deadline: '', checked: false, target: target('b') },
+  ],
+  followupChecks: [
+    { idx: 3, text: 'Send numbers', deadline: 'tomorrow', checked: true, target: target('c') },
+  ],
+  needsCheckReview: false,
   entries: [],
   ownerCommitments: [owner()],
   setAsideCommitments: [],
@@ -82,10 +93,54 @@ describe('CommitmentCard', () => {
 
     fireEvent.click(subtask)
     expect(desk.setKeyCommitmentCheck).toHaveBeenCalledWith({
-      eventId: 'evt-1',
-      idx: 0,
+      ...target('b'),
       checked: true,
     })
+  })
+
+  it('reloads the current plan after a stale click without replaying it or generating prep', async () => {
+    desk.setKeyCommitmentCheck.mockResolvedValue({
+      ok: false,
+      error: { code: 'CALENDAR_UNAVAILABLE', message: 'Calendar prep changed' },
+    })
+    desk.getKeyCommitment.mockResolvedValueOnce({ ok: true, data: tracked() })
+    desk.getKeyCommitment.mockResolvedValueOnce({
+      ok: true,
+      data: tracked({
+        subtaskChecks: [
+          {
+            idx: 0,
+            text: 'Review the decision',
+            deadline: '',
+            checked: false,
+            target: target('f', 'd'),
+          },
+        ],
+      }),
+    })
+    render(<CommitmentCard />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Read the pack' }))
+    expect(await screen.findByRole('checkbox', { name: 'Review the decision' })).not.toBeChecked()
+    expect(desk.getKeyCommitment.mock.calls).toEqual([['ensure'], ['cache-only']])
+    expect(desk.setKeyCommitmentCheck.mock.calls).toEqual([[{ ...target('b'), checked: true }]])
+  })
+
+  it('shows unverified older marks as a review cue, not a completion', async () => {
+    desk.getKeyCommitment.mockResolvedValue({
+      ok: true,
+      data: tracked({
+        needsCheckReview: true,
+        subtaskChecks: [
+          { idx: 0, text: 'Duplicate agenda step', deadline: '', checked: false, target: null },
+        ],
+      }),
+    })
+    render(<CommitmentCard />)
+    const duplicate = await screen.findByRole('checkbox', { name: 'Duplicate agenda step' })
+    expect(duplicate).toBeDisabled()
+    expect(duplicate).not.toBeChecked()
+    expect(screen.getByText(/Older checkmarks weren.t carried over/)).toBeVisible()
+    expect(desk.setKeyCommitmentCheck).not.toHaveBeenCalled()
   })
 
   it('fallback steps are labelled not tracked and render no checkboxes', async () => {

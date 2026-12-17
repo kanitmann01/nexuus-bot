@@ -5,8 +5,12 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createActivityRecorder, listActivity } from '../activity/activity-store'
 import type { CalendarEvent } from '../calendar/calendar-file'
-import { saveBreakdown, setCalendarPath, setCheck } from '../calendar/calendar-store'
-import { cacheKeyFor } from '../calendar/commitment'
+import { saveBreakdown, setCalendarPath } from '../calendar/calendar-store'
+import {
+  cacheKeyFor,
+  createKeyCommitmentService,
+  readCommitmentEvents,
+} from '../calendar/commitment'
 import { addCommitment } from '../commitment/commitments-store'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { createInboxCardsApi } from '../inbox/inbox-card-service'
@@ -45,10 +49,9 @@ interface Env {
 const makeEnv = (options: {
   readonly sample?: boolean
   readonly events: readonly CalendarEvent[]
-  readonly readCalendarEvents?: () => Promise<{
-    connected: boolean
-    events: readonly CalendarEvent[]
-  }>
+  readonly readCalendarEvents?: NonNullable<
+    Parameters<typeof createRecommendStep>[0]['readCalendarEvents']
+  >
 }): Env => {
   const dir = mkdtempSync(join(tmpdir(), 'nexuus-recommend-'))
   directories.push(dir)
@@ -90,14 +93,33 @@ const makeEnv = (options: {
   }
 }
 
-const seedCompellingMeeting = (env: Env): void => {
-  const target = meeting()
+const seedCompellingMeeting = async (env: Env, target = meeting()): Promise<void> => {
   saveBreakdown(env.database, cacheKeyFor(target), {
     subtasks: ['Checked and done item', 'Send Ada the signed renewal'],
     followups: [{ text: 'Follow up with Ada Lovelace on pricing', deadline: '' }],
     fallback: false,
   })
-  setCheck(env.database, target.uid, 0, true)
+  const service = createKeyCommitmentService({
+    database: env.database,
+    model: {
+      chat: async () => {
+        throw new Error('Unexpected model call')
+      },
+    },
+  })
+  const calendar = await readCommitmentEvents({ database: env.database, now: NOW })
+  const displayed = await service.read({ ...calendar, now: NOW, mode: 'cache-only' })
+  const check = displayed.subtaskChecks[0]?.target
+  if (!check) throw new Error('Missing calendar target')
+  expect(
+    service.toggleCheck({
+      ...calendar,
+      ...check,
+      now: NOW,
+      checked: true,
+      isActionCurrent: () => true,
+    }),
+  ).not.toBeNull()
   const added = addCommitment(env.database, {
     text: 'Email Ada Lovelace the renewal draft',
     id: '00000000-0000-4000-8000-000000000001',
@@ -109,7 +131,13 @@ const seedCompellingMeeting = (env: Env): void => {
 describe('recommend step brief filing', () => {
   it('files exactly one brief card per meeting ever, across passes and decisions', async () => {
     const env = makeEnv({ events: [meeting()] })
-    seedCompellingMeeting(env)
+    await seedCompellingMeeting(env)
+
+    saveBreakdown(env.database, cacheKeyFor(meeting()), {
+      subtasks: ['Send Ada the signed renewal', 'Checked and done item'],
+      followups: [{ text: 'Follow up with Ada Lovelace on pricing', deadline: '' }],
+      fallback: false,
+    })
 
     expect(await env.runRecommend()).toEqual({ briefs: 1 })
     const listed = env.cards.list()
@@ -153,7 +181,7 @@ describe('recommend step brief filing', () => {
 
   it('files nothing while the sample desk is active', async () => {
     const env = makeEnv({ events: [meeting()], sample: true })
-    seedCompellingMeeting(env)
+    await seedCompellingMeeting(env)
     expect(await env.runRecommend()).toEqual({ briefs: 0 })
     expect(env.cards.list().waiting).toHaveLength(0)
   })
@@ -211,8 +239,9 @@ describe('recommend step brief filing', () => {
 
 describe('recommend step window', () => {
   it('ignores meetings more than an hour out', async () => {
-    const env = makeEnv({ events: [meeting({ startsAt: NOW + HOUR + 60_000 })] })
-    seedCompellingMeeting(env)
+    const late = meeting({ startsAt: NOW + HOUR + 60_000, endsAt: NOW + 2 * HOUR })
+    const env = makeEnv({ events: [late] })
+    await seedCompellingMeeting(env, late)
     expect(await env.runRecommend()).toEqual({ briefs: 0 })
   })
 })

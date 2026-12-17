@@ -1,8 +1,10 @@
-import { type JSX, useCallback, useEffect, useState } from 'react'
+import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
 import type { Commitment } from '../../shared/commitment'
 import {
   KEY_COMMITMENT_FALLBACK_LABEL,
   type KeyCommitment,
+  type KeyCommitmentCheckItem,
+  type KeyCommitmentCheckTarget,
   type KeyCommitmentMode,
 } from '../../shared/key-commitment'
 import { BUTTON } from './control-styles'
@@ -42,19 +44,24 @@ export function CommitmentCard({
   const [editDraft, setEditDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const latestLoad = useRef(0)
 
   const load = useCallback(async (mode: KeyCommitmentMode) => {
     if (typeof window.desk.getKeyCommitment !== 'function') return
+    const request = ++latestLoad.current
     setState((previous) => (previous.status === 'ready' ? previous : { status: 'loading' }))
     try {
       const result = await window.desk.getKeyCommitment(mode)
+      if (request !== latestLoad.current) return
       if (!result.ok) {
         setState({ status: 'error', message: result.error.message })
         return
       }
       setState({ status: 'ready', data: result.data })
     } catch {
-      setState({ status: 'error', message: 'The main process did not respond.' })
+      if (request === latestLoad.current) {
+        setState({ status: 'error', message: 'The main process did not respond.' })
+      }
     }
   }, [])
 
@@ -85,26 +92,36 @@ export function CommitmentCard({
     }
   }
 
-  const toggleCalendar = async (idx: number, checked: boolean): Promise<void> => {
-    if (state.status !== 'ready' || !state.data.meeting) return
-    const eventId = state.data.meeting.uid
-    setState({
-      status: 'ready',
-      data: {
-        ...state.data,
-        subtaskChecks: state.data.subtaskChecks.map((item) =>
-          item.idx === idx ? { ...item, checked } : item,
-        ),
-        followupChecks: state.data.followupChecks.map((item) =>
-          item.idx === idx ? { ...item, checked } : item,
-        ),
-        entries: state.data.entries.map((entry) =>
-          entry.source === 'calendar' && entry.idx === idx ? { ...entry, checked } : entry,
-        ),
-      },
+  const toggleCalendar = async (
+    target: KeyCommitmentCheckTarget | null,
+    checked: boolean,
+  ): Promise<void> => {
+    if (target === null || busy) return
+    const matches = ({ target: row }: KeyCommitmentCheckItem) =>
+      row?.planRevision === target.planRevision && row.itemId === target.itemId
+    setBusy(true)
+    setActionError(null)
+    setState((previous) => {
+      if (previous.status !== 'ready') return previous
+      const { data } = previous
+      const row = [...data.subtaskChecks, ...data.followupChecks].find(matches)
+      if (!row) return previous
+      const update = (item: KeyCommitmentCheckItem): KeyCommitmentCheckItem =>
+        item.target !== null && matches(item) ? { ...item, checked } : item
+      return {
+        status: 'ready',
+        data: {
+          ...data,
+          subtaskChecks: data.subtaskChecks.map(update),
+          followupChecks: data.followupChecks.map(update),
+          entries: data.entries.map((entry) =>
+            entry.source === 'calendar' && entry.idx === row.idx ? { ...entry, checked } : entry,
+          ),
+        },
+      }
     })
     try {
-      const result = await window.desk.setKeyCommitmentCheck({ eventId, idx, checked })
+      const result = await window.desk.setKeyCommitmentCheck({ ...target, checked })
       if (!result.ok) {
         setActionError(result.error.message)
         await load('cache-only')
@@ -112,6 +129,8 @@ export function CommitmentCard({
     } catch {
       setActionError('The main process did not respond.')
       await load('cache-only')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -293,6 +312,11 @@ export function CommitmentCard({
               ) : (
                 <>
                   <p className="mt-1 text-xs text-[var(--muted)]">Calendar · tracked checks</p>
+                  {state.data.needsCheckReview ? (
+                    <p className="text-xs text-[var(--muted)]">
+                      Older checkmarks weren&apos;t carried over. Review these steps.
+                    </p>
+                  ) : null}
                   <ul className="m-0 pl-5">
                     {state.data.subtaskChecks.map((item) => (
                       <li key={item.idx}>
@@ -301,8 +325,9 @@ export function CommitmentCard({
                             type="checkbox"
                             aria-label={item.text}
                             checked={item.checked}
+                            disabled={busy || item.target === null}
                             onChange={(event) =>
-                              void toggleCalendar(item.idx, event.target.checked)
+                              void toggleCalendar(item.target, event.target.checked)
                             }
                           />{' '}
                           {item.text}
@@ -316,8 +341,9 @@ export function CommitmentCard({
                             type="checkbox"
                             aria-label={item.text}
                             checked={item.checked}
+                            disabled={busy || item.target === null}
                             onChange={(event) =>
-                              void toggleCalendar(item.idx, event.target.checked)
+                              void toggleCalendar(item.target, event.target.checked)
                             }
                           />{' '}
                           {item.text}
