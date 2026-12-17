@@ -29,7 +29,17 @@ export const passLocalProfileGate = async (window: Page): Promise<void> => {
  * calendar for later, and open the desk. A profile that already completed setup
  * is unlocked and left alone.
  */
-export const enterDesk = async (window: Page, key?: string): Promise<void> => {
+export const dismissDeskTour = async (window: Page): Promise<void> => {
+  const tour = window.getByRole('dialog', { name: 'Desk tour' })
+  await tour.getByRole('button', { name: 'Skip tour' }).click()
+  await expect(tour).toHaveCount(0)
+}
+
+export const enterDesk = async (
+  window: Page,
+  key?: string,
+  options?: { keepTour?: boolean },
+): Promise<void> => {
   await passLocalProfileGate(window)
   const dialog = window.getByRole('dialog')
   // The gate resolves after the first window exists: wait for either the modal
@@ -48,5 +58,5 @@ export const enterDesk = async (window: Page, key?: string): Promise<void> => {
     .getByRole('button', { name: key === undefined ? 'Set up later' : 'Continue' })
     .click()
   await dialog.getByRole('button', { name: 'Open my desk' }).click()
-  await expect(dialog).toHaveCount(0)
+  if (!options?.keepTour) await dismissDeskTour(window)
 }

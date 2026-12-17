@@ -1,6 +1,7 @@
 import { type JSX, type ReactNode, useCallback, useState } from 'react'
 import type { IpcResult } from '../../shared/ipc-contract'
 import { BUTTON } from './control-styles'
+import { DeskTourGate } from './desk-tour'
 import { OnboardingModal } from './onboarding-modal'
 import { useIpcResult } from './use-ipc-result'
 
@@ -69,6 +70,6 @@ export function FirstRunGate({ children }: FirstRunGateProps): JSX.Element {
   return showModal ? (
     <OnboardingModal onClose={() => setDismissed(true)} onComplete={() => setDone(true)} />
   ) : (
-    <>{children}</>
+    <DeskTourGate offerOnMount={done}>{children}</DeskTourGate>
   )
 }
