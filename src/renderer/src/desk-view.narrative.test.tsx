@@ -105,6 +105,14 @@ describe('DeskView: the agent-authored narrative', () => {
       /isn't usable/i,
     ],
     [
+      'sample data is still connected',
+      {
+        message: 'AI summaries are paused because this desk may include sample data.',
+        cause: 'sample' as const,
+      },
+      /summaries are paused because this desk may include sample data/i,
+    ],
+    [
       'calls turned off',
       { message: 'AI calls are turned off in settings.', cause: 'disabled' as const },
       /turning them back on is what will help/i,

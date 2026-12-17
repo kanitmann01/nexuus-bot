@@ -37,6 +37,7 @@ import { getLatestDigest } from './database/digest-repository'
 import { listInboxItems, seedInboxIfEmpty } from './database/inbox-repository'
 import { resolveDataDirectory } from './database/paths'
 import {
+  beginLocalGenerationCheck,
   confirmRunningVersion,
   getRollbackTarget,
   getUpdateChannel,
@@ -451,7 +452,7 @@ void app.whenReady().then(() => {
   }> => readCommitmentEvents({ database: opened, now: Date.now() })
   const briefSnapshots = new Map<
     number,
-    { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief> }
+    { input: ComposeBriefInput; brief: ReturnType<typeof composeBrief>; localOnly: () => boolean }
   >()
   let lastBriefTime = 0
   autoUpdater.forceDevUpdateConfig = !app.isPackaged
@@ -510,6 +511,7 @@ void app.whenReady().then(() => {
     readBrief: async () => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now
+      const localOnly = beginLocalGenerationCheck(opened)
       const dataSourcePath = dataSource.get().path
       // Cache-only commitment section: a calendar failure must not break the
       // brief, and this read never makes a model call.
@@ -522,6 +524,7 @@ void app.whenReady().then(() => {
       } catch {
         commitmentSection = undefined
       }
+      localOnly()
       // Digest section: the latest stored row only, omitted on any failure
       // or when nothing has been written yet. This read never writes.
       let digestSection: ReturnType<typeof getLatestDigest>
@@ -547,7 +550,8 @@ void app.whenReady().then(() => {
         now,
       }
       const brief = composeBrief(input)
-      briefSnapshots.set(now, { input, brief })
+      localOnly()
+      briefSnapshots.set(now, { input, brief, localOnly })
       if (briefSnapshots.size > 32)
         briefSnapshots.delete(briefSnapshots.keys().next().value as number)
       return brief
@@ -560,6 +564,7 @@ void app.whenReady().then(() => {
       const result = await generateBrief({
         ...snapshot.input,
         brief: snapshot.brief,
+        localOnly: snapshot.localOnly,
         model,
         knowledge: readBriefKnowledge(memory),
         ...(listed.ok ? { commitments: listed.data } : { commitmentsError: listed.error.code }),
@@ -589,15 +594,7 @@ void app.whenReady().then(() => {
       reopen: (id) => commitmentEnvelope(reopenCommitment(opened, { id, now: Date.now() })),
     },
     keyCommitment: {
-      read: async (mode) => {
-        const calendar = await readCalendarEvents()
-        return keyCommitmentService.read({
-          connected: calendar.connected,
-          events: calendar.events,
-          now: Date.now(),
-          mode,
-        })
-      },
+      read: (mode) => keyCommitmentService.readCurrent({ now: Date.now(), mode }),
       toggleCheck: async ({ eventId, idx, checked }) => {
         const calendar = await readCalendarEvents()
         return keyCommitmentService.toggleCheck({

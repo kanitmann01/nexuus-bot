@@ -13,6 +13,7 @@ import {
   UNREADABLE_CONNECTION_MESSAGE,
   UNREADABLE_KEY_MESSAGE,
 } from '../model/model-client'
+import { isSampleInboxItemId } from '../sample-desk'
 import { type ComposeBriefInput, composeBrief } from './compose-brief'
 
 export type BriefKnowledge = Pick<MemoryRecord, 'id' | 'kind' | 'content'>
@@ -26,6 +27,8 @@ export interface GenerateBriefInput extends ComposeBriefInput {
   readonly commitmentsError?: string
   readonly callId?: string
   readonly brief?: Brief
+  /** Recheck the source snapshot immediately before generation. */
+  readonly localOnly?: () => boolean
 }
 
 const MAX_MANIFEST = 20,
@@ -68,6 +71,25 @@ export const briefManifest = (
     .map((commitment) => `brief:commitment:${commitment.id}`),
 ]
 
+/** Cache rows predate source provenance: after a workbook switch and clear,
+ * an old digest or meeting preview may still describe the sample calendar.
+ * Keep those and any previous narrative on Desk only. Derive the request and
+ * its manifest from the same allowlist, never the whole renderer snapshot. */
+const providerBrief = ({ generatedAt, workbook, inbox }: Brief): Brief => {
+  const items = inbox.items.filter((item) => !isSampleInboxItemId(item.id))
+  const omitted = inbox.items.length - items.length
+  return {
+    generatedAt,
+    workbook:
+      workbook.status === 'missing'
+        ? { ...workbook, expectedPath: '' }
+        : workbook.status === 'invalid'
+          ? { status: 'invalid', expectedPath: '' }
+          : workbook,
+    inbox: { unreadCount: Math.max(0, inbox.unreadCount - omitted), items },
+  }
+}
+
 /**
  * Compose the prompt that asks the model to write the brief.
  *
@@ -96,11 +118,10 @@ Lead with what matters most and say why it matters; skip anything that does not 
 If the workbook or inbox is degraded, say plainly what failed and what he can do about it.
 You may use the known context above, but do not invent facts about him.
 If commitments are listed, say what is still open and leave out what is finished.
-${brief.sample ? "The workbook and inbox are SAMPLE data, not Kanit's real work. Say so when you mention them, and never present them as real." : ''}
 
 ${commitmentLine}
 
-Deterministic brief data: ${JSON.stringify(brief)}`,
+Deterministic brief data: ${JSON.stringify(providerBrief(brief))}`,
   ).text
 }
 
@@ -147,7 +168,7 @@ const narrative = async (
   knowledge: readonly BriefKnowledge[],
   callId: string,
 ): Promise<Brief['narrative']> => {
-  const allEntries = briefManifest(brief, knowledge, input.commitments)
+  const allEntries = briefManifest(providerBrief(brief), knowledge, input.commitments)
   // Never under-report what was sent: the capped list names how many entries it hides.
   const manifest =
     allEntries.length > MAX_MANIFEST
@@ -187,6 +208,20 @@ const narrative = async (
  */
 export const generateBrief = async (input: GenerateBriefInput): Promise<Brief> => {
   const brief = input.brief ?? composeBrief(input)
+  // A sample can coexist with real calendar, inbox and memory entries.
+  // A stale narrative request must not transmit either kind of data.
+  if (input.sample || brief.sample || input.localOnly?.()) {
+    return {
+      ...brief,
+      narrative: failed(
+        'AI summaries are paused because this desk may include sample data.',
+        [],
+        null,
+        false,
+        'sample',
+      ),
+    }
+  }
   const knowledge = formatMemoryCandidates(input.knowledge ?? [], '').entries
   return {
     ...brief,

@@ -74,6 +74,7 @@ export const briefNarrativeCauseSchema = z.enum([
   'invalid-endpoint',
   'unreadable',
   'disabled',
+  'sample',
 ])
 export type BriefNarrativeCause = z.infer<typeof briefNarrativeCauseSchema>
 

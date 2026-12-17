@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import type { UpdateChannel } from '../../shared/ipc-contract'
 import type { DatabaseHandle } from './database'
 import { meta } from './schema'
@@ -70,6 +70,41 @@ export const SAMPLE_DESK_SEEDED_SETTING_KEY = 'sample_desk_seeded'
 
 export const isSampleDataActive = (database: SettingsDatabase): boolean =>
   getSetting(database, SAMPLE_DATA_SETTING_KEY) === '1'
+
+// Present for the lifetime of the sample, independently of the selected workbook.
+export const SAMPLE_SOURCE_SETTING_KEY = 'sample_source_path'
+
+/** Only a fresh or cleanly cleared desk may generate an automatic summary.
+ * A sample calendar or inbox can survive a change of workbook. A missing or
+ * damaged flag alongside other sample markers is not permission to send. */
+export const requiresLocalGeneration = (database: SettingsDatabase): boolean => {
+  try {
+    const markers = database.orm
+      .select({ key: meta.key, value: meta.value })
+      .from(meta)
+      .where(
+        inArray(meta.key, [
+          SAMPLE_DATA_SETTING_KEY,
+          SAMPLE_DESK_SEEDED_SETTING_KEY,
+          SAMPLE_SOURCE_SETTING_KEY,
+        ]),
+      )
+      .all()
+    return markers.some(({ key, value }) => key !== SAMPLE_DATA_SETTING_KEY || value !== '0')
+  } catch {
+    return true
+  }
+}
+
+/** Check before and after each awaited source and at dispatch. Once a read
+ * observes a sample or unavailable settings, only a new read can send. */
+export const beginLocalGenerationCheck = (database: SettingsDatabase): (() => boolean) => {
+  let blocked = requiresLocalGeneration(database)
+  return () => {
+    blocked ||= requiresLocalGeneration(database)
+    return blocked
+  }
+}
 
 /** Set once Arrival has been completed, with or without an AI key. */
 export const ARRIVAL_COMPLETED_SETTING_KEY = 'arrival_completed'
