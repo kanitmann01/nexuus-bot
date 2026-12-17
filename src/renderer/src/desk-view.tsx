@@ -678,11 +678,11 @@ export function DeskView({
             ) : null}
           </h2>
           <WorkbookSection workbook={state.data.workbook} generatedAt={state.data.generatedAt} />
-          <SourceFreshnessPanel />
           {(state.data.workbook.status === 'missing' && !state.data.workbook.hadBaseline) ||
           state.data.workbook.status === 'invalid' ? (
             <DeskDataRecovery onChanged={refreshQuietly} />
           ) : null}
+          <SourceFreshnessPanel />
         </>
       )}
       {state.status === 'error' && canRetry && (

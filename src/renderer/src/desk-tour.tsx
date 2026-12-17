@@ -16,7 +16,7 @@ const STEPS = [
   {
     title: 'See what changed on Desk',
     body: 'Start with the opening brief. Review workbook changes and what needs attention before choosing what to open.',
-    hint: 'If you want to practice, use Get started → Try sample data when that option is available. Examples are labeled and don’t connect your accounts.',
+    hint: 'If you want to practice, use Opening brief → Use the sample desk when that option is available. Examples are labeled and don’t connect your accounts.',
   },
   {
     title: 'Open the source',
