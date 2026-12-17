@@ -179,6 +179,7 @@ export const seedFollowThrough = (state: FollowThroughState, now: number): Follo
       item(aurora.id, 'Confirm who will own the rollout checklist', 24),
       item(aurora.id, 'Confirm coverage for launch day', 28),
       item(aurora.id, 'Confirm the rehearsal time', 2),
+      item(aurora.id, 'Confirm who will send the rollout update', 30),
       item(redwood.id, 'Confirm the support handoff owner', 24),
     ],
   }

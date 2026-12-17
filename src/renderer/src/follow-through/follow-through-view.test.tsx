@@ -87,6 +87,7 @@ describe('Follow-through screen (mocked local IPC)', () => {
     render(<FollowThroughViewScreen initialMode="sample" onBack={() => {}} />)
     const result = await screen.findByRole('region', { name: 'Confirm the venue' })
     expect(screen.getByText('Fictional sample')).toBeVisible()
+    expect(screen.getByText(/You can link any future fictional review now/)).toBeVisible()
     expect(followThrough.mock.calls.map(([request]) => request)).toEqual([
       { kind: 'read', mode: 'sample' },
     ])
