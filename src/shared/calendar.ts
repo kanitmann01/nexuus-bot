@@ -41,8 +41,11 @@ export type CalendarSourceKind = z.infer<typeof calendarSourceKindSchema>
 
 export const calendarViewSchema = z.strictObject({
   connected: z.boolean(),
-  /** The connected file, or null when none is. */
-  path: z.string().nullable(),
+  /** File name only. The field keeps its legacy name, never a directory. */
+  path: z
+    .string()
+    .regex(/^[^/\\]+$/u)
+    .nullable(),
   /** Upcoming events in the reader's window, soonest first. */
   events: z.array(calendarEventSchema),
   /** When the source file said it was generated (epoch ms), or null. */

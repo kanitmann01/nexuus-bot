@@ -1,3 +1,4 @@
+import { win32 } from 'node:path'
 import { type CalendarView, MAX_ATTENDEE_NAMES, MAX_PREP_ITEMS } from '../../shared/calendar'
 import { type CalendarEvent, readCalendarDocument } from './calendar-file'
 import { type CalendarDatabase, getCalendarPath } from './calendar-store'
@@ -92,7 +93,8 @@ export const composeCalendarView = async ({
   const conflicts = conflictUids(document.events)
   return {
     connected: true,
-    path,
+    // The persisted path belongs to main. win32 accepts both separators.
+    path: win32.basename(path),
     events: document.events.map((event) => toView(event, conflicts)),
     generatedAt: document.generatedAt,
     sourceKind: document.sourceKind,

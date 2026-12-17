@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CalendarView } from '../../shared/calendar'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { createAskService } from '../ask/ask-service'
 import { createStoreReader, STORE_REFUSED_PREFIX } from '../ask/store-reads'
+import { setCalendarPath } from '../calendar/calendar-store'
+import { composeCalendarView } from '../calendar/calendar-view'
 import { type DatabaseHandle, openDatabase } from '../database/database'
 import { inboxItems } from '../database/schema'
 import {
@@ -167,35 +168,43 @@ describe('workbook and calendar handler real paths', () => {
   it('records the calendar basename and event count only', async () => {
     const db = freshDb()
     const TITLE = 'SENTINEL-EVENT-TITLE-3390'
-    const view: CalendarView = {
-      connected: true,
-      path: '/private/SENTINEL-PATH-3390/trips.ics',
-      sourceKind: 'ics',
-      generatedAt: 1,
-      events: [
-        {
-          uid: 'u1',
-          summary: TITLE,
-          startsAt: 1_800_000_000_000,
-          endsAt: null,
-          location: 'SENTINEL-LOCATION-3390',
-          allDay: false,
-          attendees: 1,
-          attendeeNames: ['SENTINEL-ATTENDEE-3390'],
-          conflict: false,
-          prep: [],
-        },
-      ],
-    }
+    const path = join(freshDirectory('SENTINEL-PATH-3390-'), 'trips.ics')
+    writeFileSync(
+      path,
+      [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:u1',
+        `SUMMARY:${TITLE}`,
+        'DTSTART:20260401T091500Z',
+        'LOCATION:SENTINEL-LOCATION-3390',
+        'ATTENDEE;CN=SENTINEL-ATTENDEE-3390:mailto:test@example.invalid',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+    )
+    setCalendarPath(db, path)
     const result = await handleCalendarViewRequest({
       senderUrl: APP_URL,
       payload: {},
       navigationTargets,
       calendarName: () => 'trips.ics',
       activity: createActivityRecorder({ database: db }),
-      readCalendarView: async () => view,
+      readCalendarView: () => composeCalendarView({ database: db, now: Date.UTC(2026, 3, 1, 8) }),
     })
-    expect(result.ok).toBe(true)
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        path: 'trips.ics',
+        events: [
+          {
+            summary: TITLE,
+            location: 'SENTINEL-LOCATION-3390',
+            attendeeNames: ['SENTINEL-ATTENDEE-3390'],
+          },
+        ],
+      },
+    })
     const rows = activityRows(db)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({

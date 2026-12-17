@@ -17,7 +17,7 @@ const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
 
 const sample: CalendarView = {
   connected: true,
-  path: 'C:/calendar/work.ics',
+  path: 'work.ics',
   events: [
     {
       uid: 'one',
@@ -77,6 +77,20 @@ describe('handleCalendarPickFile', () => {
         pickFile: async () => picked,
       }),
     ).toEqual({ ok: true, data: picked })
+  })
+
+  it('does not expose a directory on the nested picked view or in its error', async () => {
+    const view = { ...sample, path: String.raw`\\server\private-folder\work.ics` }
+    const result = await guardIpcHandlerAsync(() =>
+      handleCalendarPickFile({
+        senderUrl: APP_URL,
+        payload: undefined,
+        navigationTargets,
+        pickFile: async () => ({ changed: true, view }),
+      }),
+    )
+    expect(result).toMatchObject({ ok: false, error: { code: 'INTERNAL' } })
+    expect(JSON.stringify(result)).not.toContain('private-folder')
   })
 
   // Pins the strict union: a cancelled pick cannot smuggle a view through.
