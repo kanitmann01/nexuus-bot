@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { inArray } from 'drizzle-orm'
 import { MAIL_THREAD_ITEM_PREFIX } from '../shared/mail'
 import type { WorkbookRoleColumns } from '../shared/workbook'
+import { ASK_SOURCE_EPOCH_KEY } from './ask/ask-source-policy'
 import { clearCalendarPath, getCalendarPath, setCalendarPath } from './calendar/calendar-store'
 import type { DataSourceApi } from './data-source'
 import type { DatabaseHandle } from './database/database'
@@ -451,6 +453,7 @@ export const createSampleDeskApi = (
         setSetting(transaction, SAMPLE_SOURCE_SETTING_KEY, folder)
         setSetting(transaction, DATA_SOURCE_SETTING_KEY, folder)
         setSetting(transaction, SAMPLE_DATA_SETTING_KEY, '1')
+        setSetting(transaction, ASK_SOURCE_EPOCH_KEY, randomUUID())
       })
       if (wireCalendar) setCalendarPath(database, calendarPath)
       if (wireMail) setSetting(database, MAIL_FOLDER_SETTING_KEY, mailFolder)
@@ -518,6 +521,7 @@ export const createSampleDeskApi = (
         deleteSetting(transaction, SAMPLE_CARD_IDS_SETTING_KEY)
         deleteSetting(transaction, SAMPLE_SOURCE_SETTING_KEY)
         deleteSetting(transaction, SAMPLE_PREVIOUS_SOURCE_SETTING_KEY)
+        setSetting(transaction, ASK_SOURCE_EPOCH_KEY, randomUUID())
       })
       onCleared?.()
       return { cleared: true }

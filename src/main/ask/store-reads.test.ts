@@ -103,6 +103,21 @@ const writeCalendar = (starts: number[]): string => {
 }
 
 describe('store reads: bounded and labelled data', () => {
+  it('withholds a reserved sample mail identity even if its text changed', async () => {
+    seedInbox(
+      item(
+        'mail-thread:Sample mail: Northwind renewal timing',
+        'ALTERED-SAMPLE',
+        T0,
+        'changed body',
+      ),
+      item('mail-thread:Real renewal', 'REAL-RENEWAL', T0 + 1),
+    )
+    const result = await readStore({ store: 'inbox' })
+    expect(result.text).not.toContain('ALTERED-SAMPLE')
+    expect(result.text).not.toContain('changed body')
+    expect(result.sources).toEqual([{ name: 'REAL-RENEWAL' }])
+  })
   it('caps the inbox at the newest 20 and says how many exist', async () => {
     // pins: an unbounded inbox read and a count line that hides the rest
     seedInbox(...Array.from({ length: 25 }, (_, i) => item(`i${i}`, `Item ${i}`, T0 + i)))

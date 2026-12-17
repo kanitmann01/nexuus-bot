@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/ipc-channels'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { setSetting } from '../database/settings-repository'
 import { createAskService } from './ask-service'
 
 const APP_URL = pathToFileURL('/app/out/renderer/index.html').toString()
@@ -41,7 +42,7 @@ const provider = {
 const run = async (
   onOwnerTurn: ((question: string) => void) | undefined,
   options?: { readonly contextText?: string },
-): Promise<void> => {
+) => {
   const service = createAskService({
     provider: provider as never,
     navigationTargets,
@@ -52,7 +53,7 @@ const run = async (
     }),
     onOwnerTurn,
   })
-  await service.start({
+  return service.start({
     sender: sender as never,
     senderUrl: APP_URL,
     payload: {
@@ -75,6 +76,28 @@ afterEach(() => {
 })
 
 describe('onOwnerTurn hook', () => {
+  it('does not dispatch Ask while sample sources survive a workbook switch', async () => {
+    setSetting(db, 'sample_data', '1')
+    setSetting(db, 'sample_source_path', join(tmp, 'sample-desk'))
+    setSetting(db, 'data_source_path', join(tmp, 'other-workbook'))
+    const hook = vi.fn()
+    const result = await run(hook)
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'ASK_SAMPLE_LOCAL', message: expect.stringContaining('if Desk offers') },
+    })
+    expect(streamPrompt).toBe('')
+    expect(hook).not.toHaveBeenCalled()
+  })
+  it('does not tell a marker-only profile that an unavailable Clear action will work', async () => {
+    setSetting(db, 'sample_desk_seeded', '1')
+    const result = await run(undefined)
+    expect(streamPrompt).toBe('')
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('needs repair') },
+    })
+  })
   it('receives the owner question only, without store context', async () => {
     const hook = vi.fn()
     await run(hook)

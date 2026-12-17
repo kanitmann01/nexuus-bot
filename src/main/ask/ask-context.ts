@@ -5,7 +5,7 @@ import { CalendarFileError, readCalendarEventsSync } from '../calendar/calendar-
 import { getCalendarPath } from '../calendar/calendar-store'
 import type { DatabaseHandle } from '../database/database'
 import { listInboxItems } from '../database/inbox-repository'
-import { isSampleDataSource } from '../sample-desk'
+import { isSampleDataSource, isSampleInboxItemId } from '../sample-desk'
 import { readWorkbookDelta, WorkbookDeltaError } from '../workbook/workbook-delta-service'
 import { legacyRowLine, mappedRowLine, workbookSourceName } from '../workbook/workbook-format'
 
@@ -144,7 +144,7 @@ export const gatherAskContext = async ({
 
   try {
     for (const item of listInboxItems(database)
-      .filter((entry) => !entry.read)
+      .filter((entry) => !entry.read && !isSampleInboxItemId(entry.id))
       .slice(0, 20)) {
       const title = item.title.trim()
       lines.push(`${title} - ${truncateBytes(item.body)}`)

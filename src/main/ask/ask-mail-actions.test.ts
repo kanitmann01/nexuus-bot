@@ -499,14 +499,14 @@ describe('review round 1', () => {
     expect(ends()).toEqual(['complete', 'complete', 'complete'])
   })
 
-  it('still ends the answer and explains when the resolver throws unexpectedly', async () => {
+  it('does not ask or propose if settings cannot verify source provenance', async () => {
     seedThread()
     create()
     replies.push(fence(replyAction('Thanks.')))
     db.sqlite.exec('DROP TABLE meta')
     await ask()
-    expect(ends()).toEqual(['complete'])
-    expect(answerFor(1)).toContain(REPLY_NOTICE)
+    expect(ends()).toEqual([])
+    expect(replies).toHaveLength(1)
     expect(proposals()).toHaveLength(0)
   })
 
