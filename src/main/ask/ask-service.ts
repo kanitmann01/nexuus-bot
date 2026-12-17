@@ -13,6 +13,7 @@ import {
   proposalTarget,
 } from '../../shared/action'
 import {
+  ASK_TRANSPORT_SILENCE_MS,
   type AskCancelResult,
   type AskEvent,
   type AskStartResult,
@@ -85,6 +86,7 @@ interface Job {
   toolReceipts: { tool: string; outcome: string }[]
   sources: { name: string }[]
   seq: number
+  lastTransportEventAt: number
   controller: AbortController
   terminal: boolean
   /** True while an accepted request is still reading its context; it holds its queue slot. */
@@ -106,6 +108,7 @@ interface Job {
   toolSuppressed: boolean
   timer?: ReturnType<typeof setTimeout> | undefined
   idleTimer?: ReturnType<typeof setTimeout> | undefined
+  pendingReadProgress?: ReturnType<typeof setTimeout> | undefined
   overallTimer?: ReturnType<typeof setTimeout> | undefined
   /** A commitment proposal the tool round made, published only after the terminal end. */
   pendingAction?: ActionPayload | undefined
@@ -168,6 +171,8 @@ const ACTION_NOTICE = '\n\nThe action request could not be read, so no action wa
 const REPLY_NOTICE =
   '\n\nThis reply could not be prepared from this thread, so nothing was proposed.'
 const MAX_TOOL_ROUNDS = 4
+const PROVIDER_PROGRESS_INTERVAL_MS = ASK_TRANSPORT_SILENCE_MS / 3
+const READ_PROGRESS_AT_MS = STORE_READ_DEADLINE_MS / 2
 /** How many open commitments one tool result lists. */
 const COMMITMENT_LIST_LIMIT = 20
 /** One bounded line, cut by code point so a multi-byte character is never split. */
@@ -528,6 +533,7 @@ export const createAskService = ({
     const parsed = askEventSchema.parse({ ...event, requestId: job.id, seq: job.seq })
     doc.sender.send(IPC_CHANNELS.askEvent, parsed)
     job.seq++
+    job.lastTransportEventAt = performance.now()
   }
   const flush = (doc: DocumentState, job: Job): void => {
     clearTimeout(job.timer)
@@ -669,6 +675,7 @@ export const createAskService = ({
     job.terminal = true
     clearTimeout(job.idleTimer)
     clearTimeout(job.overallTimer)
+    clearTimeout(job.pendingReadProgress)
     if (reason === 'cancelled') job.controller.abort()
     else if (error?.code === 'MODEL_TIMEOUT' || error?.code === 'ASK_OVERALL_TIMEOUT')
       job.controller.abort('timeout')
@@ -796,6 +803,21 @@ export const createAskService = ({
       clearTimeout(job.idleTimer)
       job.idleTimer = setTimeout(() => timeout(false), ASK_IDLE_MS)
     }
+    const announceProgress = (): void => {
+      if (job.terminal || doc.active !== job) return
+      try {
+        emit(doc, job, { type: 'progress' })
+      } catch {
+        return
+      }
+    }
+    const providerActivity = (): void => {
+      activity()
+      if (performance.now() - job.lastTransportEventAt >= PROVIDER_PROGRESS_INTERVAL_MS) {
+        announceProgress()
+      }
+    }
+    job.lastTransportEventAt = performance.now()
     activity()
     job.overallTimer = setTimeout(() => timeout(true), ASK_OVERALL_MS)
     try {
@@ -844,7 +866,15 @@ export const createAskService = ({
           return
         }
         let completed = false
-        for await (const raw of provider.stream(job.question, job.controller.signal, activity)) {
+        let providerRoundOpen = true
+        const onRoundActivity = () => {
+          if (providerRoundOpen) providerActivity()
+        }
+        for await (const raw of provider.stream(
+          job.question,
+          job.controller.signal,
+          onRoundActivity,
+        )) {
           if (job.terminal) return
           activity()
           const parsed = partSchema.safeParse(raw)
@@ -867,6 +897,7 @@ export const createAskService = ({
             return
           }
         }
+        providerRoundOpen = false
         if (job.terminal) return
         if (staleSources()) {
           end(doc, job, 'error', {
@@ -895,7 +926,16 @@ export const createAskService = ({
         // idle deadline. The read deadline bounds a store read instead.
         clearTimeout(job.idleTimer)
         job.idleTimer = undefined
+        const readingStore = tool.tool === 'read-store'
+        if (readingStore) {
+          announceProgress()
+          if (job.terminal) return
+          job.pendingReadProgress = setTimeout(announceProgress, READ_PROGRESS_AT_MS)
+        }
         const result = await runTool(tool, doc, job)
+        clearTimeout(job.pendingReadProgress)
+        job.pendingReadProgress = undefined
+        if (readingStore) announceProgress()
         if (job.terminal) {
           // A cancelled or overall-timed-out ask keeps no prior-task evidence
           // (doc.previous is only set on complete), so this receipt is recorded
@@ -997,6 +1037,7 @@ export const createAskService = ({
         toolReceipts: [],
         sources: [],
         seq: 0,
+        lastTransportEventAt: 0,
         controller: new AbortController(),
         terminal: false,
         gathering: true,

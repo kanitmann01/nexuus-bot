@@ -1,6 +1,6 @@
 import { type FormEvent, type JSX, useEffect, useId, useRef, useSyncExternalStore } from 'react'
 import { type Proposal, proposalSchema } from '../../shared/action'
-import { askEventSchema } from '../../shared/ask'
+import { ASK_TRANSPORT_SILENCE_MS, askEventSchema } from '../../shared/ask'
 import type { IpcError } from '../../shared/ipc-contract'
 import { AiKeyPrompt } from './ai-key-prompt'
 import { AskApprovalCard, type CardState } from './ask-approval-card'
@@ -74,7 +74,7 @@ export function createConversationStore() {
     request.watchdog = setTimeout(() => {
       finish(id, 'failed', transportError)
       bestCancel(id)
-    }, 30_000)
+    }, ASK_TRANSPORT_SILENCE_MS)
   }
   const advance = (): void => {
     const next = answers.find((a) => a.state === 'streaming')
@@ -128,6 +128,7 @@ export function createConversationStore() {
       request.seq++
       if (request.watchdog) arm(id)
       const event = parsed.data
+      if (event.type === 'progress') return
       if (event.type === 'chunk') {
         if (!streamedOnce) {
           streamedOnce = true

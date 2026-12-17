@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { type IpcResult, ipcErrorSchema } from './ipc-contract'
 import { modelChatRequestSchema } from './model'
 
+export const ASK_TRANSPORT_SILENCE_MS = 30_000
+
 const id = z.string().uuid()
 export const askRequestSchema = z.strictObject({
   requestId: id,
@@ -10,6 +12,7 @@ export const askRequestSchema = z.strictObject({
 export const askCancelRequestSchema = z.strictObject({ requestId: id })
 const base = { requestId: id, seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }
 export const askEventSchema = z.union([
+  z.strictObject({ ...base, type: z.literal('progress') }),
   z.strictObject({ ...base, type: z.literal('chunk'), text: z.string().min(1) }),
   z.strictObject({
     ...base,
