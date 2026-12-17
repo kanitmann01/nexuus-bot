@@ -1,13 +1,19 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkbookRow } from '../../shared/workbook'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { DATA_SOURCE_SETTING_KEY, deleteSetting, setSetting } from '../database/settings-repository'
 import { listSnapshots } from '../database/workbook-snapshot-repository'
 import { xlsxOf } from './__fixtures__/xlsx-builder'
-import { MAX_WORKBOOK_BYTES, readWorkbookDelta, WorkbookDeltaError } from './workbook-delta-service'
+import {
+  chooseWorkbookFile,
+  MAX_WORKBOOK_BYTES,
+  readWorkbookDelta,
+  WorkbookDeltaError,
+} from './workbook-delta-service'
 
 /*
  * Stable `WorkbookDeltaError.code` values (the contract these tests pin):
@@ -96,6 +102,119 @@ describe('readWorkbookDelta: errors', () => {
       n: 0,
     })
   })
+
+  it.each([true, false])(
+    'refuses a stale requested folder before reading rows (readOnly: %s)',
+    async (readOnly) => {
+      const db = freshDatabase()
+      const folder = sourceWith(csv('a,before,100,2026-03-01T00:00:00Z'))
+      const other = sourceWith(csv('b,elsewhere,300,2026-03-01T00:00:00Z'))
+      setSetting(db, DATA_SOURCE_SETTING_KEY, folder)
+      await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+      writeWorkbook(folder, csv('a,private,200,2026-03-01T00:00:00Z'))
+      setSetting(db, DATA_SOURCE_SETTING_KEY, other)
+      const afterRowsRead = vi.fn()
+      await expect(
+        readWorkbookDelta({
+          db,
+          dataSourcePath: folder,
+          now: T0 + HOUR_MS,
+          readOnly,
+          afterRowsRead,
+        }),
+      ).rejects.toMatchObject({ code: 'source_changed' })
+      expect(afterRowsRead).not.toHaveBeenCalled()
+      expect(listSnapshots(db, resolve(folder))).toHaveLength(1)
+      expect(listSnapshots(db, resolve(other))).toEqual([])
+      // A bad file in the old folder must not even be opened to report a format error.
+      writeWorkbook(folder, 'invalid')
+      await expect(
+        readWorkbookDelta({ db, dataSourcePath: folder, now: T0 + HOUR_MS, readOnly }),
+      ).rejects.toMatchObject({ code: 'source_changed' })
+    },
+  )
+
+  it('does not treat a failed final mapping check as verified legacy mode', async () => {
+    const db = freshDatabase()
+    const dataSourcePath = sourceWith(csv('a,before,100,2026-03-01T00:00:00Z'))
+    await readWorkbookDelta({ db, dataSourcePath, now: T0 })
+    writeWorkbook(dataSourcePath, csv('a,changed,200,2026-03-01T00:00:00Z'))
+    const mapping = vi.spyOn(await import('./workbook-mapping'), 'getWorkbookMapping')
+    try {
+      await expect(
+        readWorkbookDelta({
+          db,
+          dataSourcePath,
+          now: T0 + HOUR_MS,
+          readOnly: true,
+          afterRowsRead: () => {
+            mapping.mockImplementationOnce(() => {
+              throw new Error('settings unavailable')
+            })
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'source_changed' })
+    } finally {
+      mapping.mockRestore()
+    }
+    expect(listSnapshots(db, resolve(dataSourcePath))).toHaveLength(1)
+  })
+
+  it.each(['default to saved', 'saved to saved', 'saved to default'])(
+    'refuses a folder change (%s) when the first file is untouched',
+    async (scenario) => {
+      const db = freshDatabase()
+      const folder = sourceWith(csv('a,before,100,2026-03-01T00:00:00Z'))
+      const other = sourceWith(csv('b,elsewhere,300,2026-03-01T00:00:00Z'))
+      if (scenario !== 'default to saved') setSetting(db, DATA_SOURCE_SETTING_KEY, folder)
+      await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+      writeWorkbook(folder, csv('a,private,200,2026-03-01T00:00:00Z'))
+      await expect(
+        readWorkbookDelta({
+          db,
+          dataSourcePath: folder,
+          now: T0 + HOUR_MS,
+          readOnly: true,
+          afterRowsRead: () =>
+            scenario === 'saved to default'
+              ? deleteSetting(db, DATA_SOURCE_SETTING_KEY)
+              : setSetting(db, DATA_SOURCE_SETTING_KEY, other),
+        }),
+      ).rejects.toMatchObject({ code: 'source_changed' })
+      expect(listSnapshots(db, resolve(folder))).toHaveLength(1)
+      expect(listSnapshots(db, resolve(other))).toEqual([])
+    },
+  )
+
+  it.each([false, true])(
+    'detects an atomic replacement with the same size and timestamp (pending mapping: %s)',
+    async (pending) => {
+      const db = freshDatabase()
+      const folder = sourceWith(csv('a,initial,100,2026-03-01T00:00:00Z'))
+      const path = join(folder, 'workbook.csv')
+      const next = join(folder, 'replacement.csv')
+      if (pending) {
+        const filePath = join(folder, 'picked.csv')
+        writeFileSync(filePath, 'Pending mapping')
+        chooseWorkbookFile({ db, dataSourcePath: folder, filePath, now: T0 })
+      }
+      await readWorkbookDelta({ db, dataSourcePath: folder, now: T0 })
+      writeWorkbook(folder, csv('a,old,200,2026-03-01T00:00:00Z'))
+      writeFileSync(next, csv('a,new,300,2026-03-01T00:00:00Z'))
+      for (const file of [path, next]) utimesSync(file, new Date(T0), new Date(T0))
+      const read = { db, dataSourcePath: folder, now: T0 + HOUR_MS, readOnly: true }
+      await expect(
+        readWorkbookDelta({
+          ...read,
+          afterRowsRead: () => renameSync(next, path),
+        }),
+      ).rejects.toMatchObject({ code: 'source_changed' })
+      expect(await readWorkbookDelta(read)).toMatchObject({
+        delta: { changed: [{ before: { text: 'initial' }, after: { text: 'new' } }] },
+      })
+      expect(listSnapshots(db, resolve(folder))).toHaveLength(1)
+    },
+  )
 
   it('reads a workbook.xlsx when the folder has no workbook.csv', async () => {
     const db = freshDatabase()

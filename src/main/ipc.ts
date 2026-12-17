@@ -221,7 +221,7 @@ import { handleStudioRequest, type StudioOperation } from './studio/studio-ipc'
 import type { StudioStore } from './studio/studio-store'
 import { type UpdateErrorCode, type Updater, UpdaterError } from './updater/updater'
 import type { WorkbookConnectApi } from './workbook/workbook-connect'
-import { WorkbookDeltaError } from './workbook/workbook-delta-service'
+import { SOURCE_CHANGED_MESSAGE, WorkbookDeltaError } from './workbook/workbook-delta-service'
 import { workbookPath } from './workbook/workbook-files'
 import { workbookSourceName } from './workbook/workbook-format'
 
@@ -1064,6 +1064,7 @@ const workbookFailure = (error: WorkbookDeltaError) => {
     invalid_csv: 'WORKBOOK_INVALID',
     file_too_large: 'WORKBOOK_INVALID',
     worker_failed: 'WORKBOOK_READ_FAILED',
+    source_changed: 'WORKBOOK_READ_FAILED',
     mapping_invalid: 'WORKBOOK_INVALID',
   } as const
   const messages = {
@@ -1072,6 +1073,7 @@ const workbookFailure = (error: WorkbookDeltaError) => {
     invalid_csv: 'The workbook could not be read.',
     file_too_large: 'The workbook is too large.',
     worker_failed: 'The workbook reader did not finish.',
+    source_changed: SOURCE_CHANGED_MESSAGE,
     mapping_invalid: error.message,
   } as const
   return failure(codes[error.code], messages[error.code])

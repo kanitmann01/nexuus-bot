@@ -512,7 +512,6 @@ void app.whenReady().then(() => {
       const now = Math.max(Date.now(), lastBriefTime + 1)
       lastBriefTime = now
       const localOnly = beginLocalGenerationCheck(opened)
-      const dataSourcePath = dataSource.get().path
       // Cache-only commitment section: a calendar failure must not break the
       // brief, and this read never makes a model call.
       let commitmentSection: ReturnType<(typeof keyCommitmentService)['briefSection']>
@@ -537,6 +536,8 @@ void app.whenReady().then(() => {
       } catch {
         digestSection = null
       }
+      // The active workbook folder may have changed during the calendar read.
+      const dataSourcePath = dataSource.get().path
       const input = {
         workbook: await captureWorkbook(() =>
           readWorkbookDelta({ db: opened, dataSourcePath, now }),
