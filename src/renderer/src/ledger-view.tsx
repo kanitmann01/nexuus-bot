@@ -234,6 +234,8 @@ export function ActivityView(): JSX.Element {
   const loadedPages = Math.max(1, Math.ceil((entries?.length ?? 0) / PAGE_SIZE))
   const legacy = detail !== null && detail.requestText === null && detail.responseText === null
   const hasMore = entries !== null && nextOffset < total
+  const searchPending = searchInput.trim() !== search
+  const canExport = entries !== null && !busy && !searchPending
 
   // Text is fetched only for the open model-call row, and again after a refresh.
   const detailRequest = useRef(0)
@@ -295,6 +297,17 @@ export function ActivityView(): JSX.Element {
     search: string
     showRoutine: boolean
   }): void => {
+    if (busy) return
+    if (next.kind === kindFilter && next.search === search && next.showRoutine === showRoutine)
+      return
+    // Never leave an old, potentially broader result visible/exportable
+    // under new controls if the filtered read fails.
+    setEntries(null)
+    setCounts({})
+    setTotal(0)
+    setNextOffset(0)
+    setRoutineHidden(0)
+    setExportMessage(null)
     setKindFilter(next.kind)
     setSearch(next.search)
     setShowRoutine(next.showRoutine)
@@ -303,7 +316,9 @@ export function ActivityView(): JSX.Element {
   }
 
   const exportCsv = async (): Promise<void> => {
+    if (!canExport) return
     setExportMessage(null)
+    setError(null)
     setBusy(true)
     try {
       const result = await window.desk.exportActivity({
@@ -317,7 +332,7 @@ export function ActivityView(): JSX.Element {
       }
       setExportMessage(
         result.data.saved
-          ? `Saved ${result.data.count} rows to the file you chose. The CSV holds the newest 10,000 rows across all sources, respecting the filters and routine setting above.`
+          ? `Saved ${result.data.count} ${result.data.count === 1 ? 'row' : 'rows'} to the file you chose. The CSV holds the newest 10,000 rows across all sources, respecting the filters and routine setting above.`
           : 'No file was saved.',
       )
     } catch {
@@ -350,15 +365,24 @@ export function ActivityView(): JSX.Element {
           <input
             type="search"
             value={searchInput}
+            maxLength={200}
             data-activity-search
             className="min-w-0 flex-1 rounded-[var(--r-field)] border border-[var(--rule-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]"
-            onChange={(event) => setSearchInput(event.target.value)}
+            onChange={(event) => {
+              setSearchInput(event.target.value)
+              setExportMessage(null)
+            }}
           />
         </label>
         <button type="submit" className={BUTTON} disabled={busy}>
           Search
         </button>
       </form>
+      {searchPending ? (
+        <p className="m-0 max-w-[620px] text-xs text-[var(--muted)]" role="status">
+          Press Search to apply this text before exporting.
+        </p>
+      ) : null}
       <div className="flex max-w-[620px] flex-wrap items-center gap-2">
         <button
           type="button"
@@ -402,7 +426,12 @@ export function ActivityView(): JSX.Element {
         ) : null}
       </div>
       <div className="flex max-w-[620px] items-center justify-end gap-3">
-        <button type="button" className={BUTTON} disabled={busy} onClick={() => void exportCsv()}>
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={!canExport}
+          onClick={() => void exportCsv()}
+        >
           Export CSV
         </button>
         <button
@@ -464,7 +493,11 @@ export function ActivityView(): JSX.Element {
       {entries === null && !error ? <p role="status">Loading activity…</p> : null}
       {entries && entries.length === 0 ? (
         <section aria-label="Activity" className={CARD}>
-          No activity has been recorded yet.
+          {!showRoutine && routineHidden > 0
+            ? 'Only routine work matches. Choose Show routine work to see it.'
+            : search || kindFilter
+              ? 'No activity matches these filters.'
+              : 'No activity has been recorded yet.'}
         </section>
       ) : null}
       {entries && entries.length > 0 ? (
