@@ -375,6 +375,19 @@ describe('desk shell', () => {
     expect(listInbox).toHaveBeenCalledTimes(1)
   })
 
+  it('opens PDF export receipts from the Builder roster and resets on the normal Activity route', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View PDF export activity' }))
+    expect(await screen.findByText('No PDF export activity yet.')).toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Activity' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Agents' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Activity' }))
+    expect(await screen.findByText('No activity has been recorded yet.')).toBeVisible()
+    expect(screen.queryByText('Presentation PDF exports')).toBeNull()
+  })
+
   it('keeps a dismissed update hidden when settings is reopened', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))

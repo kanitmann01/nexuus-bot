@@ -41,7 +41,11 @@ const focusReviewPanel = (id: string): void => {
   heading?.scrollIntoView?.({ block: 'start' })
 }
 
-export function AgentsView(): JSX.Element {
+export function AgentsView({
+  onOpenPdfActivity,
+}: {
+  onOpenPdfActivity?: (() => void) | undefined
+} = {}): JSX.Element {
   const [open, setOpen] = useState(false)
   const returning = useRef(false)
   useEffect(() => {
@@ -72,6 +76,11 @@ export function AgentsView(): JSX.Element {
       <button type="button" id="open-builder" className={PRIMARY} onClick={() => setOpen(true)}>
         Open Presentation Builder
       </button>
+      {onOpenPdfActivity ? (
+        <button type="button" className={`${BUTTON} ml-2`} onClick={onOpenPdfActivity}>
+          View PDF export activity
+        </button>
+      ) : null}
       <p className={`mb-0 ${CAPTION}`}>No AI calls, uploads or automatic sharing.</p>
     </section>
   )

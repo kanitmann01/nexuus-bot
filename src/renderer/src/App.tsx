@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useEffect, useRef, useState } from 'react'
+import { type ActivityPreset, PRESENTATION_PDF_EXPORTS } from '../../shared/activity-preset'
 import { type DeskHealth, deskHealthLabel } from '../../shared/desk-health'
 import { AskDrawer } from './ask-drawer'
 import { AskView, createConversationStore } from './ask-view'
@@ -66,20 +67,30 @@ export function App(): JSX.Element {
   const [settingsFocus, setSettingsFocus] = useState<SettingsFocusTarget | null>(null)
   const [inboxTarget, setInboxTarget] = useState<InboxTarget>()
   const [meetingTarget, setMeetingTarget] = useState<MeetingTarget>()
+  const [activityPreset, setActivityPreset] = useState<ActivityPreset>()
+  const routeHeading = useRef<HTMLHeadingElement>(null)
+  const focusRoute = useRef<ViewId | undefined>(undefined)
   const [studioWriteInFlight, setStudioWriteInFlight] = useState(false)
   // One guard for every path that changes the screen (the rail, the Ask
   // drawer's route to Settings, any shortcut): a Studio write's outcome lives
   // in the screen that started it, so leaving during one loses it.
   const changeView = useCallback(
-    (next: ViewId, target?: InboxTarget | MeetingTarget) => {
+    (next: ViewId, target?: InboxTarget | MeetingTarget | ActivityPreset, focus = false) => {
       if (studioWriteInFlight) return
       setSettingsFocus(null)
-      setInboxTarget(target && 'kind' in target ? target : undefined)
-      setMeetingTarget(target && 'uid' in target ? target : undefined)
+      focusRoute.current = focus ? next : undefined
+      setActivityPreset(typeof target === 'string' ? target : undefined)
+      setInboxTarget(typeof target === 'object' && 'kind' in target ? target : undefined)
+      setMeetingTarget(typeof target === 'object' && 'uid' in target ? target : undefined)
       setActive(next)
     },
     [studioWriteInFlight],
   )
+  useEffect(() => {
+    if (focusRoute.current !== active) return
+    focusRoute.current = undefined
+    routeHeading.current?.focus()
+  }, [active])
   const openCalendar = (meeting: MeetingTarget): void => changeView('calendar', meeting)
   const openSettingsAt = useCallback(
     (focus: SettingsFocusTarget): boolean => {
@@ -226,7 +237,13 @@ export function App(): JSX.Element {
       <main inert={askOpen} className="relative flex flex-col gap-7 overflow-y-auto px-11 py-9">
         <header className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="m-0 text-[26px] font-semibold tracking-[-0.01em]">{view.label}</h1>
+            <h1
+              ref={routeHeading}
+              tabIndex={-1}
+              className="m-0 text-[26px] font-semibold tracking-[-0.01em]"
+            >
+              {view.label}
+            </h1>
             <p className="mt-1.5 mb-0 text-sm text-[var(--muted)]">{view.hint}</p>
           </div>
           <ReadinessPill />
@@ -255,7 +272,13 @@ export function App(): JSX.Element {
             <InboxView focusTarget={inboxTarget} />
           </div>
         ) : active === 'ledger' ? (
-          <ActivityView />
+          <ActivityView
+            key={activityPreset ?? 'all'}
+            initialPreset={activityPreset}
+            onBackToAgents={
+              activityPreset ? () => changeView('agents', undefined, true) : undefined
+            }
+          />
         ) : active === 'studio' ? (
           <StudioView onWriteInFlightChange={setStudioWriteInFlight} />
         ) : active === 'memory' ? (
@@ -263,7 +286,9 @@ export function App(): JSX.Element {
         ) : active === 'calendar' ? (
           <CalendarView focusMeeting={meetingTarget} />
         ) : active === 'agents' ? (
-          <AgentsView />
+          <AgentsView
+            onOpenPdfActivity={() => changeView('ledger', PRESENTATION_PDF_EXPORTS, true)}
+          />
         ) : (
           <>
             <SettingsView focusTarget={settingsFocus} onFocusTargetHandled={clearSettingsFocus} />

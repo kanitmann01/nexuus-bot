@@ -106,6 +106,28 @@ const openModelRow = async (container: HTMLElement): Promise<HTMLElement> => {
 }
 
 describe('ActivityView', () => {
+  it('keeps the PDF preset on failed refresh and CSV, then restores generic Activity', async () => {
+    const desk = install(async () => page([]))
+    render(<ActivityView initialPreset="presentation-pdf-exports" />)
+    expect(await screen.findByText('No PDF export activity yet.')).toBeVisible()
+    const preset = 'presentation-pdf-exports'
+    expect(desk.listActivity).toHaveBeenLastCalledWith(expect.objectContaining({ preset }))
+    desk.listActivity.mockResolvedValueOnce(failure)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(desk.listActivity).toHaveBeenLastCalledWith(expect.objectContaining({ preset }))
+    const exportCsv = screen.getByRole('button', { name: 'Export CSV' })
+    await waitFor(() => expect(exportCsv).toBeEnabled())
+    fireEvent.click(exportCsv)
+    expect(desk.exportActivity).toHaveBeenLastCalledWith({ showRoutine: false, preset })
+    const clear = screen.getByRole('button', { name: 'Clear PDF export filter' })
+    await waitFor(() => expect(clear).toBeEnabled())
+    fireEvent.click(clear)
+    expect(await screen.findByText('No activity has been recorded yet.')).toBeVisible()
+    expect(desk.listActivity.mock.calls.at(-1)?.[0]).not.toHaveProperty('preset')
+  })
   it('says plainly when nothing has been recorded yet', async () => {
     install(async () => page([]))
     render(<ActivityView />)

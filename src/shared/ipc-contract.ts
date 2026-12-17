@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PRESENTATION_PDF_EXPORTS } from './activity-preset'
 import { briefNarrativeSchema, briefSchema } from './brief'
 import { calendarViewSchema } from './calendar'
 import {
@@ -233,6 +234,7 @@ export type ActivityEntry = z.infer<typeof activityEntrySchema>
 /** A bounded trail page; routine rows are excluded unless asked for. */
 export const activityListRequestSchema = z
   .object({
+    preset: z.literal(PRESENTATION_PDF_EXPORTS).optional(),
     kind: activityKindSchema.optional(),
     search: z.string().trim().max(200).optional(),
     showRoutine: z.boolean().optional(),
@@ -256,6 +258,7 @@ export type ActivityListResult = z.infer<typeof activityListResultSchema>
 /** Export the rows matching the same filters; main owns the save dialog. */
 export const activityExportRequestSchema = z
   .object({
+    preset: z.literal(PRESENTATION_PDF_EXPORTS).optional(),
     kind: activityKindSchema.optional(),
     search: z.string().trim().max(200).optional(),
     showRoutine: z.boolean().optional(),
