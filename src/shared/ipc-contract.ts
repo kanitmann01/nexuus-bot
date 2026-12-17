@@ -673,6 +673,7 @@ export const mailStateViewSchema = z.object({
   signInUrl: z.string(),
   selfAddress: z.string(),
   observedOutbound: z.boolean(),
+  disconnected: z.literal(true).optional(),
 })
 
 export type MailStateViewIpc = z.infer<typeof mailStateViewSchema>

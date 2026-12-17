@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type DatabaseHandle, openDatabase } from '../database/database'
+import { createSampleDeskApi } from '../sample-desk'
 import { MailFolderError } from './mail-core'
 import { createMailService, isAllowedMailSetupUrl, mailSetupUrls } from './mail-service'
 
@@ -24,6 +25,36 @@ afterEach(() => {
 })
 
 describe('mail service', () => {
+  it('an explicit disconnect overrides environment defaults and sample auto-wiring', async () => {
+    const { database, data } = fresh()
+    const options = {
+      database,
+      dataDirectory: data,
+      clock: () => 1,
+      env: { NEXUUS_MAIL_FOLDER: data },
+      openExternal: async () => {},
+    }
+    const service = createMailService(options)
+    expect((await service.setFolder(null)).disconnected).toBe(true)
+    const sample = createSampleDeskApi(
+      database,
+      data,
+      { get: () => ({ path: data, isDefault: true }) },
+      undefined,
+      undefined,
+      {},
+    )
+    sample.use()
+    expect(await createMailService(options).poll()).toMatchObject({
+      disconnected: true,
+      status: { state: 'unconfigured', folder: null },
+    })
+    sample.clear()
+    expect(await createMailService(options).setFolder(data)).toMatchObject({
+      status: { state: 'watching', folder: data },
+    })
+    expect(createMailService(options).getState().disconnected).toBeUndefined()
+  })
   it('starts unconfigured and publishes the exact setup pages', () => {
     const { database, data } = fresh()
     const state = createMailService({

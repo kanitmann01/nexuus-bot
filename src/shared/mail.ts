@@ -70,6 +70,8 @@ export interface MailStateView {
   readonly selfAddress: string
   /** Whether the last poll saw at least one outbound .eml from that address. */
   readonly observedOutbound: boolean
+  /** Present only after an owner explicitly disconnects the local reader. */
+  readonly disconnected?: true
 }
 
 export const emptyMailStatus = (): MailStatus => ({

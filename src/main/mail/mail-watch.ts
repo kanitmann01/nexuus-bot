@@ -20,6 +20,7 @@ import {
   getMailFolder,
   getMailSelfAddress,
   hasMailFolderChoice,
+  MAIL_DISCONNECTED_SETTING_KEY,
   MAIL_FOLDER_SETTING_KEY,
   setSetting,
 } from '../database/settings-repository'
@@ -170,7 +171,10 @@ export class MailWatch {
   /** Saves the user's folder choice and checks it right away. */
   async setFolder(raw: string | null): Promise<MailStatus> {
     const folder = normalizeMailFolder(raw)
-    setSetting(this.options.database, MAIL_FOLDER_SETTING_KEY, folder ?? '')
+    this.options.database.orm.transaction((orm) => {
+      setSetting({ orm }, MAIL_FOLDER_SETTING_KEY, folder ?? '')
+      setSetting({ orm }, MAIL_DISCONNECTED_SETTING_KEY, folder === null ? '1' : '0')
+    })
     // A pass already reading the old folder must settle before the new one is
     // read, or the status right after a change would describe the old folder.
     while (this.inFlight !== null) {

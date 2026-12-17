@@ -12,6 +12,7 @@ export const DATA_SOURCE_SETTING_KEY = 'data_source_path'
  * mail is not connected yet; the app only ever reads this folder.
  */
 export const MAIL_FOLDER_SETTING_KEY = 'mail_folder'
+export const MAIL_DISCONNECTED_SETTING_KEY = 'mail_disconnected'
 
 /** The user's own email address, used only to tell their mail from incoming mail. */
 export const MAIL_SELF_ADDRESS_SETTING_KEY = 'mail_self_address'
@@ -36,6 +37,7 @@ export const getMailFolder = (
   fallback?: string | null,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null => {
+  if (getSetting(database, MAIL_DISCONNECTED_SETTING_KEY) === '1') return null
   const stored = getSetting(database, MAIL_FOLDER_SETTING_KEY)
   if (stored !== null && stored.trim().length > 0) return stored
   const override = (env.NEXUUS_MAIL_FOLDER ?? '').trim()

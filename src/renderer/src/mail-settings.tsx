@@ -224,19 +224,35 @@ export function MailSettings({
         >
           Download flow
         </button>
-        {folder !== null || status?.state === 'error' ? (
+        <button
+          type="button"
+          className={BUTTON}
+          disabled={busy}
+          onClick={() => void run(() => window.desk.pickMailFolder(), '')}
+        >
+          {folder === null ? 'Choose local mail folder' : 'Change folder'}
+        </button>
+        {folder !== null ? (
           <button
             type="button"
             className={BUTTON}
             disabled={busy}
             onClick={() => {
-              void run(() => window.desk.pickMailFolder(), 'Mail settings updated.')
+              void run(
+                () => window.desk.setMailFolder({ path: null }),
+                'Mail disconnected. Existing Inbox history is kept.',
+              )
             }}
           >
-            Change folder
+            Disconnect mail
           </button>
         ) : null}
       </div>
+
+      <p className="mt-3 mb-0 text-xs text-[var(--muted)]">
+        Nexuus reads headers from exported mail files, not your mailbox directly. Disconnecting
+        stops Nexuus from reading the folder; it does not turn off your Power Automate flows.
+      </p>
 
       <ol className="mt-3 mb-0 list-decimal pl-5 text-xs leading-relaxed text-[var(--muted)]">
         <li>Download the flow zip (it carries both flows).</li>
@@ -284,7 +300,9 @@ export function MailSettings({
         <div className="mt-4 border-t border-[var(--rule)] pt-4 text-sm leading-[1.6]">
           {status.state === 'unconfigured' ? (
             <p className="m-0 text-[var(--text-2)]">
-              Waiting for OneDrive. Nexuus will start reading as soon as the folder is there.
+              {mail?.disconnected
+                ? 'Mail is disconnected. Choose a local mail folder to resume reading.'
+                : 'Waiting for OneDrive. You can also choose a local mail folder.'}
             </p>
           ) : status.state === 'error' ? (
             <p role="alert" className="m-0 text-[var(--bad)]">
