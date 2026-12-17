@@ -35,6 +35,9 @@ const contentSecurityPolicy = (): Plugin => {
 
 export default defineConfig({
   main: {
+    // Worker module comments include the absolute path of the build account.
+    // Disable Rolldown's debug labels, not the code or its licence notices.
+    build: { rolldownOptions: { experimental: { attachDebugInfo: 'none' } } },
     plugins: [externalizeDepsPlugin()],
   },
   preload: {
