@@ -64,7 +64,7 @@ describe('composeCalendarView', () => {
     const view = await composeCalendarView({ database: db, now: NOW })
 
     expect(view.connected).toBe(true)
-    expect(view.path).toBe(path)
+    expect(view.path).toBe('work.ics')
     expect(view.sourceKind).toBe('ics')
     expect(view.generatedAt).toBeNull()
     expect(view.events).toEqual([
@@ -138,7 +138,7 @@ describe('composeCalendarView', () => {
 
     await expect(composeCalendarView({ database: db, now: NOW })).resolves.toMatchObject({
       connected: true,
-      path,
+      path: 'past.ics',
       events: [],
       sourceKind: 'ics',
     })

@@ -12,7 +12,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type ElectronApplication, expect, type Page, test } from '@playwright/test'
 import Database from 'better-sqlite3'
-import { launch } from './brief-fixtures'
+import { launch, type RendererGlobal } from './brief-fixtures'
 import { enterDesk } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
@@ -100,6 +100,12 @@ test('calendar connect: choose, refuse, persist across relaunch and recover afte
     await window.getByRole('button', { name: 'Choose calendar file' }).click()
     await expect(window.getByText('Showing 1 upcoming event from work-calendar.ics.')).toBeVisible()
     await expect(window.getByRole('heading', { name: summary })).toBeVisible()
+
+    const displayName = await window.evaluate(async () => {
+      const result = await (globalThis as RendererGlobal).desk?.getCalendar()
+      return result?.ok ? result.data.path : null
+    })
+    expect(displayName).toBe('work-calendar.ics')
 
     // --- Settings: the card names the connected file and offers replace and disconnect.
     await window

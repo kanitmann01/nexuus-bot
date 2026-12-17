@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import type { CalendarView } from '../../shared/calendar'
+import { type CalendarView, calendarViewSchema } from '../../shared/calendar'
 import { handleCalendarViewRequest } from '../ipc'
 import { CalendarFileError } from './calendar-file'
 
@@ -9,7 +9,7 @@ const navigationTargets = { appFileUrl: APP_URL, devServerUrl: undefined }
 
 const sample: CalendarView = {
   connected: true,
-  path: 'C:/calendar/work.ics',
+  path: 'work.ics',
   events: [
     {
       uid: 'one',
@@ -37,6 +37,12 @@ describe('handleCalendarViewRequest', () => {
       readCalendarView: async () => sample,
     })
     expect(result).toEqual({ ok: true, data: sample })
+  })
+
+  it('refuses full paths at the IPC boundary even if a reader regresses', () => {
+    for (const path of ['C:/private/work.ics', 'C:\\private\\work.ics', '/home/private/work.ics']) {
+      expect(calendarViewSchema.safeParse({ ...sample, path }).success).toBe(false)
+    }
   })
 
   it('rejects a foreign or missing sender before reading anything', async () => {

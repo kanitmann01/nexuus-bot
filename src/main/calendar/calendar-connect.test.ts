@@ -65,7 +65,7 @@ describe('createCalendarConnectApi', () => {
       changed: true,
       view: {
         connected: true,
-        path,
+        path: 'calendar.ics',
         events: [{ uid: 'connect-one', summary: 'Planning' }],
       },
     })
@@ -224,7 +224,7 @@ describe('createCalendarConnectApi', () => {
       changed: true,
       view: {
         connected: true,
-        path,
+        path: 'calendar_sync.json',
         sourceKind: 'flow',
         generatedAt: Date.UTC(2026, 3, 1, 8),
         events: [
