@@ -3,7 +3,7 @@
 // Contract: the gradient `<span>` of the brand row is replaced by `<FaceSlot slot="rail" />`: it is
 // the FIRST child of the brand row, before the wordmark, `aria-hidden="true"`, with nothing
 // focusable inside it. The wordmark renders `AGENT_NAME` ('Nexuus Bot'). Nobody carries the old
-// gradient any more. The nav, the version footer and the seven view buttons are unchanged, the face
+// gradient any more. The nav and version footer remain under the face, which
 // is out of the Tab order, and a modal slot mounted next to the app hides the rail face and brings
 // it back when it is removed.
 //
@@ -174,7 +174,7 @@ describe('the brand row carries the face', () => {
 })
 
 describe('the rest of the rail is unchanged', () => {
-  it('keeps the navigation with its seven view buttons, Desk current', async () => {
+  it('keeps the navigation with Desk current', async () => {
     await renderApp()
     const nav = screen.getByRole('navigation', { name: 'Desk navigation' })
     const buttons = within(nav).getAllByRole('button')
@@ -182,6 +182,7 @@ describe('the rest of the rail is unchanged', () => {
       'Desk',
       'Inbox',
       'Calendar',
+      'Agents',
       'Memory',
       'Activity',
       'Studio',

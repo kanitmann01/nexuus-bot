@@ -347,12 +347,13 @@ describe('desk shell', () => {
     expect(screen.queryByText(/yours to shape|desk shell/)).not.toBeInTheDocument()
   })
 
-  it('keeps one agent and no roster or agent selector across the places', async () => {
+  it('keeps one assistant identity while Agents offers a bounded local tool', async () => {
     render(<App />)
 
     for (const [view, settled] of [
       ['Inbox', /The inbox is empty/],
       ['Calendar', 'No calendar connected'],
+      ['Agents', 'Open Presentation Builder'],
       ['Memory', 'Memory is not available yet'],
       ['Activity', 'No activity has been recorded yet.'],
       ['Studio', /Nothing is authored here yet/],
@@ -361,7 +362,7 @@ describe('desk shell', () => {
       await screen.findByText(settled)
       expect(document.querySelectorAll('[data-face-slot="rail"]')).toHaveLength(1)
       expect(screen.queryByRole('combobox', { name: /agent/i })).toBeNull()
-      expect(screen.queryByRole('button', { name: /agents|team|persona/i })).toBeNull()
+      expect(screen.queryByRole('button', { name: /team|persona/i })).toBeNull()
     }
   })
 
@@ -502,7 +503,16 @@ describe('desk shell', () => {
 })
 
 describe('ask shortcut (Ctrl+K / Cmd+K)', () => {
-  const VIEWS = ['Desk', 'Inbox', 'Calendar', 'Memory', 'Activity', 'Studio', 'Settings'] as const
+  const VIEWS = [
+    'Desk',
+    'Inbox',
+    'Calendar',
+    'Agents',
+    'Memory',
+    'Activity',
+    'Studio',
+    'Settings',
+  ] as const
   const dialog = () => screen.queryByRole('dialog', { name: 'Ask conversation' })
   const setPlatform = (platform: string): (() => void) => {
     const original = navigator.platform

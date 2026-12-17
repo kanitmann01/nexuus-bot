@@ -71,6 +71,13 @@ import { createMarketplaceHost } from './plugins/marketplace'
 import { createPluginHost } from './plugins/plugin-service'
 import { loadIndex } from './plugins/registry'
 import { TrustStore, type TrustVerifier, unavailableTrust } from './plugins/trust'
+import { createPresentationEvidenceReader } from './presentation/presentation-evidence'
+import { bindPresentationOwner, registerPresentationIpc } from './presentation/presentation-ipc'
+import { renderPresentationPdf, writeNewPresentationPdf } from './presentation/presentation-pdf'
+import {
+  createPresentationService,
+  type PresentationService,
+} from './presentation/presentation-service'
 import { createSampleDeskApi } from './sample-desk'
 import { electronSecretCipher } from './secrets/electron-cipher'
 import { createSecretStore } from './secrets/secrets'
@@ -198,6 +205,7 @@ const prepareFlowPackage = async (): Promise<string | null> => {
 }
 
 let mainWindow: BrowserWindow | null = null
+let presentation: PresentationService | undefined
 let stopMailPolling: (() => void) | null = null
 let stopSourceWatching: (() => void) | null = null
 let stopAgentLoop: (() => void) | null = null
@@ -236,6 +244,7 @@ const createWindow = (onReady?: () => void): void => {
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
+  bindPresentationOwner(window.webContents, (id) => presentation?.close(id))
   mainWindow = window
 
   // A renderer link never reaches the shell by itself: main opens external
@@ -477,6 +486,31 @@ void app.whenReady().then(() => {
     database: opened,
     dataSourcePath: () => dataSource.get().path,
     activity,
+  })
+
+  presentation = createPresentationService({
+    read: createPresentationEvidenceReader({
+      database: opened,
+      workbookFolder: () => dataSource.get().path,
+    }),
+    renderPdf: renderPresentationPdf,
+    writePdf: writeNewPresentationPdf,
+    activity,
+    pickDestination: async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return null
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save reviewed presentation',
+        defaultPath: join(app.getPath('downloads'), 'nexuus-presentation.pdf'),
+        filters: [{ name: 'PDF presentation', extensions: ['pdf'] }],
+      })
+      return result.canceled ? null : (result.filePath ?? null)
+    },
+  })
+  registerPresentationIpc({
+    ipcMain,
+    service: presentation,
+    navigationTargets: rendererNavigationTargets(),
+    getOwner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
   })
 
   registerIpcHandlers(ipcMain, {

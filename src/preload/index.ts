@@ -3,6 +3,12 @@ import type { DeskApi } from '../shared/desk-api'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 
 const deskApi: DeskApi = {
+  loadPresentationEvidence: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationLoad, request),
+  buildPresentationOutline: (request) =>
+    ipcRenderer.invoke(IPC_CHANNELS.presentationBuild, request),
+  reviewPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationReview, request),
+  exportPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationExport, request),
+  discardPresentation: (request) => ipcRenderer.invoke(IPC_CHANNELS.presentationDiscard, request),
   startAsk: (request) => ipcRenderer.invoke(IPC_CHANNELS.askStart, request),
   cancelAsk: (request) => ipcRenderer.invoke(IPC_CHANNELS.askCancel, request),
   onAskEvent: (listener) => {

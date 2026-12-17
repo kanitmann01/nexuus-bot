@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { inArray } from 'drizzle-orm'
 import { MAIL_THREAD_ITEM_PREFIX } from '../shared/mail'
 import type { WorkbookRoleColumns } from '../shared/workbook'
@@ -16,6 +16,7 @@ import {
   getSetting,
   isSampleDataActive,
   MAIL_FOLDER_SETTING_KEY,
+  requiresLocalGeneration,
   SAMPLE_DATA_SETTING_KEY,
   SAMPLE_DESK_SEEDED_SETTING_KEY,
   SAMPLE_SOURCE_SETTING_KEY,
@@ -341,6 +342,34 @@ export const isSampleDataSource = (
 ): boolean => {
   const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
   return isSampleDataActive(database) && source !== null && resolve(source) === resolve(path)
+}
+
+/**
+ * A printable artifact must not silently describe a demo as real. Incomplete
+ * markers refuse the selection, and a demo transition retires an old approval.
+ * This opaque identity is used only for comparison in main.
+ */
+export const presentationSourceIdentity = (database: DatabaseHandle): string | null => {
+  try {
+    const source = getSetting(database, SAMPLE_SOURCE_SETTING_KEY)
+    if (isSampleDataActive(database)) {
+      if (!source || !isAbsolute(source)) return null
+    } else if (requiresLocalGeneration(database)) return null
+    return JSON.stringify([getSetting(database, ASK_SOURCE_EPOCH_KEY), source])
+  } catch {
+    return null
+  }
+}
+
+/** Re-selecting a generated file after Clear does not make it a real record. */
+export const isGeneratedSampleFile = (
+  database: DatabaseHandle,
+  kind: 'calendar' | 'workbook',
+  file: string,
+): boolean => {
+  const reserved = join(dirname(database.sqlite.name), SAMPLE_DESK_FOLDER)
+  const name = kind === 'calendar' ? SAMPLE_CALENDAR_FILE : SAMPLE_WORKBOOK_FILE
+  return relative(join(reserved, name), file) === ''
 }
 
 /** A real workbook may still coexist with the selected demo calendar. */
