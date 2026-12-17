@@ -182,7 +182,11 @@ export const launch = (userDataDir: string) =>
   })
 
 /** Writes the connection and the two unread inbox items into the profile's DB. */
-export const seedProfile = (userDataDir: string, baseUrl: string): void => {
+export const seedProfile = (
+  userDataDir: string,
+  baseUrl: string,
+  options: { backgroundAi?: boolean } = {},
+): void => {
   const db = new Database(join(userDataDir, 'data', 'nexuus.db'))
   try {
     db.prepare('INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?, ?, ?)').run(
@@ -190,6 +194,13 @@ export const seedProfile = (userDataDir: string, baseUrl: string): void => {
       baseUrl,
       Date.now(),
     )
+    if (options.backgroundAi !== undefined) {
+      db.prepare('INSERT OR REPLACE INTO meta (key, value, updated_at) VALUES (?, ?, ?)').run(
+        'local_profile_v1',
+        JSON.stringify({ name: '', backgroundAi: options.backgroundAi }),
+        Date.now(),
+      )
+    }
     const insert = db.prepare(
       'INSERT OR REPLACE INTO inbox_items (id, title, body, source, received_at, read) VALUES (?, ?, ?, ?, ?, 0)',
     )

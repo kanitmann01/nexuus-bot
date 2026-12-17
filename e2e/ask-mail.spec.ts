@@ -55,7 +55,8 @@ test('packaged mail actions: a reply is copied and pasted, never handed off, and
     } finally {
       await first.close()
     }
-    seedProfile(userDataDir, stub.url)
+    // Opt this profile into automatic AI so the opening brief makes its model call.
+    seedProfile(userDataDir, stub.url, { backgroundAi: true })
 
     const app = await launch(userDataDir)
     let shellCalls: string[] = []

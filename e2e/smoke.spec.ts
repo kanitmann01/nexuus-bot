@@ -38,6 +38,7 @@ test('the packaged desk shell opens and switches views', async () => {
         'Desk',
         'Inbox',
         'Calendar',
+        'Agents',
         'Memory',
         'Activity',
         'Studio',

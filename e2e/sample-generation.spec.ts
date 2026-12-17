@@ -5,7 +5,7 @@ import Database from 'better-sqlite3'
 import { saveDigest } from '../src/main/database/digest-repository'
 import { launch, seedProfile, startModelStub } from './ask-helpers'
 import type { RendererGlobal } from './brief-fixtures'
-import { enterDesk } from './onboarding'
+import { enterDesk, passLocalProfileGate } from './onboarding'
 import { makeUserDataDir, removeUserDataDir } from './packaged-executable'
 
 test('switching workbooks cannot send sample data, even through a legacy digest after clear', async () => {
@@ -17,11 +17,18 @@ test('switching workbooks cannot send sample data, even through a legacy digest 
     const app = await launch(profile)
     try {
       const page = await app.firstWindow()
+      await passLocalProfileGate(page)
       const dialog = page.getByRole('dialog')
+      await expect(dialog).toBeVisible()
+      const localDesk = dialog.getByRole('heading', { name: 'Your local desk' })
+      if (await localDesk.isVisible()) {
+        await dialog.getByRole('button', { name: 'Continue on this device' }).click()
+      }
       await dialog.getByRole('button', { name: 'Use the sample desk' }).click()
-      seedProfile(profile, stub.url)
+      seedProfile(profile, stub.url, { backgroundAi: true })
       await enterDesk(page, 'sk-synthetic-sample-boundary')
-      await expect(page.getByText(/AI summaries are paused/)).toBeVisible()
+      // A sample desk never starts an automatic summary; the boundary is proved
+      // by the explicit narrative call below, not by an initial UI banner.
       // Let the start-up pass settle before replacing its digest under test.
       await page.waitForFunction(async () => {
         const status = await (globalThis as RendererGlobal).desk?.getLoopStatus()

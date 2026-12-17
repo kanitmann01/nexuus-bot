@@ -23,6 +23,7 @@ interface RendererGlobals {
   readonly matchMedia: (query: string) => { readonly matches: boolean }
   readonly document: {
     readonly activeElement: { blur: () => void } | null
+    readonly body: { tabIndex: number; focus: () => void }
     readonly styleSheets: ArrayLike<{
       readonly cssRules: ArrayLike<{ readonly conditionText?: string; readonly cssText: string }>
     }>
@@ -106,10 +107,17 @@ test('the packaged rail shows the real face: structure, computed tokens, size, o
     // No old gradient anywhere in the rail.
     await expect(page.locator('aside [class*="radial-gradient"]')).toHaveCount(0)
 
-    // A real Tab from the top of the document lands on the first nav button, not on the face.
-    await page.evaluate(() =>
-      (globalThis as unknown as RendererGlobals).document.activeElement?.blur(),
-    )
+    // A real Tab from the top of the document lands on the skip link first, then
+    // the first nav button, never on the face. The tour's close focuses its
+    // launcher, so reset the sequential focus start to the body first.
+    await page.evaluate(() => {
+      const doc = (globalThis as unknown as RendererGlobals).document
+      doc.activeElement?.blur()
+      doc.body.tabIndex = -1
+      doc.body.focus()
+    })
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Skip to content' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Desk', exact: true })).toBeFocused()
 
