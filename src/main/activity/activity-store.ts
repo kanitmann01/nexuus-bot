@@ -109,9 +109,20 @@ const cleanTarget = (value: string): string => {
     .slice(0, MAX_TARGET)
 }
 
+const DIGEST_LENGTH = 16
+const activityDigest = (value: string): string =>
+  createHash('sha256').update(value).digest('hex').slice(0, DIGEST_LENGTH)
+
 /** An opaque thread id: the thread key is a subject line, so only a digest may be recorded. */
-export const hashedThreadId = (value: string): string =>
-  createHash('sha256').update(value).digest('hex').slice(0, 16)
+export const hashedThreadId = activityDigest
+
+// Only this write path supplies the version in a separate field; arbitrary
+// provider UIDs (including those that look like a digest) never supply it.
+const CHECK_PREFIX = 'calendar-v1:'
+export const calendarCheckReceipt = (uid: string, idx: number) => ({
+  target: `calendar:${activityDigest(`calendar:${uid}`)}`,
+  detailCode: `${CHECK_PREFIX}idx:${idx}`,
+})
 
 /** Keep the newest `cap` activity rows; older rows go, on open and after an insert. */
 export const pruneActivity = (sqlite: Sqlite, cap = ACTIVITY_RETENTION_ROWS): void => {
@@ -221,6 +232,20 @@ const DECISION_TARGET = `CASE
     ELSE item_id
   END`
 
+// A legacy raw UID and an untagged digest cannot be distinguished safely.
+// Show neither, including to search and CSV. The public detail stays "idx:n".
+const CHECK_DETAIL = `e.detail_code GLOB '${CHECK_PREFIX}idx:[0-4]'`
+const EVENT_TARGET = `CASE
+    WHEN e.action <> 'commitment-check' THEN e.target
+    WHEN ${CHECK_DETAIL} AND e.target GLOB 'calendar:${'[0-9a-f]'.repeat(DIGEST_LENGTH)}' THEN e.target
+    ELSE 'calendar:legacy-' || substr(e.id, 1, 8)
+  END`
+const EVENT_DETAIL = `CASE
+    WHEN e.action <> 'commitment-check' OR e.detail_code GLOB 'idx:[0-4]' THEN e.detail_code
+    WHEN ${CHECK_DETAIL} THEN substr(e.detail_code, ${CHECK_PREFIX.length + 1})
+    ELSE NULL
+  END`
+
 const trailSql = (sqlite: Sqlite): string | null => {
   const parts: string[] = []
   const hasModelCalls = hasTable(sqlite, 'model_calls')
@@ -242,13 +267,13 @@ const trailSql = (sqlite: Sqlite): string | null => {
   if (hasTable(sqlite, 'activity_events'))
     parts.push(
       hasModelCalls
-        ? `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, e.target, e.status,
-        e.detail_code AS detailCode, e.routine, e.model_call_id AS modelCallId,
+        ? `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, ${EVENT_TARGET} AS target, e.status,
+        ${EVENT_DETAIL} AS detailCode, e.routine, e.model_call_id AS modelCallId,
         c.purpose AS modelOrPurpose, NULL AS durationMs, NULL AS requestBytes, NULL AS responseBytes,
         e.rowid AS ord FROM activity_events e
         LEFT JOIN model_calls c ON c.id = e.model_call_id`
-        : `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, e.target, e.status,
-        e.detail_code AS detailCode, e.routine, e.model_call_id AS modelCallId,
+        : `SELECT 'event:' || e.id AS id, e.ts, e.kind, e.action, ${EVENT_TARGET} AS target, e.status,
+        ${EVENT_DETAIL} AS detailCode, e.routine, e.model_call_id AS modelCallId,
         NULL AS modelOrPurpose, NULL AS durationMs, NULL AS requestBytes, NULL AS responseBytes,
         e.rowid AS ord FROM activity_events e`,
     )

@@ -47,6 +47,52 @@ const recorderFor = (sqlite: Database.Database): ActivityRecorder =>
   createActivityRecorder({ database: { sqlite } as never })
 
 describe('listActivity read model', () => {
+  it('masks legacy calendar check titles before display, search and CSV, including older profiles', () => {
+    const sqlite = trailDatabase()
+    const title = 'LEGACY-CALENDAR-TITLE'
+    sqlite
+      .prepare(
+        "INSERT INTO activity_events (id,ts,kind,action,target,status) VALUES ('abc12345-foo',0,'Decision','commitment-check',?,'checked')",
+      )
+      .run(`1775034900000:${title}`)
+    for (const withModels of [true, false]) {
+      if (!withModels) sqlite.exec('DROP TABLE model_calls')
+      expect(listActivity(sqlite).rows[0]?.target).toBe('calendar:legacy-abc12345')
+      expect(listActivity(sqlite, { search: title }).total).toBe(0)
+      expect(buildActivityCsv(listActivityForExport(sqlite, {}))).not.toContain(title)
+    }
+  })
+
+  it('does not trust a legacy UID that looks identical to a calendar digest', () => {
+    const sqlite = trailDatabase()
+    const encoded = 'calendar:0123456789abcdef'
+    const insert = sqlite.prepare(
+      "INSERT INTO activity_events (id,ts,kind,action,target,status,detail_code) VALUES (?,0,'Decision','commitment-check',?,'checked',?)",
+    )
+    // A pre-upgrade raw provider UID and an old untagged digest are indistinguishable.
+    insert.run('11111111-x', encoded, 'idx:0')
+    insert.run('22222222-x', encoded, null)
+    insert.run('33333333-x', encoded, 'calendar-v1:idx:0:invalid')
+    insert.run('44444444-x', 'SENSITIVE-TITLE', 'calendar-v1:idx:0')
+    for (const withModels of [true, false]) {
+      if (!withModels) sqlite.exec('DROP TABLE model_calls')
+      expect(
+        listActivity(sqlite)
+          .rows.map((entry) => entry.target)
+          .sort(),
+      ).toEqual([
+        'calendar:legacy-11111111',
+        'calendar:legacy-22222222',
+        'calendar:legacy-33333333',
+        'calendar:legacy-44444444',
+      ])
+      for (const hidden of [encoded, 'SENSITIVE-TITLE']) {
+        expect(listActivity(sqlite, { search: hidden }).total).toBe(0)
+        expect(buildActivityCsv(listActivityForExport(sqlite, {}))).not.toContain(hidden)
+      }
+    }
+  })
+
   // pins: one press shows once, as the feedback decision, never also as its receipt
   it('shows a feedback decision once and never its action receipt', () => {
     const sqlite = trailDatabase()
