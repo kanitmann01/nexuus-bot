@@ -27,7 +27,9 @@ test('packaged workbook and updater run while YAML works without its CLI depende
         /^(?!loading$).+/,
       )
       const dependencies = await app.evaluate(({ app: electronApp }) => {
-        const { readdirSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs')
+        const { readFileSync, readdirSync } = process.getBuiltinModule(
+          'node:fs',
+        ) as typeof import('node:fs')
         const { join } = process.getBuiltinModule('node:path') as typeof import('node:path')
         const { createRequire } = process.getBuiltinModule(
           'node:module',
@@ -48,6 +50,10 @@ test('packaged workbook and updater run while YAML works without its CLI depende
         }
         return {
           root,
+          // Return only the result. A failed test must not print the build account's path.
+          exposesBuildPath: readFileSync(join(root, 'out', 'main', 'index.js'), 'utf8').includes(
+            'nodeWorker&importer=',
+          ),
           forbidden: files.filter((file) =>
             /(^|\/)argparse(\/|$)|(^|\/)js-yaml\/bin(\/|$)/.test(file),
           ),
@@ -57,6 +63,7 @@ test('packaged workbook and updater run while YAML works without its CLI depende
         }
       })
       expect(dependencies.root).toContain('app.asar')
+      expect(dependencies.exposesBuildPath).toBe(false)
       expect(dependencies.forbidden).toEqual([])
       expect(dependencies.yaml).toEqual({ version: '0.2.0-alpha.2' })
       expect(dependencies.updaterPath).toContain('app.asar')
