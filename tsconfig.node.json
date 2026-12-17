@@ -13,6 +13,7 @@
     "vitest.config.mts",
     "vitest.eval.config.mts",
     "vitest.desk-retry.config.mts",
+    "vitest.studio-runs.config.mts",
     "vitest.global-electron.ts",
     "e2e/**/*",
     "evals/**/*",

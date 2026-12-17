@@ -1,0 +1,44 @@
+name: Studio run model
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-runs.yml'
+      - '.agents/skills/verify-studio-runs/SKILL.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'vendor/lazy-val/package.json'
+      - 'tsconfig.json'
+      - 'tsconfig.base.json'
+      - 'tsconfig.node.json'
+      - 'tsconfig.web.json'
+      - 'vitest.studio-runs.config.mts'
+      - 'src/renderer/src/studio-run.model.test.tsx'
+      - 'src/renderer/src/studio-view.tsx'
+      - 'src/renderer/src/studio-run.tsx'
+      - 'src/renderer/src/studio-shared.ts'
+      - 'src/renderer/src/plugin-card-text.ts'
+      - 'src/renderer/src/test-setup.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-runs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  studio-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+      - run: corepack pnpm exec vitest run --config vitest.studio-runs.config.mts
