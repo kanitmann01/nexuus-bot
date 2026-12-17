@@ -1,4 +1,4 @@
-import { type JSX, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type JSX, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Brief, BriefDigest, BriefNarrativeCause } from '../../shared/brief'
 import { DESK_HEALTH_RETRY_MS, type DeskHealth, deriveDeskHealth } from '../../shared/desk-health'
 import type { IpcError } from '../../shared/ipc-contract'
@@ -10,7 +10,7 @@ import { useFaceWait } from './face/useFaceWait'
 import { SourceFreshnessPanel } from './freshness-panel'
 import { subscribeInboxChanged } from './inbox-refresh'
 import { recordOnboardingEvent } from './onboarding-events'
-import { notifyReadinessChanged } from './readiness-refresh'
+import { notifyReadinessChanged, subscribeReadinessChanged } from './readiness-refresh'
 import { type InboxTarget, type MeetingTarget, SOURCE_LINK } from './source-target'
 
 type State =
@@ -26,6 +26,23 @@ type State =
       /** The narrative request itself failed, rather than the model declining to run. */
       narrativeUnreachable?: boolean
     }
+
+type SettledBrief = Exclude<State, { status: 'loading' }>
+
+interface DeskSnapshot {
+  readonly state: State
+  readonly health: DeskHealth
+}
+
+type BriefRequest =
+  | { readonly mode: 'open' | 'retry' | 'summary' }
+  | { readonly mode: 'quiet'; readonly sampleFocusOrigin?: HTMLButtonElement }
+  | { readonly mode: 'reconcile'; readonly before: Extract<DeskHealth, { status: 'blocked' }> }
+
+interface BriefRead {
+  readonly request: BriefRequest
+  pending: boolean
+}
 
 const formatMoney = (cents: string): string => {
   const negative = cents.startsWith('-')
@@ -375,25 +392,35 @@ export function DeskView({
   readonly onHealthChange?: ((health: DeskHealth) => void) | undefined
   readonly onOpenActivity?: (() => void) | undefined
 }): JSX.Element {
-  const [state, setState] = useState<State>({ status: 'loading' })
-  const [health, setHealth] = useState<DeskHealth>({ status: 'unknown' })
-  // Carry intent with each request. Two source notifications can be committed
-  // in separate renders, so a shared one-shot flag cannot protect both.
-  const [request, setRequest] = useState<{
-    mode: 'open' | 'retry' | 'quiet' | 'summary'
-    sampleFocusOrigin?: HTMLButtonElement
-  }>({
-    mode: 'open',
+  const [{ state, health }, setSnapshot] = useState<DeskSnapshot>({
+    state: { status: 'loading' },
+    health: { status: 'unknown' },
   })
+  const [request, setRequest] = useState<BriefRequest>({ mode: 'open' })
+  const currentRead = useRef<BriefRead>({ request, pending: true })
+  const probing = useRef<BriefRead | null>(null)
   const retryPhase = useRef<'idle' | 'queued' | 'running' | 'refresh-after'>('idle')
-  const refreshQuietly = useCallback(() => {
-    // The next Retry read already covers changes that arrived before it
-    // started. Coalesce later changes and apply them without a provider call.
-    if (retryPhase.current === 'idle') setRequest({ mode: 'quiet' })
-    else if (retryPhase.current === 'running') retryPhase.current = 'refresh-after'
+  const startRead = useCallback((request: BriefRequest) => {
+    currentRead.current = { request, pending: true }
+    setRequest(request)
   }, [])
-  // A background tick never stacks reads on a slow or hung one.
-  const refreshing = useRef(false)
+  const refreshQuietly = useCallback(() => {
+    if (retryPhase.current === 'idle') startRead({ mode: 'quiet' })
+    else if (retryPhase.current === 'running') retryPhase.current = 'refresh-after'
+  }, [startRead])
+  useEffect(() => {
+    const retireProbeRead = () => {
+      const active = currentRead.current
+      if (probing.current === active || (active.pending && active.request.mode === 'reconcile'))
+        refreshQuietly()
+    }
+    const unsubscribe = subscribeReadinessChanged(retireProbeRead)
+    const unsubscribeSources = window.desk.onSourcesChanged?.(retireProbeRead)
+    return () => {
+      unsubscribe()
+      unsubscribeSources?.()
+    }
+  }, [refreshQuietly])
   useEffect(() => subscribeInboxChanged(refreshQuietly), [refreshQuietly])
   // A completed loop pass pushes loop:changed once; refetch the brief quietly
   // so a freshly written digest appears without a manual retry or narrative.
@@ -409,22 +436,9 @@ export function DeskView({
     quiet: state.status === 'error',
     mood: 'working',
   })
-  const settledHealth = useMemo(() => {
-    const brief = state.status === 'success' ? state.data : null
-    const error = state.status === 'error' ? state.error : null
-    return deriveDeskHealth({ brief, error })
-  }, [state])
-  // Only a foreground read may change the settled answer (including to unknown).
-  useEffect(() => {
-    if (state.status === 'loading') return
-    setHealth((previous) => (sameHealth(previous, settledHealth) ? previous : settledHealth))
-  }, [settledHealth, state.status])
-  // The shell owns the face, so it owns the health it shows there.
   useEffect(() => {
     onHealthChange?.(health)
   }, [health, onHealthChange])
-  // A blocked desk re-reads itself at rest with the existing read-only
-  // channels: no brief, no narrative, no billed model call, no stacked reads.
   useEffect(() => {
     if (health.status !== 'blocked') return undefined
     if (
@@ -436,62 +450,74 @@ export function DeskView({
     }
     let active = true
     const timer = window.setInterval(() => {
-      if (refreshing.current) return
-      refreshing.current = true
+      const owner = currentRead.current
+      if (probing.current !== null || owner.pending || retryPhase.current !== 'idle') return
+      probing.current = owner
+      const ownsProbe = () => active && currentRead.current === owner
       void (async () => {
         const located = await window.desk.getDataSource()
-        if (!located.ok) return
+        if (!located.ok || !ownsProbe()) return
         const [source, inbox] = await Promise.all([
           window.desk.checkDataSource(located.data.path),
           window.desk.listInbox(),
         ])
-        if (!active) return
-        if (!inbox.ok) {
-          const next = { status: 'blocked', reason: 'inbox' } as const
-          if (sameHealth(health, next)) return
-          setHealth(next)
-          refreshQuietly()
-          notifyReadinessChanged()
-          return
-        }
-        if (!source.ok || source.data.status === 'missing') return
-        const next =
-          source.data.status === 'invalid'
-            ? ({ status: 'blocked', reason: 'workbook' } as const)
-            : ({ status: 'healthy' } as const)
-        if (sameHealth(health, next)) return
-        setHealth(next)
-        // One quiet foreground read, so the desk card and the pill agree with
-        // the rail; it never requests the narrative.
-        refreshQuietly()
-        notifyReadinessChanged()
+        if (!ownsProbe()) return
+        const observed: DeskHealth | null = !inbox.ok
+          ? { status: 'blocked', reason: 'inbox' }
+          : !source.ok || source.data.status === 'missing'
+            ? null
+            : source.data.status === 'invalid'
+              ? { status: 'blocked', reason: 'workbook' }
+              : { status: 'healthy' }
+        if (observed && !sameHealth(health, observed))
+          startRead({ mode: 'reconcile', before: health })
       })()
-        .catch(() => {
-          // Keep the last settled health and try again on the next tick.
-        })
+        .catch(() => {})
         .finally(() => {
-          refreshing.current = false
+          probing.current = null
         })
     }, DESK_HEALTH_RETRY_MS)
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [health, refreshQuietly])
+  }, [health, startRead])
 
   useEffect(() => {
+    const read = currentRead.current
+    if (read.request !== request) return undefined
     let active = true
+    const owns = () => active && currentRead.current === read
+    const publish = (state: SettledBrief) => {
+      if (!owns()) return
+      read.pending = false
+      const next = deriveDeskHealth({
+        brief: state.status === 'success' ? state.data : null,
+        error: state.status === 'error' ? state.error : null,
+      })
+      setSnapshot((previous) => ({
+        state,
+        health: sameHealth(previous.health, next) ? previous.health : next,
+      }))
+      if (request.mode === 'reconcile' && !sameHealth(request.before, next))
+        notifyReadinessChanged()
+    }
+    const fail = (error: IpcError) => {
+      if (request.mode !== 'reconcile' || error.code !== 'INTERNAL')
+        publish({ status: 'error', error })
+    }
     const run = async (): Promise<void> => {
+      if (!owns()) return
       const retried = request.mode === 'retry'
-      const quiet = request.mode === 'quiet'
+      const quiet = request.mode === 'quiet' || request.mode === 'reconcile'
       const requestedSummary = request.mode === 'summary'
       const foreground = retried || requestedSummary
       if (foreground && retryPhase.current === 'queued') retryPhase.current = 'running'
       try {
         const result = await window.desk.getBrief()
-        if (!active) return
+        if (!owns()) return
         if (!result.ok) {
-          setState({ status: 'error', error: result.error })
+          fail(result.error)
           return
         }
         recordOnboardingEvent('first_brief_rendered')
@@ -511,11 +537,12 @@ export function DeskView({
           (result.data.workbook.status === 'missing' || result.data.workbook.status === 'invalid')
             ? result.data.generatedAt
             : undefined
-        setState({
+        publish({
           status: 'success',
           data: result.data,
           narrativePending: needsNarrative,
-          sampleFocusOrigin: result.data.sample ? request.sampleFocusOrigin : undefined,
+          sampleFocusOrigin:
+            result.data.sample && request.mode === 'quiet' ? request.sampleFocusOrigin : undefined,
           lookedAgainAt,
         })
         if (!needsNarrative) return
@@ -523,7 +550,7 @@ export function DeskView({
           const written = await (requestedSummary
             ? window.desk.getBriefNarrative(result.data.generatedAt, 'owner-requested')
             : window.desk.getBriefNarrative(result.data.generatedAt))
-          if (!active) return
+          if (!owns()) return
           const narrative = written.ok
             ? written.data
             : {
@@ -533,15 +560,15 @@ export function DeskView({
                 manifest: [],
                 retryable: true,
               }
-          setState({
+          publish({
             status: 'success',
             data: { ...result.data, narrative },
             narrativeUnreachable: !written.ok,
             lookedAgainAt,
           })
         } catch {
-          if (active)
-            setState({
+          if (owns())
+            publish({
               status: 'success',
               data: {
                 ...result.data,
@@ -558,16 +585,15 @@ export function DeskView({
             })
         }
       } catch {
-        if (active)
-          setState({
-            status: 'error',
-            error: { code: 'INTERNAL', message: 'The main process did not respond.' },
-          })
+        if (owns()) fail({ code: 'INTERNAL', message: 'The main process did not respond.' })
       } finally {
-        if (active && foreground) {
-          const again = retryPhase.current === 'refresh-after'
-          retryPhase.current = 'idle'
-          if (again) refreshQuietly()
+        if (owns()) {
+          read.pending = false
+          if (foreground) {
+            const again = retryPhase.current === 'refresh-after'
+            retryPhase.current = 'idle'
+            if (again) refreshQuietly()
+          }
         }
       }
     }
@@ -586,17 +612,17 @@ export function DeskView({
       state.data.workbook.status === 'missing' ||
       state.data.workbook.status === 'invalid'
     ) {
-      setState({ status: 'loading' })
+      setSnapshot(({ health }) => ({ state: { status: 'loading' }, health }))
     }
-    setRequest({ mode: 'retry' })
+    startRead({ mode: 'retry' })
   }
   const requestSummary = (): void => {
     if (retryPhase.current !== 'idle') return
     retryPhase.current = 'queued'
-    setRequest({ mode: 'summary' })
+    startRead({ mode: 'summary' })
   }
   const refreshAfterSampleActivation = (origin: HTMLButtonElement): void => {
-    if (retryPhase.current === 'idle') setRequest({ mode: 'quiet', sampleFocusOrigin: origin })
+    if (retryPhase.current === 'idle') startRead({ mode: 'quiet', sampleFocusOrigin: origin })
     else refreshQuietly()
   }
   const sampleStatus = useRef<HTMLParagraphElement>(null)
