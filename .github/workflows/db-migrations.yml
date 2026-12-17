@@ -1,0 +1,32 @@
+name: Database migration lineage
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/db-migrations.yml'
+      - 'scripts/db-migrations.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'drizzle.config.ts'
+      - 'src/main/database/migrations/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migration-lineage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: node scripts/db-migrations.mjs check
